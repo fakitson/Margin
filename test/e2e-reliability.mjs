@@ -22,7 +22,9 @@ const CONV_Y = "bbbbbbbb-2222-4222-8222-222222222222";
 const creates = [];
 const completions = []; // { conv, body, closedEarly }
 const pages = [];
-let plan = []; // what the next completions do: "ok" | "503" | "overloaded" | "reset" | "hang" | "404"
+let plan = []; // what the next completions do: "ok" | "503" | "overloaded" | "reset" | "hang" | "404" | "slow" | "409" | "413" | "html" | "parent404" | "model403" | "nostop" | "think"
+let convDelay = 0; // how long claude.ai takes to send its copy of the main chat
+const streaming = new Set(); // side chats answering right now: claude.ai says 409 to a second message
 const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
 const ANSWER = "Because the wall clamps the beam, so $C_1 = 0$.";
 
@@ -47,12 +49,23 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         return json(200, { uuid: data.uuid, name: data.name });
       }
       if (p.endsWith("/completion")) {
-        const rec = { conv: p.split("/").slice(-2)[0], body: data, closedEarly: false };
+        const rec = { conv: p.split("/").slice(-2)[0], body: data, closedEarly: false, at: Date.now() };
         completions.push(rec);
+        if (streaming.has(rec.conv)) return (rec.status = 409), json(409, { error: { type: "conflict", message: "Conversation is busy" } });
         const what = plan.shift() || "ok";
+        rec.what = what;
         if (what === "503") return json(503, { error: { message: "busy" } });
         if (what === "404") return json(404, { error: { message: "not found" } });
+        if (what === "409") return json(409, { error: { type: "conflict", message: "Conversation is busy" } });
+        if (what === "413") return json(413, { error: { type: "invalid_request_error", message: "Prompt is too long" } });
+        if (what === "parent404") return json(404, { error: { type: "not_found_error", message: "Parent message not found" } });
+        if (what === "model403") return data.model ? (plan.unshift("ok"), json(403, { error: { type: "permission_error", message: "Your plan doesn't include this model" } })) : json(500, {});
+        if (what === "html") return res.writeHead(200, { "content-type": "text/html" }), res.end("<!doctype html><html><body><a href=/login>Log in</a></body></html>");
         res.writeHead(200, { "content-type": "text/event-stream" });
+        streaming.add(rec.conv);
+        res.on("close", () => streaming.delete(rec.conv));
+        if (what === "nostop") return res.end(ev({ type: "message_start", message: { uuid: `a-${Date.now()}` } }) + ev({ type: "content_block_delta", delta: { text: "Because the wall " } }));
+        if (what === "think") return res.end(ev({ type: "message_start", message: { uuid: `a-${Date.now()}` } }) + ev({ type: "content_block_delta", delta: { type: "thinking_delta", thinking: "Let me think" } }) + ev({ type: "message_stop" }));
         res.write(ev({ type: "message_start", message: { uuid: `a-${Date.now()}` } }));
         if (what === "overloaded") return res.end(ev({ type: "content_block_delta", delta: { text: "Be" } }) + ev({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }));
         if (what === "reset" || what === "hang") {
@@ -63,10 +76,11 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         }
         let s = "";
         for (const part of ANSWER.match(/.{1,12}/gs)) s += ev({ type: "content_block_delta", delta: { type: "text_delta", text: part } });
+        if (what === "slow") return setTimeout(() => res.end(s + ev({ type: "message_stop" })), 2500);
         return res.end(s + ev({ type: "message_stop" }));
       }
       const m = p.match(/\/chat_conversations\/([0-9a-f-]{36})$/);
-      if (req.method === "GET" && m) return json(200, { uuid: m[1], name: "chat" });
+      if (req.method === "GET" && m) return setTimeout(() => json(200, { uuid: m[1], name: "chat" }), convDelay);
       return json(200, {});
     });
     return;
@@ -215,6 +229,129 @@ const made2 = creates.filter((c) => /Margin notes/.test(c.name || ""));
 ok(made2.length === 2 && completions.at(-1).conv === made2[1].uuid, `deleted side chat -> a new one, and the answer arrives (${made2.length})`);
 const shared = await sw.evaluate(() => chrome.storage.local.get("sideChats").then((r) => r.sideChats));
 ok(shared && shared._ === made2[1].uuid, "the new side chat is remembered for next time");
+
+// 7) speed: what a question needs is fetched while you type, so Enter sends at once
+await deleteAll();
+await openClaude(CONV_X);
+convDelay = 1500; // a slow claude.ai copy of the chat
+completions.length = 0;
+plan = ["ok"];
+{
+  const lineLoc = claudeLine();
+  await lineLoc.scrollIntoViewIfNeeded();
+  const b = await lineLoc.boundingBox();
+  await page.mouse.move(b.x + 80, b.y + b.height / 2, { steps: 5 });
+  await page.waitForTimeout(300);
+  await page.mouse.dblclick(b.x + 80, b.y + b.height / 2);
+  await S(".compose textarea").waitFor();
+  await page.keyboard.type("Why are the constants zero?");
+  await page.waitForTimeout(2000); // you type for a couple of seconds
+  const t = Date.now();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 200 && !completions.length; i++) await page.waitForTimeout(10);
+  const ms = completions.length ? completions[0].at - t : 1e9;
+  ok(ms < 800, `Enter -> question sent in ${ms} ms (the chat copy and the side chat were ready)`);
+}
+await S('.card .a:has-text("clamps the beam")').waitFor({ timeout: 20000 });
+// claude.ai's copy never comes: the page's own copy is used after at most ~3 s
+await deleteAll();
+convDelay = 60000;
+completions.length = 0;
+await openClaude(CONV_Y);
+{
+  const t = Date.now();
+  await ask("Why are the constants zero?");
+  for (let i = 0; i < 300 && !completions.length; i++) await page.waitForTimeout(25);
+  const ms = completions.length ? completions[0].at - t : 1e9;
+  ok(ms < 6000, `claude.ai's copy of the chat hangs -> sent anyway from the page (${ms} ms after opening the box)`);
+}
+await S('.card .a:has-text("clamps the beam")').waitFor({ timeout: 20000 });
+convDelay = 0;
+
+// 8) two notes at once: the busy side chat isn't asked again (no 409); a spare side chat answers the second
+await deleteAll();
+completions.length = 0;
+creates.length = 0;
+plan = ["slow", "ok"];
+await ask("Why are the constants zero?");
+for (let i = 0; i < 100 && !completions.length; i++) await page.waitForTimeout(25);
+await ask("Why are the constants zero? (again)");
+await page.waitForFunction(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card .a")].filter((a) => a.textContent.includes("clamps the beam")).length >= 2, null, { timeout: 20000 });
+ok(completions.length === 2 && completions[0].conv !== completions[1].conv && !completions.some((c) => c.status === 409), `second note went to a spare side chat, no busy error (${completions.map((c) => c.status || c.what).join(",")})`);
+ok(creates.some((c) => /Margin notes 2/.test(c.name || "")), "the spare is one more side chat, made once");
+ok((await S(".card .err").count()) === 0, "both notes answered, no error");
+// another tab is using the side chat (claude.ai says 409): the spare answers instead
+completions.length = 0;
+plan = ["409", "ok"];
+answeredBefore = 2;
+await ask("What does the minus sign mean?");
+answeredBefore = 2;
+await waitAnswer("clamps the beam");
+ok(completions.length === 2 && completions[0].conv !== completions[1].conv && (await S(".card .err").count()) === 0, `busy side chat (409) -> answered in another one right away (${completions.length} tries)`);
+const spareMade = creates.filter((c) => /Margin notes 2/.test(c.name || "")).length;
+ok(spareMade === 1, `the spare side chat is reused (${spareMade} made)`);
+
+// 9) too long (413): the conversation is shrunk and sent again; if it never fits, a clear message
+await deleteAll();
+completions.length = 0;
+plan = ["413", "ok"];
+await ask("Why are the constants zero?");
+await waitAnswer("clamps the beam");
+ok(completions.length === 2 && completions[1].body.attachments.length === 1, "413 -> sent again with a shorter conversation, answered");
+await deleteAll();
+completions.length = 0;
+plan = ["413", "413", "413", "413", "413"];
+await ask("Why are the constants zero?");
+await S(".card .err").first().waitFor({ timeout: 20000 });
+ok(/too long/i.test(await S(".card .err").first().innerText()) && !pages.some((u) => u.includes("/new")), "never fits -> 'too long' message, no helper tab");
+
+// 10) a web page instead of an answer (logged out): a short human message, no retries
+await deleteAll();
+completions.length = 0;
+plan = ["html"];
+await ask("Why are the constants zero?");
+await S(".card .err").first().waitFor({ timeout: 20000 });
+ok(/logged in/i.test(await S(".card .err").first().innerText()) && completions.length === 1, "login page -> 'not logged in', asked once");
+
+// 11) a stream that stops without finishing, and one with only thinking: tried again, answered
+for (const kind of ["nostop", "think"]) {
+  await deleteAll();
+  completions.length = 0;
+  plan = [kind, "ok"];
+  await ask("Why are the constants zero?");
+  await waitAnswer("clamps the beam");
+  ok(completions.length === 2 && (await S(".card .err").count()) === 0, `${kind === "nostop" ? "stream ended without message_stop" : "only thinking, no text"} -> tried again and answered`);
+}
+
+// 12) a follow-up whose earlier answer is gone (parent not found): asked afresh in the same side chat
+completions.length = 0;
+const madeBefore12 = creates.length;
+plan = ["parent404", "ok"];
+{
+  const card = S(".card:not(.composer)").last();
+  await card.locator(".foot input").click();
+  await page.keyboard.type("And the slope?");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card .a")].filter((a) => a.textContent.includes("clamps the beam")).length >= 2, null, { timeout: 20000 });
+}
+ok(completions.length === 2 && completions[0].body.parent_message_uuid !== completions[1].body.parent_message_uuid && completions[1].body.attachments.length === 1 && /Now: /.test(completions[1].body.prompt), "parent not found -> fresh branch with the whole context and the earlier turns");
+ok(creates.length === madeBefore12 && (await S(".card .err").count()) === 0, "no new side chat, no error");
+
+// 13) a model your plan doesn't have: your usual model answers, and it isn't tried again
+await sw.evaluate(() => chrome.storage.local.set({ model: "claude-opus-5-5" }));
+await page.waitForTimeout(200);
+await deleteAll();
+completions.length = 0;
+plan = ["model403"];
+await ask("Why are the constants zero?");
+await waitAnswer("clamps the beam");
+ok(completions.length === 2 && completions[0].body.model === "claude-opus-5-5" && !completions[1].body.model && (await S(".card .err").count()) === 0, "model refused -> answered with the usual model");
+await deleteAll();
+completions.length = 0;
+await ask("What does the minus sign mean?");
+await waitAnswer("clamps the beam");
+ok(completions.length === 1 && !completions[0].body.model, "the refused model isn't tried again on every note");
+await sw.evaluate(() => chrome.storage.local.set({ model: "" }));
 
 ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(" | ")})`);
 await ctx.close();
