@@ -514,6 +514,18 @@ const __marginMain = () => {
       };
       const a = whole(r.startContainer);
       const b = whole(r.endContainer);
+      if (a && a === b) {
+        // a few symbols inside one formula: those symbols, with the formula they're in for context
+        const part = document.createElement("div");
+        part.appendChild(r.cloneContents());
+        part.querySelectorAll(".katex-mathml, annotation").forEach((x) => x.remove());
+        const picked = norm(part.textContent);
+        const f = document.createElement("div");
+        f.appendChild(a.cloneNode(true));
+        mathToTex(f);
+        const formula = norm(f.textContent);
+        if (picked && formula && norm(r.toString()) !== norm(a.textContent)) return `“${picked}” in ${formula}`;
+      }
       if (a) r.setStartBefore(a);
       if (b) r.setEndAfter(b);
       const div = document.createElement("div");
@@ -525,6 +537,45 @@ const __marginMain = () => {
       if (t) return t;
     } catch {}
     return norm(sel.toString());
+  }
+
+  // The exact part of a line you selected, as character offsets in the line (kept with the
+  // note), so the note marks those words and not the whole line. null = the whole line.
+  function partOf(lineEl, range) {
+    try {
+      if (!lineEl.contains(range.startContainer) || !lineEl.contains(range.endContainer)) return null;
+      const raw = range.toString();
+      if (!norm(raw) || norm(raw) === norm(lineEl.textContent)) return null;
+      const pre = document.createRange();
+      pre.setStart(lineEl, 0);
+      pre.setEnd(range.startContainer, range.startOffset);
+      const s = pre.toString().length;
+      return { s, e: s + raw.length, raw: raw.slice(0, 600) };
+    } catch {
+      return null;
+    }
+  }
+  function partRange(lineEl, part) {
+    if (!part || !lineEl) return null;
+    try {
+      const w = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+      const r = document.createRange();
+      let at = 0;
+      let started = false;
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const len = n.data.length;
+        if (!started && part.s <= at + len) {
+          r.setStart(n, part.s - at);
+          started = true;
+        }
+        if (started && part.e <= at + len) {
+          r.setEnd(n, part.e - at);
+          return r.toString() === part.raw ? r : null; // the line changed: mark the whole line instead
+        }
+        at += len;
+      }
+    } catch {}
+    return null;
   }
 
   function linesOf(msg) {
@@ -1356,7 +1407,7 @@ const __marginMain = () => {
     const start = range.startContainer;
     const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
     if (!hit) return hideChip();
-    if (first) selHit = { ...hit, quote: selectionText(sel).slice(0, 600) };
+    if (first) selHit = { ...hit, quote: selectionText(sel).slice(0, 600), part: partOf(hit.el, range) };
     if (first) softWarm();
     const all = range.getBoundingClientRect();
     const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
@@ -1405,7 +1456,7 @@ const __marginMain = () => {
   selChip.addEventListener("mousedown", (e) => e.preventDefault());
   selChip.addEventListener("click", () => {
     hideChip();
-    if (selHit) openComposer(selHit.el, selHit.msg, selHit.quote);
+    if (selHit) openComposer(selHit.el, selHit.msg, selHit.quote, selHit.part);
   });
 
   // ---------- composer ----------
@@ -1419,7 +1470,7 @@ const __marginMain = () => {
   }
   // New notes start unsorted, in Margin's own colour, until you say how well you get them.
   const nextColor = () => UNSORTED; // every note starts unsorted
-  function openComposer(lineEl, msg, quote) {
+  function openComposer(lineEl, msg, quote, part) {
     // claude.ai: fetch what the question will need while you type it
     // (claude.ai's copy of the chat, the conversation doc, the side chat), so Enter sends at once
     prepare(msg);
@@ -1456,7 +1507,7 @@ const __marginMain = () => {
     const go = (q) => {
       q = norm(q);
       if (!q) return ta.focus();
-      const at = { lineEl, msg, quote };
+      const at = { lineEl, msg, quote, part };
       closeComposer();
       ask(at, q, accent, len);
     };
@@ -1480,7 +1531,7 @@ const __marginMain = () => {
     card.style.zIndex = String(++zTop + 1000);
     clip.appendChild(card);
     ro.observe(card);
-    composer = { lineEl, msg, quote, card, accent };
+    composer = { lineEl, msg, quote, part, card, accent };
     schedule();
     ta.focus();
     setTimeout(() => ta.focus(), 0);
@@ -1805,6 +1856,8 @@ const __marginMain = () => {
     const about = [...(asked && asked.text ? [`That answer was replying to my message: "${trimTo(norm(asked.text), 300)}"`] : []), ...where];
     const extra = [
       `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
+      // a few words or symbols you selected: those, plus the line they're in for context
+      ...(note.lineText && norm(note.quote) !== norm(note.lineText) ? [`<the_line_it_is_in>\n${note.lineText}\n</the_line_it_is_in>`] : []),
       ...(about.length ? [`<where_it_is>\n${about.join("\n")}\n</where_it_is>`] : []),
       ...(earlier.length ? [`<my_earlier_notes>\nNotes I already made on this conversation (build on them, don't repeat them):\n${earlier.join("\n")}\n</my_earlier_notes>`] : []),
       `My question about that part: ${note.turns[0].q}`,
@@ -1943,6 +1996,7 @@ const __marginMain = () => {
       msgIndex: site.assistantMessages().indexOf(at.msg),
       lineText: lineText(at.lineEl),
       quote: at.quote,
+      ...(at.part ? { part: at.part } : {}),
       color: accent,
       turns: [{ q: question, a: "" }],
       lastUuid: null,
@@ -3353,6 +3407,25 @@ const __marginMain = () => {
   // wash's edge and stay in the margins where they can, so they don't cross text.
   const R = (v) => Math.round(v * 10) / 10;
   const wash = (r) => ({ x: r.left - 8, y: r.top - 3, w: r.width + 16, h: r.height + 6 });
+  // A note on a few selected words marks just those words, like a highlighter; otherwise the line.
+  function markFor(el, part, color, strong, dark) {
+    const pr = part && partRange(el, part);
+    if (!pr) return markSvg(el.getBoundingClientRect(), color, strong, dark);
+    const fill = strong ? (dark ? 0.32 : 0.24) : dark ? 0.2 : 0.15;
+    // one band per visual line (a formula is many little boxes)
+    const bands = [];
+    for (const r of pr.getClientRects()) {
+      if (r.width < 1 || r.height < 1) continue;
+      const b = bands.find((x) => r.top < x.bottom - 2 && r.bottom > x.top + 2);
+      if (b) Object.assign(b, { left: Math.min(b.left, r.left), right: Math.max(b.right, r.right), top: Math.min(b.top, r.top), bottom: Math.max(b.bottom, r.bottom) });
+      else bands.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
+    let out = "";
+    for (const r of bands.map((b) => ({ ...b, width: b.right - b.left, height: b.bottom - b.top }))) {
+      out += `<rect x="${R(r.left - 1.5)}" y="${R(r.top - 1)}" width="${R(r.width + 3)}" height="${R(r.height + 2)}" rx="3" fill="${color}" opacity="${fill}"/>`;
+    }
+    return out || markSvg(el.getBoundingClientRect(), color, strong, dark);
+  }
   function markSvg(r, color, strong, dark) {
     const { x, y, w, h: hh } = wash(r);
     const rad = Math.min(10, hh / 2);
@@ -3453,7 +3526,7 @@ const __marginMain = () => {
         it.onScreen = it.r.bottom > vpTop && it.r.top < vpBottom;
         // the line is softly washed in the note's colour, with a thin bar down its
         // left edge (a little stronger for the note you're on)
-        if (it.onScreen && note.state !== "min") svg += markSvg(it.r, colorOf(note), note.id === focusedId, dark);
+        if (it.onScreen && note.state !== "min") svg += markFor(el, note.part, colorOf(note), note.id === focusedId, dark);
       }
       if (note.state === "min") {
         show(rec.card, false);
@@ -3467,7 +3540,7 @@ const __marginMain = () => {
       else {
         const el = composer.lineEl;
         const r = el.getBoundingClientRect();
-        svg += markSvg(r, composer.accent, true, dark);
+        svg += markFor(el, composer.part, composer.accent, true, dark);
         docked.push({ composer: true, rec: { card: composer.card }, el, r, mr: colRect(el), note: { color: composer.accent, state: "open" } });
       }
     }
@@ -3905,7 +3978,7 @@ const __marginMain = () => {
           if (hit) {
             e.preventDefault();
             hideChip();
-            return openComposer(hit.el, hit.msg, selectionText(sel).slice(0, 600));
+            return openComposer(hit.el, hit.msg, selectionText(sel).slice(0, 600), partOf(hit.el, sel.getRangeAt(0)));
           }
         }
         const at = hoverLine || underPointer; // (the line under the mouse, lit up or not yet)

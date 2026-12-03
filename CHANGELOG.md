@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.1
+
+**Select a few words, get a note on just those.** When you drag over part of a line, Margin now asks about exactly what you picked and marks only that, like a highlighter, instead of the whole sentence. Pick a symbol or two inside a formula and the note is about those symbols (with the formula around them for context). Double-click still takes the whole line.
+
 ## v0.18.0
 
 **From red to green.** Margin now helps you work out what you actually understand, and clears up the rest.
