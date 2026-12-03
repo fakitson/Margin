@@ -22,7 +22,14 @@ const siteOfUrl = (url) => siteOf({ url });
 const cleanProject = (site, p) => (site !== "gemini" && typeof p === "string" && (site === "chatgpt" ? /^g-p-[a-z0-9-]{1,120}$/i : /^[0-9a-f-]{8,64}$/i).test(p) ? p : null);
 // One helper "slot" per site and project, so different projects never share a chat.
 const slotKey = (site, project) => (project ? `${site}:${project}` : site);
-const slotsOf = (site) => Object.entries(state).filter(([k]) => k === site || k.startsWith(site + ":")).map(([, st]) => st);
+const slotsOf = (site) => Object.entries(state).filter(([k]) => k === site || k.startsWith(site + ":") || k.startsWith(site + "#")).map(([, st]) => st);
+// Several questions at once each get their own helper tab ("lane"), up to MAX_LANES per
+// slot, so they're answered side by side instead of waiting in line. Lane 0 is the slot
+// itself; extra lanes close after a couple of quiet minutes. All helper tabs sit together
+// in one collapsed "Margin" tab group, so they don't clutter your tab bar.
+const MAX_LANES = 3;
+const laneKey = (slot, i) => (i ? `${slot}#${i}` : slot);
+const EXTRA_IDLE_MINUTES = 2;
 // Where the helper asks: inside the same project as your chat if there is one;
 // otherwise a temporary chat, or (ChatGPT, if you chose so in the popup) a normal saved one.
 // Gemini: always a new normal chat.
@@ -116,6 +123,7 @@ async function freshChat(st, url, originTab, force) {
     });
     st.workerTabId = tab.id;
     readyFor(tab.id);
+    tuck(tab.id);
   }
   st.heldKey = null;
   st.url = url;
@@ -150,11 +158,42 @@ function relay(tabId, msg) {
   chrome.tabs.sendMessage(tabId, msg).catch(() => {});
 }
 
-async function ask(msg, originTab, site) {
+// Which helper tab a question goes to: the one holding this note's chat (a follow-up),
+// else a free one (one already loaded and waiting first), else a new one, else the
+// least busy. Async-free, so two questions at once never pick the same free lane.
+const laneLoad = new Map(); // lane -> questions waiting or being answered there
+function chooseLane(slot, key) {
+  const lanes = [...Array(MAX_LANES).keys()].map((i) => laneKey(slot, i));
+  const held = lanes.find((lk) => state[lk] && state[lk].heldKey === key && state[lk].workerTabId != null);
+  if (held) return held;
+  const free = lanes.filter((lk) => !laneLoad.get(lk));
+  const rank = (lk) => (state[lk] && state[lk].workerTabId != null ? (state[lk].warm ? 0 : 1) : 2);
+  if (free.length) return free.sort((a, b) => rank(a) - rank(b))[0];
+  return lanes.sort((a, b) => (laneLoad.get(a) || 0) - (laneLoad.get(b) || 0))[0];
+}
+// Keep the helper tabs together in one small, collapsed "Margin" group (Chrome, Edge).
+async function tuck(tabId) {
+  if (!chrome.tabs.group || !chrome.tabGroups) return;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    const mates = [];
+    for (const st of Object.values(state)) {
+      if (st.workerTabId == null || st.workerTabId === tabId) continue;
+      const t = await chrome.tabs.get(st.workerTabId).catch(() => null);
+      if (t && t.windowId === tab.windowId && t.groupId !== -1 && t.groupId != null) mates.push(t.groupId);
+    }
+    const groupId = await chrome.tabs.group(mates.length ? { tabIds: tabId, groupId: mates[0] } : { tabIds: tabId });
+    await chrome.tabGroups.update(groupId, { title: "Margin", color: "orange", collapsed: true });
+  } catch {
+    /* no groups here (or the tab went away): it just stays a normal tab */
+  }
+}
+
+async function ask(msg, originTab, site, lane) {
   await loadState;
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES }); // pushed back on every question
   const project = cleanProject(site, msg.project);
-  const slot = slotKey(site, project);
+  const slot = lane || slotKey(site, project);
   const st = (state[slot] = state[slot] || { workerTabId: null, heldKey: null, url: null });
   const url = await helperUrl(site, project);
   const reuse = st.heldKey === msg.key && st.url === url && (await tabAlive(st.workerTabId));
@@ -199,6 +238,7 @@ function runJob(d, pickedUp) {
       stopBeat();
       active.delete(d.reqId);
       saveJobs();
+      if (d.slot.includes("#")) chrome.alarms.create("helper-extra", { delayInMinutes: EXTRA_IDLE_MINUTES });
       chrome.tabs.get(d.workerTabId).then((t) => t.active && release(d.workerTabId)).catch(() => {});
       if (error) {
         if (st.workerTabId === d.workerTabId) st.heldKey = null;
@@ -249,6 +289,10 @@ function runJob(d, pickedUp) {
           if (m.transient && !d.gotText && !d.retried) return void retry(m.error);
           return finish(m.error);
         }
+        if (m.sent && !d.sent) {
+          d.sent = true;
+          saveJobs();
+        }
         if (m.text != null && !m.done && !d.gotText) {
           d.gotText = true;
           saveJobs();
@@ -259,12 +303,24 @@ function runJob(d, pickedUp) {
     };
     // Tap the helper tab a few times a second: it wakes it up (background tabs run their
     // timers slowly), and if it no longer has the question, it reloaded or crashed.
+    const began = Date.now();
     const tick = setInterval(async () => {
       if (reloading) return void (lastHeard = Date.now());
       const r = await askTab(d.workerTabId, { type: "gpt-tick", reqId: d.reqId }, 1000);
       if (ended || reloading) return;
       if (r && r.has) lastHeard = Date.now();
-      else if (Date.now() - lastHeard > LOST_MS) {
+      // (the tab now shows a chat of its own: the question went out before it could say so)
+      // A full page load after the question went out is fine when it landed on the new chat's
+      // own page (ChatGPT does this): the answer is being written there.
+      const onChat = r && !r.has && Date.now() - began > 1500 && /\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(((await chrome.tabs.get(d.workerTabId).catch(() => null)) || {}).url || "");
+      if (ended || reloading || (r && r.has)) return;
+      if (onChat && (d.resumes || 0) < 3) {
+        // pick the answer up there
+        d.resumes = (d.resumes || 0) + 1;
+        lastHeard = Date.now();
+        saveJobs();
+        relay(d.workerTabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true });
+      } else if (Date.now() - lastHeard > (d.sent && !r ? LOST_MS * 3 : LOST_MS)) {
         if (!d.gotText && !d.retried) retry(`${name} lost your question`);
         else finish(`The ${name} tab stopped answering before the answer was done (it reloaded or crashed). Try again.`);
       }
@@ -303,8 +359,9 @@ const loadJobs = loadState.then(async () => {
 async function warm(msg, originTab, site) {
   await loadJobs;
   const project = cleanProject(site, msg.project);
-  const slot = slotKey(site, project);
-  if (queues.has(slot)) return;
+  const slot = chooseLane(slotKey(site, project), undefined);
+  if (queues.has(slot) || laneLoad.get(slot)) return;
+  if (slot.includes("#") && !(await tabAlive((state[slot] || {}).workerTabId))) return; // never opens an extra tab just to get ready
   const st = (state[slot] = state[slot] || { workerTabId: null, heldKey: null, url: null });
   const url = await helperUrl(site, project);
   const alive = await tabAlive(st.workerTabId);
@@ -377,17 +434,19 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === "gpt-ask" && sender.tab) {
     const origin = sender.tab;
     const site = siteOf(sender);
-    const slot = slotKey(site, cleanProject(site, msg.project));
     if (active.has(msg.reqId) || pending.has(msg.reqId)) return void reply({ queued: true }); // sent again, but we have it
     const stopBeat = heartbeat(origin.id, msg.reqId);
     pending.add(msg.reqId);
+    const slot = chooseLane(slotKey(site, cleanProject(site, msg.project)), msg.key);
+    laneLoad.set(slot, (laneLoad.get(slot) || 0) + 1);
     const prev = queues.get(slot);
     const next = loadJobs
       .then(() => prev || adopted.get(slot)) // (or an answer picked up after a restart)
-      .then(() => (pending.delete(msg.reqId), ask(msg, origin, site)))
+      .then(() => (pending.delete(msg.reqId), ask(msg, origin, site, slot)))
       .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
       .finally(() => {
         pending.delete(msg.reqId);
+        laneLoad.set(slot, Math.max(0, (laneLoad.get(slot) || 1) - 1));
         stopBeat();
       });
     queues.set(slot, next);
@@ -441,9 +500,11 @@ chrome.tabs.onRemoved.addListener((id) => {
 
 // Close the helper tabs after a while without questions, so they don't pile up.
 chrome.alarms.onAlarm.addListener(async (a) => {
-  if (a.name !== "helper-idle") return;
+  if (a.name !== "helper-idle" && a.name !== "helper-extra") return;
   await loadState;
-  for (const st of Object.values(state)) {
+  for (const [k, st] of Object.entries(state)) {
+    // the extra tabs go as soon as they're quiet; the first one waits the full idle time
+    if (a.name === "helper-extra" && (!k.includes("#") || laneLoad.get(k) || queues.has(k))) continue;
     if (st.workerTabId != null && (await tabAlive(st.workerTabId))) {
       try {
         const tab = await chrome.tabs.get(st.workerTabId);

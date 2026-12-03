@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.19.1
+
+**Several questions at once, whole answers, cleaner formulas.**
+
+- **Ask several things at once on ChatGPT and Gemini.** Each question gets its own background tab (up to 3), so they're answered side by side instead of waiting in line. The tabs sit together in one small, collapsed orange **Margin** tab group, and the extra ones close by themselves after two quiet minutes. A follow-up goes back to the tab that holds its note's chat.
+- **No more half answers on Gemini (and ChatGPT).** Both sites reveal the end of an answer with an animation, and browsers don't run animations in background tabs, so Margin used to read the answer before it was all shown. Margin now lets that animation run in its own background tab, and waits a moment longer for Gemini to finish.
+- **ChatGPT moving to the new chat's own page no longer breaks the answer.** If ChatGPT reloads into the new chat after you ask, Margin picks the answer up there instead of saying the tab crashed.
+- **Long chats always get an answer on claude.ai.** If the chat is too long to send along, Margin sends less and less of it, down to just the part of the answer around your line, and still answers. It never says "this chat is too long" for a usage or rate limit any more either.
+- **Cleaner formulas.** Every site is now asked for proper LaTeX with balanced braces (never plain-text or Unicode math), and slightly broken formulas are repaired before they're shown: a missing or extra brace, doubled backslashes, an unpaired \left, signs like ≤ or ·.
+- **A snappier highlight.** The line under your mouse fades in faster and glides to the next line quicker, without the little bounce.
+
 ## v0.19.0
 
 **The engine build: smarter notes, faster everywhere, much harder to break.** Nothing new to learn; Margin just answers better and sooner.

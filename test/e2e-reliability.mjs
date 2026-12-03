@@ -300,10 +300,16 @@ await waitAnswer("clamps the beam");
 ok(completions.length === 2 && completions[1].body.attachments.length === 1, "413 -> sent again with a shorter conversation, answered");
 await deleteAll();
 completions.length = 0;
-plan = ["413", "413", "413", "413", "413"];
+plan = ["413", "413", "413", "413", "ok"];
+await ask("Why are the constants zero?");
+await waitAnswer("clamps the beam");
+ok((await S(".card .err").count()) === 0 && /only the part of the answer around my line/.test(completions[completions.length - 1].body.attachments[0].extracted_content), "a very long chat: shrunk down to the part around the line, still answered");
+await deleteAll();
+completions.length = 0;
+plan = Array(12).fill("413");
 await ask("Why are the constants zero?");
 await S(".card .err").first().waitFor({ timeout: 20000 });
-ok(/too long/i.test(await S(".card .err").first().innerText()) && !pages.some((u) => u.includes("/new")), "never fits -> 'too long' message, no helper tab");
+ok(/short excerpt/i.test(await S(".card .err").first().innerText()) && !pages.some((u) => u.includes("/new")), "never fits -> 'too long' message, no helper tab");
 
 // 10) a web page instead of an answer (logged out): a short human message, no retries
 await deleteAll();

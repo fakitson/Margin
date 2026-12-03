@@ -131,6 +131,57 @@ for (const name of ["chatgpt", "gemini"]) {
   ok(!a.error && !b.error && /for even/.test(a.text) && /for even/.test(b.text), `${name}: both answers arrive`);
   await page.close();
 }
+// ---------------- Gemini reveals the end of an answer with an animation ----------------
+// A background tab never runs animation frames, so the end of the answer used to be missing.
+{
+  const { page, ask } = await open("gemini");
+  const hidden = await ctx.pages().length;
+  const r = await ask("REVEAL Why do only odd n survive?");
+  if (process.env.DBG2) for (const p of ctx.pages()) console.log("DBG2", p.url(), await p.evaluate(() => ({ f: !!window.__marginFrames, hidden: document.hidden, attr: document.documentElement.hasAttribute("data-margin-helper") })).catch((e) => String(e)));
+  ok(!r.error && /4\/\(?n/.test(r.text.replace(/\s+/g, "")) && /giving/.test(r.text), `Gemini: the whole answer arrives even though its end is revealed by an animation (${JSON.stringify(r.text.slice(-60))})`);
+  await page.close();
+}
+
+// ---------------- several questions at once ----------------
+// Three notes asked one right after the other are answered side by side, each in its own
+// helper tab (no more than 3), and the helper tabs sit in one collapsed "Margin" group.
+{
+  const { page, S } = await open("chatgpt");
+  const before = await S(".card:not(.composer)").count();
+  const paras = page.locator(`${SITES.chatgpt.answer} p`);
+  const t0 = Date.now();
+  for (let i = 0; i < 3; i++) {
+    const b = await paras.nth(i).boundingBox();
+    await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 3 });
+    await page.waitForTimeout(150);
+    await page.mouse.dblclick(b.x + 60, b.y + b.height / 2);
+    await S(".compose textarea").waitFor();
+    await page.keyboard.type(`SLOWLY question ${i + 1}`, { delay: 0 });
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(150);
+  }
+  let states = [];
+  const end = Date.now() + 90000;
+  while (Date.now() < end) {
+    states = await S(".card:not(.composer)").evaluateAll((cs, n) => cs.slice(n).map((c) => ({ text: ((c.querySelector(".a") || {}).innerText || "").trim(), err: (c.querySelector(".err") || {}).innerText || "", done: !!c.querySelector(".foot input") && !c.querySelector(".foot input").disabled })), before);
+    if (states.length >= 3 && states.every((x) => x.err || (x.done && x.text))) break;
+    await page.waitForTimeout(100);
+  }
+  const took = Date.now() - t0;
+  ok(states.length === 3 && states.every((x) => !x.err && x.text), `three questions at once: all three answered (${took} ms) ${JSON.stringify(states.map((x) => x.err || x.text.slice(0, 30)))}`);
+  const helpers = ctx.pages().filter((p) => p !== page && SITES.chatgpt.helper(p.url()));
+  ok(helpers.length >= 2 && helpers.length <= 3, `answered side by side in ${helpers.length} helper tabs (at most 3)`);
+  const groups = await ctx.serviceWorkers()[0].evaluate(async () => {
+    const st = (await chrome.storage.session.get("helpers")).helpers || {};
+    const ids = Object.values(st).map((x) => x.workerTabId).filter((x) => x != null);
+    const tabs = await Promise.all(ids.map((id) => chrome.tabs.get(id).catch(() => null)));
+    const g = tabs.filter(Boolean).map((t) => t.groupId);
+    const info = g[0] > -1 ? await chrome.tabGroups.get(g[0]) : null;
+    return { n: g.length, same: g.length > 1 && g.every((x) => x === g[0] && x > -1), title: info && info.title, collapsed: info && info.collapsed };
+  });
+  ok(groups.same && groups.title === "Margin", `the helper tabs share one "Margin" tab group (${JSON.stringify(groups)})`);
+  await page.close();
+}
 if (timingOnly) {
   await ctx.close();
   server.close();
