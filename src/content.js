@@ -20,7 +20,7 @@ const __marginMain = () => {
   const BLOCK_SEL = `${LINE_SEL}, ol, ul, table, thead, tbody`;
   const PROSE_SEL = "p, pre, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex";
   const MORE = ["Simpler", "More detail", "Give an example"]; // one-click follow-ups under an answer
-  const QUICK = ["Why?", "Where does this come from?", "Explain more simply", "Show this step in detail"];
+  const QUICK = ["Why?", "Where's this from?", "Explain more simply"]; // quick questions in the question box: one short row
   // Typing in Margin's own boxes stays there: the site must not see these events
   // (a paste reaches the page as a paste on <margin-notes>, which it may take for its own chat box).
   const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
@@ -1142,13 +1142,14 @@ const __marginMain = () => {
     const card = h("div", "card composer");
     card.style.setProperty("--accent", accent);
     let len = defaultLen;
+    // the question box: the line, the field (what matters), then quieter extras
     card.innerHTML = `
-      <button class="x" data-act="cancel" title="Close (or just click anywhere else)">✕</button>
       <div class="quote">${quoteHtml(quote)}</div>
+      <button class="x" data-act="cancel" title="Close (or just click anywhere else)" aria-label="Close">${ICON.close}</button>
       <div class="compose">
-        <div class="field"><textarea rows="1" placeholder="Ask about this line…"></textarea><button class="go send" title="Ask (Enter)">↑</button></div>
-        <div class="chips">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
-        <div class="row">${lenHtml(len)}<button class="link" data-act="main">Ask in the main chat</button></div>
+        <div class="field"><textarea rows="1" placeholder="Ask about this line…" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
+        <div class="row">${lenHtml(len)}${site.name === "claude" ? "" : `<button class="link" data-act="main" title="Put this line and your question into ${esc(site.label)}'s own chat box">Ask in the main chat</button>`}</div>
       </div>`;
     const ta = card.querySelector("textarea");
     liveField(ta);
@@ -1166,10 +1167,12 @@ const __marginMain = () => {
     card.querySelector(".go").onclick = () => go(ta.value);
     card.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => go(b.textContent)));
     card.querySelector('[data-act="cancel"]').onclick = closeComposer;
-    card.querySelector('[data-act="main"]').onclick = () => {
-      askInMainChat(quote, ta.value);
-      closeComposer();
-    };
+    const mainBtn = card.querySelector('[data-act="main"]');
+    if (mainBtn)
+      mainBtn.onclick = () => {
+        askInMainChat(quote, ta.value);
+        closeComposer();
+      };
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Enter" && !e.shiftKey) {
@@ -1605,21 +1608,37 @@ const __marginMain = () => {
   const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (site.name === "claude" && !note.viaHelper && store.sideConvId ? `/chat/${store.sideConvId}` : null);
 
   const SKELETON = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
+  // One set of line icons for every button on a note: same size, same stroke, no emoji.
+  const svg = (d) => `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    dock: svg('<path d="M6 3.5 3 6.5l3 3"/><path d="M3.5 6.5H10a3 3 0 0 1 0 6H8"/>'),
+    expand: svg('<path d="M9.5 2.75h3.75V6.5M13.25 2.75 9 7M6.5 13.25H2.75V9.5M2.75 13.25 7 9"/>'),
+    shrink: svg('<path d="M13.25 2.75 9.25 6.75M9.25 3.5v3.25h3.25M2.75 13.25l4-4M6.75 12.5V9.25H3.5"/>'),
+    pin: svg('<path class="fill" d="M9.6 2.4 13.6 6.4 11.4 7.5 9.9 11 5 6.1 8.5 4.6z"/><path d="M7.2 8.8 3 13"/>'),
+    min: svg('<path d="M4 8h8"/>'),
+    close: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>'),
+    open: svg('<path d="M6.5 3.5h6v6M12.5 3.5 4 12"/>'),
+    copy: svg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="2"/><path d="M10.5 3.5A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5"/>'),
+    done: svg('<path d="M3.5 8.5l3 3 6-7"/>'),
+    up: svg('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" stroke-width="1.9"/>'),
+  };
   // A three-step length slider: Brief · Normal · Deep. Small, but you can drag it.
   // under an answer: which model wrote it (click to pick another on Claude) · how detailed
   const family = (m) => (modelName(m).split(" ")[0] || "").toLowerCase();
   function metaHtml(note) {
-    const lenTxt = esc(LENGTHS[lenOf(note)]);
-    if (!pickedOn(note)) return `${esc(site.label)} · ${lenTxt}`;
+    const len = lenHtml(lenOf(note), true);
+    if (!pickedOn(note)) return `<span class="by">${esc(site.label)}</span> · ${len}`;
     const was = modelName(note.model) || "Claude";
     const next = typeof note.modelPick === "string" ? note.modelPick : ""; // only a choice made on this note
     const change = next && family(next) !== family(note.model) ? MODELS.find((m) => m.id === next) : null;
     const tip = change ? `This answer: ${was}. Next answers: ${change.name}. Click to change.` : `Answered by ${was}. Click to pick the model for this note's next answers.`;
-    return `<button class="model" data-act="model" title="${esc(tip)}">${esc(was)}${change ? ` <span class="arrow">→</span> ${esc(change.name)}` : ""}<span class="caret">▾</span></button> · ${lenTxt}`;
+    return `<button class="model" data-act="model" title="${esc(tip)}">${esc(was)}${change ? ` <span class="arrow">→</span> ${esc(change.name)}` : ""}<span class="caret">▾</span></button> · ${len}`;
   }
   const lenHtml = (v, compact) =>
     `<div class="len${compact ? " compact" : ""}" data-len="${v}" role="slider" tabindex="0" aria-label="Answer length" aria-valuemin="0" aria-valuemax="2" aria-valuenow="${v}" aria-valuetext="${LENGTHS[v]}" title="Answer length: ${LENGTHS[v]}">` +
-    `<span class="len-track"><i></i><i></i><i></i><b class="len-thumb"></b></span><span class="len-name">${LENGTHS[v]}</span></div>`;
+    (compact
+      ? `<span class="len-name">${LENGTHS[v]}</span><span class="len-track"><i></i><i></i><i></i><b class="len-thumb"></b></span></div>`
+      : `<span class="len-track"><i></i><i></i><i></i><b class="len-thumb"></b></span><span class="len-name">${LENGTHS[v]}</span></div>`);
   function bindLen(el, onChange) {
     if (!el) return;
     const set = (v) => {
@@ -1753,6 +1772,7 @@ const __marginMain = () => {
     card.classList.toggle("free", note.mode === "free");
     card.classList.toggle("pinned", note.mode === "pin");
     card.classList.toggle("busy", !!note.busy);
+    card.classList.toggle("focus", note.id === focusedId);
     card.classList.toggle("sized", !!note.h && note.state === "open");
     const turnsEl = card.querySelector(".turns");
     if (streamingOnly && turnsEl) {
@@ -1782,39 +1802,49 @@ const __marginMain = () => {
     const last = note.turns[note.turns.length - 1];
     const link = sideChatUrl(note);
     const title = `Asked: ${note.turns[0].q}`;
+    // An answer that just finished: its caption and suggestions fade in where space was kept for them.
+    const justDone = rec.wasBusy && !note.busy;
+    rec.wasBusy = !!note.busy;
+    const fresh = justDone ? " fresh" : "";
+    // Under the answer: its caption (model · length), then one-click follow-ups. While an answer
+    // is still arriving the same room is kept empty, so nothing jumps when it finishes.
+    const after = note.busy ? `<div class="ghost" aria-hidden="true"></div>` : last.a || note.error ? `<div class="meta${fresh}">${metaHtml(note)}</div>` : "";
+    // One-click follow-ups sit under the follow-up field and open up only on the note you're
+    // working with (the one you clicked or just asked), so a page of notes stays calm and
+    // nothing above them moves when they appear.
+    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${useColors ? "" : " plain"}" data-act="color" title="${useColors ? "Colour" : "Give this note a colour"}" aria-label="Note colour"></button>
         <div class="title" data-act="fold"><b>${esc(note.turns[0].q)}</b></div>
-        ${note.mode !== "dock" ? '<button class="hb" data-act="dock" title="Back beside its line">↺</button>' : ""}
-        <button class="hb" data-act="expand" title="${note.expanded ? "Make it smaller" : "Make it bigger"}">${note.expanded ? "⤡" : "⤢"}</button>
-        <button class="hb${note.mode === "pin" ? " on" : ""}" data-act="pin" title="${note.mode === "pin" ? "Unpin (it goes back to scrolling with the answer)" : "Pin to the screen: it stays put while you scroll"}">📌</button>
-        <button class="hb" data-act="min" title="Hide (it stays in your notes list, bottom right)">–</button>
-        <button class="hb" data-act="del" title="Delete this note">✕</button>
+        <div class="hbs">
+        ${note.mode !== "dock" ? `<button class="hb" data-act="dock" title="Back beside its line" aria-label="Back beside its line">${ICON.dock}</button>` : ""}
+        <button class="hb" data-act="expand" title="${note.expanded ? "Make it smaller" : "Make it bigger"}" aria-label="${note.expanded ? "Make it smaller" : "Make it bigger"}">${note.expanded ? ICON.shrink : ICON.expand}</button>
+        <button class="hb${note.mode === "pin" ? " on" : ""}" data-act="pin" title="${note.mode === "pin" ? "Unpin (it goes back to scrolling with the answer)" : "Pin to the screen: it stays put while you scroll"}" aria-label="${note.mode === "pin" ? "Unpin" : "Pin"}" aria-pressed="${note.mode === "pin"}">${ICON.pin}</button>
+        <button class="hb" data-act="min" title="Hide (it stays in your notes list, bottom right)" aria-label="Hide">${ICON.min}</button>
+        <button class="hb" data-act="del" title="Delete this note" aria-label="Delete">${ICON.close}</button>
+        </div>
       </div>
       <div class="body">
-        <div class="quote" data-act="goto" title="Scroll to this line">On: ${quoteHtml(note.quote)}</div>
+        <div class="quote" data-act="goto" title="Scroll to this line">${quoteHtml(note.quote)}</div>
         <div class="turns">${turnsHtml(note)}</div>
-        ${!note.busy && !note.error && last.a ? `<div class="more">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}</div>` : ""}
-        ${!note.busy && last.a ? `<div class="meta">${metaHtml(note)}</div>` : ""}
-        ${note.error ? `<div class="err">${esc(note.error)} ${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}
+        ${note.error ? `<div class="err" role="alert"><span class="err-msg">${esc(note.error.replace(/\s*Try again\.?$/i, ""))}</span><span class="err-acts"><button class="link strong" data-act="retry">Try again</button>${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button>` : ""}<button class="link" data-act="main">Ask in main chat</button></span></div>` : ""}
+        ${after}
       </div>
       <div class="foot">
-        <div class="field"><input placeholder="Follow up…" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)">↑</button></div>
-        ${lenHtml(lenOf(note), true)}
-        ${link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}">↗</a>` : ""}
-        <button class="icon" data-act="copy" title="Copy this note">⧉</button>
+        <div class="field"><input placeholder="${note.busy ? "Answering…" : "Follow up…"}" aria-label="Follow-up question" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        ${link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}" aria-label="Open this note's chat">${ICON.open}</a>` : ""}
+        <button class="icon" data-act="copy" title="Copy this note" aria-label="Copy this note">${ICON.copy}</button>
       </div>
+      ${more}
       <div class="grip" title="Drag to resize"></div>`;
     card.querySelector(".head").setAttribute("aria-label", title);
     const input = card.querySelector(".foot input");
     input.value = typed;
     liveField(input);
-    bindLen(card.querySelector(".foot .len"), (v) => {
-      note.len = v;
+    bindLen(card.querySelector(".meta .len"), (v) => {
+      note.len = v; // (the slider already shows the new length; the next answer uses it)
       saveSoon();
-      const m = card.querySelector(".meta");
-      if (m) m.innerHTML = metaHtml(note);
     });
     const b = card.querySelector(".body");
     if (hadFocus || (rec.refocus && !note.busy)) {
@@ -1830,6 +1860,17 @@ const __marginMain = () => {
     applySize(note, rec);
     schedule();
     barSoon();
+  }
+
+  // The note you're working with gets .focus (its suggestions show); kept in step from schedule().
+  let markedId = null;
+  function markFocus() {
+    if (markedId === focusedId) return;
+    const old = markedId && live.get(markedId);
+    if (old) old.card.classList.remove("focus");
+    markedId = focusedId;
+    const now = focusedId && live.get(focusedId);
+    if (now) now.card.classList.add("focus");
   }
 
   function applySize(note, rec) {
@@ -1926,10 +1967,10 @@ const __marginMain = () => {
         const text = [`On: ${note.quote}`, ...note.turns.map((t) => `Q: ${t.q}\nA: ${t.a}`)].join("\n\n");
         navigator.clipboard.writeText(text).then(
           () => {
-            actEl.textContent = "✓";
+            actEl.innerHTML = ICON.done;
             actEl.classList.add("done");
             setTimeout(() => {
-              actEl.textContent = "⧉";
+              actEl.innerHTML = ICON.copy;
               actEl.classList.remove("done");
             }, 1400);
           },
@@ -2361,6 +2402,7 @@ const __marginMain = () => {
   // Notes you moved stay where you put them; pinned notes stay on screen.
   let raf = 0;
   function schedule() {
+    markFocus();
     if (!raf) raf = requestAnimationFrame(layout);
   }
   // Inline mode makes room for notes with an empty block under the line.
