@@ -51,7 +51,9 @@ const __marginMain = () => {
     };
     const thread = safe(q.get("thread") || q.get("threadId") || q.get("thread_id") || after("thread") || after("threads"));
     const session = segs.find((s) => /^session_[A-Za-z0-9]{8,}$/.test(s)) || (safe(q.get("session")).match(/^session_[A-Za-z0-9]{8,}$/) || [])[0];
-    const project = after("project") || after("projects");
+    // /code/projects/browse, /code/project/new and the like are pages, not projects
+    const NOT_IDS = /^(?:browse|new|all|list|settings|search|recent|archived|shared|create|edit|manage|index)$/i;
+    const project = [after("project"), after("projects")].find((s) => s && !NOT_IDS.test(s)) || "";
     if (project) return `project_${project}${thread ? `_${thread}` : ""}`;
     if (session) return session;
     if (thread) return `code_${thread}`;
