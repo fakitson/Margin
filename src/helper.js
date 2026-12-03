@@ -334,15 +334,17 @@
   }
 
   // ---------------- on the page you're reading ----------------
-  const waiting = new Map(); // reqId -> { onText, onSent, resolve, reject }
+  const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
+  const SILENT_MS = 30000;
   chrome.runtime.onMessage.addListener((m) => {
     if (!m || m.type !== "gpt-progress") return;
     const w = waiting.get(m.reqId);
     if (!w) return;
+    w.heard = Date.now();
     if (m.error) {
       waiting.delete(m.reqId);
       w.reject(new Error(m.error));
-    } else if (m.sent || m.needUrl) {
+    } else if (m.alive || m.sent || m.needUrl) {
       /* typing happened in the helper tab; nothing to do here */
     } else if (m.done) {
       waiting.delete(m.reqId);
@@ -362,7 +364,18 @@
     const reqId = Math.random().toString(36).slice(2);
     if (project === undefined) project = gptProject();
     return new Promise((resolve, reject) => {
-      waiting.set(reqId, { onText, resolve, reject });
+      const w = { onText, resolve, reject, heard: Date.now() };
+      waiting.set(reqId, w);
+      // Margin's background part says it's still working every 5 s. If it goes quiet
+      // (it was shut down or reloaded), say so after 30 s instead of waiting 5 minutes.
+      const watch = setInterval(() => {
+        if (!waiting.has(reqId)) return clearInterval(watch);
+        if (Date.now() - w.heard > SILENT_MS) {
+          clearInterval(watch);
+          waiting.delete(reqId);
+          reject(new Error(`Margin lost touch with the ${NAME} tab. Try again.`));
+        }
+      }, 2000);
       chrome.runtime.sendMessage({ type: "gpt-ask", reqId, key, prompt, fullPrompt, project: project || null }).catch((e) => {
         waiting.delete(reqId);
         reject(new Error("Margin's background part isn't running. Reload the extension and this tab."));

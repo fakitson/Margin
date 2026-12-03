@@ -19,10 +19,16 @@
       const err = new Error(`claude.ai answered ${res.status}`);
       err.status = res.status;
       err.body = body.slice(0, 500);
+      // logged out, or switched account: look the organization up again next time
+      if (res.status === 401 || res.status === 403) orgPromise = null;
       throw err;
     }
     return res.json();
   }
+
+  // How long a reply may stay silent before Margin gives up on it and tries again.
+  // claude.ai sends something (text, thinking or a ping) every few seconds while it works.
+  const LIMITS = { firstByteMs: 45000, idleMs: 60000 };
 
   function getOrgId() {
     if (!orgPromise) {
@@ -102,78 +108,158 @@
   // tokens arrive. Resolves with { text, assistantUuid }.
   // attachments: text files sent along with the message, like a file you drop into claude.ai
   // ([{ name, text }]); Claude reads them as part of the message.
+  // A stream error claude.ai sent as an event, as an Error with an HTTP-like status,
+  // so callers can tell "busy, try again" from "you've hit your limit".
+  function streamError(ev) {
+    const er = (ev && ev.error) || {};
+    const kind = String(er.type || "");
+    const e = new Error(er.message || kind || "claude.ai stream error");
+    e.status = /overloaded/i.test(kind) ? 529 : /rate_limit/i.test(kind) ? 429 : /permission|auth/i.test(kind) ? 403 : /not_found/i.test(kind) ? 404 : 500;
+    return e;
+  }
+
+  // Server-sent events, split the way the spec says (\n\n, \r\n\r\n or \r\r between events).
+  function sseParser(onData) {
+    let buf = "";
+    const flushEvent = (chunk) => {
+      const data = chunk
+        .split(/\r\n|\r|\n/)
+        .filter((l) => l.startsWith("data:"))
+        .map((l) => l.slice(5).replace(/^ /, ""))
+        .join("\n");
+      if (data) onData(data);
+    };
+    return {
+      push(text) {
+        buf += text;
+        let m;
+        while ((m = /\r\n\r\n|\n\n|\r\r/.exec(buf))) {
+          const chunk = buf.slice(0, m.index);
+          buf = buf.slice(m.index + m[0].length);
+          flushEvent(chunk);
+        }
+      },
+      end() {
+        if (buf.trim()) flushEvent(buf);
+        buf = "";
+      },
+    };
+  }
+
+  // Streams one message into a conversation. onText(fullTextSoFar) is called as
+  // tokens arrive. Resolves with { text, assistantUuid, complete }.
+  // attachments: text files sent along with the message, like a file you drop into claude.ai
+  // ([{ name, text }]); Claude reads them as part of the message.
+  // A reply that goes silent (no first byte in 45 s, or nothing for 60 s) is cut off
+  // with a "timeout" error, so the note can try again instead of spinning forever.
+  // If it is cut off after some text arrived, the error carries that text as e.partial.
   async function send({ convId, prompt, parentUuid, onText, signal, attachments, model }) {
     const org = await getOrgId();
-    const res = await fetch(`/api/organizations/${org}/chat_conversations/${convId}/completion`, {
-      method: "POST",
-      credentials: "include",
-      signal,
-      headers: { "content-type": "application/json", accept: "text/event-stream" },
-      body: JSON.stringify({
-        prompt,
-        parent_message_uuid: parentUuid || ROOT_PARENT,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        locale: navigator.language || "en-US",
-        attachments: (attachments || []).map((a) => ({
-          file_name: a.name,
-          file_type: "text/plain",
-          file_size: new Blob([a.text]).size,
-          extracted_content: a.text,
-        })),
-        files: [],
-        sync_sources: [],
-        rendering_mode: "messages",
-        ...(model ? { model } : {}),
-      }),
-    });
-    if (!res.ok) await json(res); // throws with status
+    const ctl = new AbortController();
+    let why = null;
+    const stop = (reason) => {
+      if (!why) why = reason;
+      ctl.abort();
+    };
+    const onOuterAbort = () => stop("cancelled");
+    if (signal) {
+      if (signal.aborted) stop("cancelled");
+      else signal.addEventListener("abort", onOuterAbort, { once: true });
+    }
+    let timer = setTimeout(() => stop("timeout"), LIMITS.firstByteMs);
+    const alive = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => stop("timeout"), LIMITS.idleMs);
+    };
 
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
     let text = "";
     let assistantUuid = null;
     let usedModel = model || null;
-
-    const handle = (data) => {
-      let ev;
-      try {
-        ev = JSON.parse(data);
-      } catch {
-        return;
+    let stopped = false; // claude.ai said the message is complete
+    const fail = (e) => {
+      if (why === "timeout") {
+        e = new Error("timeout: claude.ai stopped answering");
+        e.status = 0;
+      } else if (why === "cancelled") {
+        e = new Error("cancelled");
+        e.status = 0;
+        e.cancelled = true;
       }
-      if (ev.type === "message_start" && ev.message) {
-        assistantUuid = ev.message.uuid || assistantUuid;
-        if (ev.message.model) usedModel = ev.message.model;
-      } else if (ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string") {
-        text += ev.delta.text;
-      } else if (typeof ev.completion === "string") {
-        text += ev.completion; // older stream format
-      } else if (ev.type === "error" || ev.error) {
-        const e = new Error((ev.error && (ev.error.message || ev.error.type)) || "claude.ai stream error");
-        e.status = 500;
-        throw e;
-      } else {
-        return;
-      }
-      onText && onText(text);
+      if (text) e.partial = text;
+      return e;
     };
 
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n\n")) >= 0) {
-        const chunk = buf.slice(0, i);
-        buf = buf.slice(i + 2);
-        const data = chunk
-          .split("\n")
-          .filter((l) => l.startsWith("data:"))
-          .map((l) => l.slice(5).trimStart())
-          .join("\n");
-        if (data) handle(data);
+    try {
+      const res = await fetch(`/api/organizations/${org}/chat_conversations/${convId}/completion`, {
+        method: "POST",
+        credentials: "include",
+        signal: ctl.signal,
+        headers: { "content-type": "application/json", accept: "text/event-stream" },
+        body: JSON.stringify({
+          prompt,
+          parent_message_uuid: parentUuid || ROOT_PARENT,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          locale: navigator.language || "en-US",
+          attachments: (attachments || []).map((a) => ({
+            file_name: a.name,
+            file_type: "text/plain",
+            file_size: new Blob([a.text]).size,
+            extracted_content: a.text,
+          })),
+          files: [],
+          sync_sources: [],
+          rendering_mode: "messages",
+          ...(model ? { model } : {}),
+        }),
+      });
+      alive();
+      if (!res.ok) await json(res); // throws with status
+      if (!res.body) throw Object.assign(new Error("claude.ai sent an empty reply"), { status: 502 });
+
+      const handle = (data) => {
+        let ev;
+        try {
+          ev = JSON.parse(data);
+        } catch {
+          return;
+        }
+        if (!ev || typeof ev !== "object") return;
+        if (ev.type === "message_start" && ev.message) {
+          assistantUuid = ev.message.uuid || assistantUuid;
+          if (ev.message.model) usedModel = ev.message.model;
+          return;
+        } else if (ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string") {
+          text += ev.delta.text;
+        } else if (typeof ev.completion === "string") {
+          text += ev.completion; // older stream format
+          if (ev.stop_reason) stopped = true;
+        } else if (ev.type === "message_stop") {
+          stopped = true;
+          return;
+        } else if (ev.type === "error" || ev.error) {
+          throw streamError(ev);
+        } else {
+          return;
+        }
+        onText && onText(text);
+      };
+
+      const parser = sseParser(handle);
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        alive();
+        parser.push(dec.decode(value, { stream: true }));
       }
+      parser.push(dec.decode());
+      parser.end();
+    } catch (e) {
+      throw fail(e);
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onOuterAbort);
     }
     if (!assistantUuid) {
       try {
@@ -182,7 +268,7 @@
         /* follow-ups will start a fresh branch instead */
       }
     }
-    return { text, assistantUuid, convId, model: usedModel };
+    return { text, assistantUuid, convId, model: usedModel, complete: stopped };
   }
 
   // The whole conversation as claude.ai stores it (the branch you're looking at),
@@ -235,5 +321,5 @@
     }).catch(() => {});
   }
 
-  window.MarginClaude = { getOrgId, createConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
+  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
 })();
