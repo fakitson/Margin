@@ -140,7 +140,7 @@
 /* tray */
 .mb-tray {
   pointer-events: auto; position: absolute; right: 0; bottom: calc(100% + 8px);
-  width: min(340px, calc(100vw - 24px)); max-height: min(60vh, calc(100vh - 80px)); box-sizing: border-box;
+  width: min(360px, calc(100vw - 24px)); max-height: min(60vh, calc(100vh - 80px)); box-sizing: border-box;
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); border-radius: 18px; box-shadow: var(--shadow-lift);
   transform-origin: 85% 100%; opacity: 0; transform: translateY(8px) scale(.96); visibility: hidden;
@@ -174,9 +174,9 @@
 .mb-close { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; transition: color .12s ease, background-color .12s ease; }
 .mb-close:hover { background: var(--chip); color: var(--ink); }
 
-.mb-tools { display: flex; gap: 6px; padding: 2px 16px 12px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }
+.mb-tools { display: flex; gap: 5px; padding: 2px 16px 12px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }
 .mb-tool {
-  height: 26px; padding: 0 11px; border-radius: 999px; background: var(--chip); color: var(--muted);
+  height: 26px; padding: 0 10px; border-radius: 999px; background: var(--chip); color: var(--muted);
   font-size: 12px; font-weight: 500; white-space: nowrap; transition: color .15s ease, background .15s ease, transform .2s var(--spring);
 }
 .mb-tool:hover:not(:disabled) { color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--chip)); }
@@ -343,6 +343,7 @@
     // ---- state (in memory only) ----
     let isOpen = false;
     let allHidden = false;
+    let allFolded = false; // every note on the page is folded: the button unfolds them
     let notice = null;
     let filter = null; // a colour, or null for all
     let lastSig = null;
@@ -927,6 +928,10 @@
       noticeAct.textContent = a ? `${a.label} →` : "";
     }
 
+    function renderFoldBtn() {
+      foldBtn.textContent = allFolded ? "Unfold all" : "Fold all";
+      foldBtn.title = allFolded ? "Open every note on the page again" : "Fold every note down to its question";
+    }
     function renderHiddenBtn() {
       hideBtn.textContent = allHidden ? "Show all" : "Hide all";
       hideBtn.title = allHidden ? "Show every note on the page again" : "Hide every note on the page (they stay listed here)";
@@ -986,7 +991,11 @@
     });
 
     tidyBtn.addEventListener("click", () => call("tidy"));
-    foldBtn.addEventListener("click", () => call("foldAll"));
+    foldBtn.addEventListener("click", () => {
+      allFolded = !allFolded;
+      renderFoldBtn();
+      call(allFolded ? "foldAll" : "unfoldAll");
+    });
     hideBtn.addEventListener("click", () => {
       allHidden = !allHidden;
       renderHiddenBtn();
@@ -1127,6 +1136,7 @@
 
     renderNotice();
     renderHiddenBtn();
+    renderFoldBtn();
     render(true);
 
     return {
@@ -1134,6 +1144,10 @@
       setNotice(n) {
         notice = n && (n.text || n.badge) ? n : null;
         renderNotice();
+      },
+      setAllFolded(v) {
+        allFolded = !!v;
+        renderFoldBtn();
       },
       setAllHidden(v) {
         allHidden = !!v;

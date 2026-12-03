@@ -144,11 +144,14 @@ ok(JSON.stringify(c) === '[["remove","n8"]]', "remove fires with the id on confi
 ok((await page.locator('.mb-item[data-id="n8"]').count()) === 0 && /7 notes/.test(await pill.innerText()), "removed note leaves the list and the count");
 await page.locator(".mb-tool", { hasText: "Put all back" }).click();
 await page.locator(".mb-tool", { hasText: "Fold all" }).click();
+ok((await page.locator(".mb-tool").nth(1).innerText()) === "Unfold all", "Fold all flips to Unfold all");
+await page.locator(".mb-tool", { hasText: "Unfold all" }).click();
+ok((await page.locator(".mb-tool").nth(1).innerText()) === "Fold all", "and back to Fold all");
 await page.locator(".mb-tool", { hasText: "Hide all" }).click();
 ok((await page.locator(".mb-tool", { hasText: /all$/ }).nth(1).innerText()) === "Show all", "Hide all flips to Show all");
 await page.locator(".mb-tool", { hasText: "Show all" }).click();
 c = await calls();
-ok(JSON.stringify(c) === '[["tidy"],["foldAll"],["setAllHidden",true],["setAllHidden",false]]', "tidy / foldAll / setAllHidden(true,false) fire");
+ok(JSON.stringify(c) === '[["tidy"],["foldAll"],["unfoldAll"],["setAllHidden",true],["setAllHidden",false]]', "tidy / foldAll / unfoldAll / setAllHidden(true,false) fire");
 await page.evaluate(() => window.bar.setAllHidden(true));
 ok((await page.locator(".mb-tool").nth(2).innerText()) === "Show all", "bar.setAllHidden(true) reflected in button");
 await page.evaluate(() => window.bar.setAllHidden(false));

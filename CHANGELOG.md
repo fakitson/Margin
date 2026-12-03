@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.13.3
+
+- **Fold all ↔ Unfold all.** Like *Hide all* / *Show all*, the notes list's *Fold all* becomes *Unfold all* once every note is folded, and opens them all again.
+- The notes list is a touch wider, so its four buttons always sit on one line.
+
 ## v0.13.2
 
 - **The line highlight is instant again.** Move onto a line at reading speed and it lights up straight away, then glides with you from line to line. Only a quick sweep across the page stays quiet.

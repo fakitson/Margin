@@ -2275,6 +2275,11 @@ const __marginMain = () => {
           store.notes.forEach((n) => renderNote(n));
           saveSoon();
         },
+        unfoldAll: () => {
+          for (const n of store.notes) if (n.state === "folded") n.state = "open";
+          store.notes.forEach((n) => renderNote(n));
+          saveSoon();
+        },
         setAllHidden: (v) => {
           for (const n of store.notes) n.state = v ? "min" : n.state === "min" ? "folded" : n.state;
           store.notes.forEach((n) => renderNote(n));
@@ -2814,6 +2819,7 @@ const __marginMain = () => {
   // The bar says the one thing worth saying: off, can't find answers, or an update.
   let noticeKey = "";
   let lastAllMin = null;
+  let lastAllFolded = null;
   // ---------- the first time: one short explanation, then out of the way ----------
   let welcomed = true;
   chrome.storage.local.get("welcomed").then((r) => ((welcomed = !!r.welcomed), schedule())).catch(() => {});
@@ -2893,6 +2899,9 @@ const __marginMain = () => {
     else if (update) notice = { text: `Margin ${update.latest} is out`, badge: "update", action: { label: "Get it ↗", run: () => window.open(update.updateUrl, "_blank", "noopener") } };
     const allMin = store.notes.length > 0 && store.notes.every((n) => n.state === "min");
     if (allMin !== lastAllMin) bar.setAllHidden((lastAllMin = allMin));
+    const shown = store.notes.filter((n) => n.state !== "min");
+    const allFolded = shown.length > 0 && shown.every((n) => n.state === "folded");
+    if (allFolded !== lastAllFolded && bar.setAllFolded) bar.setAllFolded((lastAllFolded = allFolded));
     const key = notice ? `${notice.text}|${notice.action && notice.action.label}` : "";
     if (key !== noticeKey) {
       noticeKey = key;
