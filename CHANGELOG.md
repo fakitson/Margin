@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.14.0
+
+An engine build: smarter answers, and notes that keep working when claude.ai has a bad moment.
+
+**Smarter answers**
+- **Notes answer like a tutor about the line you picked.** A side chat can't see your main chat, so it used to say things like "I can't verify that". Now it takes the conversation as given and explains, focusing on the why. If the original answer is actually wrong, it says so in one sentence.
+- **Notes know today's date**, and say so when a question depends on something newer than the model knows.
+
+**Sturdier**
+- **No more endless spinner.** If claude.ai goes silent (nothing for 60 s, or no reply within 45 s), Margin stops waiting and tries again.
+- **Smarter retries.** When claude.ai is busy or overloaded, or the connection drops, Margin tries up to 3 times (about 1 s, then 3 s apart) before showing an error. Your usage limit and login errors are never retried.
+- **Cut-off answers are kept.** If every try breaks off half-way, the note keeps what arrived and says it was cut off, with Try again.
+- **Deleting a note stops its answer**, so it doesn't keep running in the background.
+- **ChatGPT and Gemini:** questions to different sites no longer wait in one line behind each other, closing the helper tab mid-answer gives an error straight away (instead of after 5 minutes), and if Margin's background part is shut down you hear about it in 30 s.
+- Reads claude.ai's stream more carefully (other line endings, the last event, error types), and looks your account up again after you log out or switch account.
+
+**Less clutter in your claude.ai history**
+- **One "✎ Margin notes" side chat** instead of one per chat you study: every note outside a Project shares it, and each Project gets its own inside it. Each note is still its own branch. Notes you made before keep their old side chat.
+
+**Tests**
+- New: `test/unit-api.mjs` (stream reading, timeouts, errors, cancel; no browser needed) and `test/e2e-reliability.mjs` (retries, cut-off answers, delete stops the answer, one shared side chat, deleted side chat recovered).
+
 ## v0.13.2
 
 - **The line highlight is instant again.** Move onto a line at reading speed and it lights up straight away, then glides with you from line to line. Only a quick sweep across the page stays quiet.
