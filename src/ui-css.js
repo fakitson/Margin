@@ -34,9 +34,9 @@ button:active:not(:disabled) { transform: scale(.94); }
 
 .clip { position: absolute; inset: 0; }
 svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-svg.wires path { fill: none; stroke-width: 1.25; stroke-linecap: round; opacity: .55; }
-svg.wires circle { opacity: .85; }
-.mark { position: absolute; border-radius: 4px; pointer-events: none; }
+/* lines with notes and the wires to their notes: quiet unless it's the note you're on */
+svg.wires path.w { fill: none; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: .38; }
+svg.wires path.w.on { opacity: .7; }
 
 /* the line under your mouse: a soft wash that glides from line to line */
 .hover-mark {
@@ -276,47 +276,67 @@ svg.wires circle { opacity: .85; }
 .link:hover { color: var(--accent); }
 kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-radius: 4px; background: var(--chip); color: var(--muted); }
 
+/* a hidden note: a small numbered ring in the margin, level with its line */
 .pin {
-  position: absolute; z-index: 1; transition: transform .2s var(--spring); pointer-events: auto; cursor: pointer; width: 20px; height: 20px; border-radius: 10px;
-  background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
-  box-shadow: var(--shadow);
+  position: absolute; z-index: 1; pointer-events: auto; cursor: pointer; width: 20px; height: 20px; border-radius: 50%; box-sizing: border-box;
+  background: var(--glass-strong); color: var(--accent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent), var(--ring);
+  font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1; display: flex; align-items: center; justify-content: center;
+  opacity: .8; transition: transform .2s var(--spring), opacity .15s ease, background .15s ease, color .15s ease;
 }
-.pin.min { background: var(--glass-strong); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); opacity: .9; }
-.pin:hover { transform: scale(1.15); }
+.pin:hover { transform: scale(1.12); opacity: 1; background: var(--accent); color: #fff; }
+
+/* popovers: the colour palette and the model menu */
 .palette {
-  position: absolute; pointer-events: auto; display: grid; grid-template-columns: repeat(4, 22px); gap: 9px; padding: 11px;
+  position: absolute; pointer-events: auto; display: grid; grid-template-columns: repeat(4, 22px); gap: 8px; padding: 10px;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-radius: 16px; box-shadow: var(--shadow-lift); z-index: 2147483000; animation: pop .3s var(--spring); transform-origin: 10px 0;
+  border-radius: 16px; box-shadow: var(--shadow-lift); z-index: 2147483000; animation: pop .26s var(--spring); transform-origin: 21px 0;
 }
+.palette.up { transform-origin: 21px 100%; }
+.root.dark .palette { background: rgba(56,55,52,.96); } /* a step lighter than the note under it */
 .sw { width: 22px; height: 22px; border-radius: 50%; border: 0; cursor: pointer; padding: 0; transition: transform .2s var(--spring), box-shadow .15s ease; }
-.sw:hover { transform: scale(1.18); }
+.sw:hover { transform: scale(1.15); }
+.sw:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--focus); }
 .sw.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
+.root.dark .sw.on { box-shadow: 0 0 0 2px #383734, 0 0 0 3.5px var(--ink); }
+
+/* the line you jumped to: the same wash as the hover highlight, in the note's colour, fading out */
 .line-flash {
   position: absolute; border-radius: 10px; pointer-events: none; opacity: 0;
-  background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 2.5px 0 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 2.5px 0 0 var(--accent);
 }
-.line-flash.on { animation: lineflash 1.6s var(--ease); }
-@keyframes lineflash { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+.line-flash.on { animation: lineflash 1.2s var(--ease); }
+@keyframes lineflash { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
+
+/* the first time: one short card, next to ✎ */
 .welcome {
-  position: absolute; right: 16px; bottom: 58px; width: 300px; pointer-events: auto;
+  position: absolute; right: 16px; bottom: 58px; width: 284px; box-sizing: border-box; pointer-events: auto;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
   border-radius: 18px; box-shadow: var(--shadow-lift); padding: 14px 16px 12px; font-size: 13px; animation: up .45s var(--spring); transform-origin: 90% 100%;
 }
 @keyframes up { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
-.welcome > b { font-size: 14px; letter-spacing: -.01em; }
-.welcome p { margin: 6px 0 12px; color: var(--ink); line-height: 1.5; }
-.welcome .row { gap: 10px; }
+.welcome > b { display: block; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+.welcome p { margin: 5px 0 12px; color: var(--muted); line-height: 1.5; }
+.welcome p b { color: var(--ink); font-weight: 600; }
+.welcome .row { gap: 10px; align-items: flex-end; }
+.welcome .hint { line-height: 1.4; }
+.welcome .send { flex: none; white-space: nowrap; }
+
+/* short messages: top centre, out of the way of ✎, your notes and the site's own message box */
 .toast {
-  position: absolute; right: 16px; bottom: 58px; pointer-events: auto;
-  background: color-mix(in srgb, var(--ink) 92%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  color: var(--bg); padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-lift);
-  display: flex; gap: 14px; align-items: center; z-index: 2147483001; max-width: calc(100vw - 32px); animation: up .4s var(--spring);
+  position: absolute; top: 14px; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: min(460px, calc(100vw - 32px)); box-sizing: border-box; pointer-events: auto;
+  background: color-mix(in srgb, var(--ink) 90%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  color: var(--bg); padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 500; line-height: 1.4; box-shadow: var(--shadow-lift);
+  display: flex; gap: 12px; align-items: center; z-index: 2147483001; animation: drop .32s var(--spring);
+  transition: opacity .2s ease, transform .2s ease;
 }
-.toast-act { border: 0; background: none; color: var(--focus); font: inherit; font-weight: 700; cursor: pointer; padding: 0; }
+.toast.out { opacity: 0; transform: translateY(-6px); }
+@keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.96); } to { opacity: 1; transform: none; } }
+.toast-act { border: 0; background: none; color: color-mix(in srgb, var(--focus) 70%, #fff); font: inherit; font-weight: 650; cursor: pointer; padding: 2px 0; white-space: nowrap; }
+.toast-act:hover { text-decoration: underline; }
 .dark .toast-act { color: #b4532f; }
 
 @media (prefers-reduced-motion: reduce) {
   .card, .palette, .welcome, .toast, .sel-chip, .card.settle, .turns > .a:last-child > * { animation: none !important; }
-  .hover-mark, .go, .hb, .dot, .sw, .pin { transition: none; }
+  .hover-mark, .go, .hb, .dot, .sw, .pin, .toast { transition: none; }
 }
 `;
