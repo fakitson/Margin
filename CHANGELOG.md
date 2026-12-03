@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.17.0
+
+**Notes you can find again.**
+- **Every note gets a clean title.** You type fast ("wait what do you meeaan"), the note is titled with what it actually answers ("How to calculate variance"). The title comes with the answer itself, so there's no extra request and no extra wait, and it updates as you ask follow-ups so it always covers the whole note. Your exact question is still there inside the note.
+- **Search your notes.** Once a chat has 5 or more notes, the notes list has a search field. It looks through titles, the lines they're on, your questions and the answers. Esc clears it, ↓ jumps to the first match.
+- **A tidier notes list.** Titles wrap to two lines instead of being cut off mid-word, and a note with follow-ups says how many questions it holds.
+- **Export.** One tap at the top of the notes list downloads every note from every chat (Claude, ChatGPT and Gemini) as one Markdown file: a contents list, then each chat with its notes under their titles. Save it next to your course files, or hand it to an AI to turn into revision notes or flashcards. Notes still stay in your browser; nothing is uploaded.
+
+**Small**
+- **Fold all rests while your notes are hidden.** It used to do nothing you could see; now it's greyed out until you show your notes again.
+- Copy all uses the new titles too.
+
 ## v0.16.0
 
 **Margin in Claude Code.** Margin already ran on Claude Code session pages; now it fits them.
