@@ -384,8 +384,8 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await scrollBy(40);
   const r2 = await box(card(id.B));
   ok(Math.abs(r2.width - r1.width) <= 1 && Math.abs(r2.height - r1.height) <= 1, "5. size kept after a re-layout");
-  // a bigger card: the footer sits at the bottom (no blank strip under it)
-  const fb1 = await box(card(id.B).locator(".foot"));
+  // a bigger card: the footer (and, on the note you are working with, the suggestions under it) sits at the bottom (no blank strip under it)
+  const fb1 = await card(id.B).evaluate((c) => { const els = [c.querySelector(".foot"), c.querySelector(".more")].filter((e) => e && e.getBoundingClientRect().height > 0); const r = els[els.length - 1].getBoundingClientRect(); return { y: r.y, height: r.height }; });
   ok(Math.abs(r2.y + r2.height - (fb1.y + fb1.height)) <= 3, "5. a resized card's footer stays at its bottom edge", `card bottom ${r2.y + r2.height}, footer bottom ${fb1.y + fb1.height}`);
   // a smaller card: the body scrolls, the follow-up box stays visible
   const g2 = await box(card(id.B).locator(".grip"));

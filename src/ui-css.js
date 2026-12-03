@@ -64,15 +64,21 @@ svg.wires circle { opacity: .85; }
 .sel-chip:hover { background: var(--focus); color: #fff; }
 
 /* ---------- notes ---------- */
+/* One grid for every note: 14px from the left edge for the title, the line, the answer,
+   the chips and the follow-up field; 8px from the right for the buttons. Notes are opaque
+   (the page never shows through the text you're reading); only the question box is glass. */
 .card {
+  --quiet: #8a8a8f; /* captions: quieter than body text, still readable */
   position: absolute; pointer-events: auto; overflow: hidden; display: flex; flex-direction: column; z-index: 1;
-  background: var(--glass-strong);
+  --card-bg: var(--paper);
+  background: var(--card-bg);
   border-radius: 16px; box-shadow: var(--shadow); border: 0;
   animation: pop .38s var(--spring); transform-origin: 0 0;
   transition: box-shadow .25s var(--ease);
   box-sizing: border-box; /* sizes are measured with getBoundingClientRect and saved as is */
   contain: layout paint style; will-change: transform; /* each note paints once and then just moves */
 }
+.root.dark .card { --quiet: #8e8e93; }
 @keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.94); } to { opacity: 1; transform: none; } }
 /* real glass only on the short-lived question box: blur behind notes that move with the page costs frames */
 .card.composer { background: var(--glass); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); }
@@ -84,54 +90,57 @@ svg.wires circle { opacity: .85; }
 @keyframes settle { from { transform: scale(1.012); } to { transform: none; } }
 .card.flash { animation: flash 1.2s var(--ease); }
 @keyframes flash { 0%, 55% { box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 70%, transparent), var(--shadow); } 100% { box-shadow: var(--shadow); } }
+.card svg { display: block; flex: none; }
 
+/* header: dot · question · buttons, all centred on the title's first line */
 .head {
-  display: flex; align-items: center; gap: 2px; padding: 9px 6px 4px 14px; cursor: grab; user-select: none; touch-action: none; flex: none;
+  display: flex; align-items: flex-start; gap: 0; padding: 9px 14px 6px 14px; cursor: grab; user-select: none; touch-action: none; flex: none;
 }
-.dot { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 0; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 22%, transparent); background: var(--accent); cursor: pointer; padding: 0; margin-right: 8px; transition: transform .2s var(--spring); }
-.dot:hover { transform: scale(1.2); }
-.dot { position: relative; }
+.dot { flex: none; position: relative; width: 10px; height: 10px; margin: 7px 9px 0 0; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); transition: transform .2s var(--spring); }
 .dot::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; } /* easier to hit */
-.dot.plain { width: 8px; height: 8px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
-.dot.plain:hover { transform: scale(1.35); }
-/* colour-coded notes read like coloured sticky notes */
-.card.tinted { background: color-mix(in srgb, var(--accent) 9%, var(--glass-strong)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent), var(--shadow); }
-.root.dark .card.tinted { background: color-mix(in srgb, var(--accent) 14%, var(--glass-strong)); }
-.card.tinted.dragging { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent), var(--shadow-lift); }
-.card.tinted .field, .card.tinted .more button { background: color-mix(in srgb, var(--paper) 72%, transparent); }
-.root.dark .card.tinted .field, .root.dark .card.tinted .more button { background: rgba(255,255,255,.07); }
-.card.tinted .more button:hover { background: color-mix(in srgb, var(--accent) 16%, var(--paper)); }
-.root.dark .card.tinted .more button:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-.card.tinted .title b { color: color-mix(in srgb, var(--accent) 55%, var(--ink)); }
-.title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--ink); }
+.dot:hover { transform: scale(1.25); }
+.dot.plain { width: 8px; height: 8px; margin: 8px 10px 0 1px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.dot.plain:hover { transform: scale(1.4); }
+.title { flex: 1; min-width: 0; padding-top: 3px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--ink); }
 .title b { font-weight: 600; }
-.card:not(.folded) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
+.card:not(.folded) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .turns > .q:first-child { display: none; }
+/* the buttons: they appear over the end of the title when you point at the note, so at rest the
+   question gets the whole width and nothing reflows when they show up */
+.hbs {
+  position: absolute; top: 9px; right: 8px; display: flex; gap: 0; padding-left: 28px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--card-bg) 26px); opacity: 0; transition: opacity .18s ease;
+}
+.card:hover .hbs, .card:focus-within .hbs { opacity: 1; }
+.hbs .hb { pointer-events: auto; } /* (the fade itself lets clicks through to the title) */
 .hb {
-  flex: none; border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 8px; cursor: pointer;
+  flex: none; border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
   font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   transition: background .15s ease, color .15s ease, opacity .2s ease, transform .15s var(--spring);
 }
+.hb svg { width: 14px; height: 14px; }
+.hb[data-act="min"] svg, .hb[data-act="del"] svg { width: 13px; height: 13px; }
+/* at rest a note is just its dot, its question and its answer: the buttons come when you point at it
+   (a pinned note keeps its pin lit, so you can see it's pinned) */
 .card:hover .hb, .hb:focus-visible { color: var(--muted); }
-/* fewer buttons at rest: bigger/hide show up when you point at the note */
-.card:not(:hover) .hb[data-act="expand"]:not(:focus-visible), .card:not(:hover) .hb[data-act="min"]:not(:focus-visible) { opacity: 0; }
 .hb:hover { background: var(--chip); color: var(--ink); }
-.hb.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.hb[data-act="pin"] { font-size: 11px; filter: grayscale(1); opacity: .7; }
-.card:hover .hb[data-act="pin"] { opacity: 1; }
-.hb[data-act="pin"].on { filter: none; opacity: 1; }
+.hb.on, .card:hover .hb.on { color: var(--accent); }
+.hb.on:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.hb .fill { fill: none; transition: fill .15s ease; }
+.hb.on .fill { fill: currentColor; }
 .card.inline .quote { display: none; }
+.card:not(.composer):not(.free):not(.pinned) .body .quote { display: none; }
 
 /* the line this note is about: a quiet quote with the note's colour beside it */
 .quote {
-  margin: 0 14px; padding: 1px 0 1px 9px; font-size: 12px; line-height: 1.45; color: var(--muted);
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  margin: 0 14px; padding: 0 0 0 9px; font-size: 12px; line-height: 17px; color: var(--muted);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer;
+  transition: color .15s ease;
 }
 .quote b { display: none; }
-.body .quote { margin: 0 0 8px; }
-.body .quote + .turns { padding-top: 0; }
-.card.composer > .quote { margin: 12px 40px 0 14px; }
+.quote .katex { font-size: 1em; }
+.body .quote { margin: 1px 0 10px; }
 .body .quote:hover { color: var(--ink); }
 .grip {
   position: absolute; right: 3px; bottom: 3px; width: 12px; height: 12px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity .2s ease;
@@ -141,12 +150,15 @@ svg.wires circle { opacity: .85; }
 .card.folded .body, .card.folded .foot, .card.folded .grip { display: none; }
 .card.folded .head { padding-bottom: 9px; }
 .card.composer { display: block; }
-.body { padding: 4px 14px 10px; max-height: 340px; overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+
+/* the answer */
+.body { padding: 0 14px 12px; max-height: 340px; overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.card.inline .body { padding-top: 2px; }
 .card.expanded .body { max-height: min(70vh, 720px); }
 .card.sized .body { max-height: none; }
 .card.expanded .a { font-size: 14.5px; }
-.q { font-weight: 600; font-size: 13px; margin: 12px 0 4px; letter-spacing: -.01em; }
-.q + .a { margin-bottom: 8px; }
+/* a follow-up starts a new little section: a hairline, then your question */
+.q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 12px 0 5px; padding-top: 12px; border-top: 1px solid var(--hair); }
 .a { font-size: 13.5px; line-height: 1.55; }
 .a p { margin: 0 0 7px; } .a p:last-child { margin-bottom: 0; }
 .a strong, .a b { font-weight: 650; }
@@ -155,54 +167,88 @@ svg.wires circle { opacity: .85; }
 .a code { background: var(--chip); padding: 1px 5px; border-radius: 5px; font: 12.5px ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; }
 .a pre { background: var(--chip); padding: 10px; border-radius: 10px; overflow: auto; }
 .a pre code { background: none; padding: 0; }
-.a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
+.a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
 .a .katex { font-size: 1.05em; }
 .turns > .a:last-child > * { animation: rise .3s var(--ease) both; }
 .card.seen .turns > .a:last-child > *, .card:not(.busy) .turns > .a:last-child > * { animation: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
-/* while an answer arrives: a breathing dot at its end */
-.card.busy .turns > .a:last-child > :last-child::after {
+/* while an answer arrives: a breathing dot at its end (not under the "thinking" lines) */
+.card.busy .turns > .a:last-child > :last-child:not(.skel)::after {
   content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 5px; vertical-align: middle;
   background: var(--accent); animation: breathe 1.1s ease-in-out infinite;
 }
 @keyframes breathe { 50% { opacity: .25; transform: scale(.7); } }
 /* thinking: three soft lines shimmering */
-.skel { display: flex; flex-direction: column; gap: 7px; padding: 4px 0 2px; }
+.skel { display: flex; flex-direction: column; gap: 8px; padding: 5px 0 3px; }
 .skel i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 14%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.3s ease-in-out infinite; }
 .skel i:nth-child(1) { width: 92%; } .skel i:nth-child(2) { width: 78%; animation-delay: .1s; } .skel i:nth-child(3) { width: 54%; animation-delay: .2s; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-.more { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+
+/* under the answer: its caption, then one-click follow-ups. While it arrives, the same room is kept (.ghost). */
+.meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 5px; min-height: 20px; margin-top: 8px; font-size: 11.5px; line-height: 20px; color: var(--quiet); letter-spacing: 0; white-space: nowrap; }
+.ghost { height: 28px; } /* = .meta (8 + 20) */
+.meta.fresh { animation: fadein .35s var(--ease) both; }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+/* suggestions under the follow-up field: open (smoothly) only on the note you're working with */
+.more { flex: none; display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows .26s var(--ease), opacity .2s ease, visibility 0s linear .26s; }
+.more-in { min-height: 0; overflow: hidden; }
+.more-row { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 14px 12px; }
+.card.focus .more { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows .26s var(--ease), opacity .2s ease .05s, visibility 0s; }
+.card.focus .more.fresh { animation: grow .3s var(--ease) both; }
+@keyframes grow { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+.card.folded .more { display: none; }
 .more button, .chips button {
-  border: 0; background: var(--chip); color: var(--muted); border-radius: 999px;
-  font: inherit; font-size: 12px; font-weight: 500; padding: 4px 10px; cursor: pointer; transition: background .15s ease, color .15s ease, transform .15s var(--spring);
+  border: 0; background: var(--chip); color: var(--muted); border-radius: 999px; height: 24px; line-height: 24px; white-space: nowrap;
+  font: inherit; font-size: 12px; font-weight: 500; padding: 0 10px; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease, transform .15s var(--spring);
 }
 .more button:hover, .chips button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
-.err { color: #c4372c; font-size: 13px; }
-.dark .err { color: #ff8a80; }
+.meta .model, .meta .by {
+  font: inherit; color: inherit; background: none; border: 0; padding: 0 6px; margin: 0 -6px 0 -6px; height: 20px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 3px;
+}
+.meta .model { cursor: pointer; transition: color .15s ease, background .15s ease; }
+.meta .model .caret { font-size: 8px; opacity: .55; transition: opacity .15s ease; }
+.meta .model:hover .caret, .meta .model:focus-visible .caret { opacity: 1; }
+.meta .model:hover, .meta .model:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); outline: none; }
+.meta .model .arrow { color: var(--accent); }
+
+/* something went wrong: what happened, then what you can do */
+.err { margin-top: 6px; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; color: #b3261e; background: color-mix(in srgb, #d93025 7%, transparent); }
+.dark .err { color: #ff9b91; background: color-mix(in srgb, #ff6b5e 11%, transparent); }
+.err-msg { display: block; }
+.err-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
+.err .link { font-size: 12px; color: var(--muted); }
+.err .link.strong { color: inherit; font-weight: 600; }
+.err .link:hover { color: var(--ink); text-decoration: underline; }
 .dots::after { content: "…"; animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity: .2; } }
 
-/* follow-up: one rounded field, send arrow inside */
-.foot { flex: none; display: flex; gap: 4px; align-items: center; padding: 2px 8px 10px 12px; }
-.field { flex: 1; min-width: 0; position: relative; display: flex; align-items: flex-end; background: var(--chip); border-radius: 14px; transition: box-shadow .2s ease, background .2s ease; }
-.field:focus-within { background: var(--bg); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+/* follow-up: one rounded field, send arrow inside, then ↗ and copy */
+.foot { flex: none; display: flex; gap: 2px; align-items: center; padding: 0 8px 10px 14px; }
+.field { flex: 1; min-width: 0; position: relative; display: flex; align-items: flex-end; background: var(--chip); border-radius: 16px; transition: box-shadow .2s ease, background .2s ease; }
+.foot .field { margin-right: 4px; }
+.field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
 .foot input, .compose textarea {
   flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); outline: none;
-  font: inherit; font-size: 13px; padding: 7px 34px 7px 12px; resize: none;
+  font: inherit; font-size: 13px; line-height: 18px; padding: 7px 34px 7px 12px; resize: none;
 }
+.foot input:disabled { cursor: default; }
 .foot input::placeholder, .compose textarea::placeholder { color: var(--faint); }
 .go {
   position: absolute; right: 4px; bottom: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
-  background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; line-height: 1; display: flex; align-items: center; justify-content: center;
-  opacity: 0; transform: scale(.6); pointer-events: none; transition: opacity .18s ease, transform .25s var(--spring);
+  background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center;
+  opacity: 0; transform: scale(.6); pointer-events: none; transition: opacity .18s ease, transform .25s var(--spring), filter .15s ease;
 }
+.go svg { width: 13px; height: 13px; }
+.go:hover { filter: brightness(1.08); }
 .field.has-text .go { opacity: 1; transform: none; pointer-events: auto; }
 .icon {
-  text-decoration: none; border: 0; background: none; color: var(--faint); cursor: pointer; font: inherit; font-size: 13px;
+  flex: none; text-decoration: none; border: 0; background: none; color: var(--faint); cursor: pointer; font: inherit; font-size: 13px;
   width: 28px; height: 28px; padding: 0; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; transition: background .15s ease, color .15s ease;
 }
-.icon:hover { background: var(--chip); color: var(--ink); }
-.icon.done { color: #2f9e6e; }
+.card:hover .icon { color: var(--muted); }
+.icon:hover, .card:hover .icon:hover { background: var(--chip); color: var(--ink); }
+.icon.done, .card:hover .icon.done { color: #2f9e6e; }
 .keep { white-space: nowrap; font-size: 12px; }
 .keep.on { color: var(--accent); font-weight: 600; }
 .send {
@@ -226,18 +272,13 @@ svg.wires circle { opacity: .85; }
 .len:hover .len-thumb { transform: scale(1.12); }
 .len:focus-visible .len-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), 0 1px 3px rgba(0,0,0,.22), inset 0 0 0 4px var(--accent); }
 .len-name { font-size: 11.5px; font-weight: 500; color: var(--muted); min-width: 42px; }
-.len.compact { margin: 0 4px 0 6px; opacity: 0; transition: opacity .2s ease; }
-.len.compact .len-name { display: none; }
-.card:hover .len.compact, .foot:focus-within .len.compact { opacity: 1; }
-.meta { margin-top: 10px; font-size: 11px; color: var(--faint); letter-spacing: .01em; }
-.meta .model {
-  font: inherit; color: inherit; background: none; border: 0; padding: 2px 6px; margin: -2px -2px -2px -6px; border-radius: 999px; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 3px; transition: color .15s ease, background .15s ease;
-}
-.meta .model .caret { font-size: 8px; opacity: .5; transform: translateY(-1px); transition: opacity .15s ease; }
-.meta .model:hover .caret, .meta .model:focus-visible .caret { opacity: 1; }
-.meta .model:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.meta .model .arrow { color: var(--accent); }
+/* on a note: "Normal" in the caption; point at the note and a small slider appears after it */
+.len.compact { gap: 7px; }
+.len.compact .len-name { min-width: 0; font-weight: inherit; color: inherit; transition: color .15s ease; }
+.len.compact:hover .len-name, .len.compact:focus-visible .len-name { color: var(--accent); }
+.len.compact .len-track { width: 34px; height: 20px; opacity: 0; transition: opacity .2s ease; }
+.len.compact .len-thumb { width: 12px; height: 12px; margin: -6px 0 0 -6px; box-shadow: 0 0 0 .5px rgba(0,0,0,.14), 0 1px 2px rgba(0,0,0,.2), inset 0 0 0 3.5px var(--accent); }
+.card:hover .len.compact .len-track, .len.compact:focus-visible .len-track { opacity: 1; }
 .palette.menu { display: flex; flex-direction: column; gap: 1px; padding: 6px; min-width: 200px; transform-origin: 20px 0; }
 .menu-h { font-size: 11px; color: var(--faint); padding: 4px 10px 6px; }
 .mi {
@@ -250,22 +291,68 @@ svg.wires circle { opacity: .85; }
 .mi.on i { opacity: 1; }
 .mi:hover, .mi:focus-visible { background: color-mix(in srgb, var(--focus) 10%, transparent); outline: none; }
 
-/* the question box */
-.compose { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
-.compose .field { border-radius: 14px; }
-.compose textarea { min-height: 22px; max-height: 140px; padding: 9px 40px 9px 12px; line-height: 1.45; }
-.compose .go { width: 28px; height: 28px; right: 5px; bottom: 5px; font-size: 15px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.compose .row { min-height: 18px; }
+/* the question box: the line, then the field (the thing that matters), then quieter extras */
+.card.composer > .quote { margin: 13px 44px 0 14px; }
+.compose { padding: 10px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.compose .field { border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+.compose .field:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
+.compose textarea { box-sizing: border-box; min-height: 40px; max-height: 140px; padding: 10px 44px 10px 12px; font-size: 14px; line-height: 20px; }
+.compose .go { width: 28px; height: 28px; right: 6px; bottom: 6px; }
+.compose .go svg { width: 15px; height: 15px; }
+/* quick questions: quiet outlines; they step aside once you start typing your own */
+.chips { display: flex; flex-wrap: nowrap; gap: 6px; overflow: hidden; }
+.chips button { flex: none; }
+.chips button { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.chips button:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.compose:has(.field.has-text) .chips { display: none; }
+.compose .row { min-height: 20px; padding: 0 2px; }
+.compose .row .len-name { color: var(--quiet, var(--faint)); }
+.card.composer { --quiet: #8a8a8f; }
 .x {
-  position: absolute; top: 9px; right: 9px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
-  background: none; color: var(--faint); font-size: 12px; display: flex; align-items: center; justify-content: center; transition: background .15s ease, color .15s ease;
+  position: absolute; z-index: 2; top: 9px; right: 9px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+  background: none; color: var(--faint); display: flex; align-items: center; justify-content: center; transition: background .15s ease, color .15s ease;
 }
+.x svg { width: 12px; height: 12px; }
 .x:hover { background: var(--chip); color: var(--ink); }
+/* right under its line (narrow window) the line isn't repeated: ✕ sits beside the field instead */
+.card.composer.inline .compose, .card.composer:has(> .quote:empty) .compose { padding-top: 12px; }
+.card.composer.inline .compose .field, .card.composer:has(> .quote:empty) .compose .field { margin-right: 30px; }
+.card.composer.inline .x, .card.composer:has(> .quote:empty) .x { top: 20px; right: 9px; }
+.card.composer > .quote:empty { display: none; }
 .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .hint { font-size: 11.5px; color: var(--faint); }
 .hint a, .link { color: var(--muted); text-decoration: none; cursor: pointer; background: none; border: 0; font: inherit; font-size: 11.5px; padding: 0; }
-.link:hover { color: var(--accent); }
+.compose .row .link { color: var(--quiet, var(--faint)); }
+.link:hover, .compose .row .link:hover { color: var(--accent); }
+
+/* colour-coded notes read like coloured sticky notes: a soft wash of their colour, a coloured title,
+   white fields and chips on top so they still read as things you can press */
+.card.tinted { --card-bg: color-mix(in srgb, var(--accent) 8%, var(--paper)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent), var(--shadow); }
+.root.dark .card.tinted { --card-bg: color-mix(in srgb, var(--accent) 15%, var(--paper)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), var(--shadow); }
+.card.tinted.pinned { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent), var(--shadow-lift); }
+.card.tinted.dragging { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent), var(--shadow-lift); }
+.card.tinted .title b { color: color-mix(in srgb, var(--accent) 78%, var(--ink)); }
+.root.dark .card.tinted .title b { color: color-mix(in srgb, var(--accent) 45%, var(--ink)); }
+.root.dark .card .dot { background: color-mix(in srgb, var(--accent) 82%, #fff); }
+.card.tinted .dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent); }
+.card.tinted .quote { color: color-mix(in srgb, var(--accent) 22%, var(--muted)); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
+.card.tinted .meta { color: color-mix(in srgb, var(--accent) 25%, var(--quiet)); }
+.card.tinted .q { border-top-color: color-mix(in srgb, var(--accent) 16%, transparent); }
+.card.tinted .field, .card.tinted .more button { background: rgba(255,255,255,.78); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent); }
+.card.tinted .field:focus-within { background: #fff; box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent); }
+.card.tinted .more button:hover { background: #fff; color: color-mix(in srgb, var(--accent) 85%, var(--ink)); }
+.root.dark .card.tinted .field, .root.dark .card.tinted .more button { background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+.root.dark .card.tinted .field:focus-within { background: rgba(0,0,0,.18); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 65%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.root.dark .card.tinted .more button:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--ink); }
+.card.tinted .a code, .card.tinted .a pre { background: color-mix(in srgb, var(--accent) 9%, var(--chip)); }
+.card.tinted .hb:hover, .card.tinted .icon:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.card.tinted .skel i { background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, var(--chip)) 0%, color-mix(in srgb, var(--accent) 24%, var(--chip)) 50%, color-mix(in srgb, var(--accent) 10%, var(--chip)) 100%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .skel i, .card.busy .turns > .a:last-child > :last-child::after, .meta.fresh, .more.fresh { animation: none !important; }
+  .more, .card.focus .more { transition: none; }
+  .len-thumb, .chips, .grip, .quote, .hb, .hbs, .icon, .go, .len.compact .len-track { transition: none; }
+}
 kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-radius: 4px; background: var(--chip); color: var(--muted); }
 
 .pin {
@@ -282,7 +369,10 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 }
 .sw { width: 22px; height: 22px; border-radius: 50%; border: 0; cursor: pointer; padding: 0; transition: transform .2s var(--spring), box-shadow .15s ease; }
 .sw:hover { transform: scale(1.18); }
-.sw.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
+.sw { position: relative; }
+/* the note's colour now: a ring and a tick */
+.sw.on { box-shadow: 0 0 0 2px var(--glass-strong), 0 0 0 3.5px color-mix(in srgb, var(--ink) 70%, transparent); }
+.sw.on::after { content: ""; position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.6 2.6L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 13px no-repeat; }
 .line-flash {
   position: absolute; border-radius: 10px; pointer-events: none; opacity: 0;
   background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 2.5px 0 0 var(--accent);
