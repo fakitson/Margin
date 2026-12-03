@@ -16,6 +16,9 @@ const __marginMain = () => {
   const COLOR_NAMES = ["Clay", "Green", "Indigo", "Gold", "Rose", "Blue", "Red", "Grey"];
   const LINE_SEL = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, .katex-display, tr";
   const ATOMIC_SEL = "pre, .katex-display, tr, blockquote";
+  // blocks of text (never a whole chat turn), and what makes a part of the page an answer
+  const BLOCK_SEL = `${LINE_SEL}, ol, ul, table, thead, tbody`;
+  const PROSE_SEL = "p, pre, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex";
   const MORE = ["Simpler", "More detail", "Give an example"]; // one-click follow-ups under an answer
   const QUICK = ["Why?", "Where does this come from?", "Explain more simply", "Show this step in detail"];
   // Typing in Margin's own boxes stays there: the site must not see these events
@@ -25,27 +28,66 @@ const __marginMain = () => {
   // ---------- site adapter (the only DOM knowledge about the host site) ----------
   // name: "claude" | "chatgpt" | "gemini". usesHelper: the site has no API Margin can
   // use, so questions always go through a background tab of the site (helper.js).
+
+  // Which claude.ai chat this page shows (notes are saved per chat), or null:
+  //   /chat/<uuid>                                classic chats, also chats in a classic Project
+  //   /code/session_<id>                          a Claude Code session (newer Projects' threads)
+  //   /code/project/<chan>?thread=<id>            a thread of a newer Project -> project_<chan>_<id>
+  //   /code/project/<chan>                        that Project's own chat     -> project_<chan>
+  //   /code/<…>/<id>, /code/…?thread=<id>         other Claude Code pages showing a chat -> code_<id>
+  // Only the first kind can be read through claude.ai's chat API (isChatId below);
+  // the others are read from the page.
+  function claudeKey(loc) {
+    const path = loc.pathname;
+    const q = new URLSearchParams(loc.search);
+    const safe = (s) => String(s || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
+    const chat = path.match(/\/chat\/([0-9a-f-]{36})(?:[/?#]|$)/i);
+    if (chat) return chat[1];
+    if (!/^\/code(\/|$)/.test(path)) return null;
+    const segs = path.split("/").filter(Boolean).slice(1).map(safe);
+    const after = (word) => {
+      const i = segs.findIndex((s) => s.toLowerCase() === word);
+      return i >= 0 && segs[i + 1] ? segs[i + 1] : "";
+    };
+    const thread = safe(q.get("thread") || q.get("threadId") || q.get("thread_id") || after("thread") || after("threads"));
+    const session = segs.find((s) => /^session_[A-Za-z0-9]{8,}$/.test(s)) || (safe(q.get("session")).match(/^session_[A-Za-z0-9]{8,}$/) || [])[0];
+    const project = after("project") || after("projects");
+    if (project) return `project_${project}${thread ? `_${thread}` : ""}`;
+    if (session) return session;
+    if (thread) return `code_${thread}`;
+    // a chat-like id further down (settings, environments and the like are not chats)
+    const id = [...segs].reverse().find((s) => /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:session|thread|cmsg|chat|conv|conversation)[_-][A-Za-z0-9_-]{6,})$/i.test(s));
+    return id ? `code_${id}` : null;
+  }
+  // a tinted background (not transparent) in a computed style
+  const visibleBg = (c) => !!c && c !== "transparent" && !/rgba\([^)]*,\s*0(\.0+)?\)$/.test(c);
+  // the background the page shows behind an element
+  function pageBg(el) {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const c = getComputedStyle(n).backgroundColor;
+      if (visibleBg(c)) return c;
+    }
+    return "rgb(255, 255, 255)";
+  }
   const SITE_NAME = /(^|\.)chatgpt\.com$|(^|\.)openai\.com$/.test(location.hostname) ? "chatgpt" : /(^|\.)gemini\.google\.com$/.test(location.hostname) ? "gemini" : "claude";
   const site = {
     name: SITE_NAME,
     label: { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" }[SITE_NAME],
     usesHelper: SITE_NAME !== "claude",
     convKey() {
+      if (this.name === "claude") return claudeKey(location);
       const re = {
         chatgpt: /\/c\/([0-9a-f-]{20,})/i,
         // gemini.google.com/app/<id> or /gem/<gem>/<id>, optionally behind /u/<n>
         gemini: /^(?:\/u\/\d+)?\/(?:app|gem\/[^/]+)\/([0-9a-f]{8,})(?:[/?#]|$)/i,
-        // classic chats (/chat/<uuid>) and Claude Code sessions, which the newer
-        // Claude Projects use for their threads (/code/session_<id>)
-        claude: /\/(?:chat\/([0-9a-f-]{36})|code\/(session_[A-Za-z0-9]{8,}))/i,
       }[this.name];
       const m = location.pathname.match(re);
-      return m ? m[1] || m[2] : null;
+      return m ? m[1] : null;
     },
     // Known markers for the answers (Claude, ChatGPT, Gemini). Sites change their markup
     // often, so these are only hints: answerOf() falls back to a structural guess.
-    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], div[data-chatgpt-assistant-response] div[data-response-body], message-content, .model-response-text',
-    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], user-query, .query-text',
+    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], div[data-chatgpt-assistant-response] div[data-response-body], message-content, .model-response-text, [data-role="assistant"], [data-author="assistant"], [data-sender="assistant"], [data-message-role="assistant"]',
+    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], user-query, .query-text, [data-role="user"], [data-author="user"], [data-sender="user"], [data-message-role="user"]',
     SKIP: 'nav, aside, header, footer, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
     answerOf(el) {
       if (!el || !(el instanceof Element)) return null;
@@ -57,15 +99,76 @@ const __marginMain = () => {
       }
       if (el.closest(this.SKIP) || el.closest(this.USER)) return null;
       // Climb until the next step up would also contain one of your messages or the
-      // chat box. What's left is one answer from Claude.
+      // chat box. What's left is one answer. Pages whose markup Margin doesn't know
+      // (Claude Code's web UI in the newer Projects, a redesign) don't mark your
+      // messages, so a turn that sits next to a message bubble (yours) also stops the climb.
       let a = el;
       for (;;) {
         const p = a.parentElement;
         if (!p || p === document.body || p === document.documentElement || p.matches("main")) break;
         if (p.querySelector(this.USER) || p.querySelector('[contenteditable="true"], textarea, form')) break;
+        if (!a.matches(BLOCK_SEL) && p.childElementCount > 1) {
+          let userSib = false;
+          let otherTurn = false;
+          for (const c of p.children) {
+            if (c === a) continue;
+            if (this._userish(c)) {
+              userSib = true;
+              this._users.add(c);
+            } else if (!otherTurn && (c.matches(LINE_SEL) || c.querySelector(LINE_SEL))) otherTurn = true;
+          }
+          // a itself is your message, next to other turns: not an answer
+          if ((userSib || otherTurn) && this._userish(a)) {
+            this._users.add(a);
+            return null;
+          }
+          if (userSib) break;
+        }
         a = p;
       }
       return a === el ? el.parentElement : a;
+    },
+    // Does this element look like one of your own messages (a bubble) on a page
+    // whose markup Margin doesn't know? Your messages sit in a tinted, rounded
+    // bubble or are pushed to the right; answers are plain prose on the page.
+    _userCache: new WeakMap(),
+    _users: new Set(),
+    _userish(el) {
+      if (el.matches(this.USER) || el.querySelector(this.USER)) return true;
+      if (el.matches(BLOCK_SEL) || el.matches("code, img, svg, button, a, input, script, style, template") || el.closest(this.SKIP)) return false;
+      const c = this._userCache.get(el);
+      if (c && c.n === el.childElementCount) return c.v;
+      const v = this._bubble(el);
+      this._userCache.set(el, { n: el.childElementCount, v });
+      return v;
+    },
+    _bubble(el) {
+      const len = (n) => (n.textContent || "").trim().length;
+      const total = len(el);
+      if (!total || el.querySelector("h1, h2, h3, h4, h5, h6, .katex-display, table")) return false;
+      const page = pageBg(el.parentElement);
+      let n = el;
+      for (let d = 0; d < 5; d++) {
+        if (!n.matches("pre, code") && !n.closest("pre")) {
+          const cs = getComputedStyle(n);
+          const bg = cs.backgroundColor;
+          // (inline chips, like a tool call's label, are not message bubbles)
+          if (visibleBg(bg) && bg !== page && parseFloat(cs.borderTopLeftRadius) >= 4 && !cs.display.startsWith("inline")) return true;
+        }
+        let best = null;
+        let bl = 0;
+        for (const ch of n.children) {
+          const l = len(ch);
+          if (l > bl) (best = ch), (bl = l);
+        }
+        if (!best || bl < total * 0.6) break;
+        n = best;
+      }
+      // pushed to the right of the column, like a chat bubble
+      const list = el.parentElement.getBoundingClientRect();
+      const r = n.getBoundingClientRect();
+      if (!list.width || !r.width) return false;
+      return r.width < list.width * 0.8 && r.left - list.left > list.width * 0.2 && list.right - r.right < list.width * 0.12;
     },
     assistantMessages() {
       if (this._gen === domGen && this._msgs) return this._msgs;
@@ -77,11 +180,13 @@ const __marginMain = () => {
       // If the site marks its answers, trust only those. The structural guess is a
       // fallback for when the markers disappear (it can swallow the sidebar otherwise).
       const known = [...document.querySelectorAll(this.KNOWN)].filter((k) => !k.parentElement || !k.parentElement.closest(this.KNOWN));
+      this._guessed = !known.length;
       if (known.length) {
         this._msgs = known;
         this._gen = domGen;
         return known;
       }
+      this._users = new Set();
       const seen = new Set();
       const out = [];
       for (const el of document.body.querySelectorAll(LINE_SEL)) {
@@ -94,13 +199,24 @@ const __marginMain = () => {
           out.push(a);
         }
       }
-      // drop answers nested inside other answers
-      this._msgs = out.filter((a) => !out.some((b) => b !== a && b.contains(a)));
+      // drop answers nested inside other answers, and lists of links (a sidebar of
+      // chats is not an answer)
+      this._msgs = out.filter((a) => !out.some((b) => b !== a && b.contains(a)) && this._prose(a));
       this._gen = domGen;
       return this._msgs;
     },
+    _prose(a) {
+      if (a.closest("margin-notes") || !(a.matches(PROSE_SEL) || a.querySelector(PROSE_SEL))) return false;
+      const total = (a.textContent || "").trim().length;
+      let linked = 0;
+      for (const l of a.querySelectorAll("a, button")) if (!l.parentElement.closest("a, button")) linked += (l.textContent || "").trim().length;
+      return linked <= total * 0.5;
+    },
     userMessages() {
-      return [...document.querySelectorAll(this.USER)];
+      const known = [...document.querySelectorAll(this.USER)];
+      this.assistantMessages(); // finds the bubbles on markup Margin doesn't know
+      if (!this._guessed) return known;
+      return [...new Set([...known, ...[...this._users].filter((u) => u.isConnected)])];
     },
     isStreaming(msg) {
       if (!msg) return false;
@@ -2102,16 +2218,28 @@ const __marginMain = () => {
   function debugReport() {
     const desc = (n) => {
       const cls = [...n.classList].slice(0, 5).join(".");
-      const data = [...n.attributes].filter((a) => a.name.startsWith("data-") || a.name === "role").map((a) => `[${a.name}=${a.value.slice(0, 24)}]`).join("");
+      // attribute values only when they look like names, never free text
+      const data = [...n.attributes].filter((a) => a.name.startsWith("data-") || a.name === "role").map((a) => `[${a.name}=${/^[\w:.-]{0,32}$/.test(a.value) ? anon(a.value) : "…"}]`).join("");
       return `${n.tagName.toLowerCase()}${cls ? "." + cls : ""}${data}`;
     };
-    const lines = [`Margin ${chrome.runtime.getManifest().version} debug · ${navigator.userAgent.split(") ").pop()}`, `path: ${location.pathname.replace(/[0-9a-f-]{36}/g, "<id>").replace(/g-p-[^/]+/g, "g-p-<project>").replace(/session_\w+/g, "session_<id>")}`];
+    // ids in the address are replaced; only the shape of the page is reported
+    const anon = (t) => t.replace(/[0-9a-f-]{36}/gi, "<id>").replace(/g-p-[^/]+/g, "g-p-<project>").replace(/\b(session|chan|cmsg|thread|chat|conv|env)_[A-Za-z0-9_-]+/g, "$1_<id>");
+    const kind = !convKey ? "none" : isChatId(convKey) ? "chat" : convKey.replace(/_.*/, "");
+    const box = site.composer();
+    const lines = [
+      `Margin ${chrome.runtime.getManifest().version} debug · ${navigator.userAgent.split(") ").pop()}`,
+      `path: ${anon(location.pathname)}${location.search ? ` ?${[...new URLSearchParams(location.search).keys()].join("&")}` : ""}`,
+      `chat key: ${kind} · off: ${hidden} · answers found: ${site.assistantMessages().length}${site._guessed ? " (guessed from the layout)" : ""} · your messages found: ${site.userMessages().length} · chat box: ${box ? desc(box) : "none"}`,
+    ];
     for (const sel of [site.KNOWN, site.USER, LINE_SEL]) lines.push(`count ${sel.slice(0, 40)}…: ${document.querySelectorAll(sel).length}`);
-    const blocks = [...document.body.querySelectorAll("p, li")].filter((e) => !host.contains(e)).slice(0, 6);
+    // a few blocks from the start and the end of the page (the chat is usually last)
+    const all = [...document.body.querySelectorAll("p, li")].filter((e) => !host.contains(e));
+    const blocks = all.length > 8 ? [...all.slice(0, 3), ...all.slice(-5)] : all;
     for (const b of blocks) {
       const chain = [];
       for (let n = b; n && n !== document.body; n = n.parentElement) chain.push(desc(n));
-      lines.push("", `answerOf: ${site.answerOf(b) ? desc(site.answerOf(b)) : "null"}`, ...chain.map((c, i) => "  ".repeat(Math.min(i, 12)) + c));
+      const a = site.answerOf(b);
+      lines.push("", `answerOf: ${a ? desc(a) : "null"}${a && site.assistantMessages().includes(a) ? " (an answer)" : ""}`, ...chain.map((c, i) => "  ".repeat(Math.min(i, 12)) + c));
     }
     return lines.join("\n"); // structure only, never the text of your chats
   }
@@ -2335,6 +2463,20 @@ const __marginMain = () => {
     onRoute();
     schedule();
   }, 700);
+  // Single-page apps change the address without a reload, sometimes only its ?query
+  // (a Project's ?thread=…). The check above catches every change; these make it
+  // immediate when the browser reports one.
+  let lastHref = location.href;
+  const hrefChanged = () => {
+    if (retired || location.href === lastHref) return;
+    lastHref = location.href;
+    onRoute();
+  };
+  addEventListener("popstate", hrefChanged);
+  addEventListener("hashchange", hrefChanged);
+  try {
+    if (window.navigation) window.navigation.addEventListener("navigatesuccess", hrefChanged);
+  } catch {}
   onRoute();
 };
 // Wait to learn whether this tab is Margin's helper tab (then stay out of it).
