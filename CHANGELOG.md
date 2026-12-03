@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.15.0
+
+**Faster on ChatGPT and Gemini**
+- **The side chat is ready before you press Enter.** As soon as the question box opens, Margin loads a fresh chat in its background tab, so your question doesn't wait for a page to load.
+- **Answers appear as they're written** (Margin reads them the moment they change, not on a fixed beat) and finish sooner once the site says it's done.
+
+**Fixed**
+- **Margin now works in the background tab once you open it.** If you switched to the ChatGPT or Gemini tab Margin was asking in, Margin stayed off there, even after you moved to another chat in it. Now the tab becomes yours: Margin turns on in it, and the next question opens a new background tab.
+
+**Small**
+- The chip beside selected words now says **✎ Ask Margin**.
+- The Gemini test runs under Gemini's strict security rules (Trusted Types and CSP), so Margin is checked the way Gemini really loads.
+
 ## v0.14.0
 
 An engine build: smarter answers, and notes that keep working when claude.ai has a bad moment.
