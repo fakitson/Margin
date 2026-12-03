@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.15.1
+
+**A new face.** Margin's icon is now pixel art: five lines, the middle one leading into a little note with scribbles, on a bevelled orange tile. Every square sits on a real screen pixel, so it's sharp in the toolbar, on the extensions page and in the store. At 16 px it keeps three lines and a plain note so it still reads at a glance.
+
+- The settings popup and the website use the crisp sizes too.
+- New social preview image for sharing the repo.
+
 ## v0.15.0
 
 **Faster on ChatGPT and Gemini**

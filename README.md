@@ -1,8 +1,10 @@
 <div align="center">
 
-<img src="icons/128.png" width="72" alt="">
+<img src="icons/128.png" width="128" alt="Margin logo: pixel-art lines, the middle one leading into a little note">
 
 # Margin
+
+*Margin notes that answer back.*
 
 **Double-click any line of a Claude, ChatGPT or Gemini answer. Ask about just that line. Get a short answer right next to it.**
 
