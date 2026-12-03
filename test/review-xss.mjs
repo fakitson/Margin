@@ -17,7 +17,7 @@ const grab = (start, endMarker) => {
 };
 const code = [
   grab("  const esc = ", "\n") ,
-  grab("  function renderMd(src) {", "\n  const quoteHtml"),
+  grab("  const TEX_DISPLAY_ENV", "\n  const quoteHtml"), // texHtml, MATH_RE and renderMd
   grab("  const quoteHtml = ", "\n"),
 ].join("\n");
 const sandbox = { window: {}, String, Math };
@@ -46,7 +46,7 @@ const attacks = [
 const bad = /<(script|img|iframe|svg|object|embed|a)\b|\son\w+\s*=|(href|src)\s*=\s*["']?\s*javascript:|<style|url\(/i;
 let fails = 0;
 for (const a of attacks) {
-  for (const [name, fn] of [["renderMd", sandbox.renderMd], ["quoteHtml", sandbox.quoteHtml]]) {
+  for (const [name, fn] of [["renderMd", sandbox.renderMd], ["renderMd (streaming)", (s) => sandbox.renderMd(s, true)], ["quoteHtml", sandbox.quoteHtml]]) {
     const out = fn(a);
     // text content is fine: only flag the pattern when it appears as real markup (not &lt;...)
     const markup = out.replace(/&lt;[^]*?&gt;/g, "").replace(/<annotation[^]*?<\/annotation>/g, "");
