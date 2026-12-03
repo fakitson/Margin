@@ -160,7 +160,7 @@ await page.waitForTimeout(400);
 ok(await S(".compose textarea").isVisible(), "double-clicking the line opens the composer");
 ok((await S(".welcome").count()) === 0, "and it goes away once you've found the trick");
 ok(await page.evaluate(() => getSelection().toString() === ""), "no word left selected by the double-click");
-ok(await S(".sel-chip").isHidden(), "no 'Ask about this' chip from the double-click");
+ok(await S(".sel-chip").isHidden(), "no '✎ Ask in a note' chip from the double-click");
 await page.keyboard.type("Where does the minus sign come from?", { delay: record ? 45 : 0 });
 await page.waitForTimeout(300);
 await shot("2-compose");
@@ -263,7 +263,7 @@ const completions = calls.filter((c) => c.startsWith("completion"));
 ok(completions.length === 3, `3 questions sent through claude.ai (${completions.join(", ")})`);
 ok(completions[0].includes("00000000") && completions[1].includes("00000000") && !completions[2].includes("00000000"), "each line is its own branch, follow-up continues its branch");
 
-// 4c) dragging over a few words still offers "Ask about this"
+// 4c) dragging over a few words still offers "✎ Ask in a note"
 const tipP = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " p", { hasText: "8 times larger" });
 await tipP.evaluate((e) => e.scrollIntoView({ block: "center" }));
 await page.waitForTimeout(300);
@@ -273,9 +273,149 @@ await page.mouse.down();
 await page.mouse.move(box.x + 300, box.y + box.height / 2, { steps: 8 });
 await page.mouse.up();
 await page.waitForTimeout(300);
-ok(await S(".sel-chip").isVisible(), "drag-selecting words shows 'Ask about this'");
+ok((await S(".sel-chip").isVisible()) && /Ask in a note/.test(await S(".sel-chip").textContent()), "drag-selecting words shows Margin's own '✎ Ask in a note'");
 await page.mouse.click(box.x + 5, box.y - 40);
 await page.waitForTimeout(200);
+
+// 4d) a calm page: the highlight waits for you, stays off noted lines, and stays out of the way while you write
+if (!record) {
+  const ansSel = markup === "known" ? ".font-claude-response" : ".prose-x";
+  const lit = () => S(".hover-mark.on").count();
+  const rest = async (loc, dx = 60) => {
+    const b = await loc.boundingBox();
+    await page.mouse.move(b.x + dx, b.y + b.height / 2, { steps: 3 });
+    await page.waitForTimeout(450);
+  };
+  await tipP.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(300);
+  // count every time the highlight lights up while the mouse sweeps quickly down the answer
+  await page.evaluate(() => {
+    const m = document.querySelector("margin-notes").shadowRoot.querySelector(".hover-mark");
+    window.__lit = 0;
+    window.__litObs = new MutationObserver(() => m.classList.contains("on") && window.__lit++);
+    window.__litObs.observe(m, { attributes: true, attributeFilter: ["class"] });
+  });
+  {
+    const tb = await tipP.boundingBox();
+    const ab = await page.locator(ansSel).first().boundingBox();
+    await page.mouse.move(ab.x + 60, Math.max(20, tb.y - 320));
+    await page.mouse.move(ab.x + 60, tb.y + tb.height + 30, { steps: 14 });
+    await page.mouse.move(5, tb.y + 40, { steps: 2 });
+    await page.waitForTimeout(400);
+  }
+  ok((await page.evaluate(() => (window.__litObs.disconnect(), window.__lit))) === 0 && (await lit()) === 0, "a quick pass over the answer lights nothing up");
+  await rest(tipP);
+  ok((await lit()) === 1, "resting on a line lights it up");
+  await page.mouse.move(5, 300, { steps: 2 });
+  await page.waitForTimeout(150);
+  ok((await lit()) === 0, "and the highlight goes as soon as the mouse leaves the text");
+
+  // a line with a note is tinted already: no highlight on top of it
+  await bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  await rest(bc, 30);
+  const onLine = await page.evaluate(() => {
+    const el = document.elementFromPoint(window.__mx, window.__my);
+    return !!el && el.tagName !== "MARGIN-NOTES" && /no deflection/.test(el.closest("p") ? el.closest("p").textContent : "");
+  });
+  ok(onLine && (await lit()) === 0, "no highlight on a line that already has a note");
+
+  // writing in a note: no highlight, and a double-click on the page doesn't start a new question
+  const firstNote = S(".card").first();
+  await momentEq.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  await firstNote.locator(".foot input").click();
+  await page.keyboard.type("half a thought");
+  await tipP.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(200);
+  await rest(tipP);
+  ok((await lit()) === 0, "while you write in a note, the page isn't highlighted");
+  {
+    const tb = await tipP.boundingBox();
+    await page.mouse.dblclick(tb.x + 60, tb.y + tb.height / 2);
+  }
+  await page.waitForTimeout(400);
+  ok((await S(".compose").count()) === 0, "a double-click while writing in a note just closes it: no new question box");
+  ok(await S(".sel-chip").isHidden(), "and no chip");
+  await page.waitForTimeout(500);
+  {
+    const tb = await tipP.boundingBox();
+    await page.mouse.dblclick(tb.x + 60, tb.y + tb.height / 2);
+  }
+  await page.waitForTimeout(400);
+  ok(await S(".compose textarea").isVisible(), "then a fresh double-click asks as usual");
+
+  // a question box with text in it is never thrown away by a double-click elsewhere
+  await page.keyboard.type("keep this");
+  await page.mouse.click(5, 300);
+  await page.waitForTimeout(700);
+  {
+    const ev = page.locator(`${ansSel} p`, { hasText: "Evaluate at" });
+    const eb = await ev.boundingBox();
+    await page.mouse.dblclick(eb.x + 40, eb.y + eb.height / 2);
+  }
+  await page.waitForTimeout(250);
+  ok(
+    (await S(".compose").count()) === 1 && (await S(".compose textarea").inputValue()) === "keep this" && (await S(".card.composer.flash").count()) === 1,
+    "a double-click elsewhere keeps your half-written question and nudges it instead"
+  );
+  await shot("4d-nudged");
+  await S(".compose textarea").fill(""); // (emptied, a click anywhere else puts it away)
+  await page.mouse.click(5, 300);
+  await page.waitForTimeout(200);
+  ok((await S(".compose").count()) === 0, "emptied, a click elsewhere puts the question box away");
+  await momentEq.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  await firstNote.locator(".foot input").fill("");
+  await page.mouse.click(5, 300);
+  await page.waitForTimeout(300);
+
+  // the site's own floating button ("Reply" on claude.ai): ours sits right beside it, same line, same height
+  await page.evaluate(() => {
+    window.__fakeReply = () =>
+      setTimeout(() => {
+        const s = getSelection();
+        if (!s.rangeCount || s.isCollapsed) return;
+        const r = s.getRangeAt(0).getBoundingClientRect();
+        const b = document.createElement("button");
+        b.id = "fake-reply";
+        b.textContent = "Reply";
+        Object.assign(b.style, { position: "fixed", left: `${r.left + 20}px`, top: `${r.top - 42}px`, height: "32px", padding: "0 12px", borderRadius: "8px", border: "1px solid #ddd", background: "#fff", font: "13px system-ui" });
+        document.body.appendChild(b);
+      }, 120); // (it turns up a moment after the selection, like the real one)
+    document.addEventListener("mouseup", window.__fakeReply);
+  });
+  await tipP.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  {
+    const tb = await tipP.boundingBox();
+    await page.mouse.move(tb.x + 40, tb.y + tb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(tb.x + 300, tb.y + tb.height / 2, { steps: 8 });
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(800);
+  {
+    const chip = await S(".sel-chip").boundingBox();
+    const btn = await page.locator("#fake-reply").boundingBox();
+    const sel = await page.evaluate(() => [...getSelection().getRangeAt(0).getClientRects()].map((r) => ({ l: r.left, r: r.right, t: r.top, b: r.bottom })));
+    const gap = chip.x - (btn.x + btn.width);
+    const covers = sel.some((r) => chip.x < r.r && chip.x + chip.width > r.l && chip.y < r.b && chip.y + chip.height > r.t);
+    ok(
+      Math.abs(chip.y + chip.height / 2 - (btn.y + btn.height / 2)) <= 1.5 && Math.abs(chip.height - btn.height) <= 1 && gap >= 5.5 && gap <= 8.5 && !covers,
+      `with the site's own "Reply" button, '✎ Ask in a note' lines up right beside it (gap ${gap.toFixed(1)}px, heights ${chip.height}/${btn.height})`
+    );
+  }
+  await shot("4c-chip-beside-reply");
+  await page.evaluate(() => {
+    document.removeEventListener("mouseup", window.__fakeReply);
+    document.getElementById("fake-reply").remove();
+  });
+  await page.mouse.click(5, 300);
+  await page.waitForTimeout(200);
+  ok(await S(".sel-chip").isHidden(), "clicking away puts the chip away");
+}
 
 // 5) every note is saved automatically and comes back after a reload
 await page.waitForTimeout(600);

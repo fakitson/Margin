@@ -536,7 +536,9 @@ const __marginMain = () => {
   const wires = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   wires.setAttribute("class", "wires");
   const hoverMark = h("div", "hover-mark");
-  const selChip = h("div", "sel-chip", "Ask about this ✦");
+  const selChip = h("div", "sel-chip", `<span class="ic">✎</span>Ask in a note`);
+  selChip.setAttribute("role", "button");
+  selChip.title = "Ask Margin about the words you selected. The answer appears as a note beside them. (Alt+Q)";
   const barMount = h("div", "bar-mount");
   clip.append(wires, hoverMark);
   root.append(clip, selChip, barMount);
@@ -672,8 +674,11 @@ const __marginMain = () => {
   }
 
   // ---------- hover highlight and selection chip ----------
-  let hoverLine = null;
-  let hideTimer = null;
+  let hoverLine = null; // the line the highlight is on
+  let pendingHit = null; // the line under the mouse, waiting for the mouse to rest on it
+  let underPointer = null; // the line under the mouse right now (for Alt+Q)
+  let hideTimer = 0;
+  let dwellTimer = 0;
   function lineAt(target) {
     if (!(target instanceof Element) || host.contains(target)) return null;
     const msg = site.assistantMessages().find((m) => m.contains(target));
@@ -687,10 +692,33 @@ const __marginMain = () => {
     if (!lines.includes(el)) el = lines.find((l) => l.contains(el) || el.contains(l)) || null;
     return el ? { el, msg } : null;
   }
-  // Hover: a soft highlight glides to the line under the mouse.
-  // Double-click the line to ask about it.
+
+  // Focus mode: while you write in a note (or in a question box that has text),
+  // the page stays quiet: no highlight, no hint, no chip, no new question box.
+  // You close the note first (one click anywhere), then you can highlight again.
+  const noteFieldFocused = () => {
+    const a = shadow.activeElement;
+    return !!(a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && a.closest(".card:not(.composer)")); // (an empty question box just closes on a click away)
+  };
+  const composerTyped = () => !!(composer && norm(composer.card.querySelector("textarea").value));
+  let downFromTyping = false; // the press that started this click/drag came while you were writing
+  let quietUntil = 0; // ...so the double-click it may be part of doesn't start a new note
+  // a line that already has a note is tinted already: no highlight on top of that
+  const noted = (el) => store.notes.some((n) => n.state !== "min" && anchorCache.get(n.id) === el);
+  const hasSelection = () => {
+    const s = getSelection();
+    return !!(s && s.rangeCount && !s.isCollapsed);
+  };
+  const hoverOff = (buttons) =>
+    retired || !convKey || hidden || !!composer || !!drag || !!buttons || noteFieldFocused() || hasSelection() || !!(bar && bar.isEngaged && bar.isEngaged());
+
+  // Hover: once the mouse rests on a line, a soft highlight appears there; while you
+  // keep moving slowly it glides from line to line. A quick pass over the page shows
+  // nothing. Double-click the line to ask about it.
   let hintUses = 0; // after a few double-clicks you know the trick; stop showing the hint
   chrome.storage.local.get("dblUses").then((r) => (hintUses = r.dblUses || 0)).catch(() => {});
+  const DWELL = 140; // ms the mouse has to rest on a line before it lights up
+  const FAST = 1.1; // px/ms: faster than this, the highlight waits for you to settle
   // The site floats its own UI over the conversation: ChatGPT's chat box, a
   // side panel. Text under such a surface is hidden, so highlighting it would
   // paint over the surface the pointer is on. A surface is anything that
@@ -769,7 +797,9 @@ const __marginMain = () => {
   let hoverRaf = 0; // pending "light the mark up" frame
   function showHover(hit, e) {
     clearTimeout(hideTimer);
+    hideTimer = 0;
     const same = hoverLine && hoverLine.el === hit.el;
+    const was = !!hoverLine;
     hoverLine = hit;
     const r = hit.el.getBoundingClientRect();
     // the highlight stops where the site's own UI covers the line
@@ -779,6 +809,8 @@ const __marginMain = () => {
       hoverBandRect = { top: r.top, height: r.height };
     }
     const band = hoverBand;
+    // a fresh highlight appears where you are (it doesn't sweep over from where the last one was)
+    if (!was) hoverMark.classList.add("snap");
     Object.assign(hoverMark.style, {
       display: "block",
       left: `${r.left - 8}px`,
@@ -786,20 +818,39 @@ const __marginMain = () => {
       width: `${r.width + 16}px`,
       height: `${band ? band.bottom - band.top : r.height + 6}px`,
     });
-    hoverMark.classList.toggle("hint", hintUses < 3);
-    if (!same) {
+    if (same) return;
+    // the "double-click to ask" hint starts over on each new line, and only shows if you stay a while
+    // (and only where it has room beside the line)
+    hoverMark.classList.remove("hint");
+    if (!was) {
       hoverMark.classList.remove("on");
-      cancelAnimationFrame(hoverRaf);
-      hoverRaf = requestAnimationFrame(() => hoverMark.classList.add("on"));
+      void hoverMark.offsetWidth;
     }
-  }
-  function hideHoverSoon() {
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => {
-      hoverMark.classList.remove("on");
-      hoverLine = null;
-    }, 180);
+    const roomForHint = hintUses < 3 && r.right + 150 < innerWidth;
     cancelAnimationFrame(hoverRaf);
+    hoverRaf = requestAnimationFrame(() => {
+      hoverMark.classList.remove("snap");
+      if (hoverLine !== hit) return;
+      hoverMark.classList.add("on");
+      hoverMark.classList.toggle("hint", roomForHint);
+    });
+  }
+  function dropHover() {
+    clearTimeout(dwellTimer);
+    clearTimeout(hideTimer);
+    cancelAnimationFrame(hoverRaf);
+    dwellTimer = hideTimer = 0;
+    pendingHit = null;
+    if (hoverLine) hoverMark.classList.remove("on", "hint");
+    hoverLine = null;
+  }
+  // between two lines of the same answer: a short grace, so gliding down a paragraph doesn't blink
+  function hideHoverSoon() {
+    clearTimeout(dwellTimer);
+    dwellTimer = 0;
+    pendingHit = null;
+    if (!hoverLine || hideTimer) return;
+    hideTimer = setTimeout(dropHover, 110);
   }
   const hitAt = (e) => {
     if (e.target === host) return null; // the mouse is on one of Margin's own notes
@@ -823,26 +874,95 @@ const __marginMain = () => {
     }
     return hit;
   };
+  let lastMove = null; // previous mousemove: x, y, time
+  let speed = 0; // px/ms, smoothed
+  let lastButtons = 0;
   window.addEventListener(
     "mousemove",
     (e) => {
-      if (retired || !convKey || hidden || composer || drag) return hoverLine && hideHoverSoon();
+      const t = e.timeStamp;
+      if (lastMove) speed = speed * 0.4 + (Math.hypot(e.clientX - lastMove.x, e.clientY - lastMove.y) / Math.max(1, t - lastMove.t)) * 0.6;
+      lastMove = { x: e.clientX, y: e.clientY, t };
+      lastButtons = e.buttons;
+      if (hoverOff(e.buttons)) {
+        underPointer = null;
+        return (hoverLine || pendingHit) && dropHover();
+      }
       const hit = hitAt(e);
-      if (hit) showHover(hit, e);
-      else if (hoverLine) hideHoverSoon();
+      underPointer = hit;
+      if (!hit) {
+        if (!hoverLine) return pendingHit && dropHover();
+        // still inside the answer (the gap between two lines)? a moment's grace; left the text? gone now
+        return e.target instanceof Element && hoverLine.msg.contains(e.target) ? hideHoverSoon() : dropHover();
+      }
+      if (noted(hit.el)) return dropHover();
+      if (hoverLine && hoverLine.el === hit.el) {
+        clearTimeout(hideTimer);
+        clearTimeout(dwellTimer);
+        hideTimer = dwellTimer = 0;
+        pendingHit = null;
+        return showHover(hit, e); // (keeps it on the line if the page moved under it)
+      }
+      if (hoverLine && speed < FAST) return showHover(hit, e); // already showing: glide along with you
+      // wait for the mouse to rest on this line (a quick pass over the page lights nothing up)
+      if (pendingHit && pendingHit.el === hit.el) return;
+      pendingHit = hit;
+      clearTimeout(dwellTimer);
+      dwellTimer = setTimeout(() => {
+        dwellTimer = 0;
+        const p = pendingHit;
+        pendingHit = null;
+        if (!p || !p.el.isConnected || hoverOff(lastButtons) || noted(p.el)) return;
+        showHover(p, lastMove ? { clientY: lastMove.y } : null);
+      }, DWELL);
     },
     { passive: true, capture: true }
   );
+  // the mouse left the window
+  document.addEventListener("mouseout", (e) => !e.relatedTarget && (hoverLine || pendingHit) && dropHover(), true);
+  // typing (in the chat box, say) puts the highlight away until you move the mouse again
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (hoverLine && e.key.length === 1 && !e.altKey && !e.ctrlKey && !e.metaKey) dropHover();
+    },
+    true
+  );
+  // Remember, at the press, whether you were writing: the press itself takes the focus away.
+  window.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.composedPath().includes(host)) return (downFromTyping = false);
+      downFromTyping = noteFieldFocused() || composerTyped();
+      if (downFromTyping) quietUntil = performance.now() + 600;
+      if (hoverLine || pendingHit) dropHover(); // a click or a drag: the highlight has done its job
+    },
+    true
+  );
+  // A gentle nudge to the question box you're already writing, instead of throwing your text away.
+  function nudgeComposer() {
+    if (!composer) return;
+    const c = composer.card;
+    const r = c.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) composer.lineEl.scrollIntoView({ block: "center", behavior: "smooth" });
+    c.classList.remove("flash");
+    void c.offsetWidth;
+    c.classList.add("flash");
+    c.addEventListener("animationend", () => c.classList.remove("flash"), { once: true });
+    c.querySelector("textarea").focus({ preventScroll: true });
+  }
   window.addEventListener(
     "dblclick",
     (e) => {
       if (retired || !convKey || hidden || e.detail > 2 || e.composedPath().includes(host)) return;
       clearTimeout(lineClickTimer);
+      // you were writing a note: this click just closed it. Double-click again to ask.
+      if (performance.now() < quietUntil || noteFieldFocused()) return composerTyped() && nudgeComposer();
       const hit = hitAt(e);
       if (!hit) return;
       getSelection().removeAllRanges(); // a double-click selects a word; we don't want that here
-      selChip.style.display = "none";
-      openComposer(hit.el, hit.msg, lineText(hit.el));
+      hideChip();
+      if (openComposer(hit.el, hit.msg, lineText(hit.el)) === false) return;
       hintUses++;
       chrome.storage.local.set({ dblUses: hintUses }).catch(() => {});
     },
@@ -855,6 +975,7 @@ const __marginMain = () => {
     (e) => {
       if (retired || !convKey || hidden || e.detail !== 1 || e.composedPath().includes(host)) return;
       if (norm(String(getSelection())).length > 1) return; // you were selecting text
+      if (downFromTyping) return; // that click just closed the note you were writing in
       const hit = lineAt(e.target);
       if (!hit) return;
       const mine = store.notes.filter((n) => anchorCache.get(n.id) === hit.el);
@@ -883,31 +1004,94 @@ const __marginMain = () => {
     }
   }
 
+  // Select some words: a small orange "✎ Ask in a note" appears beside them.
+  // claude.ai ("Reply") and ChatGPT ("Ask ChatGPT") show their own button for a
+  // selection too; when there is one, ours sits right next to it, same height, same line.
   let selHit = null;
+  let chipSeq = 0;
+  function hideChip() {
+    chipSeq++;
+    if (selChip.style.display !== "none") selChip.style.display = "none";
+  }
+  const SITE_BTN = /^(reply|quote|ask chatgpt)$/i;
+  function siteSelButton(sr) {
+    let best = null;
+    let bestD = 200;
+    for (const el of document.querySelectorAll('button, [role="button"]')) {
+      const aria = norm(el.getAttribute("aria-label") || "");
+      const text = norm(el.textContent || "");
+      if (!(SITE_BTN.test(aria) || SITE_BTN.test(text) || /ask chatgpt/i.test(aria) || /ask chatgpt/i.test(text))) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 14 || r.height > 56 || r.bottom < 0 || r.top > innerHeight) continue;
+      if (el.closest('[aria-hidden="true"]')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || parseFloat(cs.opacity) < 0.2) continue;
+      const d = Math.hypot(Math.max(sr.left - r.right, r.left - sr.right, 0), Math.max(sr.top - r.bottom, r.top - sr.bottom, 0));
+      if (d <= bestD) {
+        best = r;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+  const overlaps = (a, rects) => rects.some((r) => a.left < r.right && a.left + a.w > r.left && a.top < r.bottom && a.top + a.h > r.top);
+  function placeChip(seq, fromTyping, first) {
+    if (seq !== chipSeq) return;
+    const sel = getSelection();
+    const text = sel && norm(sel.toString());
+    if (!convKey || hidden || fromTyping || composerTyped() || !text || text.length < 2 || !sel.rangeCount) return hideChip();
+    const range = sel.getRangeAt(0);
+    const start = range.startContainer;
+    const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
+    if (!hit) return hideChip();
+    if (first) selHit = { ...hit, quote: selectionText(sel).slice(0, 600) };
+    const all = range.getBoundingClientRect();
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    const lastR = rects[rects.length - 1] || all;
+    const btn = siteSelButton(all);
+    if (!first && !btn) return; // nothing new to line up with: stay put
+    selChip.style.height = btn ? `${Math.round(btn.height)}px` : "";
+    if (selChip.style.display === "none") selChip.style.display = "";
+    const w = selChip.offsetWidth;
+    const hh = selChip.offsetHeight;
+    let at = null;
+    if (btn) {
+      // right next to the site's own button, same centre line, a small gap
+      const top = btn.top + btn.height / 2 - hh / 2;
+      for (const left of [btn.right + 7, btn.left - 7 - w]) {
+        const a = { left, top, w, h: hh };
+        if (left >= 8 && left + w <= innerWidth - 8 && !overlaps(a, rects)) {
+          at = a;
+          break;
+        }
+      }
+      if (!at) selChip.style.height = "";
+    }
+    if (!at) {
+      // beside the end of the selection, so it never covers the text you're asking about
+      const h2 = selChip.offsetHeight;
+      const left = lastR.right + 10 + w < innerWidth - 8 ? lastR.right + 10 : Math.max(8, lastR.left - w - 10);
+      at = { left, top: lastR.top + lastR.height / 2 - h2 / 2 };
+    }
+    Object.assign(selChip.style, { left: `${Math.round(at.left)}px`, top: `${Math.round(at.top)}px` });
+  }
   document.addEventListener("mouseup", (e) => {
     if (retired || e.composedPath().includes(host) || e.detail >= 2) return; // double/triple clicks aren't "select some words"
-    setTimeout(() => {
-      const sel = getSelection();
-      const text = sel && norm(sel.toString());
-      if (!convKey || hidden || !text || text.length < 2 || !sel.rangeCount) {
-        selChip.style.display = "none";
-        return;
-      }
-      const start = sel.getRangeAt(0).startContainer;
-      const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
-      if (!hit) return (selChip.style.display = "none");
-      selHit = { ...hit, quote: selectionText(sel).slice(0, 600) };
-      const r = sel.getRangeAt(0).getBoundingClientRect();
-      // beside the end of the selection, so it never covers the text you're asking about
-      const rects = sel.getRangeAt(0).getClientRects();
-      const last = rects[rects.length - 1] || r;
-      const left = last.right + 10 + 130 < innerWidth ? last.right + 10 : Math.max(8, last.left - 140);
-      Object.assign(selChip.style, { display: "block", left: `${left}px`, top: `${last.top + last.height / 2 - 14}px` });
-    }, 0);
+    const fromTyping = downFromTyping;
+    const seq = ++chipSeq;
+    setTimeout(() => placeChip(seq, fromTyping, true), 0);
+    // the site's own button may show up a moment later
+    setTimeout(() => placeChip(seq, fromTyping, false), 250);
+  });
+  // the selection went away (a click elsewhere, typing): so does the chip
+  document.addEventListener("selectionchange", () => {
+    if (selChip.style.display === "none") return;
+    const s = getSelection();
+    if (!s || s.isCollapsed || !s.rangeCount) hideChip();
   });
   selChip.addEventListener("mousedown", (e) => e.preventDefault());
   selChip.addEventListener("click", () => {
-    selChip.style.display = "none";
+    hideChip();
     if (selHit) openComposer(selHit.el, selHit.msg, selHit.quote);
   });
 
@@ -926,11 +1110,11 @@ const __marginMain = () => {
   function openComposer(lineEl, msg, quote) {
     // claude.ai: fetch what the question will need while you type it
     if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) API.warm(convKey);
+    // already writing a question? keep it: point at it instead of throwing your words away
+    if (composerTyped()) return nudgeComposer(), false;
     if (!welcomed) doneWelcome(); // you found it
     closeComposer();
-    cancelAnimationFrame(hoverRaf);
-    hoverMark.classList.remove("on");
-    hoverLine = null;
+    dropHover();
     const accent = nextColor();
     const card = h("div", "card composer");
     card.style.setProperty("--accent", accent);
@@ -1868,12 +2052,8 @@ const __marginMain = () => {
     () => {
       // (sites fire scroll events for tiny shifts too; only a real scroll closes the palette)
       if (palette && (!palette._dot.isConnected || Math.abs(palette._dot.getBoundingClientRect().top - palette._top) > 24)) closePalette();
-      if (selChip.style.display !== "none") selChip.style.display = "none";
-      if (hoverLine) {
-        clearTimeout(hideTimer);
-        hoverMark.classList.remove("on");
-        hoverLine = null;
-      }
+      if (selChip.style.display !== "none") hideChip();
+      if (hoverLine || pendingHit) dropHover();
     },
     { capture: true, passive: true }
   );
@@ -1915,7 +2095,7 @@ const __marginMain = () => {
         drag = { note, rec, kind };
         card.classList.add(kind === "move" ? "dragging" : "resizing");
         setS(card, "width", `${Math.round(r0.width)}px`);
-        hoverMark.classList.remove("on");
+        dropHover();
       }
       if (kind === "move") {
         setS(card, "left", `${Math.round(Math.max(-r0.width + 60, Math.min(r0.left + dx, innerWidth - 60)))}px`);
@@ -2451,9 +2631,8 @@ const __marginMain = () => {
     if (hidden) {
       closeComposer();
       closePalette();
-      selChip.style.display = "none";
-      hoverMark.classList.remove("on");
-      hoverLine = null;
+      hideChip();
+      dropHover();
     }
     schedule();
   }
@@ -2612,13 +2791,14 @@ const __marginMain = () => {
           const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
           if (hit) {
             e.preventDefault();
-            selChip.style.display = "none";
+            hideChip();
             return openComposer(hit.el, hit.msg, selectionText(sel).slice(0, 600));
           }
         }
-        if (hoverLine) {
+        const at = hoverLine || underPointer; // (the line under the mouse, lit up or not yet)
+        if (at && at.el.isConnected) {
           e.preventDefault();
-          openComposer(hoverLine.el, hoverLine.msg, lineText(hoverLine.el));
+          openComposer(at.el, at.msg, lineText(at.el));
         }
       }
     },

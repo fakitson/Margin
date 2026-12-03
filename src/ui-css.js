@@ -45,6 +45,7 @@ svg.wires circle { opacity: .85; }
   transition: top .22s var(--spring), left .22s var(--spring), width .22s var(--spring), height .22s var(--spring), opacity .2s ease;
 }
 .hover-mark.on { opacity: 1; }
+.hover-mark.snap { transition: opacity .2s ease; }
 .dark .hover-mark { background: color-mix(in srgb, var(--focus) 11%, transparent); }
 .hover-mark.hint.on::after {
   content: "double-click to ask"; position: absolute; left: calc(100% + 12px); top: 50%; transform: translate(-4px, -50%);
@@ -53,15 +54,19 @@ svg.wires circle { opacity: .85; }
 }
 @keyframes hint { to { opacity: 1; transform: translate(0, -50%); } }
 
-/* "Ask about this" next to a selection */
+/* "✎ Ask in a note" next to a selection: Margin's own orange, so it never reads as the site's button */
 .sel-chip {
-  position: absolute; pointer-events: auto; cursor: pointer; padding: 6px 12px; border-radius: 999px;
-  background: var(--glass-strong); backdrop-filter: blur(16px) saturate(180%); -webkit-backdrop-filter: blur(16px) saturate(180%);
-  color: var(--focus); font-size: 12.5px; font-weight: 600; box-shadow: var(--shadow); user-select: none;
-  animation: chip .25s var(--spring); transition: background .15s ease, color .15s ease;
+  position: absolute; pointer-events: auto; cursor: pointer; box-sizing: border-box; height: 28px;
+  display: inline-flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; border-radius: 999px;
+  background: #c96442; color: #fff; font-size: 12.5px; font-weight: 600; letter-spacing: -.005em; line-height: 1; white-space: nowrap;
+  box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.08), 0 6px 16px rgba(201,100,66,.28); user-select: none;
+  animation: chip .22s var(--spring); transition: left .18s var(--ease), top .18s var(--ease), background .15s ease, box-shadow .15s ease;
 }
-@keyframes chip { from { opacity: 0; transform: translateX(-4px) scale(.92); } to { opacity: 1; transform: none; } }
-.sel-chip:hover { background: var(--focus); color: #fff; }
+.sel-chip .ic { font-size: 12px; opacity: .92; }
+@keyframes chip { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
+.sel-chip:hover { background: #b5532f; box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 2px 4px rgba(0,0,0,.1), 0 8px 20px rgba(201,100,66,.36); }
+.sel-chip:active { transform: scale(.96); }
+.root.dark .sel-chip { box-shadow: 0 0 0 .5px rgba(255,255,255,.12), 0 6px 16px rgba(0,0,0,.4); }
 
 /* ---------- notes ---------- */
 .card {
