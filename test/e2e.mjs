@@ -310,6 +310,21 @@ if (!record) {
   await page.mouse.move(5, 300, { steps: 2 });
   await page.waitForTimeout(150);
   ok((await lit()) === 0, "and the highlight goes as soon as the mouse leaves the text");
+  {
+    // a slow, reading mouse gets the highlight right away (no waiting)
+    const b = await tipP.boundingBox();
+    const y = b.y + b.height / 2;
+    await page.mouse.move(b.x + 40, y);
+    await page.waitForTimeout(30);
+    for (let i = 1; i <= 3; i++) {
+      await page.mouse.move(b.x + 40 + i * 2, y);
+      await page.waitForTimeout(16);
+    }
+    await page.waitForTimeout(20);
+    ok((await lit()) === 1, "moving slowly onto a line lights it up at once");
+    await page.mouse.move(5, 300, { steps: 2 });
+    await page.waitForTimeout(150);
+  }
 
   // a line with a note is tinted already: no highlight on top of it
   await bc.evaluate((e) => e.scrollIntoView({ block: "center" }));

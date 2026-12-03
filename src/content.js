@@ -740,8 +740,9 @@ const __marginMain = () => {
   // nothing. Double-click the line to ask about it.
   let hintUses = 0; // after a few double-clicks you know the trick; stop showing the hint
   chrome.storage.local.get("dblUses").then((r) => (hintUses = r.dblUses || 0)).catch(() => {});
-  const DWELL = 140; // ms the mouse has to rest on a line before it lights up
+  const DWELL = 70; // ms a fast-moving mouse has to settle on a line before it lights up
   const FAST = 1.1; // px/ms: faster than this, the highlight waits for you to settle
+  const SLOW = 0.45; // px/ms: a mouse this slow is reading, so the line lights up at once
   // The site floats its own UI over the conversation: ChatGPT's chat box, a
   // side panel. Text under such a surface is hidden, so highlighting it would
   // paint over the surface the pointer is on. A surface is anything that
@@ -905,6 +906,7 @@ const __marginMain = () => {
     (e) => {
       const t = e.timeStamp;
       if (lastMove) speed = speed * 0.4 + (Math.hypot(e.clientX - lastMove.x, e.clientY - lastMove.y) / Math.max(1, t - lastMove.t)) * 0.6;
+      const recent = !!lastMove && t - lastMove.t < 60; // (after a pause the speed estimate means nothing)
       lastMove = { x: e.clientX, y: e.clientY, t };
       lastButtons = e.buttons;
       if (hoverOff(e.buttons)) {
@@ -927,7 +929,14 @@ const __marginMain = () => {
         return showHover(hit, e); // (keeps it on the line if the page moved under it)
       }
       if (hoverLine && speed < FAST) return showHover(hit, e); // already showing: glide along with you
-      // wait for the mouse to rest on this line (a quick pass over the page lights nothing up)
+      // a slow, reading mouse: light the line up now
+      if (recent && speed < SLOW) {
+        clearTimeout(dwellTimer);
+        dwellTimer = 0;
+        pendingHit = null;
+        return showHover(hit, e);
+      }
+      // a fast one: wait a moment for it to settle (a quick pass over the page lights nothing up)
       if (pendingHit && pendingHit.el === hit.el) return;
       pendingHit = hit;
       clearTimeout(dwellTimer);
