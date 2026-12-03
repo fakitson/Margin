@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.13.2
+
+- **The line highlight is instant again.** Move onto a line at reading speed and it lights up straight away, then glides with you from line to line. Only a quick sweep across the page stays quiet.
+
 ## v0.13.1
 
 - **Claude Projects:** ✎ now shows on a Project's own page (and on a new chat) too, so you can see Margin is on. Its notes list tells you to open or start a chat, and Margin switches on the moment you're in one. Chats inside a Project keep putting their notes' side chat in the same Project.
