@@ -1,0 +1,385 @@
+// Math end to end: ChatGPT (and Gemini) answers full of formulas must come out right
+// everywhere Margin shows or sends them. Run: node test/e2e-math.mjs
+//  1. unit checks, in a plain page with KaTeX: renderMd on a table of tricky inputs, the
+//     helper's HTML -> Markdown (toMd) on the real KaTeX DOM shapes (MathML + aria-hidden
+//     HTML copies, html-only, katex-error, Gemini data-math, lists, tables), lineText,
+//     selectionText on a selection that starts inside a formula, and the list preview plain().
+//  2. the real thing on a mocked chatgpt.com: a math-heavy answer through the helper tab
+//     (streamed), checked in the note, the quote, the notes list, Copy all and the context sent.
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import https from "node:https";
+import { execFileSync } from "node:child_process";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ext = path.resolve(here, "..");
+const out = path.join(here, "out");
+fs.mkdirSync(out, { recursive: true });
+const ok = (c, m) => {
+  console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
+  if (!c) process.exitCode = 1;
+};
+const read = (f) => fs.readFileSync(path.join(ext, f), "utf8");
+// the source between two markers (start included, end excluded)
+const slice = (src, from, to) => {
+  const a = src.indexOf(from);
+  const b = src.indexOf(to, a + from.length);
+  if (a < 0 || b < 0) throw new Error(`marker not found: ${a < 0 ? from : to}`);
+  return src.slice(a, b);
+};
+const content = read("src/content.js");
+const helper = read("src/helper.js");
+const bar = read("src/notes-bar.js");
+const UNIT_SRC = [
+  slice(content, "  const norm = ", "  const h = "),
+  slice(content, "  // Math on the page -> its TeX", "  let domGen = 0;"),
+  slice(content, "  function selectionText(sel)", "  function linesOf(msg)"),
+  slice(content, "  // ---------- markdown + math rendering for notes", "  // ---------- state ----------"),
+  slice(helper, "    const TEX = ", "    async function waitFor("),
+  slice(bar, "  const GREEK = ", "  const IS_MAC = "),
+  "return { renderMd, quoteHtml, lineText, selectionText, mathToTex, toMd, plain };",
+].join("\n");
+
+// ---------------------------------------------------------------- 1. unit checks
+{
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  const page = await browser.newPage({ viewport: { width: 900, height: 2400 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setContent('<!doctype html><meta charset="utf-8"><body style="font:16px system-ui;margin:16px"><div id="host"></div></body>');
+  await page.addStyleTag({ path: path.join(ext, "vendor/katex/katex.min.css") });
+  await page.addScriptTag({ path: path.join(ext, "vendor/katex/katex.min.js") });
+  await page.evaluate((src) => (window.M = new Function(src)()), UNIT_SRC);
+
+  // renderMd: input -> { tex: the formulas KaTeX rendered (in order), text: what must read,
+  // not: what must not appear in the visible text, html: what the HTML must contain, src: raw-TeX fallbacks }
+  const CASES = [
+    ["inline $", "Area is $\\pi r^2$ here.", { tex: ["\\pi r^2"], text: ["Area is", "here."] }],
+    ["display $$", "Sum:\n$$\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}$$\ndone", { tex: ["\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}"], html: ["katex-display"] }],
+    ["\\( \\) and \\[ \\]", "So \\(a_n = 0\\) and \\[b_n = \\frac{4}{n\\pi}\\]", { tex: ["a_n = 0", "b_n = \\frac{4}{n\\pi}"] }],
+    ["currency stays money", "It costs $5 and $10 now.", { tex: [], text: ["It costs $5 and $10 now."] }],
+    ["currency next to math", "Pay $5 and you get $x^2$ apples", { tex: ["x^2"], text: ["Pay $5 and you get"] }],
+    ["price range", "between $5-$10 per unit, or $3.50", { tex: [], text: ["between $5-$10 per unit, or $3.50"] }],
+    ["escaped dollars", "Tickets are \\$5 and \\$7, so $p = 12$.", { tex: ["p = 12"], text: ["Tickets are $5 and $7"], not: ["\\$"] }],
+    ["underscores/asterisks inside math", "Let $a_i * b_i$ and $x_1 + x_2$ be *real*", { tex: ["a_i * b_i", "x_1 + x_2"], html: ["<em>real</em>"] }],
+    ["math in bold", "**Result: $E = mc^2$**", { tex: ["E = mc^2"], html: ["<strong>"] }],
+    ["math in list items", "- first $x^2$\n- second $\\sqrt{y}$\n- third", { tex: ["x^2", "\\sqrt{y}"], html: ["<ul><li>", "</li><li>"] }],
+    ["display math inside a list item", "1. Start\n2. Then $$\\int_0^1 x\\,dx = \\tfrac12$$ follows", { tex: ["\\int_0^1 x\\,dx = \\tfrac12"], html: ["<ol><li>Start</li><li>Then <span class=\"katex-display\""] }],
+    ["ordered list keeps its start", "3. three\n4. four", { html: ['<ol start="3">'] }],
+    ["loose list stays one list", "1. a\n\n2. b\n\n3. c", { html: ["<ol><li>a</li><li>b</li><li>c</li></ol>"] }],
+    ["math spanning lines", "where $a +\nb$ holds", { tex: ["a +\nb"] }],
+    ["multi-line display", "$$\n\\begin{aligned}\nf(x) &= x^2 \\\\\n&= x \\cdot x\n\\end{aligned}\n$$", { tex: ["\\begin{aligned}\nf(x) &= x^2 \\\\\n&= x \\cdot x\n\\end{aligned}"] }],
+    ["cases", "$$f(x)=\\begin{cases}1 & x>0\\\\0 & \\text{otherwise}\\end{cases}$$", { tex: ["f(x)=\\begin{cases}1 & x>0\\\\0 & \\text{otherwise}\\end{cases}"] }],
+    ["matrix", "$\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}$", { tex: ["\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}"] }],
+    ["bare environment", "\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}", { tex: ["\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}"] }],
+    ["align (display-only env) inline", "$\\begin{align} a&=b \\end{align}$", { tex: ["\\begin{align} a&=b \\end{align}"] }],
+    ["\\text, \\operatorname, \\boldsymbol, \\mathbb", "$\\operatorname{rank}(A) = \\boldsymbol{v} \\in \\mathbb{R}^n \\text{ if } n>0$", { tex: ["\\operatorname{rank}(A) = \\boldsymbol{v} \\in \\mathbb{R}^n \\text{ if } n>0"] }],
+    ["unicode minus", "$x \u2212 1 = 0$", { tex: ["x \u2212 1 = 0"] }],
+    ["\\label is dropped, not an error", "$$x = 1 \\label{eq:1}$$", { tex: ["x = 1 \\label{eq:1}"], src: 0 }],
+    ["broken TeX falls back to readable TeX", "Bad $\\frac{1}{$ but then $y$", { tex: ["y"], src: 1, text: ["\\frac{1}{"] }],
+    ["unclosed $$ while streaming", "Partial $$\\int_0^", { tex: [], text: ["Partial $$\\int_0^"] }],
+    ["unclosed \\[ while streaming", "First $a$ then \\[ x = ", { tex: ["a"], text: ["\\[ x ="] }],
+    ["two formulas side by side", "$a$ $b$ and $c$$d$", { tex: ["a", "b", "c", "d"] }],
+    ["math inside table", "| n | $b_n$ |\n|---|---|\n| 1 | $\\frac{4}{\\pi}$ |\n| 2 | $0$ |", { tex: ["b_n", "\\frac{4}{\\pi}", "0"], html: ["<table>", "<th>", "<td>"] }],
+    ["absolute value pipes in a table", "| x | $|x|$ |\n|---|---|\n| -2 | 2 |", { tex: ["|x|"], html: ["<th>"] }],
+    ["code is not math", "Run `echo $HOME $PATH` and `a$b$c`", { tex: [], html: ["<code>echo $HOME $PATH</code>", "<code>a$b$c</code>"] }],
+    ["fenced code keeps backslashes", "```python\nx = '\\\\frac'  # $5\n```", { tex: [], html: ["<pre><code>"], text: ["x = '\\\\frac'  # $5"] }],
+    ["backslashes kept", "$\\{x \\mid x > 0\\}$ and $\\,a\\;b\\!c$", { tex: ["\\{x \\mid x > 0\\}", "\\,a\\;b\\!c"] }],
+    ["star math is not emphasis", "5 * 3 * 2 = 30", { tex: [], text: ["5 * 3 * 2 = 30"] }],
+    ["HTML in text is escaped", "a <b>x</b> & $x<y$", { tex: ["x<y"], text: ["a <b>x</b> &"], not: [] }],
+  ];
+  const res = await page.evaluate((cases) => {
+    const host = document.getElementById("host");
+    return cases.map(([name, src]) => {
+      let html = "";
+      let threw = null;
+      try {
+        html = M.renderMd(src);
+      } catch (e) {
+        threw = String(e);
+      }
+      const d = document.createElement("div");
+      d.className = "case";
+      d.innerHTML = `<div style="font:600 12px system-ui;color:#888;margin-top:12px">${name}</div>` + html;
+      host.appendChild(d);
+      const tex = [...d.querySelectorAll("[data-tex]")].map((e) => e.getAttribute("data-tex"));
+      const clone = d.cloneNode(true);
+      clone.querySelectorAll(".katex, .katex-display").forEach((k) => k.replaceWith("⟨math⟩"));
+      return { name, html, threw, tex, text: clone.textContent, src: d.querySelectorAll(".tex-src").length, errs: d.querySelectorAll(".katex-error").length };
+    });
+  }, CASES);
+  CASES.forEach(([name, , want], i) => {
+    const r = res[i];
+    const bad = [];
+    if (r.threw) bad.push(`threw ${r.threw}`);
+    if (want.tex && JSON.stringify(r.tex) !== JSON.stringify(want.tex.map((t) => t.trim()))) bad.push(`tex ${JSON.stringify(r.tex)}`);
+    for (const t of want.text || []) if (!r.text.includes(t)) bad.push(`missing text ${JSON.stringify(t)} in ${JSON.stringify(r.text)}`);
+    for (const t of want.not || []) if (r.text.includes(t)) bad.push(`unwanted ${JSON.stringify(t)}`);
+    for (const t of want.html || []) if (!r.html.includes(t)) bad.push(`html lacks ${JSON.stringify(t)}: ${r.html.slice(0, 200)}`);
+    if ((want.src || 0) !== r.src) bad.push(`${r.src} raw-TeX fallbacks`);
+    if (r.errs) bad.push(`${r.errs} red KaTeX errors`);
+    ok(!bad.length, `renderMd: ${name}${bad.length ? ` -> ${bad.join("; ")}` : ""}`);
+  });
+  const q = await page.evaluate(() => M.quoteHtml("Then $$b_n = \\frac{4}{n\\pi}$$ and \\[x\\]"));
+  ok(!q.includes("katex-display") && (q.match(/data-tex/g) || []).length === 2, "quote: display math is shown inline in the one-line quote");
+
+  // ---- the helper's HTML -> Markdown on real KaTeX DOM shapes ----
+  const ex = await page.evaluate(() => {
+    const K = (t, display, output = "htmlAndMathml") => katex.renderToString(t, { displayMode: display, throwOnError: false, output });
+    const G = (t, display) => (display ? `<div class="math-block" data-math="${t}">${K(t, true)}</div>` : `<span class="math-inline" data-math="${t}">${K(t, false)}</span>`);
+    const box = document.createElement("div");
+    // chatgpt.com: inline KaTeX (MathML with the TeX annotation + aria-hidden HTML copy),
+    // display math as span.katex-display, sometimes html-only, an error span, money, lists, tables, code
+    box.innerHTML = [
+      `<p>Let ${K("f(x) = x^2", false)} on ${K("[0, 1]", false)}; it costs $5 and $10.</p>`,
+      `<p>Then:</p>${K("\\int_0^1 x^2\\,dx = \\frac{1}{3}", true)}`,
+      `<p>An html-only formula ${K("y^2", false, "html")} and a broken one <span class="katex-error" title="ParseError" style="color:#cc0000">\\frac{1}{</span>.</p>`,
+      `<ol start="3"><li><p>Step with ${K("a_n", false)}</p>${K("a_n = \\frac{2}{n}", true)}</li><li><p><strong>Bold ${K("E=mc^2", false)}</strong></p></li></ol>`,
+      `<ul><li>outer<ul><li>inner ${K("\\{x \\mid x>0\\}", false)}</li></ul></li></ul>`,
+      `<table><thead><tr><th>n</th><th>${K("b_n", false)}</th></tr></thead><tbody><tr><td>1</td><td>${K("\\frac{4}{\\pi}", false)}</td></tr><tr><td>a|b</td><td>${K("|x|", false)}</td></tr></tbody></table>`,
+      `<pre><div>python</div><div><button>Copy code</button></div><div><code class="language-python">print("$5")\n</code></div></pre>`,
+      `<p>Raw text math ChatGPT left alone: $y = mx + b$.</p>`,
+    ].join("");
+    const md = M.toMd(box);
+    // the same answer shape from Gemini (data-math wrappers)
+    const gbox = document.createElement("div");
+    gbox.innerHTML = `<p>Let ${G("f(x) = x^2", false)} on ${G("[0, 1]", false)}; it costs $5 and $10.</p>${G("\\int_0^1 x^2\\,dx = \\frac{1}{3}", true)}`;
+    const gmd = M.toMd(gbox);
+    const d = document.createElement("div");
+    d.innerHTML = M.renderMd(md);
+    document.getElementById("host").appendChild(d);
+    return { md, gmd, tex: [...d.querySelectorAll("[data-tex]")].map((e) => e.getAttribute("data-tex")), text: d.textContent, html: d.innerHTML };
+  });
+  const md = ex.md;
+  const count = (s, x) => s.split(x).length - 1;
+  ok(md.includes("Let $f(x) = x^2$ on $[0, 1]$; it costs $5 and $10."), `toMd: inline KaTeX -> $TeX$ once, money kept (${JSON.stringify(md.split("\n")[0])})`);
+  ok(count(md, "x^2") === 1 + count(md, "\\int_0^1 x^2") && !/x2x\^2|f\(x\)=x2/.test(md), "toMd: no duplicated MathML/HTML text");
+  ok(md.includes("\n$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$\n"), "toMd: display math -> $$TeX$$ on its own line");
+  ok(/html-only formula y2 and a broken one \$\\frac\{1\}\{\$/.test(md), `toMd: html-only KaTeX keeps one visible copy; katex-error keeps its TeX (${JSON.stringify(md.split("\n").find((l) => l.includes("html-only")))})`);
+  ok(md.includes("3. Step with $a_n$ $$a_n = \\frac{2}{n}$$") && md.includes("4. **Bold $E=mc^2$**"), "toMd: ordered list keeps its numbers, display math stays in its item, bold around math");
+  ok(md.includes("- outer\n  - inner $\\{x \\mid x>0\\}$"), "toMd: nested list, backslashes kept");
+  ok(md.includes("| n | $b_n$ |\n| --- | --- |\n| 1 | $\\frac{4}{\\pi}$ |\n| a\\|b | $|x|$ |"), "toMd: table rows with math, pipes in text escaped");
+  ok(md.includes('```python\nprint("$5")\n```') && !md.includes("Copy code"), "toMd: code block without the site's label and Copy button");
+  ok(JSON.stringify(ex.tex) === JSON.stringify(["f(x) = x^2", "[0, 1]", "\\int_0^1 x^2\\,dx = \\frac{1}{3}", "a_n", "a_n = \\frac{2}{n}", "E=mc^2", "\\{x \\mid x>0\\}", "b_n", "\\frac{4}{\\pi}", "|x|", "y = mx + b"]), `toMd + renderMd: every formula rendered once, in order (${ex.tex.length})`);
+  ok(ex.text.includes("it costs $5 and $10.") && ex.text.includes("a|b"), "toMd + renderMd: money and escaped pipes read as written");
+  ok(ex.gmd === "Let $f(x) = x^2$ on $[0, 1]$; it costs $5 and $10.\n\n$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$", `Gemini's data-math gives the same Markdown (${JSON.stringify(ex.gmd)})`);
+
+  // ---- lines and selections on the page ----
+  const ln = await page.evaluate(() => {
+    const K = (t, display, output = "htmlAndMathml") => katex.renderToString(t, { displayMode: display, throwOnError: false, output });
+    const box = document.createElement("div");
+    box.innerHTML = `<p id="l1">Let ${K("f(x) = x^2", false)} and ${K("y^2", false, "html")} too.</p>${K("b_n = \\frac{4}{n\\pi}", true)}<table><tr id="tr"><td>1</td><td>${K("\\frac{4}{\\pi}", false)}</td></tr></table><p id="l2">Price ${K("p", false)} is high.</p><p id="l3">Next line.</p>`;
+    document.getElementById("host").appendChild(box);
+    const disp = box.querySelector(".katex-display");
+    // a selection that starts inside the KaTeX HTML of f(x) = x^2 and ends inside "too."
+    const l1 = box.querySelector("#l1");
+    const start = l1.querySelector(".katex .katex-html .mord");
+    const r = document.createRange();
+    r.setStart(start.firstChild, 0);
+    r.setEnd(l1.lastChild, 3);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    const s1 = M.selectionText(sel);
+    // across two paragraphs
+    const r2 = document.createRange();
+    r2.setStart(box.querySelector("#l2").lastChild, 1);
+    r2.setEnd(box.querySelector("#l3").firstChild, 4);
+    sel.removeAllRanges();
+    sel.addRange(r2);
+    const s2 = M.selectionText(sel);
+    sel.removeAllRanges();
+    return { l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2 };
+  });
+  ok(ln.l1 === "Let $f(x) = x^2$ and y2 too.", `lineText: TeX once, html-only formula once (${ln.l1})`);
+  ok(ln.disp === "$$b_n = \\frac{4}{n\\pi}$$", `lineText: display line (${ln.disp})`);
+  ok(ln.tr === "1 | $\\frac{4}{\\pi}$", `lineText: table row reads cell | cell (${ln.tr})`);
+  ok(ln.s1 === "$f(x) = x^2$ and y2 to", `selectionText: a selection starting inside a formula takes the whole formula (${ln.s1})`);
+  ok(ln.s2 === "is high. Next", `selectionText: paragraphs keep a space between them (${ln.s2})`);
+
+  // ---- the notes list preview ----
+  const P = [
+    ["$b_n = \\frac{4}{n\\pi}$", "bₙ = 4/(nπ)"],
+    ["\\(x^{2}\\) and \\[y_{1}\\]", "x² and y₁"],
+    ["$e^{-x}$ and $e^{i\\pi}$", "e^(-x) and e^(iπ)"],
+    ["$\\mathbb{R}^n \\to \\mathcal{L}$", "Rⁿ → L"],
+    ["$$\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}$$", "a = b; c = d"],
+    ["costs \\$5", "costs $5"],
+    ["$\\{x \\mid x>0\\}$", "{x | x>0}"],
+    ["$\\left( \\sqrt{2} \\right)$", "(√(2))"],
+    ["$\\hat{\\beta}_1 = \\operatorname{argmin}$", "β₁ = argmin"],
+    ["$\\theta = 90^\\circ$ and $\\frac{1}{\\pi}$", "θ = 90° and 1/π"],
+  ];
+  const pl = await page.evaluate((P) => P.map(([s]) => M.plain(s)), P);
+  P.forEach(([s, want], i) => ok(pl[i] === want, `plain: ${s} -> ${pl[i]}${pl[i] === want ? "" : ` (want ${want})`}`));
+  ok(!errors.length, `no page errors (${errors.join(" | ")})`);
+  await page.locator("#host").screenshot({ path: path.join(out, "math-unit.png") });
+  await browser.close();
+}
+
+// ---------------------------------------------------------------- 2. on (mocked) chatgpt.com
+// The mock's helper-tab model answers a MATHTEST question with a math-heavy reply in
+// chatgpt.com's KaTeX markup (MathML + TeX annotation + aria-hidden HTML), streamed.
+const MATH_REPLY = `<script>
+window.__mathReply = () => {
+  const K = (t, d) => katex.renderToString(t, { displayMode: d, throwOnError: false });
+  return [
+    '<p>Using ' + K('b_n = \\\\frac{2}{\\\\pi}\\\\int_0^{\\\\pi} \\\\sin(nx)\\\\,dx', false) + ' we get:</p>',
+    K('b_n = \\\\frac{2}{n\\\\pi}\\\\left(1 - (-1)^n\\\\right)', true),
+    '<ol><li><p>For even ' + K('n', false) + ': ' + K('(-1)^n = 1', false) + ', so</p>' + K('b_n = 0', true) + '</li>',
+    '<li><p><strong>For odd ' + K('n', false) + '</strong>: ' + K('b_n = \\\\frac{4}{n\\\\pi}', false) + '.</p></li></ol>',
+    '<table><thead><tr><th>' + K('n', false) + '</th><th>' + K('b_n', false) + '</th></tr></thead><tbody><tr><td>1</td><td>' + K('\\\\frac{4}{\\\\pi}', false) + '</td></tr><tr><td>2</td><td>' + K('0', false) + '</td></tr></tbody></table>',
+    '<p>Sets: ' + K('\\\\{x \\\\mid \\\\sin x > 0\\\\}', false) + '. A tutor costs $5 and a book $10.</p>',
+  ].join('');
+};
+</script>`;
+const WANT_TEX = ["b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx", "b_n = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)", "n", "(-1)^n = 1", "b_n = 0", "n", "b_n = \\frac{4}{n\\pi}", "n", "b_n", "\\frac{4}{\\pi}", "0", "\\{x \\mid \\sin x > 0\\}"];
+const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)";
+{
+  const mock = fs
+    .readFileSync(path.join(here, "mock-chatgpt.html"), "utf8")
+    .replace("let i = 0; const full = inl(reply);", "let i = 0; const full = /MATHTEST/.test(q) ? window.__mathReply() : inl(reply);")
+    .replace("</body>", `${MATH_REPLY}</body>`);
+  if (!mock.includes("__mathReply() : inl(reply)")) throw new Error("mock-chatgpt.html changed: update the MATHTEST hook");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-math-cert-"));
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=chatgpt.com"], { stdio: "ignore" });
+  const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
+    const p = new URL(req.url, "https://chatgpt.com").pathname;
+    if (p.startsWith("/repos/")) {
+      res.writeHead(404, { "content-type": "application/json", "access-control-allow-origin": "*" });
+      return res.end("{}");
+    }
+    if (p.startsWith("/__mock/")) {
+      const f = path.join(ext, "vendor/katex", path.basename(p));
+      res.writeHead(200, { "content-type": f.endsWith(".css") ? "text/css" : "text/javascript" });
+      return res.end(fs.readFileSync(f));
+    }
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(mock);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-math-")), {
+    channel: "chromium",
+    headless: true,
+    viewport: { width: 1680, height: 940 },
+    ignoreHTTPSErrors: true,
+    permissions: ["clipboard-read", "clipboard-write"],
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
+  });
+  await new Promise((r) => setTimeout(r, 800));
+  for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
+  const page = ctx.pages()[0] || (await ctx.newPage());
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.bringToFront();
+  await page.goto("https://chatgpt.com/c/abcdef12-3456-7890-abcd-ef1234567890");
+  await page.waitForSelector("div[data-response-body] .katex-display");
+  // one more line in the page's answer: a table row with a formula in it
+  await page.evaluate(() => {
+    const t = document.createElement("table");
+    t.innerHTML = `<tbody><tr><td>n = 1</td><td>${katex.renderToString("\\frac{4}{\\pi}", { throwOnError: false })}</td></tr></tbody>`;
+    document.querySelector("div[data-response-body]").appendChild(t);
+  });
+  await page.waitForTimeout(1200);
+  const S = (sel) => page.locator("margin-notes").locator(sel);
+
+  // a selection that starts in the middle of a formula asks about the whole formula
+  await page.evaluate(() => {
+    const p = [...document.querySelectorAll("div[data-response-body] p")].find((e) => e.textContent.includes("cosine coefficient"));
+    const k = p.querySelector(".katex .katex-html .mord");
+    const r = document.createRange();
+    r.setStart(k.firstChild, 0);
+    r.setEnd(p.lastChild, p.lastChild.textContent.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+  });
+  await page.waitForTimeout(300);
+  if (await S(".sel-chip").isVisible()) {
+    await S(".sel-chip").click();
+    await S(".compose textarea").waitFor();
+    const qt = await S(".quote [data-tex]").evaluateAll((e) => e.map((x) => x.getAttribute("data-tex")));
+    ok(JSON.stringify(qt) === '["a_n = 0"]', `selected formula: the quote shows it rendered, once (${JSON.stringify(qt)})`);
+    await page.mouse.click(30, 500);
+    await page.waitForTimeout(300);
+  } else ok(false, "selecting inside a formula offers 'Ask about this'");
+
+  // double-click the display formula: the quote is that formula, rendered
+  const disp = page.locator("div[data-response-body] .katex-display").first();
+  const db = await disp.boundingBox();
+  await page.mouse.move(db.x + db.width / 2, db.y + db.height / 2, { steps: 4 });
+  await page.waitForTimeout(300);
+  await page.mouse.dblclick(db.x + db.width / 2, db.y + db.height / 2);
+  await S(".compose textarea").waitFor();
+  const qTex = await S(".quote [data-tex]").evaluateAll((e) => e.map((x) => x.getAttribute("data-tex")));
+  ok(JSON.stringify(qTex) === JSON.stringify([DISPLAY_TEX]), `display line: quote is its TeX, rendered (${JSON.stringify(qTex)})`);
+  await page.keyboard.type("MATHTEST where does b_n come from?");
+  await page.keyboard.press("Enter");
+  // while it streams in, partial formulas never show as red errors
+  let streamBad = 0;
+  const until = Date.now() + 90000;
+  while (Date.now() < until) {
+    const st = await page.evaluate(() => {
+      const r = document.querySelector("margin-notes").shadowRoot;
+      const a = r.querySelector(".card .a");
+      const input = r.querySelector(".card .foot input");
+      return { errs: a ? a.querySelectorAll(".katex-error").length : 0, done: !!(input && !input.disabled && a && a.querySelectorAll("[data-tex]").length) };
+    });
+    streamBad += st.errs;
+    if (st.done) break;
+    await page.waitForTimeout(150);
+  }
+  ok(streamBad === 0, "no red KaTeX errors while the answer streams in");
+  const note = await S(".card .a").last().evaluate((a) => {
+    const c = a.cloneNode(true);
+    c.querySelectorAll(".katex, .katex-display").forEach((k) => k.replaceWith("⟨m⟩"));
+    return {
+      tex: [...a.querySelectorAll("[data-tex]")].map((e) => e.getAttribute("data-tex")),
+      text: c.textContent,
+      src: a.querySelectorAll(".tex-src, .katex-error").length,
+      ol: a.querySelectorAll("ol > li").length,
+      rows: a.querySelectorAll("table tr").length,
+      th: a.querySelectorAll("table th [data-tex]").length,
+      liDisplay: a.querySelectorAll("li .katex-display").length,
+    };
+  });
+  ok(JSON.stringify(note.tex) === JSON.stringify(WANT_TEX), `note: every formula rendered once, in order (${note.tex.length}/${WANT_TEX.length})`);
+  if (JSON.stringify(note.tex) !== JSON.stringify(WANT_TEX)) console.log("     got", JSON.stringify(note.tex));
+  ok(note.src === 0, "note: no raw-TeX fallbacks or KaTeX errors");
+  ok(note.text.includes("A tutor costs $5 and a book $10."), `note: money reads as money (${JSON.stringify(note.text.slice(-60))})`);
+  ok(!/​|b_nb_n|\$\$/.test(note.text), "note: no leftover KaTeX HTML text, duplicates or delimiters");
+  ok(note.ol === 2 && note.liDisplay === 1, `note: numbered steps, with the display formula inside its step (${note.ol}, ${note.liDisplay})`);
+  ok(note.rows === 3 && note.th === 2, `note: the table keeps its header and math cells (${note.rows}, ${note.th})`);
+
+  // the context ChatGPT was sent: TeX, not KaTeX's letters
+  const helperTab = ctx.pages().find((p) => p.url().includes("temporary-chat"));
+  const sent = helperTab ? await helperTab.evaluate(() => window.__lastQ || "") : "";
+  ok(sent.includes(`$$${DISPLAY_TEX}$$`) && sent.includes("n = 1 | $\\frac{4}{\\pi}$") && sent.includes("$a_n = 0$"), "context sent: formulas as TeX, table row as cells");
+  ok(!/​/.test(sent) && !/a_n = 0\$\s*an=0/.test(sent), "context sent: no duplicated MathML/HTML text");
+  ok(sent.includes("\\(...\\) inline"), "ChatGPT is asked for math in the delimiters it typesets");
+
+  await page.mouse.move(1500, 900);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(out, "math-chatgpt.png") });
+  // the notes list shows the quote as readable text
+  await S(".mb-pill").click();
+  await S(".mb-item .mb-quote").first().waitFor({ timeout: 5000 }).catch(() => {});
+  const lq = await S(".mb-item .mb-quote").first().innerText().catch(() => "");
+  ok(lq && !/[$\\{}]/.test(lq) && lq.includes("bₙ") && lq.includes("π"), `notes list: quote as plain text (${lq})`);
+  // Copy all: Markdown with the TeX
+  const tool = S(".mb-tool").filter({ hasText: "Copy all" });
+  if (await tool.count()) await tool.first().click();
+  await page.waitForTimeout(400);
+  const md = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+  ok(md.includes(`> $$${DISPLAY_TEX}$$`) && md.includes("$$b_n = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)$$") && md.includes("| $n$ | $b_n$ |") && md.includes("2. **For odd $n$**") && md.includes("costs $5 and a book $10"), "Copy all: Markdown keeps every formula as TeX");
+  if (!md.includes("| $n$ | $b_n$ |")) console.log("     copied:", JSON.stringify(md.slice(0, 600)));
+  await page.screenshot({ path: path.join(out, "math-chatgpt-list.png") });
+  ok(!errors.length, `no page errors (${errors.join(" | ")})`);
+  await ctx.close();
+  server.close();
+}

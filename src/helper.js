@@ -63,36 +63,101 @@
     const post = (m) => chrome.runtime.sendMessage({ type: "gpt-progress", ...m, reqId: m.id }).catch(() => {});
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    // HTML of a reply -> light markdown (keeps math as $tex$ so Margin can render it)
+    // HTML of a reply -> light Markdown that Margin renders with its own KaTeX.
+    // Every formula comes back as its TeX exactly once ($…$ inline, $$…$$ display):
+    // KaTeX keeps the TeX in a MathML annotation beside an aria-hidden HTML copy, Gemini
+    // also in data-math. A formula with no TeX kept gives only its visible copy, never
+    // both ("x2x2"); one the site couldn't typeset (.katex-error) is its TeX already.
+    // Lists keep their numbers and their formulas, tables their cells.
+    const TEX = 'annotation[encoding="application/x-tex"]';
+    const SKIP = /^(BUTTON|SVG|STYLE|SCRIPT|TEMPLATE|NOSCRIPT)$/;
     const toMd = (root) => {
-      const walk = (n) => {
-        if (n.nodeType === 3) return n.textContent;
+      // two formulas side by side stay two ("$a$ $b$", not "$a$$b$")
+      const cat = (parts) => parts.reduce((a, b) => (a.endsWith("$") && b.startsWith("$") ? `${a} ${b}` : a + b), "");
+      // c.flow: inside a list item, table cell or heading, where blocks run on in one line
+      const math = (t, display, c) => {
+        t = String(t || "").trim();
+        if (!t) return "";
+        if (!display) return `$${t.replace(/\s*\n\s*/g, " ")}$`;
+        return c.flow ? ` $$${t}$$ ` : `\n$$${t}$$\n`;
+      };
+      const walk = (n, c) => {
+        if (n.nodeType === 3) return c.cell ? n.textContent.replace(/\s+/g, " ").replace(/\|/g, "\\|") : n.textContent;
         if (n.nodeType !== 1) return "";
-        if (n.hasAttribute("data-math")) {
-          // Gemini keeps the TeX of its math here
-          const t = n.getAttribute("data-math");
-          return n.matches(".math-block, div") ? `\n$$${t}$$\n` : `$${t}$`;
+        const tag = n.tagName.toUpperCase();
+        if (SKIP.test(tag)) return "";
+        if (n.hasAttribute("data-math")) return math(n.getAttribute("data-math"), n.matches(".math-block, div"), c);
+        if (n.matches(".katex-display, .katex")) {
+          const a = n.querySelector(TEX);
+          if (a) return math(a.textContent, n.matches(".katex-display") || !!n.closest(".katex-display"), c);
+          return (n.querySelector(".katex-html") || n).textContent;
         }
-        if (n.classList.contains("katex")) {
-          const tex = n.querySelector('annotation[encoding="application/x-tex"]');
-          if (tex) return n.closest(".katex-display") ? `\n$$${tex.textContent}$$\n` : `$${tex.textContent}$`;
-        }
-        const inner = () => [...n.childNodes].map(walk).join("");
-        switch (n.tagName) {
-          case "P": return `\n${inner()}\n`;
-          case "LI": return `\n- ${inner().trim()}`;
-          case "UL": case "OL": return `${inner()}\n`;
-          case "STRONG": case "B": return `**${inner()}**`;
-          case "EM": case "I": return `*${inner()}*`;
-          case "CODE": return n.closest("pre") ? inner() : `\`${inner()}\``;
-          case "PRE": return `\n\`\`\`\n${n.innerText}\n\`\`\`\n`;
-          case "H1": case "H2": case "H3": case "H4": return `\n**${inner()}**\n`;
-          case "BR": return "\n";
-          case "BUTTON": case "SVG": return "";
-          default: return inner();
+        if (n.matches(".katex-error")) return math(n.textContent, !!n.closest(".katex-display"), c);
+        const inner = (cc = c) => cat([...n.childNodes].map((k) => walk(k, cc)));
+        const flow = { ...c, flow: true };
+        const wrap = (m) => {
+          const x = inner().match(/^(\s*)([\s\S]*?)(\s*)$/);
+          return x[2] ? `${x[1]}${m}${x[2]}${m}${x[3]}` : x[0];
+        };
+        switch (tag) {
+          case "P":
+          case "BLOCKQUOTE":
+            return c.flow ? ` ${inner()} ` : `\n${inner()}\n`;
+          case "UL":
+          case "OL": {
+            const depth = c.depth || 0;
+            let num = parseInt(n.getAttribute("start") || "1", 10);
+            if (!Number.isFinite(num)) num = 1;
+            const items = [...n.children]
+              .filter((li) => li.tagName.toUpperCase() === "LI")
+              .map((li) => {
+                const body = cat([...li.childNodes].map((k) => walk(k, { ...c, flow: true, cell: false, depth: depth + 1 })))
+                  .replace(/(?<=\S)[^\S\n]+/g, " ")
+                  .trim();
+                return `\n${"  ".repeat(depth)}${tag === "OL" ? `${num++}.` : "-"} ${body}`;
+              });
+            return depth ? items.join("") : `\n${items.join("")}\n`;
+          }
+          case "LI":
+            return `\n- ${inner(flow).replace(/(?<=\S)[^\S\n]+/g, " ").trim()}`;
+          case "TABLE": {
+            const rows = [...n.querySelectorAll("tr")].filter((r) => r.closest("table") === n);
+            if (!rows.length) return inner();
+            const cell = { ...c, flow: true, cell: true };
+            const lines = rows.map((r) => `| ${[...r.children].map((td) => cat([...td.childNodes].map((k) => walk(k, cell))).replace(/\s+/g, " ").trim()).join(" | ")} |`);
+            const cols = Math.max(...rows.map((r) => r.children.length), 1);
+            return `\n${lines[0]}\n|${" --- |".repeat(cols)}\n${lines.slice(1).join("\n")}\n`;
+          }
+          case "STRONG":
+          case "B":
+            return wrap("**");
+          case "EM":
+          case "I":
+            return wrap("*");
+          case "CODE":
+            return n.closest("pre") ? n.textContent : `\`${n.textContent}\``;
+          case "PRE": {
+            // the site's own label and Copy button live inside <pre> too: take the code
+            const code = n.querySelector("code");
+            const lang = ((code && code.className.match(/language-([\w+#-]+)/)) || [])[1] || "";
+            return `\n\`\`\`${lang}\n${(code ? code.textContent : n.innerText || n.textContent).replace(/\n$/, "")}\n\`\`\`\n`;
+          }
+          case "H1":
+          case "H2":
+          case "H3":
+          case "H4":
+          case "H5":
+          case "H6":
+            return c.flow ? `**${inner(flow).trim()}**` : `\n**${inner(flow).trim()}**\n`;
+          case "BR":
+            return c.flow ? " " : "\n";
+          case "HR":
+            return "\n";
+          default:
+            return inner();
         }
       };
-      return walk(root).replace(/\n{3,}/g, "\n\n").trim();
+      return walk(root, {}).replace(/[^\S\n]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
     };
 
     async function waitFor(fn, ms) {

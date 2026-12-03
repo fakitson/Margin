@@ -157,6 +157,9 @@ svg.wires circle { opacity: .85; }
 .a pre code { background: none; padding: 0; }
 .a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
 .a .katex { font-size: 1.05em; }
+.a table { border-collapse: collapse; margin: 4px 0 8px; font-size: .95em; display: block; overflow-x: auto; }
+.a th, .a td { border-bottom: 1px solid var(--chip); padding: 3px 10px 3px 0; text-align: left; vertical-align: top; }
+.a th { font-weight: 650; }
 .turns > .a:last-child > * { animation: rise .3s var(--ease) both; }
 .card.seen .turns > .a:last-child > *, .card:not(.busy) .turns > .a:last-child > * { animation: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }

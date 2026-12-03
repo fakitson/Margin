@@ -261,28 +261,42 @@
   // (No KaTeX here: the list should stay cheap.)
   const GREEK = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(" ");
   const GREEK_CH = "αβγδεζηθικλμνξπρστυφχψω";
-  const SYM = { cdot: "·", times: "×", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", approx: "≈", infty: "∞", to: "→", rightarrow: "→", Rightarrow: "⇒", pm: "±", partial: "∂", int: "∫", sum: "Σ", prod: "Π", nabla: "∇", Delta: "Δ", Sigma: "Σ", Omega: "Ω", Theta: "Θ", Phi: "Φ", Lambda: "Λ", Gamma: "Γ", Pi: "Π", ldots: "…", dots: "…", circ: "°", quad: " ", qquad: " " };
+  const SYM = { cdot: "·", cdots: "⋯", times: "×", div: "÷", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", approx: "≈", equiv: "≡", sim: "∼", propto: "∝", infty: "∞", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", implies: "⇒", iff: "⇔", mapsto: "↦", pm: "±", mp: "∓", partial: "∂", int: "∫", iint: "∬", oint: "∮", sum: "Σ", prod: "Π", nabla: "∇", in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩", emptyset: "∅", varnothing: "∅", forall: "∀", exists: "∃", neg: "¬", land: "∧", lor: "∨", mid: "|", vert: "|", lvert: "|", rvert: "|", Vert: "‖", lVert: "‖", rVert: "‖", langle: "⟨", rangle: "⟩", lt: "<", gt: ">", ell: "ℓ", hbar: "ℏ", varepsilon: "ε", varphi: "φ", vartheta: "θ", Delta: "Δ", Sigma: "Σ", Omega: "Ω", Theta: "Θ", Phi: "Φ", Psi: "Ψ", Lambda: "Λ", Gamma: "Γ", Pi: "Π", ldots: "…", dots: "…", circ: "∘", quad: " ", qquad: " " };
   GREEK.forEach((g, i) => (SYM[g] = GREEK_CH[i]));
-  const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹", SUB = "₀₁₂₃₄₅₆₇₈₉";
+  const SUP = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "+": "⁺", "-": "⁻", "−": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", n: "ⁿ", i: "ⁱ", T: "ᵀ" };
+  const SUB = { 0: "₀", 1: "₁", 2: "₂", 3: "₃", 4: "₄", 5: "₅", 6: "₆", 7: "₇", 8: "₈", 9: "₉", "+": "₊", "-": "₋", "−": "₋", "=": "₌", "(": "₍", ")": "₎", a: "ₐ", e: "ₑ", i: "ᵢ", j: "ⱼ", k: "ₖ", m: "ₘ", n: "ₙ", o: "ₒ", t: "ₜ", x: "ₓ" };
+  // x^{n+1} -> xⁿ⁺¹ when every character has a small form, else x^(n+1)
+  const ATOM = /^\s*(?:[^\s\\]|\\[A-Za-z]+)\s*$/; // one symbol: "x", "2" or "\\pi"
+  const script = (mark, map, g) => (g && [...g].every((c) => map[c]) ? [...g].map((c) => map[c]).join("") : ATOM.test(g) ? mark + g.trim() : `${mark}(${g})`);
+  // commands whose argument is simply shown (\mathbb{R} -> R, \hat{x} -> x)
+  const KEEP_ARG = /\\(?:text(?:rm|bf|it|sf|tt)?|math(?:rm|bf|it|sf|tt|bb|cal|frak|scr)|operatorname\*?|boldsymbol|bm|mbox|hat|bar|vec|tilde|dot|ddot|overline|underline|widehat|widetilde|overrightarrow|underbrace|overbrace|boxed|(?:text)?color\{[^{}]*\})\s*\{([^{}]*)\}/g;
   function plain(s) {
     s = String(s == null ? "" : s);
     if (!/[$\\]/.test(s)) return s.replace(/\s+/g, " ").trim();
+    const wrap = (x) => (ATOM.test(x) ? x.trim() : `(${x.trim()})`);
     for (let i = 0; i < 3; i++) {
-      s = s.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, (_, a, b) => `${a.length > 1 ? `(${a})` : a}/${b.length > 1 ? `(${b})` : b}`);
-      s = s.replace(/\\sqrt\{([^{}]*)\}/g, "√($1)");
-      s = s.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname|boldsymbol)\{([^{}]*)\}/g, "$1");
+      s = s.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, a, b) => `${wrap(a)}/${wrap(b)}`);
+      s = s.replace(/\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}/g, "$1√($2)").replace(/\\sqrt\s*\{([^{}]*)\}/g, "√($1)");
+      s = s.replace(KEEP_ARG, "$1");
     }
     s = s
-      .replace(/\$\$?/g, "")
-      .replace(/\\(left|right|displaystyle|!)/g, "")
-      .replace(/\\[,;:]/g, " ")
+      .replace(/\^\s*\{?\s*\\circ\s*\}?/g, "°") // 90^\circ -> 90°
+      .replace(/\\begin\{[^{}]*\}(\{[^{}]*\})?|\\end\{[^{}]*\}/g, " ") // \begin{aligned} … \end{aligned}
+      .replace(/\\\\(\[[^\]]*\])?/g, "; ") // line breaks in aligned / cases / matrices
+      .replace(/\\[()[\]]/g, " ") // \( \) \[ \]
+      .replace(/(?<!\\)\$\$?/g, "") // $ and $$, not \$
+      .replace(/(?<!\\)&/g, " ") // alignment marks
+      .replace(/\\(?:left|right|[bB]igg?)[lr]?(?![A-Za-z])\.?/g, "")
+      .replace(/\\(?:displaystyle|textstyle|limits|nolimits)(?![A-Za-z])|\\!/g, "")
+      .replace(/\\[,;:> ]/g, " ")
+      .replace(/\^\{([^{}]*)\}/g, (_, g) => script("^", SUP, g))
+      .replace(/_\{([^{}]*)\}/g, (_, g) => script("_", SUB, g))
+      .replace(/\^([A-Za-z0-9])/g, (_, g) => script("^", SUP, g))
+      .replace(/_([A-Za-z0-9])/g, (_, g) => script("_", SUB, g))
+      .replace(/(?<!\\)[{}]/g, "")
       .replace(/\\([A-Za-z]+)/g, (m, w) => (w in SYM ? SYM[w] : w))
-      .replace(/\^\{([^{}]*)\}/g, "^$1")
-      .replace(/_\{([^{}]*)\}/g, "_$1")
-      .replace(/[{}]/g, "")
-      .replace(/\^(\d+)/g, (_, d) => [...d].map((c) => SUP[c]).join(""))
-      .replace(/_(\d+)/g, (_, d) => [...d].map((c) => SUB[c]).join(""));
-    return s.replace(/\s+/g, " ").trim();
+      .replace(/\\([{}$%&#_|])/g, "$1");
+    return s.replace(/\s+/g, " ").replace(/ ([,.;:)])/g, "$1").replace(/\( /g, "(").trim();
   }
 
   const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");
