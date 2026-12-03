@@ -30,7 +30,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     return res.end(fs.readFileSync(f));
   }
   frames.push("https://gemini.google.com" + req.url);
-  res.writeHead(200, { "content-type": "text/html" });
+  // gemini.google.com enforces Trusted Types and a strict CSP; Margin must work under it
+  res.writeHead(200, { "content-type": "text/html", "content-security-policy": "require-trusted-types-for 'script'; trusted-types mock-gemini; style-src 'self' 'nonce-abc'; script-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'" });
   res.end(fs.readFileSync(path.join(here, "mock-gemini.html")));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
