@@ -1057,6 +1057,7 @@
       open: () => setOpen(true),
       close: () => setOpen(false),
       isOpen: () => isOpen,
+      isEngaged: () => isOpen || quickOpen || menuOpen, // something of Margin's is open: the page stays quiet
       setVisible(v) {
         bar.hidden = !v;
         if (!v) setOpen(false);
