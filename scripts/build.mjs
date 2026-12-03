@@ -25,6 +25,6 @@ pack("margin.zip", manifest);
 
 // Firefox: background scripts instead of a service worker, plus an add-on id.
 const ff = structuredClone(manifest);
-ff.background = { scripts: [manifest.background.service_worker] };
+ff.background = { scripts: ["src/vault.js", manifest.background.service_worker] };
 ff.browser_specific_settings = { gecko: { id: "margin@fakitson.github.io", strict_min_version: "121.0" } };
 pack("margin-firefox.zip", ff);

@@ -1,3 +1,6 @@
+// Keeps your notes safe: sync across computers and the backup folder (src/vault.js).
+if (typeof importScripts === "function") importScripts("vault.js");
+
 // Margin's background worker. When a site has to be asked "by hand" (always on
 // ChatGPT and Gemini; on claude.ai only if its private API fails), it keeps a helper tab
 // of that site (one per project) open next to your chat, with your own login, and passes
