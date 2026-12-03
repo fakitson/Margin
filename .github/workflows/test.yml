@@ -30,7 +30,7 @@ jobs:
   e2e:
     name: e2e ${{ matrix.suite }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -69,9 +69,16 @@ jobs:
           key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
       - run: npm install --no-save playwright@${{ env.PLAYWRIGHT_VERSION }}
       - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: npx playwright install chromium
+      # the system libraries come from apt, which sometimes stalls when ~20 jobs start
+      # at once: give each try 4 minutes and try up to 3 times
+      - name: Chromium's system libraries
+        run: |
+          for i in 1 2 3; do
+            timeout 240 npx playwright install-deps chromium && exit 0
+            echo "apt stalled or failed (try $i), trying again"; sleep 5
+          done
+          exit 1
       # every check prints PASS/FAIL; a FAIL sets the exit code
       - run: node test/${{ matrix.suite }}
       - if: failure()
