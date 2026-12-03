@@ -1,23 +1,78 @@
-# Runs Margin's end-to-end tests (real Chromium + the extension, against
-# stand-in claude.ai / chatgpt.com pages; no accounts needed).
+# Runs all of Margin's tests: static checks and unit tests (no browser), then every
+# end-to-end suite (real Chromium + the extension, against stand-in claude.ai /
+# chatgpt.com / gemini.google.com pages; no accounts needed), one job per suite in
+# parallel so the whole run takes about as long as the slowest suite.
 name: Tests
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PLAYWRIGHT_VERSION: 1.63.0
 jobs:
-  e2e:
+  static:
+    name: syntax, manifest, unit
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save playwright@1.63.0
-      - run: npx playwright install --with-deps chromium
-      - run: node test/e2e.mjs
-      - run: node test/e2e.mjs --markup=unknown
-      - run: node test/e2e-chatgpt.mjs
-      - run: node test/e2e-claude-fallback.mjs
+      - run: node test/check.mjs
+      - run: node test/unit-api.mjs
+      - run: node test/unit-pure.mjs
+
+  e2e:
+    name: e2e ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - e2e.mjs
+          - e2e.mjs --markup=unknown
+          - e2e.mjs --markup=bare
+          - e2e-markup.mjs --site=chatgpt
+          - e2e-markup.mjs --site=gemini
+          - e2e-markup.mjs --markup=known
+          - e2e-chatgpt.mjs
+          - e2e-gemini.mjs
+          - e2e-claude-fallback.mjs
+          - e2e-reliability.mjs
+          - e2e-projects.mjs
+          - e2e-bar.mjs
+          - e2e-parity.mjs
+          - e2e-canvas.mjs
+          - e2e-math.mjs
+          - e2e-code-project.mjs
+          - e2e-perf.mjs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Cache Playwright's Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
+      - run: npm install --no-save playwright@${{ env.PLAYWRIGHT_VERSION }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      # every check prints PASS/FAIL; a FAIL sets the exit code
+      - run: node test/${{ matrix.suite }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ strategy.job-index }}
+          path: test/out/
+          if-no-files-found: ignore
