@@ -33,7 +33,8 @@ Every note knows the whole conversation, so it answers in context.
 
 ## Who it's for
 
-**Students** working through derivations, proofs and problem sets. Also anyone reading a long AI answer who has one quick question. If you only ask one-liners, you don't need it.
+- **Students** working through derivations, proofs and problem sets.
+- **Anyone with a quick question** about one line of a long answer, in any subject, from code to contracts.
 
 ## Where it works
 
