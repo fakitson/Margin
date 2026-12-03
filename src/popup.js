@@ -1,7 +1,116 @@
-// Toolbar popup: on/off per site, ChatGPT history choice, version and update notice, links.
+// Settings (the toolbar popup, and the same page opened as a tab): the on/off shortcut first,
+// then the model and detail for new notes, colours, which sites, ChatGPT history.
+// Version and update notice, links.
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { claude: true, chatgpt: true, gemini: true };
+const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
+const KEY_NAMES = { Control: "Ctrl", Alt: IS_MAC ? "⌥ Option" : "Alt", Shift: "Shift", Meta: IS_MAC ? "⌘" : "Win", off: "Off" };
+const KEY_SHORT = { ...KEY_NAMES, Alt: IS_MAC ? "⌥" : "Alt" };
+const KEYS = ["Control", "Alt", "Shift", "Meta", "off"];
 
+// opened as its own tab (Settings): show it as a centred column
+if (window.innerWidth > 500) document.body.classList.add("page");
+// opened right after installing: say what Margin does and where to start
+if (location.hash === "#welcome") document.body.classList.add("welcome");
+
+// A segmented control (same look as quick settings on the page). set(value) moves the thumb.
+function seg(box, items, onPick) {
+  const thumb = document.createElement("span");
+  thumb.className = "thumb";
+  box.append(thumb);
+  box.style.setProperty("--n", items.length);
+  const btns = items.map((it) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.textContent = it.name;
+    if (it.hint) b.title = it.hint;
+    b.addEventListener("click", () => {
+      set(it.id);
+      onPick(it.id);
+    });
+    box.append(b);
+    return b;
+  });
+  const set = (v) => {
+    const i = Math.max(0, items.findIndex((it) => it.id === v));
+    box.style.setProperty("--i", i);
+    btns.forEach((b, j) => {
+      b.setAttribute("aria-checked", String(j === i));
+      b.tabIndex = j === i ? 0 : -1;
+    });
+  };
+  // arrow keys move along, like any radio group
+  box.addEventListener("keydown", (e) => {
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const cur = btns.indexOf(document.activeElement);
+    const next = btns[(cur + d + btns.length) % btns.length];
+    next.focus();
+    next.click();
+  });
+  return set;
+}
+
+// Two double-tap shortcuts: on/off (Shift by default) and your notes (Ctrl). One key can't do both,
+// so picking the other one's key swaps them.
+for (const k of KEYS) {
+  const o = document.createElement("option");
+  o.value = k;
+  o.textContent = KEY_NAMES[k];
+  $("hotkey").append(o);
+}
+chrome.storage.local.get(["hotkey", "toggleKey"]).then(({ hotkey, toggleKey }) => {
+  const k = { hotkey: hotkey || "Control", toggleKey: toggleKey || "Shift" };
+  const pick = (id, other, v) => {
+    if (v !== "off" && v === k[other]) k[other] = k[id] === "off" ? "off" : k[id];
+    k[id] = v;
+    show();
+    chrome.storage.local.set({ hotkey: k.hotkey, toggleKey: k.toggleKey });
+  };
+  const setToggle = seg(
+    $("toggleKey"),
+    KEYS.map((id) => ({ id, name: KEY_SHORT[id], hint: id === "off" ? "No shortcut" : `Double-tap ${KEY_NAMES[id]}` })),
+    (v) => pick("toggleKey", "hotkey", v)
+  );
+  const show = () => {
+    setToggle(k.toggleKey);
+    $("hotkey").value = k.hotkey;
+  };
+  show();
+  $("hotkey").onchange = () => pick("hotkey", "toggleKey", $("hotkey").value);
+});
+
+// Model and detail for new notes
+chrome.storage.local.get(["length", "model"]).then(({ length, model }) => {
+  const setModel = seg(
+    $("model"),
+    [
+      { id: "", name: "Auto", hint: "Same as claude.ai" },
+      { id: "claude-haiku-5-5", name: "Haiku", hint: "Fastest" },
+      { id: "claude-sonnet-5-5", name: "Sonnet", hint: "Balanced" },
+      { id: "claude-opus-5-5", name: "Opus", hint: "Deepest" },
+    ],
+    (v) => chrome.storage.local.set({ model: v })
+  );
+  setModel(model || "");
+  const setLen = seg(
+    $("length"),
+    ["Brief", "Normal", "Deep"].map((name, id) => ({ id, name })),
+    (v) => chrome.storage.local.set({ length: v })
+  );
+  setLen(Number.isInteger(length) ? length : 1);
+  // keep in step when quick settings on a page changes them
+  chrome.storage.onChanged &&
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area !== "local") return;
+      if (ch.model) setModel(ch.model.newValue || "");
+      if (ch.length && Number.isInteger(ch.length.newValue)) setLen(ch.length.newValue);
+    });
+});
+
+// On/off per site
 chrome.storage.local.get("enabled").then(({ enabled }) => {
   const on = { ...DEFAULTS, ...(enabled || {}) };
   for (const site of Object.keys(DEFAULTS)) {
@@ -11,38 +120,6 @@ chrome.storage.local.get("enabled").then(({ enabled }) => {
       chrome.storage.local.set({ enabled: on });
     };
   }
-});
-
-// Double-tap shortcut for the notes (Ctrl by default)
-// opened as its own tab (Settings): show it as a centred card
-if (window.innerWidth > 500) document.body.classList.add("page");
-// opened right after installing: say what Margin does and where to start
-if (location.hash === "#welcome") document.body.classList.add("welcome");
-// Two double-tap shortcuts: on/off (Shift by default) and your notes (Ctrl). One key can't do both,
-// so picking the other one's key swaps them.
-chrome.storage.local.get(["hotkey", "toggleKey"]).then(({ hotkey, toggleKey }) => {
-  const k = { hotkey: hotkey || "Control", toggleKey: toggleKey || "Shift" };
-  const show = () => {
-    $("hotkey").value = k.hotkey;
-    $("toggleKey").value = k.toggleKey;
-  };
-  show();
-  for (const [id, other] of [["hotkey", "toggleKey"], ["toggleKey", "hotkey"]])
-    $(id).onchange = () => {
-      const v = $(id).value;
-      if (v !== "off" && v === k[other]) k[other] = k[id] === "off" ? "off" : k[id];
-      k[id] = v;
-      show();
-      chrome.storage.local.set({ hotkey: k.hotkey, toggleKey: k.toggleKey });
-    };
-});
-
-// Default answer length and claude.ai model
-chrome.storage.local.get(["length", "model"]).then(({ length, model }) => {
-  $("length").value = String(Number.isInteger(length) ? length : 1);
-  $("length").onchange = () => chrome.storage.local.set({ length: Number($("length").value) });
-  $("model").value = model || "";
-  $("model").onchange = () => chrome.storage.local.set({ model: $("model").value });
 });
 
 // Colour-coding (off by default)
@@ -76,4 +153,4 @@ chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {
 });
 
 // Mac keyboards call Alt "Option" (⌥)
-if (/Mac/i.test(navigator.platform || navigator.userAgent)) for (const k of document.querySelectorAll("kbd")) if (k.textContent === "Alt") k.textContent = "⌥ Option";
+if (IS_MAC) for (const k of document.querySelectorAll("kbd")) if (k.textContent === "Alt") k.textContent = "⌥ Option";
