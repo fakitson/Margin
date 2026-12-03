@@ -38,6 +38,7 @@ document.documentElement.appendChild(host);
 
 // Fake notes and spies on every action.
 window.notes = [];
+window.trash = [];
 window.calls = [];
 window.getNotesCalls = 0;
 const find = (id) => window.notes.find((n) => n.id === id);
@@ -49,12 +50,20 @@ window.actions = {
   foldAll() { calls.push(["foldAll"]); },
   unfoldAll() { calls.push(["unfoldAll"]); },
   setAllHidden(v) { calls.push(["setAllHidden", v]); },
+  setLevel(id, lv) { calls.push(["setLevel", id, lv]); const n = find(id); if (n) n.level = n.level === lv ? undefined : lv; bar.update(); },
+  askFocus() { calls.push(["askFocus"]); window.notes.forEach((n) => n.level === "focus" && (n.askedAt = 1)); bar.update(); },
+  settleFocus() { calls.push(["settleFocus"]); },
+  clearGot() { calls.push(["clearGot"]); },
+  restore(id) { calls.push(["restore", id]); window.trash = window.trash.filter((t) => t.id !== id); bar.update(); },
+  emptyTrash() { calls.push(["emptyTrash"]); window.trash = []; bar.update(); },
   exportAll() { calls.push(["exportAll"]); return window.notes.length; },
   exportMarkdown() { calls.push(["exportMarkdown"]); return window.notes.map((n) => `> ${n.quote}\n\n**Q:** ${n.title}`).join("\n\n---\n\n"); },
 };
 window.bar = window.MarginBar.create({
   mount: root,
   getNotes: () => { window.getNotesCalls++; return window.notes; },
+  getLevels: () => [{ id: "focus", name: "Focus", color: "#d6443a" }, { id: "review", name: "Review", color: "#e09a14" }, { id: "got", name: "Got it", color: "#2e9c5a" }],
+  getTrash: () => window.trash,
   actions: window.actions,
   label: "Claude",
 });

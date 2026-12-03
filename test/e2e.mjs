@@ -30,6 +30,7 @@ const ANSWERS = [
   [/8|eight|double/i, "Since $\\delta \\propto L^3$: $(2L)^3 = 8L^3$. Length enters three times: once in the lever arm, twice through integrating curvature into deflection."],
 ];
 const answerFor = (prompt) => {
+  if (/^Give each of these study notes a title/.test(prompt)) return "1. Why both integration constants vanish";
   const q = (prompt.match(/My question about that part: (.*)/) || [null, prompt])[1];
   for (const [re, a] of ANSWERS) if (re.test(q)) return a;
   return "Short version: this line follows from the one above it by integrating once with respect to $x$.";
@@ -88,7 +89,7 @@ await ctx.route("https://claude.ai/**", async (route) => {
   if (/\/completion$/.test(p)) {
     const body = req.postDataJSON();
     bodies.push(body);
-    calls.push(`completion parent=${body.parent_message_uuid.slice(0, 8)}`);
+    calls.push(/^Give each of these study notes a title/.test(body.prompt || "") ? "titles" : `completion parent=${body.parent_message_uuid.slice(0, 8)}`);
     await new Promise((r) => setTimeout(r, 900));
     return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse(answerFor(body.prompt), body.model) });
   }
@@ -220,25 +221,26 @@ await shot("4-notes");
 
 // 4) arrange the notes like a notebook: colour one, drag one, open the notes bar
 const second = S(".card").nth(1);
-ok((await S(".card .dot.plain").count()) === 2 && (await S(".card.tinted").count()) === 0, "colours are off at first: plain notes, a small dot");
+ok((await S(".card .dot.plain").count()) === 2 && (await S(".card.tinted").count()) === 0, "notes start unsorted: plain, in Margin's colour");
+ok(await second.locator(".lv-ask").isVisible(), "under the answer: How well do you get this?");
 if (!record) await bc.evaluate((e) => e.scrollIntoView({ block: "start" }));
 await page.waitForTimeout(300);
-await glide(second.locator(".dot"));
-await page.waitForTimeout(250);
-await second.locator(".dot").click();
-await page.waitForTimeout(400);
-const green = S('.palette .sw[data-c="#2f7d6d"]');
-ok(await green.isVisible(), "the colour dot opens a palette");
-await glide(green);
+const review = second.locator('.lv button[data-lv="review"]');
+await glide(review);
 await page.waitForTimeout(200);
-await green.click();
+await review.click();
 await page.waitForTimeout(400);
-ok((await second.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2f7d6d", "picking a colour recolours the note");
-ok((await S(".card.tinted").count()) === 2 && (await S(".card .dot.plain").count()) === 0, "picking a colour turns colour-coding on: notes are tinted like sticky notes");
-ok(/Colours are on/.test(await S(".toast").innerText().catch(() => "")), "and says where to turn it off");
+ok((await second.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#e09a14" && (await S(".card.tinted").count()) === 1, "one tap on Review: the note turns amber, tinted like a sticky note");
+ok(!(await second.locator(".lv-ask").isVisible()), "and stops asking");
+await second.locator(".dot").click();
+await page.waitForTimeout(300);
+ok(await S(".palette.levels").isVisible(), "its dot opens the levels menu");
+await S('.palette.levels [data-lv="focus"]').click();
+await page.waitForTimeout(400);
+ok((await second.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#d6443a", "Focus: red");
 {
   const fills = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg.wires rect")].map((r) => r.getAttribute("fill")));
-  ok(fills.includes("#2f7d6d"), "its line is tinted in the same colour");
+  ok(fills.includes("#d6443a"), "its line is tinted in the same colour");
 }
 if (!record) await momentEq.evaluate((e) => e.scrollIntoView({ block: "start" }));
 await page.waitForTimeout(300);
@@ -260,11 +262,26 @@ await page.waitForTimeout(1200);
 ok((await S(".mb-item").count()) === 2, "the notes bar lists both notes");
 await shot("4b-arranged");
 if (!record) {
-  ok((await S(".mb-item .mb-q").first().innerText()).startsWith("Sign of the bending moment"), "the notes list shows the clean title");
+  ok((await S(".mb-item .mb-q").allInnerTexts()).some((t) => t.startsWith("Sign of the bending moment")), "the notes list shows the clean title");
   const [dl] = await Promise.all([page.waitForEvent("download"), S(".mb-export").click()]);
   const md = fs.readFileSync(await dl.path(), "utf8");
   ok(/^Margin notes \d{4}-\d\d-\d\d\.md$/.test(dl.suggestedFilename()), `Export downloads one .md file (${dl.suggestedFilename()})`);
   ok(/^# Margin notes/.test(md) && /## .+\n\n_Claude · 2 notes · \[open chat\]/.test(md) && /### Sign of the bending moment, simply/.test(md) && !/Note title/.test(md), "it's organised by chat, with the clean note titles");
+}
+if (!record) {
+  await S(".mb-sec-act.mb-ask").click();
+  await page.waitForTimeout(300);
+  const box = await page.locator(".ProseMirror").innerText();
+  ok(/aren't clear to me|isn't clear to me/.test(box) && box.includes("1. ") && box.includes("Finish with one quick question"), "Ask the chat: one tidy question about the Focus notes lands in the chat box (not sent)");
+  await page.locator(".ProseMirror").evaluate((e) => (e.textContent = ""));
+  await S(".mb-pill").click();
+  await page.waitForTimeout(400);
+  await S(".mb-sec-act.mb-settle").click();
+  await page.waitForTimeout(800);
+  ok((await second.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2e9c5a" && (await second.evaluate((c) => c.classList.contains("folded"))), "then one tap ticks them off: green, folded");
+  await S(".toast button").first().click(); // Undo
+  await page.waitForTimeout(300);
+  ok((await second.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#d6443a", "and Undo puts them back");
 }
 await S(".mb-pill").click();
 await page.mouse.move(1000, 820, { steps: 20 });
@@ -274,6 +291,7 @@ demoEnd = (Date.now() - t0) / 1000;
 
 ok(calls.filter((c) => c.startsWith("create:")).length === 1, `one side chat created in your account (${calls.find((c) => c.startsWith("create:"))})`);
 const completions = calls.filter((c) => c.startsWith("completion"));
+ok(calls.filter((c) => c === "titles").length === 1 && (await S(".card").nth(1).locator(".title").innerText()).trim() === "Why both integration constants vanish", "notes without a title get one in a single request when the list opens");
 ok(completions.length === 3, `3 questions sent through claude.ai (${completions.join(", ")})`);
 ok(completions[0].includes("00000000") && completions[1].includes("00000000") && !completions[2].includes("00000000"), "each line is its own branch, follow-up continues its branch");
 

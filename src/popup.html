@@ -52,6 +52,12 @@
   .hint { display: block; margin-top: 7px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
   .row .hint { margin-top: 2px; }
   label.row { cursor: pointer; }
+  .lvl { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+  .lvl input[type=color] { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
+  .lvl input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  .lvl input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+  .lvl input[type=text] { flex: 0 0 110px; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--chip, rgba(0,0,0,.05)); color: inherit; font: inherit; font-size: 12.5px; font-weight: 600; }
+  .lvl small { color: var(--muted); font-size: 11.5px; }
 
   /* the one you'll change most: the on/off shortcut */
   .hero .block { padding: 13px 12px 12px; }
@@ -163,7 +169,11 @@
     <section class="group">
       <h2>Notes</h2>
       <div class="card">
-        <label class="row"><span>Colour-code notes<small class="hint">Click a note's dot to give it a colour.</small></span><input type="checkbox" id="colors"></label>
+        <div class="block">
+          <div class="t">How well you get it <small>under every answer</small></div>
+          <div id="levels"></div>
+          <small class="hint">Tick each note as you go. Work from red to green; your notes list shows what's left. <a href="#" id="levelsReset">Reset</a></small>
+        </div>
       </div>
     </section>
 

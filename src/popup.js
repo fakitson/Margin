@@ -122,11 +122,48 @@ chrome.storage.local.get("enabled").then(({ enabled }) => {
   }
 });
 
-// Colour-coding (off by default)
-chrome.storage.local.get("colors").then(({ colors }) => {
-  $("colors").checked = !!colors;
-  $("colors").onchange = () => chrome.storage.local.set({ colors: $("colors").checked });
-});
+// The understanding scale: red / amber / green by default; rename or recolour them here.
+const LEVELS = [
+  { id: "focus", name: "Focus", hint: "Important. Focus on this", color: "#d6443a" },
+  { id: "review", name: "Review", hint: "Take another look", color: "#e09a14" },
+  { id: "got", name: "Got it", hint: "Understood", color: "#2e9c5a" },
+];
+function renderLevels(saved) {
+  const box = $("levels");
+  box.textContent = "";
+  const cur = saved && typeof saved === "object" ? saved : {};
+  const save = () => {
+    const out = {};
+    for (const row of box.children) out[row.dataset.id] = { name: row.querySelector("[type=text]").value.trim(), color: row.querySelector("[type=color]").value };
+    chrome.storage.local.set({ levels: out });
+  };
+  for (const L of LEVELS) {
+    const row = document.createElement("div");
+    row.className = "lvl";
+    row.dataset.id = L.id;
+    const c = document.createElement("input");
+    c.type = "color";
+    c.value = /^#[0-9a-f]{6}$/i.test((cur[L.id] || {}).color) ? cur[L.id].color : L.color;
+    c.setAttribute("aria-label", `${L.name} colour`);
+    const t = document.createElement("input");
+    t.type = "text";
+    t.maxLength = 24;
+    t.value = (cur[L.id] || {}).name || L.name;
+    t.setAttribute("aria-label", `Name for "${L.hint}"`);
+    const h = document.createElement("small");
+    h.textContent = L.hint;
+    c.onchange = save;
+    t.onchange = save;
+    row.append(c, t, h);
+    box.append(row);
+  }
+}
+chrome.storage.local.get("levels").then(({ levels }) => renderLevels(levels));
+$("levelsReset").onclick = (e) => {
+  e.preventDefault();
+  chrome.storage.local.remove("levels");
+  renderLevels(null);
+};
 
 // ChatGPT side chats: temporary (default) or saved in your history
 chrome.storage.local.get("saveGptHistory").then(({ saveGptHistory }) => {
