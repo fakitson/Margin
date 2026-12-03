@@ -47,6 +47,7 @@ window.actions = {
   remove(id) { calls.push(["remove", id]); window.notes = window.notes.filter((n) => n.id !== id); bar.update(); },
   tidy() { calls.push(["tidy"]); },
   foldAll() { calls.push(["foldAll"]); },
+  unfoldAll() { calls.push(["unfoldAll"]); },
   setAllHidden(v) { calls.push(["setAllHidden", v]); },
   exportMarkdown() { calls.push(["exportMarkdown"]); return window.notes.map((n) => `> ${n.quote}\n\n**Q:** ${n.title}`).join("\n\n---\n\n"); },
 };

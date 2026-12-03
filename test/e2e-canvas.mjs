@@ -545,6 +545,10 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await S(".mb-tool", { hasText: "Show all" }).click();
   await wait(300);
   ok((await stored()).notes.every((n) => n.state === "folded"), "9. Show all brings them back (folded)");
+  ok(await S(".mb-tool", { hasText: "Unfold all" }).isVisible(), "9. with every note folded the button says Unfold all");
+  await S(".mb-tool", { hasText: "Unfold all" }).click();
+  await wait(300);
+  ok((await stored()).notes.every((n) => n.state === "open") && (await S(".mb-tool", { hasText: /^Fold all$/ }).isVisible()), "9. Unfold all opens every note, and the button says Fold all again");
   // Copy all
   await page.evaluate(() => navigator.clipboard.writeText("before"));
   await S(".mb-tool", { hasText: "Copy all" }).click();

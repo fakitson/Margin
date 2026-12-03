@@ -21,6 +21,10 @@ An engine build: smarter answers, and notes that keep working when claude.ai has
 
 **Tests**
 - New: `test/unit-api.mjs` (stream reading, timeouts, errors, cancel; no browser needed) and `test/e2e-reliability.mjs` (retries, cut-off answers, delete stops the answer, one shared side chat, deleted side chat recovered).
+## v0.13.3
+
+- **Fold all ↔ Unfold all.** Like *Hide all* / *Show all*, the notes list's *Fold all* becomes *Unfold all* once every note is folded, and opens them all again.
+- The notes list is a touch wider, so its four buttons always sit on one line.
 
 ## v0.13.2
 
