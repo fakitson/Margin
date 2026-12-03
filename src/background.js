@@ -404,6 +404,27 @@ function heartbeat(originTabId, reqId) {
   return () => clearInterval(t);
 }
 
+// Puts a question in line for a helper tab of the site: the lane holding its note's chat,
+// else a free one (up to MAX_LANES side by side). Notes from chat sites and from other
+// websites share these lanes, so two questions never type into the same tab at once.
+function inLane(msg, origin, site) {
+  pending.add(msg.reqId);
+  const slot = chooseLane(slotKey(site, cleanProject(site, msg.project)), msg.key);
+  laneLoad.set(slot, (laneLoad.get(slot) || 0) + 1);
+  const prev = queues.get(slot);
+  const next = loadJobs
+    .then(() => prev || adopted.get(slot)) // (or an answer picked up after a restart)
+    .then(() => (pending.delete(msg.reqId), ask(msg, origin, site, slot)))
+    .finally(() => {
+      pending.delete(msg.reqId);
+      laneLoad.set(slot, Math.max(0, (laneLoad.get(slot) || 1) - 1));
+    });
+  const settled = next.catch(() => {});
+  queues.set(slot, settled);
+  settled.then(() => queues.get(slot) === settled && queues.delete(slot));
+  return next;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !msg.type) return;
   if (msg.type === "gpt-role") {
@@ -433,24 +454,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "gpt-ask" && sender.tab) {
     const origin = sender.tab;
-    const site = siteOf(sender);
     if (active.has(msg.reqId) || pending.has(msg.reqId)) return void reply({ queued: true }); // sent again, but we have it
     const stopBeat = heartbeat(origin.id, msg.reqId);
-    pending.add(msg.reqId);
-    const slot = chooseLane(slotKey(site, cleanProject(site, msg.project)), msg.key);
-    laneLoad.set(slot, (laneLoad.get(slot) || 0) + 1);
-    const prev = queues.get(slot);
-    const next = loadJobs
-      .then(() => prev || adopted.get(slot)) // (or an answer picked up after a restart)
-      .then(() => (pending.delete(msg.reqId), ask(msg, origin, site, slot)))
+    inLane(msg, origin, siteOf(sender))
       .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
-      .finally(() => {
-        pending.delete(msg.reqId);
-        laneLoad.set(slot, Math.max(0, (laneLoad.get(slot) || 1) - 1));
-        stopBeat();
-      });
-    queues.set(slot, next);
-    next.then(() => queues.get(slot) === next && queues.delete(slot));
+      .finally(stopBeat);
     reply({ queued: true });
     return;
   }
@@ -556,4 +564,215 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
 // First install: open a one-screen welcome (the settings page with a short "how to start").
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("src/popup.html#welcome") }).catch(() => {});
+});
+
+// ---------- Ask Margin on any website ----------
+// Highlight text on any page (or right-click it) and ask Margin. The page sends only what
+// you highlighted, the paragraph around it, and the page's title and address (no query
+// string). Claude answers from a claude.ai tab: one you have open, else Margin's own
+// background tab, asking claude.ai's web API from there, as you. If that fails, Margin
+// types the question into that tab like a person. ChatGPT and Gemini are always asked
+// by typing, in their own background tab, like on their sites.
+const CHAT_RE = /^https:\/\/([a-z0-9-]+\.)*(claude\.ai|chatgpt\.com|gemini\.google\.com)\//;
+const EVERYWHERE = ["https://*/*", "http://*/*"];
+// Never runs by itself on these: banks, payments, password managers, sign-in and tax pages.
+// (page.js checks a longer list too; right-click → Ask Margin still works if you choose to.)
+const SENSITIVE_HOSTS = [
+  "paypal.com", "stripe.com", "wise.com", "revolut.com", "n26.com", "klarna.com", "venmo.com", "cash.app",
+  "coinbase.com", "binance.com", "kraken.com", "chase.com", "wellsfargo.com", "bankofamerica.com", "citi.com",
+  "capitalone.com", "americanexpress.com", "schwab.com", "fidelity.com", "vanguard.com", "hsbc.com", "barclays.co.uk",
+  "santander.com", "ing.de", "ing.com", "dkb.de", "comdirect.de", "consorsbank.de", "sparkasse.de", "commerzbank.de",
+  "deutsche-bank.de", "postbank.de", "volksbank.de", "1password.com", "bitwarden.com", "lastpass.com", "dashlane.com",
+  "accounts.google.com", "login.microsoftonline.com", "login.live.com", "appleid.apple.com", "elster.de", "irs.gov",
+];
+const PAGE_SCRIPT = {
+  id: "margin-page",
+  matches: EVERYWHERE,
+  excludeMatches: [
+    "https://claude.ai/*", "https://*.claude.ai/*", "https://chatgpt.com/*", "https://*.chatgpt.com/*", "https://gemini.google.com/*",
+    ...SENSITIVE_HOSTS.flatMap((h) => [`https://${h}/*`, `https://*.${h}/*`]),
+  ],
+  js: ["src/page.js"],
+  runAt: "document_idle",
+  allFrames: false,
+  persistAcrossSessions: true,
+};
+
+// "On every website": needs the browser's permission (asked once, from the welcome page or
+// Settings). Margin then shows a small "Ask Margin" button when you highlight text.
+async function syncEverywhere(injectOpenTabs) {
+  try {
+    const has = await chrome.permissions.contains({ origins: EVERYWHERE });
+    const { everywhere } = await chrome.storage.local.get("everywhere");
+    const on = has && everywhere !== false;
+    chrome.storage.local.set({ everywhereActive: on }).catch(() => {});
+    const reg = await chrome.scripting.getRegisteredContentScripts({ ids: [PAGE_SCRIPT.id] });
+    if (on && !reg.length) await chrome.scripting.registerContentScripts([PAGE_SCRIPT]);
+    if (!on && reg.length) await chrome.scripting.unregisterContentScripts({ ids: [PAGE_SCRIPT.id] });
+    if (on && injectOpenTabs) {
+      // tabs that were already open get it too, without a reload
+      const sensitive = new RegExp(`(^|\\.)(${SENSITIVE_HOSTS.map((h) => h.replace(/\./g, "\\.")).join("|")})$`, "i");
+      for (const t of await chrome.tabs.query({ url: EVERYWHERE })) {
+        let host = "";
+        try {
+          host = new URL(t.url).hostname;
+        } catch {}
+        if (!t.url || CHAT_RE.test(t.url) || sensitive.test(host) || t.discarded) continue;
+        chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["src/page.js"] }).catch(() => {});
+      }
+    }
+    return on;
+  } catch {
+    return false;
+  }
+}
+chrome.permissions.onAdded.addListener(async (p) => {
+  // you just said yes in the browser's prompt: that means on (even if the Settings popup closed meanwhile)
+  if ((p.origins || []).length) await chrome.storage.local.set({ everywhere: true }).catch(() => {});
+  syncEverywhere(true);
+});
+chrome.permissions.onRemoved.addListener(() => syncEverywhere(false));
+chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.everywhere && syncEverywhere(ch.everywhere.newValue !== false));
+
+// Right-click highlighted text → Ask Margin. Works on any page with no extra permission:
+// clicking it lets Margin into that one tab, that one time.
+function makeMenu() {
+  chrome.contextMenus.removeAll(() => {
+    const where = ["https://*/*", "http://*/*", "file:///*"];
+    chrome.contextMenus.create({ id: "ask-margin", title: "Ask Margin about “%s”", contexts: ["selection"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
+    chrome.contextMenus.create({ id: "summarise", title: "Summarise this page with Margin", contexts: ["page"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
+  });
+}
+chrome.runtime.onInstalled.addListener(() => {
+  makeMenu();
+  syncEverywhere(false);
+});
+chrome.runtime.onStartup.addListener(() => {
+  makeMenu();
+  syncEverywhere(false);
+});
+// Puts Margin into one tab (if it isn't there yet) and tells it what to do.
+async function intoTab(tabId, frameId, msg) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ["src/page.js"] });
+  } catch {
+    return false; // a page no extension may touch (the browser's own pages, the web store)
+  }
+  await chrome.tabs.sendMessage(tabId, msg, { frameId }).catch(() => {});
+  return true;
+}
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (!tab || tab.id == null) return;
+  if (info.menuItemId === "ask-margin") intoTab(tab.id, info.frameId || 0, { type: "page-open", text: info.selectionText || "" });
+  if (info.menuItemId === "summarise") intoTab(tab.id, 0, { type: "page-summary" });
+});
+// "Summarise this page" in the toolbar popup (clicking Margin's button lets it into that tab)
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (!msg || msg.type !== "summarise-tab" || msg.tabId == null) return;
+  intoTab(msg.tabId, 0, { type: "page-summary" }).then((ok) => reply({ ok }));
+  return true;
+});
+
+// Which assistant answers on websites: the one you picked in Settings; "auto" = the chat
+// site you last used Margin on (Claude if none yet).
+async function pageEngine() {
+  const { pageEngine: pick, lastChatSite } = await chrome.storage.local.get(["pageEngine", "lastChatSite"]).catch(() => ({}));
+  const e = pick && pick !== "auto" ? pick : lastChatSite;
+  return URLS[e] ? e : "claude";
+}
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  // a chat site's Margin starting up: remember which assistant you use
+  if (msg && msg.type === "margin-status" && sender.tab && CHAT_RE.test(sender.url || "")) {
+    const site = siteOf(sender);
+    chrome.storage.local.get("lastChatSite").then((r) => r.lastChatSite !== site && chrome.storage.local.set({ lastChatSite: site })).catch(() => {});
+  }
+});
+
+// A claude.ai tab to ask from: Margin's own background tab if it's open, else one of
+// yours, else Margin opens its background tab (next to the page you're reading).
+async function claudeTab(originTab, skip) {
+  await loadState;
+  const st = (state.claude = state.claude || { workerTabId: null, heldKey: null, url: null });
+  if (st.workerTabId !== skip && (await tabAlive(st.workerTabId))) return st.workerTabId;
+  const yours = (await chrome.tabs.query({ url: "https://claude.ai/*" }).catch(() => [])).find((t) => t.id !== skip && !t.discarded && t.status === "complete");
+  if (yours) return yours.id;
+  await freshChat(st, URLS.claude, originTab);
+  return st.workerTabId;
+}
+
+function askViaProxy(msg, originTab, tabId) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const end = (fn, v) => {
+      if (done) return;
+      done = true;
+      chrome.runtime.onMessage.removeListener(listener);
+      chrome.tabs.onRemoved.removeListener(gone);
+      clearTimeout(timer);
+      fn(v);
+    };
+    const listener = (m, sender) => {
+      if (!m || m.type !== "proxy-progress" || m.reqId !== msg.reqId || !sender.tab || sender.tab.id !== tabId) return;
+      if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0 }));
+      relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, engine: "claude" } : {}) });
+      if (m.done) end(resolve);
+    };
+    const gone = (id) => id === tabId && end(reject, Object.assign(new Error("tab closed"), { status: 0 }));
+    const timer = setTimeout(() => end(reject, Object.assign(new Error("timeout"), { status: 0 })), 180000);
+    chrome.runtime.onMessage.addListener(listener);
+    chrome.tabs.onRemoved.addListener(gone);
+    chrome.tabs
+      .sendMessage(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null })
+      .catch(() => end(reject, Object.assign(new Error("no Margin in that claude.ai tab"), { status: 0, noProxy: true, tabId })));
+  });
+}
+
+let pageApiBrokenUntil = 0;
+async function pageAsk(msg, originTab) {
+  const engine = await pageEngine();
+  chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
+  if (engine === "claude" && Date.now() >= pageApiBrokenUntil) {
+    let skip = null;
+    for (let i = 0; i < 2; i++) {
+      try {
+        const tabId = await claudeTab(originTab, skip);
+        return await askViaProxy(msg, originTab, tabId);
+      } catch (e) {
+        if (e.status === 429) throw new Error("You've hit your Claude usage limit for now. Try again later.");
+        if (e.noProxy) {
+          skip = e.tabId; // a claude.ai tab opened before Margin was installed: try another
+          continue;
+        }
+        if (e.status === 401) throw new Error("Log in to claude.ai in this browser, then try again.");
+        if (e.status >= 500 || !e.status) {
+          if (i === 0) continue; // busy or the network blinked: once more
+          break;
+        }
+        pageApiBrokenUntil = Date.now() + 5 * 60e3; // claude.ai's API changed: type for a while
+        break;
+      }
+    }
+  }
+  // Type the question into a background tab of the site, like a person would, in the same
+  // lanes as notes on the chat sites. (The whole question every time: a website note doesn't
+  // keep a chat in that tab.)
+  await inLane({ reqId: msg.reqId, key: `page:${msg.key}:${msg.reqId}`, prompt: msg.fullPrompt, fullPrompt: msg.fullPrompt, project: null }, originTab, engine);
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || !sender.tab) return;
+  if (msg.type === "page-ask") {
+    const origin = sender.tab;
+    const stopBeat = heartbeat(origin.id, msg.reqId);
+    // (Claude answers through its web API in parallel; typed questions wait for a free lane.)
+    pageAsk(msg, origin)
+      .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
+      .finally(stopBeat);
+    reply({ queued: true, engine: null });
+    return;
+  }
+  if (msg.type === "page-engine") {
+    pageEngine().then((engine) => reply({ engine, name: NAMES[engine] }));
+    return true;
+  }
 });

@@ -100,14 +100,44 @@
   .upd { display: none; }
   .upd a { font-weight: 600; }
   .upd small { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; }
-  .hello { display: none; }
-  body.welcome .hello { display: block; }
-  .hello b { font-size: 13.5px; }
-  .hello p { margin: 6px 0 8px; }
-  .hello .go { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-  .hello .go a { height: 26px; display: inline-flex; align-items: center; padding: 0 11px; border-radius: 999px; background: #c96442; color: #fff; font-weight: 600; font-size: 12px; }
-  .hello .go a:hover { text-decoration: none; filter: brightness(1.06); }
-  .hello small { color: var(--muted); font-size: 11.5px; }
+
+  /* first run: two quick choices, then done */
+  .first { display: none; margin: 0 12px 16px; }
+  body.welcome .first { display: block; }
+  body.welcome main, body.welcome footer { display: none; }
+  body.welcome.ready main, body.welcome.ready footer { display: block; }
+  body.welcome.ready footer { display: flex; }
+  .step { display: none; animation: rise .4s var(--spring) both; }
+  .step.on { display: block; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .step h1 { margin: 4px 4px 4px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+  .step > p { margin: 0 4px 14px; color: var(--muted); font-size: 13px; }
+  .pick { display: grid; gap: 10px; }
+  .choice {
+    display: block; width: 100%; text-align: left; padding: 14px 16px; border: 0; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow);
+    font: inherit; color: var(--ink); cursor: pointer; transition: transform .2s var(--spring), box-shadow .2s ease;
+  }
+  .choice:hover { transform: translateY(-1px); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--focus) 60%, transparent), 0 6px 18px rgba(0,0,0,.08); }
+  .choice b { display: block; font-size: 15px; font-weight: 650; margin-bottom: 2px; }
+  .choice span { color: var(--muted); font-size: 12.5px; }
+  .choice i { font-style: normal; margin-right: 6px; }
+  .acts { margin: 0 4px; }
+  .summ { display: block; width: 100%; height: 38px; margin: 0 0 14px; border: 0; border-radius: 12px; background: #c96442; color: #fff; font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; box-shadow: var(--shadow); }
+  .summ:hover { filter: brightness(1.06); }
+  .big { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 22px; border: 0; border-radius: 999px; background: #c96442; color: #fff; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+  .big:hover { filter: brightness(1.06); }
+  .quiet { margin-left: 8px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; padding: 8px; }
+  .quiet:hover { color: var(--ink); }
+  .promise { margin: 14px 4px 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
+  .promise li { position: relative; padding-left: 20px; }
+  .promise li + li { margin-top: 5px; }
+  .promise li::before { content: "✓"; position: absolute; left: 2px; color: var(--on); font-weight: 700; }
+  .step .go { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 4px 10px; }
+  .step .go a { height: 30px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 999px; background: #c96442; color: #fff; font-weight: 600; font-size: 13px; }
+  .step .go a:hover { text-decoration: none; filter: brightness(1.06); }
+  .step small { display: block; margin: 0 4px; color: var(--muted); font-size: 12px; }
+  body.simple .study-only { display: none; }
+  .hide { display: none !important; }
 
   .how { margin: 0; padding: 10px 12px 10px 28px; color: var(--muted); font-size: 12px; }
   .how li + li { margin-top: 4px; }
@@ -129,13 +159,62 @@
 <body>
   <header><img src="../icons/32.png" srcset="../icons/32.png 1x, ../icons/128.png 2x" alt=""><b>Margin</b><span id="ver"></span></header>
   <div class="note upd" id="upd"></div>
-  <div class="note hello" id="hello">
-    <b>Margin is ready.</b>
-    <p>Open a chat and <strong>double-click any line</strong> of an answer to ask about just that line. The answer appears right beside it, as a sticky note.</p>
-    <p class="go"><a href="https://claude.ai/new" target="_blank">Claude</a><a href="https://chatgpt.com/" target="_blank">ChatGPT</a><a href="https://gemini.google.com/app" target="_blank">Gemini</a></p>
-    <small>Already had the chat open? Reload that tab once.</small>
+  <div class="first" id="first">
+    <section class="step on" id="step1">
+      <h1>How do you want Margin?</h1>
+      <p>One tap. You can change it any time in Settings.</p>
+      <div class="pick">
+        <button class="choice" data-mode="simple"><b><i>☕</i>Simple</b><span>Short, plain answers right where you're reading. Nothing to learn, no endless scrolling.</span></button>
+        <button class="choice" data-mode="study"><b><i>📚</i>Study</b><span>Notes you colour from red to green until you understand it all. Export them when you're done.</span></button>
+      </div>
+    </section>
+    <section class="step" id="step2">
+      <h1>Ask Margin on any website?</h1>
+      <p>Highlight something on a news site, a recipe, a contract, and tap <b>Ask Margin</b>. Your own Claude (or ChatGPT, or Gemini) answers right beside it.</p>
+      <div class="acts"><button class="big" id="allow">Turn it on</button><button class="quiet" id="skip">Not now</button></div>
+      <ul class="promise">
+        <li>Your browser will ask to let Margin "read and change data on websites". That's how it sees what you highlight.</li>
+        <li>Margin only reads what you highlight and the paragraph around it, and only when you tap Ask.</li>
+        <li>It goes to your own assistant, nowhere else. No account, no server, no tracking.</li>
+        <li>Never offered on banking, payment or sign-in pages. One tap turns it off for any site.</li>
+      </ul>
+    </section>
+    <section class="step" id="step3">
+      <h1>Done. That's it.</h1>
+      <p>Open a chat and <b>double-click any line</b> of an answer, <span id="doneWeb">or highlight text on any website</span>.</p>
+      <p class="go"><a href="https://claude.ai/new" target="_blank">Claude</a><a href="https://chatgpt.com/" target="_blank">ChatGPT</a><a href="https://gemini.google.com/app" target="_blank">Gemini</a></p>
+      <small>Already had a chat open? Reload that tab once. <a href="#" id="showSettings">Settings</a></small>
+    </section>
   </div>
   <main>
+    <button class="summ hide" id="summ">✎ Summarise this page</button>
+
+    <section class="group">
+      <h2>Mode</h2>
+      <div class="card">
+        <div class="block">
+          <div class="seg" id="mode" role="radiogroup" aria-label="Mode"></div>
+          <small class="hint" id="modeHint"></small>
+        </div>
+      </div>
+    </section>
+
+    <section class="group">
+      <h2>Any website</h2>
+      <div class="card">
+        <label class="row"><span>Ask Margin on every website<small class="hint">Highlight text, tap Ask Margin. Never on banking or sign-in pages. Right-click → Ask Margin works anyway.</small></span><input type="checkbox" id="everywhere"></label>
+        <label class="row hide" id="hereRow"><span id="hereName">On this site</span><input type="checkbox" id="here"></label>
+        <label class="row"><span>Answers from</span>
+          <select id="engine" aria-label="Answers on websites come from">
+            <option value="auto">Where I last used Margin</option>
+            <option value="claude">Claude</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="gemini">Gemini</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
     <section class="group hero">
       <h2>Shortcut</h2>
       <div class="card">
@@ -158,7 +237,7 @@
           <div class="seg" id="model" role="radiogroup" aria-label="Claude model"></div>
           <small class="hint">Auto uses claude.ai's own choice. Each note shows which model answered.</small>
         </div>
-        <div class="block">
+        <div class="block study-only">
           <div class="t">Detail <small>answer length</small></div>
           <div class="seg" id="length" role="radiogroup" aria-label="Detail"></div>
           <small class="hint">Where a new note starts. Each note has its own slider too.</small>
@@ -166,7 +245,7 @@
       </div>
     </section>
 
-    <section class="group">
+    <section class="group study-only">
       <h2>Notes</h2>
       <div class="card">
         <div class="block">
@@ -199,6 +278,7 @@
         <ul class="how">
           <li><b>Double-click</b> any line of an answer to ask about it</li>
           <li>Or select some words, or press <kbd>Alt</kbd> <kbd>Q</kbd></li>
+          <li>On any website: <b>highlight</b> text, tap <b>Ask Margin</b> (or right-click it)</li>
           <li><b>Drag</b> a note by its title. <b>📌</b> pins it to the screen</li>
           <li>All your notes are in <b>Margin</b>, bottom right</li>
           <li>Point at the round <b>✎</b> for <b>Turn off</b> and <b>Settings</b>. Drag it anywhere</li>

@@ -489,3 +489,11 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
   .hover-mark, .go, .hb, .dot, .sw, .pin, .toast { transition: none; }
 }
 `;
+
+// Simple mode: short, plain answers and nothing to learn. The understanding colours,
+// the length slider and the red-to-green progress stay out of sight.
+window.MarginCSS += `
+.root.simple .lv-row, .root.simple .head .dot, .root.simple .len { display: none !important; }
+.root.simple .ghost { height: 28px; }
+.root.simple .mb-prog, .root.simple .mb-sec-h, .root.simple .mb-tick, .root.simple .mb-sec-acts { display: none !important; }
+`;

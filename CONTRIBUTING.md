@@ -14,7 +14,9 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 | `src/content.js` | Everything on the page: finding answer lines, hover, double-click, notes, layout |
 | `src/claude-api.js` | The only code that calls claude.ai's private web API |
 | `src/helper.js` | The "helper tab" that asks ChatGPT and Gemini (always) or Claude (fallback) by typing like a person |
-| `src/background.js` | Opens/reuses helper tabs, update check |
+| `src/background.js` | Opens/reuses helper tabs, update check, Ask Margin on websites (permission, right-click menu, routing questions) |
+| `src/page.js` | Ask Margin on any other website: the button, notes beside the text, saved per page |
+| `src/claude-proxy.js` | Runs in a claude.ai tab and answers website questions through `claude-api.js` |
 | `src/popup.*` | Toolbar popup |
 | `src/ui-css.js` | Styles (inside a shadow root) |
 
@@ -34,6 +36,7 @@ node test/e2e-claude-fallback.mjs # Claude's API "breaks": answers must still ar
 node test/e2e-projects.mjs        # side chats go into the same Claude/ChatGPT project
 node test/e2e-markup.mjs          # ChatGPT and Gemini with all their markup renamed (--markup=known for the real names)
 node test/e2e-perf.mjs            # a 200-message chat: hover and streaming stay cheap
+node test/e2e-web.mjs             # Ask Margin on a stand-in news site, Simple mode, welcome page
 npm run test:fast                 # syntax + manifest + unit tests + two quick browser suites (~1 min)
 npm test                          # everything, one after another
 ```
