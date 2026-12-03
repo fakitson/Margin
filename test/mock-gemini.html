@@ -76,6 +76,8 @@ box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) {
 send.onclick = () => { if (!send.classList.contains('stop')) trySend(); };
 // fake model: answers whatever is typed, streaming, with the button turned into "Stop response" meanwhile
 // (a question containing STUCKSEND is never sent, like an editor that ignores us)
+const RICH = '<p>Here is code:</p><code-block><div class="code-block-decoration"><span>Python</span><button aria-label="Copy code">⧉</button></div><pre><code>print(1)</code></pre></code-block>'
+  + '<ol><li>one</li><li>two</li></ol><p>Done here.<sources-carousel-inline><span>wikipedia.org</span></sources-carousel-inline></p>';
 function trySend() {
   const q = text();
   if (!q || send.getAttribute('aria-disabled') === 'true' || /STUCKSEND/.test(q)) return;
@@ -89,9 +91,12 @@ function trySend() {
   const reply = /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
     ? '<p>Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$. For odd $n$ it is $2$, giving <strong>$b_n = 4/(n\\pi)$</strong>.</p>'
     : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
-  const md = answer(c, ''); md.setAttribute('aria-busy', 'true'); let i = 0; const full = inl(reply);
+  // RICH: code (Gemini's code-block with its header), a thinking section and source chips around the answer
+  const rich = /RICH/.test(q.split('My question about that part:').pop());
+  const md = answer(c, ''); md.setAttribute('aria-busy', 'true'); let i = 0; const full = inl(rich ? RICH : reply);
+  if (rich) { const th = document.createElement('model-thoughts'); th.innerHTML = tt.createHTML('<button>Show thinking</button><div class="thoughts-content">Secret reasoning</div>'); md.closest('model-response').prepend(th); }
   const t = setInterval(() => {
-    i += 600; md.innerHTML = tt.createHTML(full.slice(0, i).replace(/<[^>]*$/, ''));
+    i += /SLOWLY/.test(q) ? 40 : 600; md.innerHTML = tt.createHTML(full.slice(0, i).replace(/<[^>]*$/, ''));
     if (i >= full.length) { md.innerHTML = tt.createHTML(full); md.setAttribute('aria-busy', 'false'); clearInterval(t); send.classList.remove('stop'); send.setAttribute('aria-label', 'Send message'); sync(); }
   }, 80);
 }

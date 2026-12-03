@@ -28,6 +28,8 @@ node test/e2e.mjs                 # Claude, with a stand-in claude.ai
 node test/e2e.mjs --markup=unknown  # same, as if Claude renamed all its classes
 node test/e2e-chatgpt.mjs         # ChatGPT, with a stand-in chatgpt.com
 node test/e2e-gemini.mjs          # Gemini, with a stand-in gemini.google.com
+node test/e2e-chatgpt.mjs --markup=unknown  # ChatGPT/Gemini as if they renamed everything Margin knows
+node test/e2e-helper.mjs          # ChatGPT/Gemini helper tab: speed, answer text, recovery
 node test/e2e-claude-fallback.mjs # Claude's API "breaks": answers must still arrive
 node test/e2e-projects.mjs        # side chats go into the same Claude/ChatGPT project
 node test/e2e-markup.mjs          # ChatGPT and Gemini with all their markup renamed (--markup=known for the real names)

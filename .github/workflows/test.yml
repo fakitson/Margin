@@ -44,6 +44,9 @@ jobs:
           - e2e-markup.mjs --markup=known
           - e2e-chatgpt.mjs
           - e2e-gemini.mjs
+          - e2e-chatgpt.mjs --markup=unknown
+          - e2e-gemini.mjs --markup=unknown
+          - e2e-helper.mjs
           - e2e-claude-fallback.mjs
           - e2e-reliability.mjs
           - e2e-projects.mjs

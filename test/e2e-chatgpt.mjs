@@ -1,4 +1,5 @@
 // End-to-end test for Margin on chatgpt.com (mocked, offline). Run: node test/e2e-chatgpt.mjs
+// --markup=unknown: as if ChatGPT renamed everything Margin knows (see unknown-markup.mjs)
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
@@ -7,7 +8,9 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import https from "node:https";
 import { execFileSync } from "node:child_process";
+import { markup, rewrite } from "./unknown-markup.mjs";
 
+const R = rewrite("chatgpt");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = path.resolve(here, "..");
 const out = path.join(here, "out");
@@ -31,7 +34,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   }
   frames.push("https://chatgpt.com" + req.url);
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(fs.readFileSync(path.join(here, "mock-chatgpt.html")));
+  res.end(R(fs.readFileSync(path.join(here, "mock-chatgpt.html"), "utf8")));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
@@ -52,10 +55,10 @@ for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close()
 const page = ctx.pages()[0] || (await ctx.newPage());
 await page.bringToFront();
 await page.goto("https://chatgpt.com/c/abcdef12-3456-7890-abcd-ef1234567890?float=1");
-await page.waitForSelector('div[data-chatgpt-assistant-response] div[data-response-body] .katex-display');
+await page.waitForSelector(R('div[data-chatgpt-assistant-response] div[data-response-body] .katex-display'));
 await page.waitForTimeout(1200);
 const S = (sel) => page.locator("margin-notes").locator(sel);
-const line = page.locator('div[data-chatgpt-assistant-response] div[data-response-body] p', { hasText: "cosine coefficient" });
+const line = page.locator(R('div[data-chatgpt-assistant-response] div[data-response-body] p'), { hasText: "cosine coefficient" });
 const b = await line.boundingBox();
 await page.mouse.move(b.x + 100, b.y + b.height / 2, { steps: 5 });
 await page.waitForTimeout(400);
@@ -81,14 +84,20 @@ ok(!!helper && (await page.evaluate(() => document.visibilityState)) === "visibl
 ok((await helper.evaluate(() => !!document.querySelector("margin-notes"))) === false, "no Margin UI inside the helper tab");
 const sentQ = await helper.evaluate(() => window.__lastQ || "");
 ok(/What is the Fourier series/.test(sentQ) && /THE ANSWER MY QUESTION IS ABOUT/.test(sentQ), "ChatGPT gets the whole conversation too, with the answer marked");
-ok((await page.locator('div[data-user-message-bubble]').count()) === 1, "main chat untouched");
+ok((await page.locator(R('div[data-user-message-bubble]')).count()) === 1, "main chat untouched");
 const focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
 ok(focused !== "IFRAME", `keyboard focus came back to the page (${focused})`);
 await page.waitForFunction(() => !document.querySelector("margin-notes").shadowRoot.querySelector(".card .foot input").disabled, null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
 await S(".card .foot input").click();
 await page.keyboard.type("Explain more simply");
 await page.keyboard.press("Enter");
-await S('.card .a:has-text("Simply")').waitFor({ timeout: 30000 });
+await S('.card .a:has-text("Simply")').waitFor({ timeout: 30000 }).catch(async (e) => {
+  console.log("DIAG bubble:", await S(".card").first().innerText().catch(() => "(none)"));
+  for (const p of ctx.pages()) console.log("DIAG tab:", p.url(), (await p.evaluate(() => document.body.innerText.slice(0, 600)).catch(() => "?")).replace(/\s+/g, " "));
+  const sw = ctx.serviceWorkers()[0];
+  console.log("DIAG sw:", await sw.evaluate(() => JSON.stringify({ state, jobs: [...active.values()].map((j) => j.data.reqId), pending: [...pending] })).catch((x) => x.message));
+  throw e;
+});
 ok(true, "follow-up answered in the same bubble");
 await page.mouse.move(1500, 900);
 await page.waitForTimeout(800);
@@ -116,7 +125,7 @@ await pop.close();
 await page.waitForTimeout(500);
 ok(!/off/.test(await S(".mb-pill").textContent()), "and back on");
 // a ChatGPT-side error is reported with the step and ChatGPT's own message, and can be peeked at
-const line2 = page.locator('div[data-chatgpt-assistant-response] div[data-response-body] p', { hasText: "only odd" });
+const line2 = page.locator(R('div[data-chatgpt-assistant-response] div[data-response-body] p'), { hasText: "only odd" });
 const b2 = await line2.boundingBox();
 await page.mouse.move(b2.x + 60, b2.y + b2.height / 2, { steps: 5 });
 await page.waitForTimeout(400);
@@ -137,7 +146,7 @@ ok(!!h2 && (await h2.evaluate(() => document.visibilityState)) === "visible", "S
 // and if ChatGPT's chat box won't send at all, Margin opens the question as a chatgpt.com/?q= link instead
 await page.bringToFront();
 await page.waitForTimeout(500);
-const line3 = page.locator('div[data-chatgpt-assistant-response] div[data-response-body] p', { hasText: "cosine coefficient" });
+const line3 = page.locator(R('div[data-chatgpt-assistant-response] div[data-response-body] p'), { hasText: "cosine coefficient" });
 const b3 = await line3.boundingBox();
 await page.mouse.move(b3.x + 80, b3.y + b3.height / 2, { steps: 5 });
 await page.waitForTimeout(300);
@@ -167,9 +176,9 @@ await page.waitForTimeout(300);
 ok((await S(".compose").count()) === 0, "the question box is closed before the chat-box checks");
 await page.evaluate(() => { document.querySelector(".thread").scrollTop = 99999; });
 await page.waitForTimeout(400);
-const under = await page.evaluate(() => {
+const under = await page.evaluate((P) => {
   const form = document.querySelector("form").getBoundingClientRect();
-  for (const p of document.querySelectorAll('div[data-chatgpt-assistant-response] div[data-response-body] p')) {
+  for (const p of document.querySelectorAll(P)) {
     const r = p.getBoundingClientRect();
     // a line that runs under the chat box, and stays under it for a while
     if (r.top < form.top - 4 && r.bottom > form.top + 24) {
@@ -182,7 +191,7 @@ const under = await page.evaluate(() => {
     }
   }
   return null;
-});
+}, R('div[data-chatgpt-assistant-response] div[data-response-body] p'));
 ok(!!under, "a line runs under the chat box");
 if (under) {
   await page.mouse.move(under.x, under.hidden, { steps: 5 });
