@@ -19,7 +19,9 @@ A free, open-source Chrome extension for studying with Claude, ChatGPT and Gemin
 
 <a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip"><b>⬇ Download for Chrome / Edge</b></a> · <a href="#install">Install in 1 minute</a> · <a href="https://fakitson.github.io/margin/">Website</a>
 
-<img src="docs/demo.gif" alt="Double-clicking a line in a Claude answer, asking 'Where does the minus sign come from?' and getting a short note pinned beside the equation" width="900">
+<img src="docs/demo.gif" alt="Margin demo: double-click a line of a Claude answer and ask about it, tap Why? on another line, follow up inside the note, select words and Ask Margin, pin a note while scrolling, colour and drag notes, open the notes list" width="900">
+
+<sub>Prefer it sharp? <a href="https://fakitson.github.io/margin/">Watch the HD version</a>.</sub>
 
 </div>
 
