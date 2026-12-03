@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.13.0
+
+A polish build after real use: calmer, clearer, and working in more places.
+
+**Calmer while you work**
+- **Writing in a note quiets the page.** No highlight, no hints, no chip, and a double-click on the page won't start a new note while you're typing. Click away once, then ask about the next line. A half-written question is never thrown away: Margin points you back to it instead.
+- **The highlight waits for you.** It shows when you rest on a line, not on every line the mouse passes, and never on a line that already has a note. It stays away while you select text or have the notes list open.
+- **Highlights stop under the site's own UI**, like ChatGPT's floating chat box. By [@Kopamed](https://github.com/Kopamed) in [#2](https://github.com/fakitson/margin/pull/2). Thanks again!
+
+**Clearer**
+- **"✎ Ask in a note"** (was "Ask about this ✦") is now an orange Margin pill, lined up right next to Claude's own *Reply* or ChatGPT's *Ask ChatGPT*, so it's obvious which is which.
+- **Notes are tidier.** Solid cards, everything on one left edge, small line icons that appear when you point at a note, no repeated line under the title (the line is already highlighted beside it), and *Simpler / More detail / Give an example* only on the note you're working with. The detail slider now sits next to the model name.
+- **The question box is simpler.** Your line, the field, three quick questions that step aside once you type, and the detail slider. On Claude, "Ask in the main chat" is gone (Claude's own Reply does that).
+- **Softer page marks.** Lines with notes get a faint wash with a thin colour bar, wires no longer cut through the text, and a note you click or ask sits right beside its line.
+- **Short messages at the top** of the screen, never over ✎ or the chat box. Tips you've seen don't come back.
+- **✎ and the notes list:** one tidy menu, a cleaner list header, panels that never open off-screen, and ✎ moves off the text if the window gets smaller.
+- **Settings page** redone in Margin's own style, with the on/off shortcut first.
+
+**Works in more places**
+- **The newer Claude Projects.** Margin now turns on in project threads (`claude.ai/code/project/…?thread=…`). Each thread keeps its own notes. If it still doesn't find the answers on your page, open the notes list and use *Copy debug info* (page structure only, never your text) and send it to us.
+- **Math on ChatGPT** comes out right: every formula once, no doubled text, prices stay prices, tables and numbered steps keep their shape, in the note, the notes list and Copy all.
+
 ## v0.12.1
 
 - **Colours work the way you'd expect.** Click a note's dot and pick a colour. That's all: colour-coding switches itself on, no setting to find first. Coloured notes are now tinted like real sticky notes, and their line, wire and entry in the notes list take the same colour. Turn it off any time in ✎ → Settings.

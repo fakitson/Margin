@@ -580,6 +580,9 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   ok((await page.evaluate(() => window.__paste)) === 0, "adv. pasting into the follow-up box doesn't reach the page's paste handlers");
   ok((await page.evaluate(() => document.querySelector(".ProseMirror").textContent)) === "", "adv. nothing typed into the site's own chat box");
   await input.fill("");
+  // (while you're in a note's field, a double-click on the page is ignored: click away first, as a user would)
+  await page.mouse.click(4, 400);
+  await wait(700);
 
   // b) long question: header stays compact
   const long = "Could you please explain in a lot more detail, step by step and with intuition, why exactly the tip deflection grows with the cube of the length and not the square, because I keep forgetting it before every exam and it really bothers me?";

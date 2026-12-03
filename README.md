@@ -46,14 +46,15 @@ Margin works like pen and paper instead:
 - **The notes bar** (bottom right, or **double-tap Ctrl**) lists every note in the chat. Click one to jump to its line, filter by colour, hide or show them all, **Put all back** in one click (everything back in the margin, all folded but the newest), or **copy the whole chat's notes as Markdown** for your own notes app.
 - **The round ✎** (bottom right; drag it anywhere). Point at it for **Turn off** and quick **Settings**. Off means no highlighting and no double-click on that site; your notes always stay where they are. Quickest: **double-tap Shift** to turn it off or on (pick another key in Settings). It fades back when you're not using it.
 - **Everything is saved.** Notes, their positions, colours and sizes come back exactly as you left them when you reopen the chat. Deleted one by accident? *Undo*.
-- **Select a few words** instead of a whole line, and an *Ask about this* chip appears (`Alt+Q` works here too).
+- **Select a few words** instead of a whole line, and an orange **✎ Ask in a note** chip appears, right next to Claude's own *Reply* (or ChatGPT's *Ask ChatGPT*) so you can tell them apart (`Alt+Q` works here too).
+- **Stays out of your way while you write.** While you type in a note, the page doesn't light up and a stray double-click won't start another note; click away first. A half-written question is never thrown away.
 
 ## Zero setup
 
 - **Works on claude.ai, chatgpt.com and gemini.google.com** with the login you already have. No API key, no account, no server.
 - **Uses your own subscription.** Questions go through your logged-in tab, exactly like typing them yourself (they count toward your normal usage).
 - **Where do the answers go?**
-  - **Claude:** into one side chat per conversation, `✎ Margin notes · <your chat title>`, in your normal Claude history, **inside the same Project as the chat you're studying** (so a course's Project keeps its side chats together). In the newer Claude Projects, whose threads are Claude Code sessions, Margin works on those pages too; their side chats go into your normal history, because those Projects don't take ordinary chats. Each line is its own branch there, and the `↗` button on a note opens it.
+  - **Claude:** into one side chat per conversation, `✎ Margin notes · <your chat title>`, in your normal Claude history, **inside the same Project as the chat you're studying** (so a course's Project keeps its side chats together). In the newer Claude Projects (`claude.ai/code/project/…` threads and `claude.ai/code/session_…`), Margin works on those pages too; their side chats go into your normal history, because those Projects don't take ordinary chats. Each line is its own branch there, and the `↗` button on a note opens it.
   - **ChatGPT:** asked in one ChatGPT helper tab that Margin opens in the background, right next to your tab. By default in a *temporary chat* (not saved to your history). If the chat you're studying is in a ChatGPT project, or you switch on *Save ChatGPT side chats in my history* in the toolbar popup, the side chat is saved (in that project) and `↗` opens it.
   - **Gemini:** the same way, in one Gemini helper tab in the background. It asks in a new Gemini chat, which is saved in your Gemini activity (Gemini has no temporary-chat link that Margin can use), and `↗` opens it.
 - **Your main chat stays clean.** Nothing is added to the conversation you're studying. (Want it there anyway? Every note has *Ask in the main chat*, which drops a proper quote into the chat box for you.)
