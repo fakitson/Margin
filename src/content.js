@@ -1648,36 +1648,52 @@ const __marginMain = () => {
   // Take the "Note title: …" line off an answer. While it streams, a last line that is still
   // on its way to becoming one ("Note ti") is held back too, so it never flashes up.
   const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
+  const SUBJECT_LINE = /^[\s>*_#-]*subject\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
   function splitTitle(text, streaming) {
     const lines = String(text || "").replace(/\s+$/, "").split("\n");
     let title = "";
+    let subject = "";
     let cut = false;
+    let at = -1; // where the title line was
     for (let i = lines.length - 1; i >= 0 && i >= lines.length - 4; i--) {
       const m = lines[i].match(TITLE_LINE);
       if (m) {
         title = m[1];
         lines.splice(i, 1);
         cut = true;
+        at = i;
         break;
       }
     }
-    if (!cut && streaming && lines.length > 1) {
-      const tail = lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").replace(/\s+/g, " ").toLowerCase();
-      if (tail && "note title:".startsWith(tail)) {
-        lines.pop();
-        cut = true;
-      }
+    const tailOf = () => lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").replace(/\s+/g, " ").toLowerCase();
+    if (!cut && streaming && lines.length > 1 && tailOf() && "note title:".startsWith(tailOf())) {
+      lines.pop();
+      cut = true;
+    }
+    // the "Subject: …" line right before the title (while streaming: the last line, until the title comes)
+    let j = at >= 0 ? at - 1 : streaming ? lines.length - 1 : -1;
+    while (j > 0 && !lines[j].trim()) j--;
+    const sm = j > 0 && lines[j].match(SUBJECT_LINE);
+    if (sm) {
+      subject = at >= 0 ? sm[1].replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/[\\/:*?"<>|#\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "";
+      lines.splice(j, 1);
+      cut = true;
+    } else if (at < 0 && streaming && lines.length > 1 && tailOf() && "subject:".startsWith(tailOf())) {
+      lines.pop();
+      cut = true;
     }
     if (cut) while (lines.length && /^\s*(?:[-*_]\s*)*$/.test(lines[lines.length - 1])) lines.pop(); // blank lines and a --- rule before it
     title = title.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 70);
     if (!/\s/.test(title)) title = ""; // one bare word says nothing: keep the note's last good title
     if (title) title = title[0].toUpperCase() + title.slice(1);
-    return { body: cut ? lines.join("\n") : String(text || ""), title };
+    if (subject) subject = subject[0].toUpperCase() + subject.slice(1);
+    return { body: cut ? lines.join("\n") : String(text || ""), title, subject };
   }
   function takeTitle(note, turn, streaming) {
-    const { body, title } = splitTitle(turn.a, streaming);
+    const { body, title, subject } = splitTitle(turn.a, streaming);
     turn.a = body;
     if (title) note.title = title;
+    if (subject && !streaming) note.subject = subject;
   }
   // What a note is called: its generated title, or (older notes, or before the first answer)
   // the question as typed, tidied a little.
@@ -1691,7 +1707,17 @@ const __marginMain = () => {
   const SIMPLE_RULES = `Answer in plain, everyday words, the way you'd explain it to a friend: 2 to 4 short sentences, under 70 words. No jargon (or explain it in passing), no headings, no lists, no preamble. If a formula is needed: ${mathRule()} ${FRESH} ${TITLE_ASK}`;
   const SIMPLE_FOLLOW = '(Still about the same part. Plain words, 2 to 4 short sentences. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)';
   const followRule = (note) => (simple ? SIMPLE_FOLLOW : FOLLOW_BY_LEN[lenOf(note)]);
-  const withRules = (s, note) => s.replace(RULES_MARK, simple ? SIMPLE_RULES : RULES_BY_LEN[lenOf(note)]);
+  // A note's subject ("Statistics", "Organic chemistry") sorts it in your backup folder. It rides
+  // along with the first answer, just before the title; subjects you already have are offered
+  // first, so the same field keeps the same name.
+  let subjects = [];
+  chrome.storage.local.get("subjects").then((r) => Array.isArray(r.subjects) && (subjects = r.subjects)).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.subjects && Array.isArray(ch.subjects.newValue) && (subjects = ch.subjects.newValue));
+  const subjectAsk = () => {
+    const known = subjects.filter((x) => typeof x === "string").slice(0, 40).map((x) => x.replace(/["\n]/g, "").slice(0, 40));
+    return ` Just before that title line, on its own line, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Statistics", "Organic chemistry", "Contract law").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
+  };
+  const withRules = (s, note) => s.replace(RULES_MARK, (simple ? SIMPLE_RULES : RULES_BY_LEN[lenOf(note)]) + subjectAsk());
   let defaultLen = 1;
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
   const setSimple = (m) => {

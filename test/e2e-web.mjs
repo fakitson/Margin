@@ -66,7 +66,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         const text = b.parent_message_uuid.startsWith("00000000")
           ? simple
             ? "It means short-term rates are above long-term ones, which usually signals that people expect rates to fall.\n\nNote title: What an inverted yield curve means"
-            : "An **inverted yield curve** means short-term bonds pay more than long-term ones. A *narrowing* inversion suggests markets expect the central bank to cut rates.\n\nNote title: Yield curve inversion, explained"
+            : "An **inverted yield curve** means short-term bonds pay more than long-term ones. A *narrowing* inversion suggests markets expect the central bank to cut rates.\n\nSubject: Economics\nNote title: Yield curve inversion, explained"
           : "Picture borrowing for one year costing more than for ten. That's an inversion.\n\nNote title: Yield curve inversion, simply";
         setTimeout(() => {
           res.writeHead(200, { "content-type": "text/event-stream" });
@@ -166,6 +166,11 @@ await page.waitForTimeout(500);
 await shot(page, "3-note");
 ok((await M(".card .title").innerText()).includes("Yield curve inversion, explained"), "the note gets a clean title");
 ok(!(await M(".card .a").innerText()).includes("Note title"), "the title line isn't left in the answer");
+ok(!(await M(".card .a").innerText()).includes("Subject"), "...nor the subject line");
+ok(/write "Subject:"/.test((bodies[0] || {}).prompt || ""), "the note asks for a subject, to sort it in your backup folder");
+await page.waitForTimeout(400);
+const savedWeb = await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates"));
+ok(savedWeb["margin-web:https://news.example/2026/12/rates"].notes[0].subject === "Economics", "the website note is saved with its subject (Economics)");
 const card = await M(".card").boundingBox();
 const para = await page.locator("#p2").boundingBox();
 ok(card.x > para.x + para.width, `the note sits beside the paragraph, not on top of it (note x=${Math.round(card.x)}, text ends ${Math.round(para.x + para.width)})`);

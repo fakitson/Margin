@@ -171,6 +171,114 @@ chrome.storage.local.get("saveGptHistory").then(({ saveGptHistory }) => {
   $("saveGptHistory").onchange = () => chrome.storage.local.set({ saveGptHistory: $("saveGptHistory").checked });
 });
 
+// ---------- Keep your notes: sync and the backup folder ----------
+const hasPicker = typeof window.showDirectoryPicker === "function"; // not in Firefox
+const ago = (t) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString();
+};
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+function showSync(on, info) {
+  $("syncOn").checked = on;
+  const h = $("syncHint");
+  if (!on) h.textContent = "Off: your notes stay on this computer only.";
+  else if (!info || !info.totalNotes) h.textContent = "Through your browser login, like your bookmarks. Needs your browser's sync on (with Extensions).";
+  else if (info.error) h.textContent = "Your browser paused sync for now. Your notes are safe here; Margin tries again with your next note.";
+  else if (info.syncedNotes < info.totalNotes)
+    h.textContent = `Your newest ${info.syncedNotes} of ${info.totalNotes} notes are synced. Browsers keep sync space small (100 KB), so older notes stay on this computer${hasPicker ? " and in your backup folder" : ""}.`;
+  else h.textContent = `All ${plural(info.totalNotes, "note")} synced, through your browser login. Needs your browser's sync on (with Extensions).`;
+}
+chrome.storage.local.get(["syncOn", "syncInfo"]).then(({ syncOn, syncInfo }) => {
+  showSync(syncOn !== false, syncInfo);
+  $("syncOn").onchange = () => chrome.storage.local.set({ syncOn: $("syncOn").checked });
+});
+
+// The folder handle is kept in this extension's own database, where the background worker finds it.
+const isPage = document.body.classList.contains("page");
+function vaultDb(mode, fn) {
+  return new Promise((res, rej) => {
+    const open = indexedDB.open("margin-vault", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("kv");
+    open.onerror = () => rej(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("kv", mode);
+      const req = fn(tx.objectStore("kv"));
+      tx.oncomplete = () => res(req && req.result);
+      tx.onerror = () => rej(tx.error);
+    };
+  });
+}
+const backupNow = () => chrome.runtime.sendMessage({ type: "margin-backup-now" }).catch(() => {});
+function showBackup(b) {
+  b = b || {};
+  const st = $("backupState");
+  const on = !!b.on;
+  $("backupTag").textContent = !hasPicker ? "Chrome, Edge, Brave" : on ? (b.paused ? "paused" : "on") : "off";
+  st.hidden = !on && hasPicker;
+  st.classList.toggle("warn", !!(b.paused || b.error));
+  if (!hasPicker) {
+    st.hidden = false;
+    st.textContent = "This browser can't keep a folder up to date. Use Export in your notes list to save them all as one file.";
+  } else if (b.paused) st.textContent = `Your browser wants one click to let Margin keep saving to “${b.name}”.`;
+  else if (b.error) st.textContent = `Couldn't save to “${b.name}” just now. Try Change folder.`;
+  else if (on) st.textContent = `Saving to “${b.name}”${b.at ? ` · ${plural(b.notes || 0, "note")} · updated ${ago(b.at)}` : ""}`;
+  $("backupBtns").hidden = !hasPicker;
+  $("pickFolder").hidden = on;
+  $("resumeBackup").hidden = !(on && b.paused);
+  $("changeFolder").hidden = !on || !!b.paused;
+  $("stopBackup").hidden = !on;
+}
+chrome.storage.local.get("backup").then(({ backup }) => showBackup(backup));
+// The small toolbar popup closes when a folder picker opens, so these open Settings in a tab.
+const inTab = () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL("src/popup.html#keep") });
+  window.close();
+};
+async function pickFolder() {
+  if (!isPage) return inTab();
+  let dir;
+  try {
+    dir = await showDirectoryPicker({ id: "margin", mode: "readwrite", startIn: "documents" });
+  } catch {
+    return; // cancelled
+  }
+  // Picked Documents (or anything not called Margin)? Then a "Margin" folder inside it.
+  try {
+    if (dir.name.toLowerCase() !== "margin") dir = await dir.getDirectoryHandle("Margin", { create: true });
+    await vaultDb("readwrite", (s) => s.put(dir, "folder"));
+  } catch {
+    return showBackup({ on: true, name: dir.name, error: true });
+  }
+  await chrome.storage.local.set({ backup: { on: true, name: dir.name, files: {} } });
+  backupNow();
+}
+$("pickFolder").onclick = pickFolder;
+$("changeFolder").onclick = pickFolder;
+$("resumeBackup").onclick = async () => {
+  if (!isPage) return inTab();
+  const dir = await vaultDb("readonly", (s) => s.get("folder")).catch(() => null);
+  if (!dir) return pickFolder();
+  try {
+    if ((await dir.requestPermission({ mode: "readwrite" })) === "granted") backupNow();
+  } catch {}
+};
+$("stopBackup").onclick = async () => {
+  await vaultDb("readwrite", (s) => s.delete("folder")).catch(() => {});
+  await chrome.storage.local.set({ backup: { on: false } });
+  chrome.runtime.sendMessage({ type: "margin-backup-now" }).catch(() => {}); // clears the badge
+};
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== "local") return;
+  if (ch.backup) showBackup(ch.backup.newValue);
+  if (ch.syncOn || ch.syncInfo) chrome.storage.local.get(["syncOn", "syncInfo"]).then(({ syncOn, syncInfo }) => showSync(syncOn !== false, syncInfo));
+});
+if (location.hash === "#keep") {
+  const k = $("keep");
+  k.scrollIntoView({ block: "center" });
+  k.classList.add("flash");
+  setTimeout(() => k.classList.remove("flash"), 1600);
+}
+
 chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {
   if (!s) return;
   $("ver").textContent = `v${s.version}`;

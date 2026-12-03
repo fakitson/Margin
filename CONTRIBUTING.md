@@ -37,6 +37,7 @@ node test/e2e-projects.mjs        # side chats go into the same Claude/ChatGPT p
 node test/e2e-markup.mjs          # ChatGPT and Gemini with all their markup renamed (--markup=known for the real names)
 node test/e2e-perf.mjs            # a 200-message chat: hover and streaming stay cheap
 node test/e2e-web.mjs             # Ask Margin on a stand-in news site, Simple mode, welcome page
+node test/e2e-vault.mjs           # sync across computers and the backup folder
 npm run test:fast                 # syntax + manifest + unit tests + two quick browser suites (~1 min)
 npm test                          # everything, one after another
 ```

@@ -153,6 +153,15 @@
   body.page header { padding: 0 16px 16px; }
   body.page header img { width: 32px; height: 32px; }
   body.page header b { font-size: 18px; }
+  /* Keep your notes: sync and the backup folder */
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .btns button { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--chip); color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btns button.main { background: #c96442; color: #fff; }
+  .btns button:hover { filter: brightness(1.06); }
+  .btns button[hidden] { display: none; }
+  .state { display: block; margin-top: 6px; font-size: 12px; font-weight: 500; }
+  .state.warn { color: var(--focus); }
+  #keep.flash .card { box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 60%, transparent); transition: box-shadow .4s ease; }
   @media (prefers-reduced-motion: reduce) { .seg .thumb, input[type=checkbox], input[type=checkbox]::after { transition: none; } }
 </style>
 </head>
@@ -256,6 +265,23 @@
       </div>
     </section>
 
+    <section class="group" id="keep">
+      <h2>Keep your notes</h2>
+      <div class="card">
+        <label class="row"><span>Sync to my other computers<small class="hint" id="syncHint">Through your browser login, like your bookmarks.</small></span><input type="checkbox" id="syncOn"></label>
+        <div class="block">
+          <div class="t">Backup folder <small id="backupTag">off</small></div>
+          <small class="hint" id="backupWhat" style="margin-top:0">Pick one folder and Margin keeps it up to date with your notes as small text files, sorted red, amber, green and by subject. Drag a file into your AI to get quizzed, or to make flashcards.</small>
+          <span class="state" id="backupState" hidden></span>
+          <div class="btns" id="backupBtns">
+            <button type="button" class="main" id="pickFolder">Choose a folder…</button>
+            <button type="button" class="main" id="resumeBackup" hidden>Resume backup</button>
+            <button type="button" id="changeFolder" hidden>Change folder</button>
+            <button type="button" id="stopBackup" hidden>Turn off</button>
+          </div>
+        </div>
+      </div>
+    </section>
     <section class="group">
       <h2>Use Margin on</h2>
       <div class="card">
