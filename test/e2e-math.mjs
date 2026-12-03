@@ -192,9 +192,18 @@ const UNIT_SRC = [
     sel.removeAllRanges();
     sel.addRange(r2);
     const s2 = M.selectionText(sel);
+    // a couple of symbols inside one formula: just those, with the formula as context
+    const ks = l1.querySelector(".katex").querySelectorAll(".katex-html .mord");
+    const r3 = document.createRange();
+    r3.setStart(ks[ks.length - 1].firstChild || ks[ks.length - 1], 0);
+    r3.setEnd(ks[ks.length - 1].firstChild || ks[ks.length - 1], 1);
     sel.removeAllRanges();
-    return { l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2 };
+    sel.addRange(r3);
+    const s3 = M.selectionText(sel);
+    sel.removeAllRanges();
+    return { l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2, s3 };
   });
+  ok(/^“.+” in \$f\(x\) = x\^2\$$/.test(ln.s3), `a symbol inside a formula: just that symbol, with its formula for context (${ln.s3})`);
   ok(ln.l1 === "Let $f(x) = x^2$ and y2 too.", `lineText: TeX once, html-only formula once (${ln.l1})`);
   ok(ln.disp === "$$b_n = \\frac{4}{n\\pi}$$", `lineText: display line (${ln.disp})`);
   ok(ln.tr === "1 | $\\frac{4}{\\pi}$", `lineText: table row reads cell | cell (${ln.tr})`);
@@ -308,6 +317,34 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
     await page.mouse.click(30, 500);
     await page.waitForTimeout(300);
   } else ok(false, "selecting inside a formula offers 'Ask about this'");
+
+  // a few words selected with the mouse: the note is about those words, and only they are marked
+  {
+    const pw = await page.evaluate(() => {
+      const p = [...document.querySelectorAll("div[data-response-body] p")].find((e) => e.textContent.includes("cosine coefficient"));
+      const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = w.nextNode())) if (n.data.includes("cosine")) break;
+      const i = n.data.indexOf("cosine");
+      const r = document.createRange();
+      r.setStart(n, i);
+      r.setEnd(n, i + "cosine".length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+      return p.getBoundingClientRect().width;
+    });
+    await page.waitForTimeout(300);
+    await S(".sel-chip").click();
+    await S(".compose textarea").waitFor();
+    await page.waitForTimeout(200);
+    const q = (await S(".card.composer .quote").innerText()).trim();
+    const widest = await page.evaluate(() => Math.max(0, ...[...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg.wires rect")].map((r) => +r.getAttribute("width"))));
+    ok(q === "cosine", `selected words: the quote is just those words (${q})`);
+    ok(widest > 10 && widest < pw * 0.4, `...and only they are marked, not the whole line (${Math.round(widest)}px of ${Math.round(pw)}px)`);
+    await page.mouse.click(30, 500);
+    await page.waitForTimeout(300);
+  }
 
   // double-click the display formula: the quote is that formula, rendered
   const disp = page.locator("div[data-response-body] .katex-display").first();
