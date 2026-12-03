@@ -201,27 +201,30 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     return out.join("");
   }
 
-  // "Note title: …" on the answer's last line names the note (and is taken off the answer).
+  // "Subject: …" and "Note title: …" on the answer's last lines sort and name the note (and are
+  // taken off the answer). While it streams, a last line on its way to becoming one is held back.
   const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
+  const SUBJECT_LINE = /^[\s>*_#-]*subject\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
   function splitTitle(text, streaming) {
     const lines = String(text || "").replace(/\s+$/, "").split("\n");
     let title = "";
-    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 4; i--) {
-      const m = lines[i].match(TITLE_LINE);
-      if (m) {
-        title = m[1];
-        lines.splice(i, 1);
-        break;
-      }
+    let subject = "";
+    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 5; i--) {
+      const t = !title && lines[i].match(TITLE_LINE);
+      const s = !subject && !t && lines[i].match(SUBJECT_LINE);
+      if (t) title = t[1] || " ";
+      if (s) subject = s[1] || " ";
+      if (t || s) lines.splice(i, 1);
     }
-    if (!title && streaming && lines.length > 1) {
+    if (streaming && lines.length > 1) {
       const tail = lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").toLowerCase();
-      if (tail && "note title:".startsWith(tail)) lines.pop();
+      if (tail && ("note title:".startsWith(tail) || "subject:".startsWith(tail))) lines.pop();
     }
     while (lines.length && /^\s*(?:[-*_]\s*)*$/.test(lines[lines.length - 1])) lines.pop();
     title = title.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 70);
     if (!/\s/.test(title)) title = "";
-    return { body: lines.join("\n"), title: title && title[0].toUpperCase() + title.slice(1) };
+    subject = subject.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/[\\/:*?"<>|#\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+    return { body: lines.join("\n"), title: title && title[0].toUpperCase() + title.slice(1), subject: subject && subject[0].toUpperCase() + subject.slice(1) };
   }
 
   // ---------- what the question is about ----------
@@ -259,6 +262,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   // ---------- the question, as the assistant sees it ----------
   const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
   const TITLE_ASK = 'Last, on its own final line, write "Note title:" and a 2 to 6 word title naming what you explained, so it makes sense on its own in a list of notes.';
+  // A note's subject ("Economics", "Cooking") sorts it in your backup folder, next to your chat
+  // notes; subjects you already have are offered first, so the same field keeps the same name.
+  let subjects = [];
+  chrome.storage.local.get("subjects").then((r) => Array.isArray(r.subjects) && (subjects = r.subjects)).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.subjects && Array.isArray(ch.subjects.newValue) && (subjects = ch.subjects.newValue));
+  const subjectAsk = (last) => {
+    const known = subjects.filter((x) => typeof x === "string").slice(0, 40).map((x) => x.replace(/["\n]/g, "").slice(0, 40));
+    return `${last ? "Last, on its own final line" : "Just before that title line, on its own line"}, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Economics", "Biology", "Cooking").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
+  };
   const RULES = {
     simple:
       "Answer in plain, everyday words, the way you'd explain it to a friend: 2 to 4 short sentences, under 70 words. No jargon (or explain it in passing), no headings, no lists, no preamble.",
@@ -287,7 +299,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         "Everything you need is below; don't comment on whether you can open the page. Ignore menus, ads and cookie notices. If it's one-sided or the facts may have changed since your training (news, prices, versions), say so in a few words.",
         `The page: "${note.pageTitle}" (${note.url})`,
         `<page>\n${note.context || pageText()}\n</page>`,
-        SUMMARY_RULES[mode === "simple" ? "simple" : "study"],
+        `${SUMMARY_RULES[mode === "simple" ? "simple" : "study"]} ${subjectAsk(true)}`,
       ].join("\n\n");
     return [
       `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
@@ -296,7 +308,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       `<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`,
       `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
       `My question about that part: ${note.turns[0].q}`,
-      `${rules()} ${TITLE_ASK}`,
+      `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
   const followRule = () => `(Still about the same part. ${mode === "simple" ? "Plain words, 2 to 4 short sentences." : "As short as this question allows."} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
@@ -366,9 +378,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
           render(note, true);
         }
       );
-      const { body, title } = splitTitle(res.text || turn.a);
+      const { body, title, subject } = splitTitle(res.text || turn.a);
       turn.a = body;
       if (title && note.kind !== "summary") note.title = title;
+      if (subject && !note.subject) note.subject = subject;
       if (res.uuid) {
         note.convId = res.convId;
         note.lastUuid = res.uuid;

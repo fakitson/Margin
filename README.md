@@ -30,7 +30,8 @@ The AI gives you 40 lines and line 6 makes no sense. In a normal chat you'd past
 - **Highlight anything on any website** (a news article, a recipe, the terms and conditions you were never going to read) and tap **Ask Margin**. Your own Claude answers right beside it. Or right-click → *Ask Margin*.
 - **Summarise any page** with one tap on Margin's toolbar button. Three bullets beside the headline, instead of 2,000 words and four cookie banners.
 - **Follow up** inside the note, or tap *Simpler*, *More detail* or *Give an example*.
-- **Work from red to green:** tick each note Focus, Review or Got it. One tap asks the chat about everything still red. Notes are still there tomorrow.
+- **Work from red to green:** tick each note Focus, Review or Got it. One tap asks the chat about everything still red. Notes are still there tomorrow, and on your other computers.
+- **Keep a backup folder** of your notes as plain text files, sorted by colour and subject. Drag one into your AI to get quizzed or make flashcards.
 
 Every note knows the whole conversation (or, on a website, the paragraph you're in), so it answers in context.
 
@@ -73,7 +74,7 @@ Margin tells you when there's an update. To update, unzip the new version over t
 - **Questions count toward your normal usage**, the same as typing them yourself.
 - **Side chats go to your history.** On Claude that's one side chat per conversation, in the same Project. On Gemini, every note is saved. On ChatGPT side chats are temporary by default. On ChatGPT and Gemini, Margin works in a background tab next to yours.
 - **On websites, Margin sends only what you highlight**, the paragraph around it, and the page's title and address (minus anything after `?`), and only when you tap Ask. It goes to your own assistant: Claude answers from a claude.ai tab (yours, or a background one Margin opens). Your browser will warn that Margin can "read and change data on websites"; that's what it takes to see a highlight, and it's off until you say yes.
-- **Notes stay in this browser.** They don't sync between devices yet. *Copy all* exports them as Markdown.
+- **Your notes stay yours.** They're saved in this browser and follow your browser login (Chrome or Edge sync) to your other computers, like bookmarks. Browsers give extensions only 100 KB for that, so your newest notes sync first. Turn it off in Settings. Want a copy you can hold? Pick a **backup folder** in Settings and Margin keeps it filled with plain `.md` files, sorted red, amber, green and by subject.
 - Not affiliated with Anthropic, OpenAI or Google.
 
 <details>

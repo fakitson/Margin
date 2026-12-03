@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.21.0
+
+**Your notes, safe.** Until now your notes lived in one browser on one computer. Now they come with you, and you can keep a copy you can hold.
+
+- **Sync to your other computers.** Your notes follow your browser login (Chrome or Edge sync), like your bookmarks. Open the same chat or web page on your laptop and your notes are there. Browsers give extensions only 100 KB for this, so your notes are packed small and your newest chats go first; Settings says how many are synced. A note you delete on one computer goes to Recently deleted on the other. On by default; one switch in Settings turns it off.
+- **A backup folder (Chrome, Edge, Brave).** Pick a folder once in Settings → *Keep your notes*. Margin keeps it up to date with plain `.md` files: one per colour (*Focus*, *Review*, *Got it*, named after your own levels) and one per subject in `Subjects/`. Drag the Focus file into your AI to get quizzed, or any file to make flashcards. Only text files, only rewritten when a note changes, and Margin never touches files it didn't write.
+- **Notes know their subject.** Every new note gets a subject ("Statistics", "Organic chemistry") with its answer, with no extra request, and reuses the subjects you already have so one field keeps one name. Website notes and page summaries get one too. Older notes take the subject most used in their chat.
+- If your browser asks again before Margin may keep writing to the folder (after a restart, say), Settings shows **Resume backup**: one click.
+
 ## v0.20.0
 
 **Ask Margin on any website.** Highlight something on a news site, a recipe, a contract, a Wikipedia rabbit hole, and tap **Ask Margin**. A short answer from your own Claude appears right beside it, as a note. Follow up inside it, tap *Simpler* or *Example*. Come back tomorrow and the note is still there, its text softly highlighted.
