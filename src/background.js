@@ -426,7 +426,9 @@ chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.everyw
 // clicking it lets Margin into that one tab, that one time.
 function makeMenu() {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: "ask-margin", title: "Ask Margin about “%s”", contexts: ["selection"], documentUrlPatterns: ["https://*/*", "http://*/*", "file:///*"] }, () => void chrome.runtime.lastError);
+    const where = ["https://*/*", "http://*/*", "file:///*"];
+    chrome.contextMenus.create({ id: "ask-margin", title: "Ask Margin about “%s”", contexts: ["selection"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
+    chrome.contextMenus.create({ id: "summarise", title: "Summarise this page with Margin", contexts: ["page"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
   });
 }
 chrome.runtime.onInstalled.addListener(() => {
@@ -437,15 +439,26 @@ chrome.runtime.onStartup.addListener(() => {
   makeMenu();
   syncEverywhere(false);
 });
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== "ask-margin" || !tab || tab.id == null) return;
-  const target = { tabId: tab.id, frameIds: [info.frameId || 0] };
+// Puts Margin into one tab (if it isn't there yet) and tells it what to do.
+async function intoTab(tabId, frameId, msg) {
   try {
-    await chrome.scripting.executeScript({ target, files: ["src/page.js"] });
+    await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ["src/page.js"] });
   } catch {
-    return; // a page no extension may touch (the browser's own pages, the web store)
+    return false; // a page no extension may touch (the browser's own pages, the web store)
   }
-  chrome.tabs.sendMessage(tab.id, { type: "page-open", text: info.selectionText || "" }, { frameId: info.frameId || 0 }).catch(() => {});
+  await chrome.tabs.sendMessage(tabId, msg, { frameId }).catch(() => {});
+  return true;
+}
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (!tab || tab.id == null) return;
+  if (info.menuItemId === "ask-margin") intoTab(tab.id, info.frameId || 0, { type: "page-open", text: info.selectionText || "" });
+  if (info.menuItemId === "summarise") intoTab(tab.id, 0, { type: "page-summary" });
+});
+// "Summarise this page" in the toolbar popup (clicking Margin's button lets it into that tab)
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (!msg || msg.type !== "summarise-tab" || msg.tabId == null) return;
+  intoTab(msg.tabId, 0, { type: "page-summary" }).then((ok) => reply({ ok }));
+  return true;
 });
 
 // Which assistant answers on websites: the one you picked in Settings; "auto" = the chat

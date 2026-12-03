@@ -56,6 +56,13 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         const b = JSON.parse(raw);
         bodies.push(b);
         const simple = /under 70 words/.test(b.prompt);
+        if (b.prompt.includes("<page>")) {
+          setTimeout(() => {
+            res.writeHead(200, { "content-type": "text/event-stream" });
+            res.end(sse("- The central bank kept rates the same.\n- Inflation is falling toward its goal.\n- Markets expect cuts next year.\n\nWhy it matters: mortgages may get cheaper."));
+          }, 300);
+          return;
+        }
         const text = b.parent_message_uuid.startsWith("00000000")
           ? simple
             ? "It means short-term rates are above long-term ones, which usually signals that people expect rates to fall.\n\nNote title: What an inverted yield curve means"
@@ -207,6 +214,29 @@ for (const url of ["https://news.example/account/login", "https://www.mybank.exa
   await dragSelect("widely expected", "article p:nth-of-type(3)");
   ok((await M(".pill").count()) === 0, `not offered on ${url}`);
 }
+
+// Summarise this page: one tap (toolbar button), a summary note beside the headline
+await page.goto("https://news.example/2026/12/rates?utm_source=secret");
+await page.waitForTimeout(700);
+const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: "https://news.example/*" }))[0].id);
+const pop = await ctx.newPage();
+await pop.goto(`chrome-extension://${extId}/src/popup.html`);
+await pop.evaluate((id) => chrome.runtime.sendMessage({ type: "summarise-tab", tabId: id }), tabId);
+await pop.close();
+await page.bringToFront();
+await M('.card .a:has-text("Why it matters")').waitFor({ timeout: 20000 });
+const sp = bodies[bodies.length - 1].prompt;
+ok(sp.includes("Mortgage rates have already started") && sp.includes("labour market remained tight"), "summary: reads the whole article");
+ok(!sp.includes("utm_source"), "summary: still no query string sent");
+ok((await M(".card .title").last().innerText()).includes("Summary of this page"), "summary: a note called Summary of this page");
+const sb = await M(".card").last().boundingBox();
+const h1 = await page.locator("h1").boundingBox();
+ok(Math.abs(sb.y - h1.y) < 40, `summary: pinned beside the headline (note y=${Math.round(sb.y)}, headline y=${Math.round(h1.y)})`);
+await shot(page, "8-summary");
+await page.waitForTimeout(400);
+const saved = await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates"));
+const sn = saved["margin-web:https://news.example/2026/12/rates"].notes.find((n) => n.kind === "summary");
+ok(sn && !sn.context, "summary: saved with the page, without a copy of the whole page");
 
 // claude.ai's API breaks: the question is typed into the background claude.ai tab instead
 apiBroken = true;

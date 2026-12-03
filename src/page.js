@@ -269,7 +269,26 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     ],
   };
   const rules = () => (mode === "simple" ? RULES.simple : RULES.study[Math.max(0, Math.min(2, defaultLen))]);
+  // The whole page, as text: the article if there is one, else the main part, else everything.
+  function pageText() {
+    const pick = [...document.querySelectorAll("article, main, [role=main]")].sort((a, b) => (b.innerText || "").length - (a.innerText || "").length)[0];
+    const el = pick && (pick.innerText || "").trim().length > 400 ? pick : document.body;
+    const t = String(el.innerText || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
+    return t.length > 24000 ? `${t.slice(0, 24000)}\n[… the rest of the page is left out …]` : t;
+  }
+  const SUMMARY_RULES = {
+    simple: "Summarise it in 3 short bullet points, in plain everyday words, then one line starting \"Why it matters:\". Under 90 words in all. No jargon, no preamble.",
+    study: "Summarise it in 3 to 5 bullet points with the key points (numbers and names where they matter), then one line starting \"Worth knowing:\" with the one idea or caveat that helps most to understand it. Under 160 words. No preamble.",
+  };
   function firstPrompt(note) {
+    if (note.kind === "summary")
+      return [
+        `I'm reading this web page. Give me a quick summary, like a knowledgeable friend who just read it for me. (Today is ${today()}.)`,
+        "Everything you need is below; don't comment on whether you can open the page. Ignore menus, ads and cookie notices. If it's one-sided or the facts may have changed since your training (news, prices, versions), say so in a few words.",
+        `The page: "${note.pageTitle}" (${note.url})`,
+        `<page>\n${note.context || pageText()}\n</page>`,
+        SUMMARY_RULES[mode === "simple" ? "simple" : "study"],
+      ].join("\n\n");
     return [
       `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
       "Everything you need is below. Don't comment on whether you can open the page. Use what it says plus what you know; if something in it looks wrong or one-sided, say so in a sentence. If the answer may have changed after your training (news, prices, versions), say so in a few words.",
@@ -287,6 +306,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   chrome.runtime.onMessage.addListener((m) => {
     if (!m) return;
     if (m.type === "page-open") return openFromMenu(m.text);
+    if (m.type === "page-summary") return summarise();
     if (m.type !== "gpt-progress") return;
     const w = waiting.get(m.reqId);
     if (!w) return;
@@ -348,7 +368,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       );
       const { body, title } = splitTitle(res.text || turn.a);
       turn.a = body;
-      if (title) note.title = title;
+      if (title && note.kind !== "summary") note.title = title;
       if (res.uuid) {
         note.convId = res.convId;
         note.lastUuid = res.uuid;
@@ -394,7 +414,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         <button class="hb" data-act="del" title="${asking ? "Cancel" : "Delete this note"}" aria-label="Delete">${ICON.close}</button>
       </div>
       <div class="body">
-        <div class="quote">${esc(note.quote)}</div>
+        ${note.kind === "summary" ? "" : `<div class="quote">${esc(note.quote)}</div>`}
         <div class="turns">${note.turns
           .map((t, i) => `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? SKELETON : ""}</div>`)
           .join("")}</div>
@@ -547,7 +567,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      const keep = notes.filter((n) => n.turns.length && n.turns[0].a).map(({ busy, error, ...n }) => n);
+      const keep = notes.filter((n) => n.turns.length && n.turns[0].a).map(({ busy, error, ...n }) => (n.kind === "summary" ? { ...n, context: undefined } : n));
       const key = pageKey();
       (keep.length ? chrome.storage.local.set({ [key]: { title: pageTitle(), url: location.origin + location.pathname, updated: Date.now(), notes: keep } }) : chrome.storage.local.remove(key)).catch(() => {});
     }, 200);
@@ -630,10 +650,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   }
   function anchor(note, range) {
     const rec = cards.get(note.id) || {};
-    const r = range || rangeFor(note.quote, note.before);
+    const r = range || (note.kind === "summary" ? headline() : rangeFor(note.quote, note.before));
     if (rec.range && marks) marks.delete(rec.range);
     rec.range = r;
-    if (r && marks) marks.add(r);
+    if (r && marks && note.kind !== "summary") marks.add(r); // (a summary doesn't highlight the headline)
     if (!cards.has(note.id)) cards.set(note.id, rec);
   }
 
@@ -801,6 +821,44 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     anchor(note, info.range);
     render(note);
     getSelection().removeAllRanges();
+  }
+  // The page's headline, for the summary to sit beside (null: the summary goes top right).
+  function headline() {
+    const h = [...document.querySelectorAll("h1, article h2, main h2")].find((e) => e.getClientRects().length && norm(e.innerText));
+    if (!h) return null;
+    const r = document.createRange();
+    r.selectNodeContents(h);
+    return r;
+  }
+  // "Summarise this page": one note, pinned beside the headline. Asked again? It just opens.
+  function summarise() {
+    readSettings().then(() => {
+      paint();
+      const had = notes.find((n) => n.kind === "summary");
+      if (had) {
+        had.folded = false;
+        render(had);
+        const rec = cards.get(had.id);
+        if (rec && rec.card) rec.card.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      const note = {
+        id: uid(),
+        kind: "summary",
+        title: "Summary of this page",
+        quote: "",
+        context: pageText(),
+        pageTitle: pageTitle(),
+        url: location.origin + location.pathname,
+        turns: [],
+        createdAt: Date.now(),
+      };
+      notes.push(note);
+      anchor(note);
+      run(note, "Summarise this page.");
+      const rec = cards.get(note.id);
+      if (rec && rec.card) requestAnimationFrame(() => rec.card.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    });
   }
   // Right-click → Ask Margin: use the highlight if it's still there, else find that text.
   function openFromMenu(text) {

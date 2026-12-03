@@ -246,6 +246,8 @@ if (!document.body.classList.contains("page") && chrome.tabs)
       if (/^https?:$/.test(u.protocol) && !/(^|\.)(claude\.ai|chatgpt\.com|gemini\.google\.com)$/.test(u.hostname)) host = u.hostname;
     } catch {}
     if (!host) return;
+    $("summ").classList.remove("hide");
+    $("summ").onclick = () => chrome.runtime.sendMessage({ type: "summarise-tab", tabId: tab.id }).then(() => window.close()).catch(() => {});
     const { pageOff } = await chrome.storage.local.get("pageOff");
     $("hereRow").classList.remove("hide");
     $("hereName").textContent = `On ${host.replace(/^www\./, "")}`;

@@ -122,6 +122,8 @@
   .choice span { color: var(--muted); font-size: 12.5px; }
   .choice i { font-style: normal; margin-right: 6px; }
   .acts { margin: 0 4px; }
+  .summ { display: block; width: 100%; height: 38px; margin: 0 0 14px; border: 0; border-radius: 12px; background: #c96442; color: #fff; font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; box-shadow: var(--shadow); }
+  .summ:hover { filter: brightness(1.06); }
   .big { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 22px; border: 0; border-radius: 999px; background: #c96442; color: #fff; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
   .big:hover { filter: brightness(1.06); }
   .quiet { margin-left: 8px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; padding: 8px; }
@@ -185,6 +187,8 @@
     </section>
   </div>
   <main>
+    <button class="summ hide" id="summ">✎ Summarise this page</button>
+
     <section class="group">
       <h2>Mode</h2>
       <div class="card">

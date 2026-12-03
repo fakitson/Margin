@@ -6,6 +6,7 @@
 - **No API key, no account, no screen sharing.** Claude answers from a claude.ai tab you're logged into (yours, or a background one Margin opens and closes by itself). If claude.ai's web API ever changes, Margin types the question into that tab instead. Prefer ChatGPT or Gemini? Pick it in Settings → Any website.
 - **Only what you highlight leaves the page**: that text, the paragraph around it, and the page's title and address (without anything after `?` or `#`), and only when you tap Ask. Website notes go into your one "✎ Margin notes" chat on Claude, not a new chat each time.
 - **Never offered on banking, payment, password-manager, sign-in or checkout pages.** The ✕ on the button turns it off for that site; the toolbar button turns it back on.
+- **Summarise this page.** One tap on Margin's toolbar button (or right-click → *Summarise this page with Margin*) and a short summary note sits beside the headline: three plain bullets and why it matters in Simple mode, the key points and one thing worth knowing in Study mode. Ask follow-ups in it like any note.
 - **Off until you say yes.** The browser has to ask before an extension can see highlights on every site. Say no and right-click → *Ask Margin* still works anywhere, one page at a time.
 
 **Simple or Study.** Installing now asks one thing: how do you want Margin?
