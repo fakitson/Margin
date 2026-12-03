@@ -376,25 +376,58 @@ const __marginMain = () => {
     ].join("|"),
     "g"
   );
-  function renderMd(src) {
+  // live: the answer is still arriving. Its half-written end (a formula, **bold** or `code`
+  // not closed yet) is held back or closed for now, so raw TeX and stray ** never flash up
+  // and then jump into place.
+  function renderMd(src, live) {
     src = String(src || "").replace(/\u0000/g, ""); // used as a marker below
     const stash = [];
     const keep = (html) => `\u0000${stash.push(html) - 1}\u0000`;
+    const lastLine = (f) => {
+      const at = s.lastIndexOf("\n") + 1;
+      s = s.slice(0, at) + f(s.slice(at));
+    };
     let s = src;
-    s = s.replace(/```[\w+#.-]*[^\S\n]*\n?([\s\S]*?)```/g, (_, c) => keep(`<pre><code>${esc(c.replace(/\n$/, ""))}</code></pre>`));
+    // A code block always gets lines of its own, so it never ends up inside a paragraph;
+    // ```short``` within a line is just code. A fence that hasn't closed (yet): the rest is code.
+    const pre = (c) => `\n${keep(`<pre><code>${esc(c.replace(/\n$/, ""))}</code></pre>`)}\n`;
+    s = s.replace(/```([\w+#.-]*)[^\S\n]*(\n?)([\s\S]*?)```/g, (m, lang, nl, c) => (nl || c.includes("\n") ? pre(c) : keep(`<code>${esc(m.slice(3, -3))}</code>`)));
+    s = s.replace(/(^|\n)[^\S\n]*```[\w+#.-]*[^\S\n]*(?:\n([\s\S]*))?$/, (_, before, c) => before + pre(c || ""));
+    if (live) lastLine((t) => ((t.match(/`/g) || []).length % 2 ? `${t}\`` : t)); // `code being typed
     s = s.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`));
     s = s.replace(MATH_RE, (m, dd, sq, rd, d, env) => keep(texHtml(dd ?? sq ?? rd ?? d ?? env, dd != null || sq != null || env != null, m)));
+    if (live) {
+      // a formula still being written is a quiet placeholder, not raw TeX (closed ones are stashed by now)
+      const open = s.search(/(?<!\\)\$\$|(?<!\\)\\[[(]|\\begin\{/);
+      if (open >= 0) s = s.slice(0, open) + keep('<span class="tex-wait"></span>');
+      else lastLine((t) => t.replace(/(?<![\\$])\$(?=[^\s$\d])(?=[^$\n]*[\\^_{])[^$\n]*$/, () => keep('<span class="tex-wait inline"></span>')));
+      // **bold being typed: bold already (and a lone ** at the very end waits for its word)
+      lastLine((t) => ((t.match(/\*\*/g) || []).length % 2 ? (/\*\*\s*$/.test(t) ? t.replace(/\*\*\s*$/, "") : `${t.trimEnd()}**`) : t));
+    }
     // \$ \* \_ \| \` \# are the characters themselves
     s = s.replace(/\\([$*_|`#\\])/g, (_, c) => keep(esc(c)));
     s = esc(s);
-    s = s.replace(/\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])/g, "$1<em>$2</em>");
+    // **bold** (it may hold *italic*), then *italic* (it may hold a whole bold, never half of one)
+    s = s.replace(/\*\*(?=[^\s*])([^\n]*?[^\s*])\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])/g, (m, a, b) => (/<\/?strong>/.test(b.replace(/<strong>[^<]*?<\/strong>/g, "")) ? m : `${a}<em>${b}</em>`));
     const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
     const out = [];
     let list = null;
     let table = null;
+    let quote = false;
     const lines = s.split("\n");
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trimEnd();
+      // > quoted lines
+      const bq = line.match(/^\s*&gt;\s?(.*)$/);
+      if (quote && !bq) out.push("</blockquote>"), (quote = false);
+      if (bq) {
+        if (list) out.push(`</${list.type}>`), (list = null);
+        if (table) out.push("</table>"), (table = null);
+        if (!quote) out.push("<blockquote>"), (quote = true);
+        if (bq[1].trim()) out.push(`<p>${bq[1]}</p>`);
+        continue;
+      }
       // | a | b | tables (a |---| row under the first one makes it the header)
       if (/^\s*\|.*\|\s*$/.test(line)) {
         if (list) out.push(`</${list.type}>`), (list = null);
@@ -408,6 +441,12 @@ const __marginMain = () => {
         continue;
       }
       if (table) out.push("</table>"), (table = null);
+      // --- (or *** / ___) on its own line: a divider
+      if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+        if (list) out.push(`</${list.type}>`), (list = null);
+        out.push("<hr>");
+        continue;
+      }
       const ul = line.match(/^\s*[-*•]\s+(.*)$/);
       const ol = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
       if (ul || ol) {
@@ -435,6 +474,7 @@ const __marginMain = () => {
     }
     if (list) out.push(`</${list.type}>`);
     if (table) out.push("</table>");
+    if (quote) out.push("</blockquote>");
     // a display formula (or code block) on a line of its own isn't wrapped in a paragraph
     return out
       .join("")
@@ -1796,7 +1836,7 @@ const __marginMain = () => {
     return note.turns
       .map((t, i) => {
         const last = i === note.turns.length - 1;
-        const a = t.a ? renderMd(t.a) : last && note.busy ? SKELETON : "";
+        const a = t.a ? renderMd(t.a, last && note.busy) : last && note.busy ? SKELETON : "";
         return `<div class="q">${esc(t.q)}</div><div class="a">${a}</div>`;
       })
       .join("");
@@ -1862,8 +1902,21 @@ const __marginMain = () => {
     live.delete(id);
   }
 
+  // Folding, unfolding, bigger, smaller: the note glides to its new height instead of
+  // snapping. Returns the height to glide from (0: no glide), read before the note changes.
+  function glideFrom(note) {
+    const rec = live.get(note.id);
+    if (!rec) return 0;
+    const shape = `${note.state}|${!!note.expanded}`;
+    const was = rec.shape;
+    rec.shape = shape;
+    if (!was || was === shape || note.state === "min" || matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+    return rec.card.offsetHeight;
+  }
+
   function renderNote(note, streamingOnly) {
     if (!store.notes.includes(note)) return; // deleted (an answer may still be arriving)
+    const h0 = streamingOnly ? 0 : glideFrom(note);
     const rec = recFor(note);
     const { card } = rec;
     card.style.setProperty("--accent", colorOf(note));
@@ -1888,7 +1941,7 @@ const __marginMain = () => {
         if (!body || !lastA || !lastA.classList.contains("a")) return;
         const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
         const t = note.turns[note.turns.length - 1].a;
-        lastA.innerHTML = t ? renderMd(t) : SKELETON;
+        lastA.innerHTML = t ? renderMd(t, true) : SKELETON;
         if (atEnd) body.scrollTop = body.scrollHeight;
         barSoon();
       });
@@ -1961,6 +2014,11 @@ const __marginMain = () => {
       b.scrollTop = b.scrollHeight;
     } else b.scrollTop = rec.bodyScroll || 0;
     applySize(note, rec);
+    if (h0) {
+      const h1 = card.offsetHeight;
+      if (rec.glide) rec.glide.cancel();
+      rec.glide = Math.abs(h1 - h0) > 2 ? card.animate([{ height: `${h0}px` }, { height: `${h1}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)" }) : null;
+    }
     schedule();
     barSoon();
   }
