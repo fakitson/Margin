@@ -10,15 +10,22 @@
 (() => {
   if (window !== window.top) return;
   const SITE_NAME = /chatgpt\.com$/.test(location.hostname) ? "chatgpt" : /gemini\.google\.com$/.test(location.hostname) ? "gemini" : "claude";
+  // The sites' own markers. They change often, so each is only the first thing tried:
+  // when none matches, Margin finds the chat box, the buttons and the answer by their
+  // shape (see the "guess" functions below).
+  // stop: the site is still answering (its Stop button). busy: a softer "still writing"
+  // mark on the answer itself. final: the site marked the answer as finished.
   const SITE = {
     // ChatGPT's 2026 markup (thanks to Kopamed): the composer is a ProseMirror editor
     // (so is every answer), the site keeps a hidden copy of the composer, and the
     // answer lives in a data-response-body inside an assistant turn that is marked
     // final once it is done. Older selectors stay as fallbacks.
     chatgpt: {
-      composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, div[contenteditable="true"], textarea',
-      send: 'button[aria-label="Send"], button[aria-label*="Send" i], button[data-testid="send-button"], #composer-submit-button',
-      stop: 'div[data-chatgpt-assistant-response]:not([data-final-response]), button[aria-label="Stop"], button[aria-label*="Stop" i], button[data-testid="stop-button"]',
+      composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, div.ProseMirror[contenteditable="true"]',
+      send: 'button[data-testid="send-button"], #composer-submit-button, button[aria-label="Send"], button[aria-label*="Send" i]',
+      stop: 'button[data-testid="stop-button"], button[aria-label="Stop"], button[aria-label*="Stop" i]',
+      busy: "div[data-chatgpt-assistant-response]:not([data-final-response])",
+      final: "[data-final-response]",
       replies: 'div[data-chatgpt-assistant-response], [data-message-author-role="assistant"]',
       users: 'div[data-user-message-bubble], [data-message-author-role="user"]',
       body: "div[data-response-body], .markdown",
@@ -26,17 +33,21 @@
     // Gemini: Quill editor inside <rich-textarea>; while answering, its Send button
     // turns into "Stop response" (button.send-button.stop).
     gemini: {
-      composer: 'rich-textarea .ql-editor[contenteditable="true"], .ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea',
+      composer: 'rich-textarea .ql-editor[contenteditable="true"], .ql-editor[contenteditable="true"]',
       send: 'button.send-button:not(.stop), button[aria-label*="Send" i]',
-      stop: 'button[aria-label*="Stop" i], button.send-button.stop',
+      stop: 'button.send-button.stop, button[aria-label*="Stop" i]',
+      busy: '[aria-busy="true"]',
+      final: null,
       replies: "model-response",
       users: "user-query",
       body: "message-content .markdown, .model-response-text .markdown, message-content, .model-response-text",
     },
     claude: {
-      composer: 'div.ProseMirror[contenteditable="true"], [contenteditable="true"][role="textbox"], [contenteditable="true"], textarea',
+      composer: 'div.ProseMirror[contenteditable="true"]',
       send: 'button[aria-label*="Send" i], button[type="submit"]',
       stop: 'button[aria-label*="Stop" i], [data-is-streaming="true"]',
+      busy: '[aria-busy="true"]',
+      final: null,
       replies: ".font-claude-response, .font-claude-message, [data-testid='assistant-message'], [data-margin-assistant]",
       users: '[data-testid="user-message"], .font-user-message, [data-margin-user]',
       body: ".standard-markdown, .progressive-markdown",
@@ -48,29 +59,213 @@
 
   // ---------------- in the helper tab ----------------
   function startWorker() {
-    const $ = (s) => document.querySelector(s);
     // The site keeps hidden copies of its composer and of its buttons in the
     // DOM, so only what is on screen can be typed into or clicked.
     const visible = (e) => e.getClientRects().length > 0;
-    const first = (list) => {
-      const all = list.split(/,(?![^\[]*\])/).flatMap((x) => [...document.querySelectorAll(x.trim())]);
-      return all.find(visible) || null;
-    };
-    const composer = () => first(SITE.composer);
-    const sendBtn = () => first(SITE.send);
-    const stopBtn = () => first(SITE.stop);
-    const replies = () => [...document.querySelectorAll(SITE.replies)].filter((r, _, all) => !all.some((o) => o !== r && o.contains(r)));
+    const all = (list) => list.split(/,(?![^\[]*\])/).flatMap((x) => [...document.querySelectorAll(x.trim())]);
+    const first = (list) => all(list).find(visible) || null;
     const post = (m) => chrome.runtime.sendMessage({ type: "gpt-progress", ...m, reqId: m.id }).catch(() => {});
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+    // ---- waking up ----
+    // This is a background tab, where the browser runs timers about once a second at
+    // best (once a minute after a few minutes hidden). So Margin never waits on a timer
+    // alone: it looks again the moment the page changes, and whenever Margin's
+    // background part taps the tab (a few times a second while a question is on).
+    const wakers = new Set();
+    let watching = false;
+    const mo = new MutationObserver(() => wake());
+    const syncWatch = () => {
+      if (wakers.size && !watching) mo.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+      else if (!wakers.size && watching) mo.disconnect();
+      watching = !!wakers.size;
+    };
+    function wake() {
+      for (const f of [...wakers]) f();
+    }
+    // Resolves with fn()'s first truthy value (or null after ms). fn runs at once, on every
+    // change to the page, on every tap, and at least every `every` ms.
+    function waitFor(fn, ms, every = 200) {
+      return new Promise((resolve) => {
+        const end = Date.now() + ms;
+        let timer = 0;
+        let done = false;
+        const check = () => {
+          if (done) return;
+          let v = null;
+          try {
+            v = fn();
+          } catch {}
+          if (!v && Date.now() < end) return;
+          done = true;
+          clearTimeout(timer);
+          wakers.delete(check);
+          syncWatch();
+          resolve(v || null);
+        };
+        const loop = () => {
+          check();
+          if (!done) timer = setTimeout(loop, Math.min(every, Math.max(0, end - Date.now())));
+        };
+        wakers.add(check);
+        syncWatch();
+        loop();
+      });
+    }
+    // The next change to the page (or tap), or ms, whichever comes first.
+    const nextWake = (ms) =>
+      new Promise((resolve) => {
+        const f = () => {
+          wakers.delete(f);
+          syncWatch();
+          clearTimeout(t);
+          resolve();
+        };
+        const t = setTimeout(f, ms);
+        wakers.add(f);
+        syncWatch();
+      });
+    const pause = (ms) => waitFor(() => null, ms, ms);
+
+    // ---- finding things, by name first and by shape second ----
+    const EDITABLE = '[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], textarea';
+    // Not the chat box: Margin's own page, a dialog, the sidebar.
+    const offLimits = (e) => !!e.closest('[role="dialog"], [role="alertdialog"], nav, aside, header, margin-notes');
+    // The chat box by shape: a visible text field in a form (or labelled as one) that sits
+    // lowest on the page. Every chat site puts its chat box at the bottom.
+    function guessComposer() {
+      let best = null;
+      let bestScore = -Infinity;
+      for (const e of document.querySelectorAll(EDITABLE)) {
+        if (!visible(e) || offLimits(e) || (e.parentElement && e.parentElement.closest(EDITABLE))) continue;
+        const r = e.getBoundingClientRect();
+        if (r.width < 120 || r.height < 12) continue;
+        const score = r.bottom + (e.closest("form") ? 5000 : 0) + (e.getAttribute("role") === "textbox" || e.tagName === "TEXTAREA" ? 2000 : 0);
+        if (score > bestScore) {
+          best = e;
+          bestScore = score;
+        }
+      }
+      return best;
+    }
+    const composer = () => first(SITE.composer) || guessComposer();
+    // Buttons by what they say they do (in the label sighted users never see), in a few languages.
+    const SENDISH = /\b(send|submit)|senden|envoyer|enviar|invia|verzend|wyślij|отправ|送信|发送|傳送|전송/i;
+    const STOPISH = /\bstop|stopp|arrêter|detener|interromp|anhalten|停止|중지/i;
+    const NOT_SEND = /stop|voice|dictat|record|mic|attach|upload|file|image|tool|plus|search|model|menu|more/i;
+    const label = (b) => `${b.getAttribute("aria-label") || ""} ${b.getAttribute("title") || ""} ${b.getAttribute("data-testid") || ""}`;
+    function guessSend() {
+      const box = composer();
+      if (!box) return null;
+      // the buttons around the chat box: its form, or the nearest few wrappers
+      let scope = box.closest("form");
+      for (let p = box.parentElement, i = 0; !scope && p && i < 6; p = p.parentElement, i++) if (p.querySelector("button")) scope = p;
+      if (!scope) return null;
+      return [...scope.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && SENDISH.test(label(b)) && !NOT_SEND.test(label(b).replace(SENDISH, ""))) || null;
+    }
+    const guessStop = () => [...document.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && STOPISH.test(label(b)) && !/voice|dictat|record|shar/i.test(label(b))) || null;
+    const sendBtn = () => first(SITE.send) || guessSend();
+    const stopBtn = () => first(SITE.stop) || guessStop();
+    const replies = () => [...document.querySelectorAll(SITE.replies)].filter((r, _, list) => !list.some((o) => o !== r && o.contains(r)));
+    const userMsgs = () => document.querySelectorAll(SITE.users).length;
+    const boxText = (b) => (b.tagName === "TEXTAREA" ? b.value : b.innerText || "").trim();
+    const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+    const squash = (s) => String(s || "").replace(/\s+/g, "");
+
+    // The answer by shape, for when the site renamed its answers: find your question as the
+    // chat shows it (a new element holding the start of what was typed, outside the chat
+    // box), then the newest new block after it that has text. `old` holds every element
+    // that was on the page before sending, so nothing that was already there (an older
+    // turn, the "can make mistakes" line under the chat box) is ever taken for the answer.
+    function guessReply(head, old) {
+      if (!head) return null;
+      let mine = null;
+      const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let t = tw.nextNode(); t; t = tw.nextNode()) {
+        // (spaces and line breaks don't count: sites show them their own way; a short first
+        // line can run on into the next element)
+        let el = t.parentElement;
+        if (!el || old.has(el) || el === document.body || el.closest(EDITABLE) || !squash(t.textContent)) continue;
+        if (!squash(el.textContent).includes(head)) el = el.parentElement;
+        if (el && el !== document.body && !old.has(el) && squash(el.textContent).includes(head)) mine = el; // the last one is the newest
+      }
+      for (let a = mine, i = 0; a && a !== document.body && i < 8; a = a.parentElement, i++) {
+        let found = null;
+        for (let s = a.nextElementSibling; s; s = s.nextElementSibling) {
+          // (not a pop-up, an error banner or a toast: those float, chat turns don't)
+          if (old.has(s) || s.matches(EDITABLE) || s.querySelector(EDITABLE) || s.matches('form, nav, aside, footer, [role="alert"], [role="status"], [role="dialog"], [role="alertdialog"]') || !visible(s)) continue;
+          if (/^(fixed|absolute|sticky)$/.test(getComputedStyle(s).position)) continue;
+          if (toMd(s)) found = s;
+        }
+        if (found) return found;
+      }
+      return null;
+    }
+
+    // Anything the site shows as an error or a blocking dialog, so we can say what's wrong.
+    // (Info panels like ChatGPT's "Temporary chat · This chat won't appear in history" are not problems.)
+    const INFO = /temporary chat|won.t appear in history|incognito|memory|personali[sz]e/i;
+    const pageProblem = () => {
+      const sel = '[role="alert"], [class*="text-token-text-error"], [class*="error" i][class*="text" i], [role="alertdialog"] h2, [role="alertdialog"] p';
+      const t = [...document.querySelectorAll(sel)]
+        .filter(visible)
+        .map((e) => (e.innerText || "").trim())
+        .filter((x) => x && !INFO.test(x))
+        .join(" · ");
+      return t.slice(0, 200);
+    };
+    // An error the site shows that won't go away by waiting: say so within a second or two.
+    const CLEAR_ERROR = /went wrong|error|network|limit|too many|try again|unusual|unavailable|failed|timed out|connection/i;
+    // Worth one more try in a fresh chat: a hiccup, not your limits or your login.
+    const TRANSIENT = /went wrong|network|error|timed? ?out|connection|failed|unavailable|try again/i;
+    const NOT_TRANSIENT = /limit|too many|unusual|upgrade|log ?in|sign ?in|quota|capacity|plan/i;
+    // A login wall: no chat box, but "Log in" / "Sign in" on screen.
+    const LOGIN = /^(log ?in|sign ?in|login|anmelden|se connecter|connexion|iniciar sesión|acceder|accedi|entrar|inloggen|zaloguj się|войти|ログイン|登录|登入|로그인)$/i;
+    const loginWall = () =>
+      /\/(auth|login|log-in|signin|sign-in)\b/i.test(location.pathname) ||
+      (!composer() && [...document.querySelectorAll('a, button, [role="button"]')].some((b) => visible(b) && LOGIN.test(norm(b.innerText))));
+    const LOGIN_MSG = `${NAME} wants you to log in. Open ${NAME} in this browser, log in, then try again.`;
+    const fail = (id, step, details, gotText) => {
+      const seen = pageProblem();
+      const transient = !gotText && !!seen && TRANSIENT.test(seen) && !NOT_TRANSIENT.test(seen);
+      post({ id, error: `${NAME} got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}${details ? ` (${details})` : ""}`, step, transient });
+    };
+
+    // ---- reading the answer ----
     // HTML of a reply -> light Markdown that Margin renders with its own KaTeX.
     // Every formula comes back as its TeX exactly once ($…$ inline, $$…$$ display):
     // KaTeX keeps the TeX in a MathML annotation beside an aria-hidden HTML copy, Gemini
     // also in data-math. A formula with no TeX kept gives only its visible copy, never
     // both ("x2x2"); one the site couldn't typeset (.katex-error) is its TeX already.
     // Lists keep their numbers and their formulas, tables their cells.
+    // Never the site's own UI: buttons, screen-reader labels ("ChatGPT said:"), thinking
+    // sections, source chips, hidden drafts.
     const TEX = 'annotation[encoding="application/x-tex"]';
-    const SKIP = /^(BUTTON|SVG|STYLE|SCRIPT|TEMPLATE|NOSCRIPT)$/;
+    const SKIP = /^(BUTTON|SVG|STYLE|SCRIPT|TEMPLATE|NOSCRIPT|INPUT|SELECT|TEXTAREA|FORM|NAV|LABEL|MESSAGE-ACTIONS|SOURCES-CAROUSEL|SOURCES-CAROUSEL-INLINE|SOURCE-FOOTNOTE|MODEL-THOUGHTS)$/;
+    const UI = '.sr-only, .visually-hidden, .cdk-visually-hidden, [role="toolbar"], [role="menu"], [role="tooltip"], sup[data-turn-source-index], [data-testid*="citation" i], [class*="citation" i], [class*="source-chip" i]';
+    const THOUGHTS = /(^|\s)(thoughts?|thinking|reasoning)([-_\s]|$)/i;
+    const SAID = /^(chatgpt|gemini|claude|you)( said)?:?$/i;
+    // thinking/reasoning sections (but never a wrapper that also holds the answer itself)
+    const thoughtsName = (n) => THOUGHTS.test(n.tagName.toLowerCase().replace(/-/g, " ")) || THOUGHTS.test(n.getAttribute("class") || "") || THOUGHTS.test(n.getAttribute("data-testid") || "");
+    const isThoughts = (n) => thoughtsName(n) && !n.querySelector(SITE.body);
+    const hiddenEl = (n) => {
+      const rects = n.getClientRects();
+      if (!rects.length) return getComputedStyle(n).display !== "contents";
+      return [...rects].every((r) => r.width <= 1 && r.height <= 1); // screen-reader-only text
+    };
+    const codeBlock = (pre, langHint) => {
+      const code = pre.querySelector("code");
+      const lang = ((code && code.className.match(/language-([\w+#-]+)/)) || [])[1] || langHint || "";
+      let text;
+      if (code) text = code.textContent;
+      else if (pre.querySelector(".cm-line")) text = [...pre.querySelectorAll(".cm-line")].map((l) => l.textContent).join("\n");
+      else {
+        // the site's label and Copy button live inside <pre> too: leave them out
+        const c = pre.cloneNode(true);
+        c.querySelectorAll("button, [role='button']").forEach((b) => b.remove());
+        text = c.textContent;
+      }
+      return `\n\`\`\`${lang}\n${text.replace(/\n$/, "")}\n\`\`\`\n`;
+    };
     const toMd = (root) => {
       // two formulas side by side stay two ("$a$ $b$", not "$a$$b$")
       const cat = (parts) => parts.reduce((a, b) => (a.endsWith("$") && b.startsWith("$") ? `${a} ${b}` : a + b), "");
@@ -93,12 +288,19 @@
           return (n.querySelector(".katex-html") || n).textContent;
         }
         if (n.matches(".katex-error")) return math(n.textContent, !!n.closest(".katex-display"), c);
+        if (n !== root && (n.matches(UI) || n.getAttribute("role") === "button" || isThoughts(n) || hiddenEl(n))) return "";
+        if (tag === "DETAILS" && THOUGHTS.test(norm(n.querySelector("summary") && n.querySelector("summary").textContent).replace(/^show /i, ""))) return "";
         const inner = (cc = c) => cat([...n.childNodes].map((k) => walk(k, cc)));
         const flow = { ...c, flow: true };
         const wrap = (m) => {
           const x = inner().match(/^(\s*)([\s\S]*?)(\s*)$/);
           return x[2] ? `${x[1]}${m}${x[2]}${m}${x[3]}` : x[0];
         };
+        // Gemini's code blocks: a header with the language and a Copy button, then the <pre>
+        if ((tag === "CODE-BLOCK" || n.classList.contains("code-block")) && n.querySelector("pre")) {
+          const hint = norm((n.querySelector('.code-block-decoration, [class*="code-block-header" i], [class*="decoration" i]') || {}).textContent).split(" ")[0];
+          return codeBlock(n.querySelector("pre"), /^[\w+#.-]{1,20}$/.test(hint) ? hint.toLowerCase() : "");
+        }
         switch (tag) {
           case "P":
           case "BLOCKQUOTE":
@@ -136,19 +338,18 @@
             return wrap("*");
           case "CODE":
             return n.closest("pre") ? n.textContent : `\`${n.textContent}\``;
-          case "PRE": {
-            // the site's own label and Copy button live inside <pre> too: take the code
-            const code = n.querySelector("code");
-            const lang = ((code && code.className.match(/language-([\w+#-]+)/)) || [])[1] || "";
-            return `\n\`\`\`${lang}\n${(code ? code.textContent : n.innerText || n.textContent).replace(/\n$/, "")}\n\`\`\`\n`;
-          }
+          case "PRE":
+            return codeBlock(n);
           case "H1":
           case "H2":
           case "H3":
           case "H4":
           case "H5":
-          case "H6":
-            return c.flow ? `**${inner(flow).trim()}**` : `\n**${inner(flow).trim()}**\n`;
+          case "H6": {
+            const t = inner(flow).trim();
+            if (SAID.test(norm(t))) return ""; // "ChatGPT said:", a label for screen readers
+            return c.flow ? `**${t}**` : `\n**${t}**\n`;
+          }
           case "BR":
             return c.flow ? " " : "\n";
           case "HR":
@@ -157,67 +358,67 @@
             return inner();
         }
       };
-      return walk(root, {}).replace(/[^\S\n]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+      return walk(root, {})
+        .replace(/[^\S\n]+\n/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim()
+        .replace(/^(\*\*)?(chatgpt|gemini|claude) said:?(\*\*)?\s*/i, "");
     };
-
-    async function waitFor(fn, ms) {
-      const end = Date.now() + ms;
-      while (Date.now() < end) {
-        const v = fn();
-        if (v) return v;
-        await sleep(150);
-      }
-      return null;
+    // The answer's text: every body in it (a turn can hold several parts), not the site's UI.
+    function mdOf(r) {
+      const found = [...r.querySelectorAll(SITE.body)].filter((b) => visible(b) && ![...ancestorsUpTo(b, r)].some(thoughtsName));
+      const top = found.filter((b) => !found.some((o) => o !== b && o.contains(b)));
+      return (top.length ? top : [r]).map(toMd).filter(Boolean).join("\n\n");
+    }
+    function* ancestorsUpTo(b, r) {
+      for (let a = b.parentElement; a && a !== r; a = a.parentElement) yield a;
     }
 
-    let busy = Promise.resolve();
-    const userMsgs = () => document.querySelectorAll(SITE.users).length;
-    const boxText = (b) => (b.tagName === "TEXTAREA" ? b.value : b.innerText || "").trim();
-    // Anything the site shows as an error or a blocking dialog, so we can say what's wrong.
-    // (Info panels like ChatGPT's "Temporary chat · This chat won't appear in history" are not problems.)
-    const INFO = /temporary chat|won.t appear in history|incognito|memory|personali[sz]e/i;
-    const pageProblem = () => {
-      const sel = '[role="alert"], [class*="text-token-text-error"], [class*="error" i][class*="text" i], [role="alertdialog"] h2, [role="alertdialog"] p';
-      const t = [...document.querySelectorAll(sel)]
-        .filter(visible)
-        .map((e) => (e.innerText || "").trim())
-        .filter((x) => x && !INFO.test(x))
-        .join(" · ");
-      return t.slice(0, 200);
-    };
-    const fail = (id, step, details) => {
-      const seen = pageProblem();
-      post({ id, error: `${NAME} got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}${details ? ` (${details})` : ""}`, step });
-    };
-
+    // ---- typing and sending ----
     // Pop-ups a fresh page sometimes opens over the chat box (what's new, tips,
     // the temporary-chat explainer). Close them the way you would: their close
     // button, or Esc. Never "Accept"/"Continue"-style buttons.
     const CLOSE = /^(close|dismiss|got it|ok|okay|not now|maybe later|no thanks|skip|done|×|✕)$/i;
+    const dialogs = () => [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [data-testid*="modal" i]')].filter(visible);
     async function clearBlockers() {
       for (let i = 0; i < 3; i++) {
-        const open = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [data-testid*="modal" i]')].filter(visible);
+        const open = dialogs();
         if (!open.length) return i > 0;
         for (const d of open) {
           const btn = [...d.querySelectorAll("button")].find((b) => CLOSE.test((b.innerText || "").trim()) || /^(close|dismiss)/i.test(b.getAttribute("aria-label") || ""));
           if (btn) btn.click();
           else for (const t of [document.activeElement, d, document.body]) t && t.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }));
         }
-        await sleep(350);
+        await waitFor(() => open.every((d) => !d.isConnected || !visible(d)), 400);
       }
       return true;
     }
 
+    const enabledSend = () => {
+      const b = sendBtn();
+      return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null;
+    };
     async function typeInto(box, text) {
       box.focus();
       if (box.tagName === "TEXTAREA") {
         const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
         set.call(box, text);
         box.dispatchEvent(new Event("input", { bubbles: true }));
-        return;
+        return "set";
       }
-      // The editor has really taken the text once the site enables its Send button.
-      const taken = () => waitFor(() => boxText(box) && enabledSend(), 2000);
+      // The editor has really taken the text once the site enables its Send button. With no
+      // Send button Margin can recognise, text that stays in the box a moment is enough; an
+      // editor that dropped the text gets the next way at once, not after seconds.
+      const taken = () => {
+        const t0 = Date.now();
+        return waitFor(() => {
+          const has = !!boxText(box);
+          if (has && enabledSend()) return "yes";
+          if (Date.now() - t0 < 300) return null;
+          if (!has) return "empty";
+          return sendBtn() ? null : "yes"; // a Send button that stays off: give it the full 2 s
+        }, 2000, 100).then((r) => r === "yes");
+      };
       const clear = () => {
         getSelection().selectAllChildren(box);
         document.execCommand("delete", false);
@@ -236,26 +437,42 @@
       if (!boxText(box)) box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
       return (await taken()) ? "input" : boxText(box) ? "text-but-no-send-button" : "nothing";
     }
-    const enabledSend = () => {
-      const b = sendBtn();
-      return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null;
-    };
     const pressEnter = (box) => {
       box.focus();
       for (const type of ["keydown", "keypress", "keyup"]) box.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
     };
 
+    let busy = Promise.resolve();
+    const working = new Set(); // questions this tab has (waiting or being answered)
+    let askedHere = false; // a question was sent from this page: it's no longer a fresh chat
+    // the chat box, or a clear "log in" if the site shows a login wall for a moment instead
+    const composerOrLogin = (ms) => {
+      let loginSince = 0;
+      return waitFor(() => {
+        const c = composer();
+        if (c) return c;
+        if (loginWall()) {
+          loginSince = loginSince || Date.now();
+          if (Date.now() - loginSince > 2500) return "login";
+        } else loginSince = 0;
+        return null;
+      }, ms);
+    };
+
     // wantUrl: report the address of the chat we answered in, so you can open it later.
     async function ask(id, prompt, wantUrl) {
-      const box = await waitFor(composer, 20000);
+      const box = await composerOrLogin(20000);
+      if (box === "login") return post({ id, error: LOGIN_MSG, step: "login" });
       if (!box) return fail(id, `loading (is this browser logged in to ${NAME}?)`);
       const hadPopup = await clearBlockers();
       const before = replies().length;
       const usersBefore = userMsgs();
       const typed = await typeInto(box, prompt);
       if (!boxText(box)) return fail(id, "typing your question", `editor: ${typed}`);
+      // everything on the page now is "before": the answer will be new
+      const old = new WeakSet(document.body.querySelectorAll("*"));
       // Send it: the Send button, else submitting the form, else Enter. Each gets a few seconds.
-      const sent = () => userMsgs() > usersBefore || replies().length > before || !boxText(box) || !!stopBtn();
+      const sent = () => userMsgs() > usersBefore || replies().length > before || !boxText(box) || !box.isConnected || !!first(SITE.stop);
       const tries = [];
       for (const attempt of [
         () => enabledSend() && (enabledSend().click(), "button"),
@@ -277,81 +494,140 @@
         if (SITE_NAME === "chatgpt") return post({ id, needUrl: true, details: `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}` });
         return fail(id, "sending your question", `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}`);
       }
+      askedHere = true;
       post({ id, sent: true });
-      box.blur();
-      return readReply(id, before, wantUrl);
+      if (document.activeElement === box) box.blur();
+      return readReply(id, before, wantUrl, squash(prompt).slice(0, 24), old);
     }
 
-    async function readReply(id, before, wantUrl) {
+    const chatUrlNow = () => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null);
+
+    // head: the start of what was typed; old: what was on the page before sending
+    async function readReply(id, before, wantUrl, head, old) {
+      // the answer: the site's own reply blocks that are new, else one found by its shape
+      let guessed = null;
+      let guessedAt = 0;
+      const targets = () => {
+        const known = replies().slice(before);
+        if (known.length) return known;
+        if (Date.now() - guessedAt > 120 || !(guessed && guessed.isConnected)) {
+          guessedAt = Date.now();
+          guessed = guessReply(head, old) || (guessed && guessed.isConnected ? guessed : null);
+        }
+        return guessed ? [guessed] : [];
+      };
+      // 1) the answer starts (or the site says something's wrong, or wants a login)
       let problemSince = 0;
-      const msg = await waitFor(() => {
-        const r = replies()[before];
-        if (r) return r;
-        if (pageProblem()) {
+      const started = await waitFor(() => {
+        if (targets().length) return "ok";
+        const p = pageProblem();
+        if (p) {
           problemSince = problemSince || Date.now();
-          if (Date.now() - problemSince > 8000) return "problem";
+          if (Date.now() - problemSince > (CLEAR_ERROR.test(p) ? 1000 : 6000)) return "problem";
         } else problemSince = 0;
+        if (!composer() && loginWall()) return "login";
         return null;
       }, 90000);
-      if (!msg || msg === "problem") return fail(id, "waiting for the answer");
+      if (started === "login") return post({ id, error: LOGIN_MSG, step: "login" });
+      if (started !== "ok") return fail(id, "waiting for the answer");
+
+      // 2) read it as it's written; it's done when the site says so and nothing moves
       let last = "";
-      let stableSince = Date.now();
-      let sawStop = false; // the site's "still answering" sign works here, so its end can be trusted
+      let changedAt = Date.now();
+      let sawStop = false;
+      let stopGoneAt = 0;
+      let lastRead = 0;
+      let url = null;
+      problemSince = 0;
       const end = Date.now() + 180000;
-      // Read the answer as it changes (not on a fixed beat), at most every 120 ms.
-      let changed = true;
-      const mo = new MutationObserver(() => (changed = true));
-      mo.observe(msg, { subtree: true, childList: true, characterData: true, attributes: true });
-      try {
-        while (Date.now() < end) {
-          await sleep(changed ? 120 : 200);
-          const stop = stopBtn();
-          if (stop) sawStop = true;
-          if (changed) {
-            changed = false;
-            const body = msg.querySelector(SITE.body) || msg;
-            const text = toMd(body);
-            if (text !== last) {
-              last = text;
-              stableSince = Date.now();
-              post({ id, text });
-              continue;
-            }
-          }
-          if (last && !stop && Date.now() - stableSince > (sawStop ? 400 : 1200)) break;
+      for (;;) {
+        const ts = targets();
+        const now = Date.now();
+        lastRead = now;
+        const text = ts.map(mdOf).filter(Boolean).join("\n\n");
+        if (text && text !== last) {
+          last = text;
+          changedAt = now;
+          post({ id, text });
         }
-      } finally {
-        mo.disconnect();
+        const stop = !!stopBtn();
+        const weak = ts.some((r) => (SITE.busy && (r.matches(SITE.busy) || !!r.querySelector(SITE.busy))) || !!r.querySelector('[aria-busy="true"]'));
+        const final = !!SITE.final && ts.length > 0 && ts.every((r) => r.matches(SITE.final) || !!r.querySelector(SITE.final));
+        if (stop) {
+          sawStop = true;
+          stopGoneAt = 0;
+        } else if (sawStop && !stopGoneAt) stopGoneAt = now;
+        if (wantUrl && !url) url = chatUrlNow();
+        const quiet = now - changedAt;
+        if (last && !stop) {
+          if (!weak && final && quiet >= 100) break; // the site marked it finished
+          if (!weak && sawStop && now - stopGoneAt >= 350 && quiet >= 350) break; // its Stop button went away
+          if (!weak && !sawStop && quiet >= 1200) break; // no signs at all: nothing new for a while
+          if (weak && quiet >= 8000) break; // a "still writing" mark that never clears
+        }
+        if (!stop && pageProblem()) {
+          problemSince = problemSince || now;
+          if (now - problemSince > 1500 && quiet > 1500) {
+            if (last) break; // keep what arrived
+            return fail(id, "waiting for the answer");
+          }
+        } else problemSince = 0;
+        if (now > end) break;
+        // wait for the page to change (or a tap), but read at most every 50 ms
+        do await nextWake(250);
+        while (Date.now() - lastRead < 50);
       }
       if (!last) return fail(id, "reading the answer");
       // The site moves a new saved chat to its own address (…/c/<id>, /chat/<id>, /app/<id>) once it starts.
-      const chatUrl = wantUrl ? await waitFor(() => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null), 3000) : null;
+      const chatUrl = wantUrl ? url || chatUrlNow() || (await waitFor(chatUrlNow, 1500)) : null;
       post({ id, text: last, done: true, chatUrl });
     }
 
     // The background opened the question as a link: ChatGPT sends it by itself; just read the answer.
-    async function waitOnly(id, wantUrl) {
+    async function waitOnly(id, wantUrl, prompt) {
       await clearBlockers();
+      const old = new WeakSet();
       const ok = await waitFor(() => userMsgs() > 0 || replies().length > 0 || stopBtn(), 15000);
       if (!ok) return fail(id, "sending your question", "the chat box and the link both failed");
+      askedHere = true;
       post({ id, sent: true });
-      return readReply(id, 0, wantUrl);
+      return readReply(id, 0, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
     }
 
-    chrome.runtime.onMessage.addListener((m) => {
-      if (!m || m.type !== "gpt-do-ask" || window.__marginRetiredWorker) return;
-      busy = busy.then(() => ask(m.reqId, m.prompt, !!m.wantUrl)).catch((err) => post({ id: m.reqId, error: String(err) }));
+    const run = (reqId, job) => {
+      working.add(reqId);
+      busy = busy
+        .then(job)
+        .catch((err) => post({ id: reqId, error: String(err) }))
+        .finally(() => working.delete(reqId));
+    };
+    chrome.runtime.onMessage.addListener((m, _sender, reply) => {
+      if (!m || window.__marginRetiredWorker) return;
+      if (m.type === "gpt-do-ask") run(m.reqId, () => ask(m.reqId, m.prompt, !!m.wantUrl));
+      else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt));
+      else if (m.type === "gpt-tick") {
+        // Margin's background part checks this tab still has the question, and wakes it up
+        wake();
+        reply({ has: working.has(m.reqId) });
+      } else if (m.type === "gpt-fresh") {
+        // Already on a fresh, empty chat at that address? Then there's no page to reload.
+        let same = false;
+        try {
+          const u = new URL(m.url);
+          same = u.origin === location.origin && u.pathname.replace(/\/$/, "") === location.pathname.replace(/\/$/, "") && u.search === location.search;
+        } catch {}
+        const box = composer();
+        reply({ fresh: same && !askedHere && !working.size && !!box && !boxText(box) && userMsgs() === 0 && replies().length === 0 && !dialogs().length });
+      }
     });
-    chrome.runtime.onMessage.addListener((m) => {
-      if (!m || m.type !== "gpt-do-wait" || window.__marginRetiredWorker) return;
-      busy = busy.then(() => waitOnly(m.reqId, !!m.wantUrl)).catch((err) => post({ id: m.reqId, error: String(err) }));
-    });
-    waitFor(composer, 35000).then((ok) => chrome.runtime.sendMessage({ type: "gpt-ready", ok: !!ok }).catch(() => {}));
+    // Tell the background when the chat box is there (or that a login is in the way).
+    composerOrLogin(35000).then((c) => chrome.runtime.sendMessage({ type: "gpt-ready", ok: !!c && c !== "login", login: c === "login" }).catch(() => {}));
   }
 
   // ---------------- on the page you're reading ----------------
-  const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
+  const waiting = new Map(); // reqId -> { onText, resolve, reject, heard, gotText }
   const SILENT_MS = 30000;
+  const CHECK_MS = 12000;
   chrome.runtime.onMessage.addListener((m) => {
     if (!m || m.type !== "gpt-progress") return;
     const w = waiting.get(m.reqId);
@@ -365,7 +641,10 @@
     } else if (m.done) {
       waiting.delete(m.reqId);
       w.resolve({ text: m.text, chatUrl: m.chatUrl || null });
-    } else w.onText && w.onText(m.text);
+    } else {
+      w.gotText = true;
+      w.onText && w.onText(m.text);
+    }
   });
 
   // The ChatGPT project this page is in ("g-p-<hash>-<slug>"), or null.
@@ -379,20 +658,46 @@
   function send({ key, prompt, fullPrompt, onText, project }) {
     const reqId = Math.random().toString(36).slice(2);
     if (project === undefined) project = gptProject();
+    const msg = { type: "gpt-ask", reqId, key, prompt, fullPrompt, project: project || null };
     return new Promise((resolve, reject) => {
-      const w = { onText, resolve, reject, heard: Date.now() };
+      const w = { onText, resolve, reject, heard: Date.now(), gotText: false, resent: false, checking: false };
       waiting.set(reqId, w);
-      // Margin's background part says it's still working every 5 s. If it goes quiet
-      // (it was shut down or reloaded), say so after 30 s instead of waiting 5 minutes.
+      const lost = () => {
+        waiting.delete(reqId);
+        reject(new Error(`Margin lost touch with the ${NAME} tab. Try again.`));
+      };
+      // Margin's background part says it's still working every 5 s. If it goes quiet, ask it
+      // about this question: the browser may have restarted it, and then a question that
+      // hadn't started yet is sent again, and one that had is reported at once (instead of
+      // after minutes).
       const watch = setInterval(() => {
         if (!waiting.has(reqId)) return clearInterval(watch);
-        if (Date.now() - w.heard > SILENT_MS) {
+        const quiet = Date.now() - w.heard;
+        if (quiet > SILENT_MS) {
           clearInterval(watch);
-          waiting.delete(reqId);
-          reject(new Error(`Margin lost touch with the ${NAME} tab. Try again.`));
+          return lost();
         }
+        if (quiet < CHECK_MS || w.checking) return;
+        w.checking = true;
+        chrome.runtime
+          .sendMessage({ type: "gpt-status", reqId })
+          .then((r) => {
+            w.checking = false;
+            if (!waiting.has(reqId)) return;
+            if (r && r.known) return void (w.heard = Date.now());
+            if (!w.gotText && !w.resent) {
+              w.resent = true;
+              w.heard = Date.now();
+              return chrome.runtime.sendMessage(msg).catch(() => {});
+            }
+            clearInterval(watch);
+            lost();
+          })
+          .catch(() => {
+            w.checking = false;
+          });
       }, 2000);
-      chrome.runtime.sendMessage({ type: "gpt-ask", reqId, key, prompt, fullPrompt, project: project || null }).catch((e) => {
+      chrome.runtime.sendMessage(msg).catch((e) => {
         waiting.delete(reqId);
         reject(new Error("Margin's background part isn't running. Reload the extension and this tab."));
       });
@@ -402,7 +707,8 @@
   const show = (project = gptProject()) => chrome.runtime.sendMessage({ type: "gpt-show", project }).then((r) => !!(r && r.shown)).catch(() => false);
   const forget = (key) => chrome.runtime.sendMessage({ type: "gpt-forget", key }).catch(() => {});
 
-  const warm = (project = gptProject()) => chrome.runtime.sendMessage({ type: "gpt-warm", project: project || null }).catch(() => {});
+  // soft: only if no note's chat is held there (pointing at a line, not opening the question box)
+  const warm = (project = gptProject(), soft = false) => chrome.runtime.sendMessage({ type: "gpt-warm", project: project || null, soft: !!soft }).catch(() => {});
 
   window.MarginHelper = { send, show, forget, warm };
   role.then((isWorker) => {

@@ -1,4 +1,5 @@
 // End-to-end test for Margin on gemini.google.com (mocked, offline). Run: node test/e2e-gemini.mjs
+// --markup=unknown: as if Gemini renamed everything Margin knows (see unknown-markup.mjs)
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
@@ -7,7 +8,9 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import https from "node:https";
 import { execFileSync } from "node:child_process";
+import { markup, rewrite } from "./unknown-markup.mjs";
 
+const R = rewrite("gemini");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = path.resolve(here, "..");
 const out = path.join(here, "out");
@@ -32,7 +35,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   frames.push("https://gemini.google.com" + req.url);
   // gemini.google.com enforces Trusted Types and a strict CSP; Margin must work under it
   res.writeHead(200, { "content-type": "text/html", "content-security-policy": "require-trusted-types-for 'script'; trusted-types mock-gemini; style-src 'self' 'nonce-abc'; script-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'" });
-  res.end(fs.readFileSync(path.join(here, "mock-gemini.html")));
+  res.end(R(fs.readFileSync(path.join(here, "mock-gemini.html"), "utf8")));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
@@ -47,7 +50,7 @@ const ok = (c, m) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
   if (!c) process.exitCode = 1;
 };
-const ANSWER = "model-response";
+const ANSWER = R("model-response");
 // a fresh install opens a welcome tab: close it so the test page is the one in front
 await new Promise((r) => setTimeout(r, 800));
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
@@ -57,7 +60,9 @@ await page.goto("https://gemini.google.com/app/1a2b3c4d5e6f7a8b");
 await page.waitForSelector(`${ANSWER} .katex-display`);
 await page.waitForTimeout(1200);
 const S = (sel) => page.locator("margin-notes").locator(sel);
-ok((await page.locator("[data-margin-answer]").count()) === 1, "finds Gemini's answer (message-content), not your question");
+const nAnswers = await page.locator("[data-margin-answer]").count();
+if (nAnswers !== 1) console.log(await page.evaluate(() => [...document.querySelectorAll("[data-margin-answer]")].map((e) => e.outerHTML.slice(0, 120))));
+ok(nAnswers === 1, `finds Gemini's answer (message-content), not your question (${nAnswers})`);
 const line = page.locator(`${ANSWER} p`, { hasText: "cosine coefficient" });
 const b = await line.boundingBox();
 await page.mouse.move(b.x + 100, b.y + b.height / 2, { steps: 5 });
@@ -66,7 +71,7 @@ ok((await S(".hover-mark.on").count()) === 1, "hovering a Gemini line highlights
 const markBox = await S(".hover-mark").boundingBox();
 ok(markBox.x > 272, `highlight sits on the answer, not the sidebar (x=${Math.round(markBox.x)})`);
 // hovering your own question highlights nothing
-const qb = await page.locator("user-query .query-text-line").boundingBox();
+const qb = await page.locator(R("user-query .query-text-line")).boundingBox();
 await page.mouse.move(qb.x + 20, qb.y + qb.height / 2, { steps: 3 });
 await page.waitForTimeout(300);
 ok((await S(".hover-mark.on").count()) === 0, "your own question is not an answer line");
@@ -90,7 +95,7 @@ ok(!!helper && (await helper.evaluate(() => !!document.querySelector("margin-not
 const sentQ = helper ? await helper.evaluate(() => window.__lastQ || "") : "";
 ok(/What is the Fourier series/.test(sentQ) && /THE ANSWER MY QUESTION IS ABOUT/.test(sentQ) && /cosine coefficient/.test(sentQ), "Gemini gets the whole conversation, with the answer marked");
 ok(/\$\$b_n = \\frac/.test(sentQ), "math goes along as TeX, not as rendered symbols");
-ok((await page.locator("user-query").count()) === 1, "main chat untouched");
+ok((await page.locator(R("user-query")).count()) === 1, "main chat untouched");
 await page.waitForFunction(() => !document.querySelector("margin-notes").shadowRoot.querySelector(".card .foot input").disabled, null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
 const link = await S(".card a.icon").getAttribute("href").catch(() => null);
 ok(/^https:\/\/gemini\.google\.com\/app\/[0-9a-f]{8,}$/.test(link || ""), `↗ opens the saved Gemini side chat (${link})`);

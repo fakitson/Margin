@@ -90,7 +90,7 @@ const __marginMain = () => {
     // often, so these are only hints: answerOf() falls back to a structural guess.
     KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], div[data-chatgpt-assistant-response] div[data-response-body], message-content, .model-response-text, [data-role="assistant"], [data-author="assistant"], [data-sender="assistant"], [data-message-role="assistant"]',
     USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], user-query, .query-text, [data-role="user"], [data-author="user"], [data-sender="user"], [data-message-role="user"]',
-    SKIP: 'nav, aside, header, footer, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
+    SKIP: 'nav, aside, header, footer, bard-sidenav, mat-sidenav, side-navigation-v2, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
     answerOf(el) {
       if (!el || !(el instanceof Element)) return null;
       const known = el.closest(this.KNOWN);
