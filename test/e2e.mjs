@@ -35,9 +35,9 @@ const answerFor = (prompt) => {
   return "Short version: this line follows from the one above it by integrating once with respect to $x$.";
 };
 
-const sse = (text) => {
+const sse = (text, model) => {
   const parts = text.match(/.{1,18}/gs) || [];
-  let s = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { uuid: `a-${Date.now()}` } })}\n\n`;
+  let s = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { uuid: `a-${Date.now()}`, model: `${model || "claude-sonnet-5-5"}-20261001` } })}\n\n`;
   for (const p of parts) s += `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: p } })}\n\n`;
   return s + `event: message_stop\ndata: {"type":"message_stop"}\n\n`;
 };
@@ -90,7 +90,7 @@ await ctx.route("https://claude.ai/**", async (route) => {
     bodies.push(body);
     calls.push(`completion parent=${body.parent_message_uuid.slice(0, 8)}`);
     await new Promise((r) => setTimeout(r, 900));
-    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse(answerFor(body.prompt)) });
+    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse(answerFor(body.prompt), body.model) });
   }
   if (p.startsWith("/api/")) return route.fulfill({ json: {} });
   return route.fulfill({ contentType: "text/html", body: rewrite(fs.readFileSync(path.join(here, "mock-claude.html"), "utf8")) });
@@ -301,22 +301,124 @@ await page.evaluate(() => {
 await page.waitForTimeout(600);
 await shot("6-dark");
 
-// 8) one click on the round ✎ turns Margin off on this site, one more turns it back on
+// 8) the round ✎: point at it for Turn off / Settings; off keeps every note; drag it anywhere
 if (!record) {
-  await S(".mb-power").click();
+  ok((await S(".meta .model").first().textContent()).includes("Sonnet 5.5"), "each note says which model answered");
+  await page.mouse.move(700, 400);
+  await page.waitForTimeout(2800);
+  ok((await S(".mb-bar.mb-idle").count()) === 1, "✎ fades back when you're not using it");
+  await glide(S(".mb-power"));
+  await page.waitForTimeout(450);
+  ok((await S(".mb-bar.mb-idle").count()) === 0 && (await S(".mb-mi-power").isVisible()) && (await S(".mb-mi-set").isVisible()), "pointing at ✎ wakes it and shows Turn off and Settings");
+  const cardsBefore = await S(".card:visible").count();
+  await glide(S(".mb-mi-power"));
+  await S(".mb-mi-power").click();
   await page.waitForTimeout(500);
-  ok((await S(".mb-bar.mb-off").count()) === 1 && !(await S(".mb-pill").isVisible()), "the ✎ button turns Margin off (only the greyed ✎ stays)");
-  ok((await S(".card:visible").count()) === 0, "notes are hidden while it's off");
+  ok((await S(".mb-bar.mb-off").count()) === 1, "Turn off turns Margin off on this site");
+  ok((await S(".card:visible").count()) === cardsBefore && cardsBefore >= 1 && (await S(".mb-pill").isVisible()), `off keeps every note on screen, and the notes list (${cardsBefore} notes)`);
   await glide(momentEq, { dx: 120 });
-  await dbl();
+  await page.waitForTimeout(600);
+  ok((await S(".hover-mark.on").count()) === 0, "off: no highlight while you move over the answer");
+  {
+    const mb = await momentEq.boundingBox();
+    await page.mouse.dblclick(mb.x + 120, mb.y + mb.height / 2);
+  }
   await page.waitForTimeout(400);
-  ok((await S(".compose").count()) === 0, "double-click does nothing while it's off");
+  ok((await S(".compose").count()) === 0, "off: double-click does nothing");
   await page.mouse.click(5, 5);
-  await S(".mb-power").click();
+  await glide(S(".mb-power"));
+  await page.waitForTimeout(450);
+  ok((await S(".mb-mi-power").textContent()).includes("Turn on"), "the menu offers Turn on");
+  await S(".mb-mi-power").click();
   await page.waitForTimeout(500);
-  const offNow = await S(".mb-bar.mb-off").count();
+  ok((await S(".mb-bar.mb-off").count()) === 0 && (await S(".card:visible").count()) === cardsBefore, "Turn on: back on, same notes, nothing pops up");
+
+  // quick settings: model for new notes
+  await glide(S(".mb-power"));
+  await page.waitForTimeout(450);
+  await S(".mb-mi-set").click();
+  await page.waitForTimeout(500);
+  ok(await S(".mb-quick").isVisible(), "Settings opens quick settings right there");
+  ok((await S('.mb-qkey button[aria-checked="true"]').textContent()) === "Shift", "quick settings start with the on/off shortcut: double-tap Shift");
+  await shot("7-quick-settings");
+  await S('.mb-qmodel button:has-text("Haiku")').click();
+  await S('.mb-qlen button:has-text("Brief")').click();
+  await page.waitForTimeout(300);
+  await page.mouse.click(5, 5);
+  await page.waitForTimeout(300);
+  ok(!(await S(".mb-quick").isVisible()), "clicking anywhere else closes quick settings");
+  // double-tap Shift (the default) turns Margin off and on; notes stay
+  const tap2 = async (k) => {
+    await page.keyboard.press(k);
+    await page.waitForTimeout(120);
+    await page.keyboard.press(k);
+    await page.waitForTimeout(500);
+  };
   const cardsNow = await S(".card:visible").count();
-  ok(offNow === 0 && cardsNow >= 1 && (await S(".mb-pill").isVisible()), `one more click turns it back on, notes and all (off=${offNow}, cards on screen=${cardsNow})`);
+  await tap2("Shift");
+  ok((await S(".mb-bar.mb-off").count()) === 1 && (await S(".card:visible").count()) === cardsNow, "double-tap Shift turns Margin off, notes stay");
+  await tap2("Shift");
+  ok((await S(".mb-bar.mb-off").count()) === 0, "double-tap Shift again turns it back on");
+  await page.keyboard.press("Shift+A");
+  await page.keyboard.press("Shift+B");
+  await page.waitForTimeout(400);
+  ok((await S(".mb-bar.mb-off").count()) === 0, "typing capitals (Shift with a letter) doesn't count as a double tap");
+  // the next new note uses Haiku
+  const nBodies = bodies.length;
+  const fourth = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " p", { hasText: "8 times larger" });
+  await fourth.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await glide(fourth, { dx: 60 });
+  await page.waitForTimeout(500);
+  {
+    const fb = await fourth.boundingBox();
+    await page.mouse.dblclick(fb.x + 60, fb.y + fb.height / 2);
+  }
+  await page.waitForTimeout(400);
+  await S(".compose textarea").fill("Why 8?");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(2600);
+  ok(bodies.length > nBodies && bodies[bodies.length - 1].model === "claude-haiku-5-5", `a new note asks with the model picked in quick settings (${bodies[bodies.length - 1] && bodies[bodies.length - 1].model})`);
+  const newCard = S(".card").filter({ hasText: "Why 8?" });
+  await newCard.locator(".meta").waitFor({ state: "attached", timeout: 8000 }).catch(() => {});
+  ok(/Haiku 5\.5\W*· Brief/.test(await newCard.locator(".meta").textContent()), "and says so: Haiku 5.5 · Brief");
+  // (the third note stacks below the others: make room to see it)
+  await page.setViewportSize({ width: 1920, height: 1500 });
+  await page.waitForTimeout(600);
+
+  // switch the model on the note itself
+  await newCard.locator(".meta .model").click();
+  await page.waitForTimeout(300);
+  ok(await S(".palette.menu").isVisible(), "clicking the model's name opens a model menu");
+  await shot("8-model-menu");
+  await S('.palette.menu [data-m="claude-opus-5-5"]').click();
+  await page.waitForTimeout(300);
+  ok((await newCard.locator(".meta").textContent()).includes("→ Opus"), "the note shows its next answer will come from Opus");
+  await newCard.locator(".foot input").fill("And for 3L?");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(2600);
+  ok(bodies[bodies.length - 1].model === "claude-opus-5-5", `the follow-up goes to Opus (${bodies[bodies.length - 1].model})`);
+  ok((await newCard.locator(".meta").textContent()).includes("Opus 5.5"), "and the note now says Opus 5.5");
+
+  // drag ✎ to the top-left; it stays there after a reload
+  await page.mouse.move(700, 400);
+  const pb = await S(".mb-power").boundingBox();
+  await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2, { steps: 8 });
+  await page.mouse.down();
+  await page.mouse.move(160, 120, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const moved = await S(".mb-power").boundingBox();
+  ok(moved.y < 200 && moved.x < 300 && (await S(".mb-bar.mb-off").count()) === 0 && !(await S(".mb-mi-power").isVisible()), `dragging ✎ moves it (no click, no menu) (${Math.round(moved.x)},${Math.round(moved.y)})`);
+  await S(".mb-pill").click();
+  await page.waitForTimeout(500);
+  const tb = await S(".mb-tray").boundingBox();
+  ok(tb && tb.y > moved.y, "near the top, the notes list opens downwards");
+  await page.mouse.click(700, 500);
+  await page.waitForTimeout(800);
+  await page.reload();
+  await page.waitForTimeout(2000);
+  const after = await S(".mb-power").boundingBox();
+  ok(after && Math.abs(after.x - moved.x) < 3 && Math.abs(after.y - moved.y) < 3, "✎ stays where you put it after a reload");
 }
 
 const video = page.video();

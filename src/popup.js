@@ -18,9 +18,23 @@ chrome.storage.local.get("enabled").then(({ enabled }) => {
 if (window.innerWidth > 500) document.body.classList.add("page");
 // opened right after installing: say what Margin does and where to start
 if (location.hash === "#welcome") document.body.classList.add("welcome");
-chrome.storage.local.get("hotkey").then(({ hotkey }) => {
-  $("hotkey").value = hotkey || "Control";
-  $("hotkey").onchange = () => chrome.storage.local.set({ hotkey: $("hotkey").value });
+// Two double-tap shortcuts: on/off (Shift by default) and your notes (Ctrl). One key can't do both,
+// so picking the other one's key swaps them.
+chrome.storage.local.get(["hotkey", "toggleKey"]).then(({ hotkey, toggleKey }) => {
+  const k = { hotkey: hotkey || "Control", toggleKey: toggleKey || "Shift" };
+  const show = () => {
+    $("hotkey").value = k.hotkey;
+    $("toggleKey").value = k.toggleKey;
+  };
+  show();
+  for (const [id, other] of [["hotkey", "toggleKey"], ["toggleKey", "hotkey"]])
+    $(id).onchange = () => {
+      const v = $(id).value;
+      if (v !== "off" && v === k[other]) k[other] = k[id] === "off" ? "off" : k[id];
+      k[id] = v;
+      show();
+      chrome.storage.local.set({ hotkey: k.hotkey, toggleKey: k.toggleKey });
+    };
 });
 
 // Default answer length and claude.ai model

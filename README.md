@@ -35,7 +35,7 @@ Margin works like pen and paper instead:
 - **Branch as much as you want.** Every line gets its own note, every note can take follow-ups. All your trains of thought stay visible on the same page.
 - **One-click follow-ups:** *Simpler*, *More detail*, *Give an example*, or type your own.
 - **Choose how much detail.** A small Brief · Normal · Deep slider sits in the question box and on every note, so the next answer is as short or as thorough as you want.
-- **See which model answered.** Each note shows it (for example *Haiku 5.5 · Brief*). On Claude you can pick the model for notes in Settings: Haiku for the fastest answers, Opus for the deepest.
+- **See which model answered, and switch it.** Each note shows it (for example *Haiku 5.5 · Brief*). On Claude, click that name to pick Haiku, Sonnet or Opus for the note's next answers, or set the model for new notes in ✎ → Settings.
 - **A notebook, not a chat log.** Notes are sticky notes you can arrange:
   - **drag** a note anywhere by its title; it stays tied to its line and scrolls with it,
   - **📌 pin** one to the screen so it stays in view while you scroll the answer,
@@ -44,7 +44,7 @@ Margin works like pen and paper instead:
   - **fold** it to a one-line title (click the title), or **– hide** it (it stays in your notes list),
   - **↺** (or double-click the title) puts a note back next to its line.
 - **The notes bar** (bottom right, or **double-tap Ctrl**) lists every note in the chat. Click one to jump to its line, filter by colour, hide or show them all, **Put all back** in one click (everything back in the margin, all folded but the newest), or **copy the whole chat's notes as Markdown** for your own notes app.
-- **One click off.** The round ✎ in the bottom-right corner turns Margin off on that site (no highlighting, no double-click, notes hidden) and back on again.
+- **The round ✎** (bottom right; drag it anywhere). Point at it for **Turn off** and quick **Settings**. Off means no highlighting and no double-click on that site; your notes always stay where they are. Quickest: **double-tap Shift** to turn it off or on (pick another key in Settings). It fades back when you're not using it.
 - **Everything is saved.** Notes, their positions, colours and sizes come back exactly as you left them when you reopen the chat. Deleted one by accident? *Undo*.
 - **Select a few words** instead of a whole line, and an *Ask about this* chip appears (`Alt+Q` works here too).
 
@@ -71,7 +71,7 @@ Margin works like pen and paper instead:
 
 Updating: Margin tells you when a new version is out (a small **update** badge on the notes bar and in the toolbar popup). Unzip the new version over the old folder, hit ↻ on Margin in `chrome://extensions` and reload your chat tab.
 
-**Settings** (the toolbar button, or ⚙ in the notes list): Margin on/off per site, the double-tap shortcut (double-tap **Ctrl** opens your notes; pick Alt, Shift, ⌘ or off), how detailed new notes start, which Claude model answers notes, colour-coding, and whether ChatGPT side chats are saved. There's also a *Report a problem* link.
+**Settings** (the toolbar button, or ⚙ in the notes list): Margin on/off per site, the two double-tap shortcuts (**Shift** turns Margin on/off, **Ctrl** opens your notes; pick other keys or none), how detailed new notes start, which Claude model answers notes, colour-coding, and whether ChatGPT side chats are saved. There's also a *Report a problem* link.
 
 Works in Chrome, Edge, Brave, Arc and other Chromium browsers.
 

@@ -730,6 +730,18 @@ const __marginMain = () => {
     if (ch.length && Number.isInteger(ch.length.newValue)) defaultLen = ch.length.newValue;
     if (ch.model) modelPref = ch.model.newValue || "";
   });
+  // The models you can pick for notes on claude.ai ("" = whatever claude.ai uses for you).
+  const MODELS = [
+    { id: "", name: "Auto", hint: "claude.ai's own choice" },
+    { id: "claude-haiku-5-5", name: "Haiku", hint: "fastest" },
+    { id: "claude-sonnet-5-5", name: "Sonnet", hint: "balanced" },
+    { id: "claude-opus-5-5", name: "Opus", hint: "deepest" },
+  ];
+  // a note can use its own model (picked on the note); otherwise the one from Settings
+  const modelFor = (note) => (note && typeof note.modelPick === "string" ? note.modelPick : modelPref);
+  const pickedOn = (note) => site.name === "claude" && !(note && note.viaHelper);
+  const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
+  const keyName = (k) => ({ Control: "Ctrl", Alt: IS_MAC ? "⌥" : "Alt", Meta: IS_MAC ? "⌘" : "Win", Shift: "Shift" })[k] || k;
   // "claude-haiku-5-5-20260101" -> "Haiku 5.5"
   const modelName = (m) => {
     const x = String(m || "").match(/(opus|sonnet|haiku)[-_ ]?(\d+)(?:[-_.](\d{1,2}))?(?![\d])/i);
@@ -947,8 +959,8 @@ const __marginMain = () => {
   }
 
   // claude.ai with the model you picked in Settings; if claude.ai won't take it, its own default.
-  async function apiSend(opts) {
-    const model = modelPref || null;
+  async function apiSend(opts, note) {
+    const model = modelFor(note) || null;
     if (!model) return API.send(opts);
     try {
       return await API.send({ ...opts, model });
@@ -966,7 +978,7 @@ const __marginMain = () => {
     const convId = (follow != null && note.lastUuid && note.convId) || (await ensureSideConversation());
     if (follow != null && note.lastUuid) {
       try {
-        return await apiSend({ convId, prompt: follow, parentUuid: note.lastUuid, onText });
+        return await apiSend({ convId, prompt: follow, parentUuid: note.lastUuid, onText }, note);
       } catch (e) {
         if (e.status !== 404) throw e;
         if (store.sideConvId === convId) store.sideConvId = null; // the side chat was deleted: start over below with everything
@@ -980,15 +992,15 @@ const __marginMain = () => {
     const id = store.sideConvId ? convId : await ensureSideConversation();
     try {
       // the conversation goes along as a file, like one you'd drop into claude.ai
-      return await apiSend({ convId: id, prompt: withRules(ctx.api, note) + tail, parentUuid: null, onText, attachments: [{ name: "conversation.md", text: ctx.doc }] });
+      return await apiSend({ convId: id, prompt: withRules(ctx.api, note) + tail, parentUuid: null, onText, attachments: [{ name: "conversation.md", text: ctx.doc }] }, note);
     } catch (e) {
       if (e.status === 404 && store.sideConvId) {
         store.sideConvId = null;
-        return apiSend({ convId: await ensureSideConversation(), prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText });
+        return apiSend({ convId: await ensureSideConversation(), prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText }, note);
       }
       if (e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 403 && e.status !== 429) {
         // claude.ai didn't take the file: put the conversation in the message itself
-        return apiSend({ convId: id, prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText });
+        return apiSend({ convId: id, prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText }, note);
       }
       throw e;
     }
@@ -1085,6 +1097,17 @@ const __marginMain = () => {
 
   const SKELETON = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
   // A three-step length slider: Brief · Normal · Deep. Small, but you can drag it.
+  // under an answer: which model wrote it (click to pick another on Claude) · how detailed
+  const family = (m) => (modelName(m).split(" ")[0] || "").toLowerCase();
+  function metaHtml(note) {
+    const lenTxt = esc(LENGTHS[lenOf(note)]);
+    if (!pickedOn(note)) return `${esc(site.label)} · ${lenTxt}`;
+    const was = modelName(note.model) || "Claude";
+    const next = typeof note.modelPick === "string" ? note.modelPick : ""; // only a choice made on this note
+    const change = next && family(next) !== family(note.model) ? MODELS.find((m) => m.id === next) : null;
+    const tip = change ? `This answer: ${was}. Next answers: ${change.name}. Click to change.` : `Answered by ${was}. Click to pick the model for this note's next answers.`;
+    return `<button class="model" data-act="model" title="${esc(tip)}">${esc(was)}${change ? ` <span class="arrow">→</span> ${esc(change.name)}` : ""}<span class="caret">▾</span></button> · ${lenTxt}`;
+  }
   const lenHtml = (v, compact) =>
     `<div class="len${compact ? " compact" : ""}" data-len="${v}" role="slider" tabindex="0" aria-label="Answer length" aria-valuemin="0" aria-valuemax="2" aria-valuenow="${v}" aria-valuetext="${LENGTHS[v]}" title="Answer length: ${LENGTHS[v]}">` +
     `<span class="len-track"><i></i><i></i><i></i><b class="len-thumb"></b></span><span class="len-name">${LENGTHS[v]}</span></div>`;
@@ -1263,7 +1286,7 @@ const __marginMain = () => {
         <div class="quote" data-act="goto" title="Scroll to this line">On: ${quoteHtml(note.quote)}</div>
         <div class="turns">${turnsHtml(note)}</div>
         ${!note.busy && !note.error && last.a ? `<div class="more">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}</div>` : ""}
-        ${!note.busy && last.a ? `<div class="meta">${esc([site.name === "claude" && !note.viaHelper ? modelName(note.model) || "Claude" : site.label, LENGTHS[lenOf(note)]].join(" · "))}</div>` : ""}
+        ${!note.busy && last.a ? `<div class="meta">${metaHtml(note)}</div>` : ""}
         ${note.error ? `<div class="err">${esc(note.error)} ${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button> · ` : ""}<button class="link" data-act="main">Ask in main chat</button> · <button class="link" data-act="retry">Try again</button></div>` : ""}
       </div>
       <div class="foot">
@@ -1281,7 +1304,7 @@ const __marginMain = () => {
       note.len = v;
       saveSoon();
       const m = card.querySelector(".meta");
-      if (m) m.textContent = m.textContent.replace(/[^·]+$/, ` ${LENGTHS[v]}`);
+      if (m) m.innerHTML = metaHtml(note);
     });
     const b = card.querySelector(".body");
     if (hadFocus || (rec.refocus && !note.busy)) {
@@ -1336,6 +1359,8 @@ const __marginMain = () => {
         break;
       case "color":
         return openPalette(note, actEl);
+      case "model":
+        return openModelMenu(note, actEl);
       case "expand": {
         note.expanded = !note.expanded;
         note.w = note.h = null; // a fresh size, not the one you dragged to
@@ -1372,7 +1397,7 @@ const __marginMain = () => {
         return dock(note);
       case "min":
         note.state = "min";
-        toast("Hidden. It's in ✎ Margin, bottom right.", 2500);
+        toast("Hidden. It's in your notes list (✎ Margin).", 2500);
         break;
       case "del":
         return removeNote(note);
@@ -1473,7 +1498,7 @@ const __marginMain = () => {
     palette = null;
   }
   function openPalette(note, dotEl) {
-    if (palette && palette.dataset.id === note.id) return closePalette();
+    if (palette && palette.dataset.id === note.id && !palette.classList.contains("menu")) return closePalette();
     closePalette();
     palette = h("div", "palette");
     palette.dataset.id = note.id;
@@ -1493,6 +1518,35 @@ const __marginMain = () => {
     const top = r.bottom + 6 + ph > innerHeight - 8 ? Math.max(8, r.top - 6 - ph) : r.bottom + 6;
     Object.assign(palette.style, { left: `${Math.max(8, Math.min(r.left - 6, innerWidth - palette.offsetWidth - 8))}px`, top: `${top}px` });
     palette._dot = dotEl;
+    palette._top = r.top;
+  }
+  // Which model answers this note next: click the model's name under an answer.
+  function openModelMenu(note, btn) {
+    if (palette && palette.dataset.id === note.id && palette.classList.contains("menu")) return closePalette();
+    closePalette();
+    palette = h("div", "palette menu");
+    palette.dataset.id = note.id;
+    const cur = modelFor(note);
+    palette.innerHTML =
+      `<div class="menu-h">Next answers on this note</div>` +
+      MODELS.map((m) => `<button class="mi${m.id === cur ? " on" : ""}" data-m="${m.id}"><b>${m.name}</b><span>${m.hint}</span><i>✓</i></button>`).join("");
+    palette.onclick = (e) => {
+      const it = e.target.closest("[data-m]");
+      if (!it) return;
+      note.modelPick = it.dataset.m;
+      closePalette();
+      renderNote(note);
+      saveSoon();
+      const rec = live.get(note.id);
+      const f = rec && rec.card.querySelector(".foot input");
+      if (f && !note.busy) f.focus({ preventScroll: true });
+    };
+    const r = btn.getBoundingClientRect();
+    root.appendChild(palette);
+    const ph = palette.offsetHeight;
+    const top = r.bottom + 6 + ph > innerHeight - 8 ? Math.max(8, r.top - 6 - ph) : r.bottom + 6;
+    Object.assign(palette.style, { left: `${Math.max(8, Math.min(r.left - 8, innerWidth - palette.offsetWidth - 8))}px`, top: `${top}px` });
+    palette._dot = btn;
     palette._top = r.top;
   }
   // the palette doesn't follow its note, so it goes away when the page scrolls
@@ -1599,6 +1653,14 @@ const __marginMain = () => {
     window.MarginBar.create({
       mount: barMount,
       label: site.label,
+      models: site.name === "claude" ? MODELS : null,
+      getPrefs: () => ({
+        model: modelPref,
+        length: defaultLen,
+        colors: useColors,
+        toggleKey,
+        hint: hotkey && hotkey !== "off" ? `Double-tap ${keyName(hotkey)} for your notes` : "",
+      }),
       getNotes: () =>
         store.notes.map((n, i) => ({
           id: n.id,
@@ -1644,11 +1706,32 @@ const __marginMain = () => {
         exportMarkdown: () => exportMarkdown(),
         setOn: (on) => {
           setEnabled(on);
-          toast(on ? `Margin is on. Double-click any line to ask.` : `Margin is off on ${site.label}. Click ✎ to turn it back on.`, 3000);
+          toast(on ? `Margin is on. Double-click any line to ask.` : `Margin is off on ${site.label}: no highlighting, no double-click. Your notes stay.`, 3000);
         },
+        setPref: (k, v) => {
+          // take effect right away here; storage tells every other tab and the settings page
+          if (k === "model") modelPref = v || "";
+          if (k === "length") defaultLen = v;
+          const more = {};
+          if (k === "toggleKey") {
+            // one key can't do both: the notes shortcut takes the key this one had
+            if (v !== "off" && v === hotkey) more.hotkey = hotkey = toggleKey === "off" ? "off" : toggleKey;
+            toggleKey = v;
+          }
+          chrome.storage.local.set({ [k]: v, ...more }).catch(() => toast("Couldn't save that setting. Try again from Margin's toolbar button."));
+        },
+        savePos: (p) => chrome.storage.local.set({ barPos: p }).catch(() => {}),
         settings: () => chrome.runtime.sendMessage({ type: "margin-settings" }).catch(() => toast("Open Margin's settings from its toolbar button.")),
       },
     });
+  if (bar) {
+    chrome.storage.local.get("barPos").then((r) => r.barPos && bar.setPos(r.barPos)).catch(() => {});
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area !== "local") return;
+      if (ch.barPos) bar.setPos(ch.barPos.newValue);
+      if (ch.model || ch.length || ch.colors || ch.hotkey || ch.toggleKey) setTimeout(() => bar.refreshPrefs(), 0);
+    });
+  }
   let barTimer = 0;
   function barSoon() {
     if (!bar || barTimer) return;
@@ -1825,8 +1908,9 @@ const __marginMain = () => {
       if (!rec) return;
       const pinText = String(i + 1);
       if (rec.pin.textContent !== pinText) rec.pin.textContent = pinText;
-      const el = !hidden && findAnchor(note);
-      if (hidden || (!el && note.mode !== "pin")) {
+      // (turning Margin off never hides notes: it's a notebook. Off only stops the hover highlight and new questions.)
+      const el = findAnchor(note);
+      if (!el && note.mode !== "pin") {
         show(rec.card, false);
         show(rec.pin, false);
         return;
@@ -2069,7 +2153,7 @@ const __marginMain = () => {
       "welcome",
       `<b>✎ Margin is on</b>
       <p>Stuck on one line? <b>Double-click it</b> and ask about just that line. The answer appears right beside it, as a note you can move and pin.</p>
-         <div class="row"><span class="hint">The round ✎ bottom right turns Margin off and on.</span><button class="send" data-act="ok">Got it</button></div>`
+         <div class="row"><span class="hint">Point at the round ✎ for Turn off and Settings. Drag it anywhere.</span><button class="send" data-act="ok">Got it</button></div>`
     );
     welcomeEl.querySelector('[data-act="ok"]').onclick = doneWelcome;
     root.appendChild(welcomeEl);
@@ -2123,16 +2207,29 @@ const __marginMain = () => {
     store.notes.forEach((n) => renderNote(n));
     schedule();
   });
+  // Two double-tap shortcuts, both changeable in Settings:
+  // toggleKey turns Margin on/off on this site (Shift by default), hotkey opens your notes (Ctrl).
   let hotkey = "Control";
-  chrome.storage.local.get("hotkey").then((r) => (hotkey = r.hotkey || "Control")).catch(() => {});
-  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.hotkey && (hotkey = ch.hotkey.newValue || "Control"));
+  let toggleKey = "Shift";
+  chrome.storage.local.get(["hotkey", "toggleKey"]).then((r) => {
+    hotkey = r.hotkey || "Control";
+    toggleKey = r.toggleKey || "Shift";
+  }).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local") return;
+    if (ch.hotkey) hotkey = ch.hotkey.newValue || "Control";
+    if (ch.toggleKey) toggleKey = ch.toggleKey.newValue || "Shift";
+  });
+  let tapKey = "";
   let tapDown = 0;
   let lastTap = 0;
   let tapClean = false;
   addEventListener(
     "keydown",
     (e) => {
-      if (e.key === hotkey && !e.repeat) {
+      if ((e.key === hotkey || e.key === toggleKey) && e.key !== "off" && !e.repeat) {
+        if (e.key !== tapKey) lastTap = 0;
+        tapKey = e.key;
         tapDown = Date.now();
         tapClean = true;
       } else tapClean = false; // another key: it's a shortcut, not a tap
@@ -2142,12 +2239,18 @@ const __marginMain = () => {
   addEventListener(
     "keyup",
     (e) => {
-      if (retired || hotkey === "off" || e.key !== hotkey || !tapClean) return;
+      if (retired || e.key !== tapKey || !tapClean) return;
       const now = Date.now();
       if (now - tapDown > 350) return (lastTap = 0); // held down, not tapped
       if (now - lastTap < 450) {
         lastTap = 0;
-        if (bar && convKey) bar.isOpen() ? bar.close() : bar.open();
+        if (tapKey === toggleKey) {
+          // the one people use most: on/off, whatever the notes are doing
+          if (!convKey) return;
+          setEnabled(hidden);
+          if (bar) bar.setOff(!hidden);
+          toast(hidden ? `Margin is on. Double-click any line to ask.` : `Margin is off: no highlighting, no double-click. Your notes stay.`, 2200);
+        } else if (bar && convKey) bar.isOpen() ? bar.close() : bar.open();
       } else lastTap = now;
     },
     true

@@ -16,15 +16,26 @@
 .mb-bar button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .mb-bar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
 
-/* the round Margin button: one click turns Margin off on this site, and on again */
-.mb-row { display: flex; align-items: center; gap: 8px; pointer-events: none; }
+/* the round ✎ button: point at it for Turn off / Settings, drag it anywhere.
+   It fades back when you're not using it and lights up when you point at it. */
+.mb-row { display: flex; align-items: center; gap: 8px; pointer-events: none; transition: opacity .7s ease; }
+.mb-idle:not(.mb-busy):not(.mb-has-badge) .mb-row { opacity: .4; }
+.mb-left { align-items: flex-start; }
+.mb-penwrap { position: relative; pointer-events: auto; display: inline-flex; }
+.mb-dragging, .mb-dragging * { cursor: grabbing !important; }
+.mb-dragging .mb-row { opacity: 1; }
+.mb-dragging .mb-power { transform: scale(1.12); }
 .mb-power {
-  pointer-events: auto; position: relative; width: 32px; height: 32px; border-radius: 50%; padding: 0; cursor: pointer;
+  pointer-events: auto; position: relative; width: 32px; height: 32px; border-radius: 50%; padding: 0; cursor: pointer; touch-action: none;
   display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1;
   background: linear-gradient(160deg, color-mix(in srgb, var(--focus) 82%, #fff) 0%, var(--focus) 60%); color: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 2px 6px color-mix(in srgb, var(--focus) 35%, transparent), 0 8px 20px rgba(0,0,0,.10);
   transition: background .3s ease, color .3s ease, opacity .3s ease, transform .25s var(--spring), box-shadow .3s ease;
 }
-.mb-bar .mb-power:hover { transform: scale(1.08); }
+.mb-bar .mb-power:hover, .mb-menu-open .mb-power, .mb-bar .mb-power:focus-visible {
+  transform: scale(1.08); color: #fff;
+  background: linear-gradient(160deg, #ffa477 0%, color-mix(in srgb, var(--focus) 55%, #ff6a2b) 70%);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--focus) 20%, transparent), 0 4px 14px color-mix(in srgb, #ff6a2b 45%, transparent), 0 10px 26px rgba(0,0,0,.12);
+}
 .mb-bar .mb-power:active { transform: scale(.92); }
 .mb-power::after {
   content: ""; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%;
@@ -32,8 +43,67 @@
 }
 .mb-off .mb-power { background: var(--glass-strong); color: var(--faint); box-shadow: var(--shadow); opacity: .85; }
 .mb-off .mb-power::after { background: var(--faint); transform: scale(.8); }
-.mb-off .mb-power:hover { opacity: 1; color: var(--focus); }
-.mb-off .mb-pill, .mb-off .mb-tray { display: none !important; }
+.mb-off .mb-power:hover, .mb-off.mb-menu-open .mb-power { opacity: 1; }
+
+/* the little menu that appears when you point at ✎ */
+.mb-menu {
+  position: absolute; left: 0; bottom: 100%; padding-bottom: 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+  opacity: 0; visibility: hidden; transform: translateY(6px) scale(.9); transform-origin: 16px 100%;
+  transition: opacity .14s ease, transform .18s var(--ease), visibility 0s linear .18s;
+}
+.mb-right .mb-menu { left: auto; right: 0; align-items: flex-end; transform-origin: calc(100% - 16px) 100%; }
+.mb-top .mb-menu { bottom: auto; top: 100%; padding: 8px 0 0; flex-direction: column-reverse; transform: translateY(-6px) scale(.9); transform-origin: 16px 0; }
+.mb-menu-open .mb-menu { opacity: 1; visibility: visible; transform: none; transition: opacity .18s ease, transform .34s var(--spring), visibility 0s; }
+.mb-mi {
+  display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px 0 11px; border-radius: 999px; white-space: nowrap;
+  background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); box-shadow: var(--shadow); font-size: 12.5px; font-weight: 500; color: var(--ink);
+  transition: color .15s ease, background .15s ease, transform .25s var(--spring);
+}
+.mb-kbd { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--chip); color: var(--faint); font-size: 10.5px; font-weight: 500; }
+.mb-mi .mb-ic { width: 16px; text-align: center; color: var(--muted); font-size: 13px; transition: color .15s ease; }
+.mb-mi:hover, .mb-mi:focus-visible { color: var(--focus); }
+.mb-mi:hover .mb-ic, .mb-mi:focus-visible .mb-ic { color: var(--focus); }
+.mb-bar .mb-mi:active { transform: scale(.95); }
+
+/* quick settings */
+.mb-quick {
+  pointer-events: auto; position: absolute; right: 0; bottom: calc(100% + 8px); width: min(300px, calc(100vw - 32px));
+  background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); border-radius: 18px; box-shadow: var(--shadow-lift); padding: 4px 0 6px;
+  transform-origin: 85% 100%; opacity: 0; transform: translateY(8px) scale(.96); visibility: hidden;
+  transition: opacity .16s ease, transform .2s var(--ease), visibility 0s linear .2s;
+}
+.mb-quick-open .mb-quick { opacity: 1; transform: none; visibility: visible; transition: opacity .2s ease, transform .38s var(--spring), visibility 0s; }
+.mb-quick .mb-head .mb-close { margin-left: auto; }
+.mb-qrow { padding: 10px 16px 4px; }
+.mb-qlabel { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 7px; }
+.mb-qlabel small { font-weight: 400; color: var(--faint); font-size: 11px; }
+.mb-seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 2px; border-radius: 10px; background: var(--chip); }
+.mb-seg-thumb {
+  position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--n)); border-radius: 8px;
+  background: var(--paper); box-shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.12);
+  transform: translateX(calc(var(--i) * 100%)); transition: transform .34s var(--spring);
+}
+.dark .mb-seg-thumb { background: #55534f; }
+.mb-seg button { position: relative; height: 28px; font-size: 12px; font-weight: 500; color: var(--muted); border-radius: 8px; transition: color .15s ease; }
+.mb-seg button:hover { color: var(--ink); }
+.mb-seg button[aria-checked="true"] { color: var(--ink); font-weight: 600; }
+.mb-bar .mb-seg button:active { transform: none; }
+.mb-qswitch { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 12px 16px 8px; font-size: 12px; font-weight: 600; color: var(--ink); text-align: left; }
+.mb-sw { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 16%, transparent); transition: background .2s ease; }
+.mb-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .3s var(--spring); }
+.mb-qswitch[aria-checked="true"] .mb-sw { background: #34c759; }
+.mb-qswitch[aria-checked="true"] .mb-sw::after { transform: translateX(14px); }
+.mb-bar .mb-qswitch:active { transform: none; }
+.mb-qfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 0; padding: 10px 16px 6px; border-top: .5px solid var(--line); font-size: 11.5px; color: var(--faint); }
+.mb-qall { color: var(--focus); font-weight: 500; font-size: 12px; }
+.mb-qall:hover { text-decoration: underline; }
+
+/* when ✎ has been moved to the left or top of the screen, things open the other way */
+.mb-left .mb-tray, .mb-left .mb-quick { right: auto; left: 0; transform-origin: 15% 100%; }
+.mb-top .mb-tray, .mb-top .mb-quick { bottom: auto; top: calc(100% + 8px); transform-origin: 85% 0; }
+.mb-top.mb-left .mb-tray, .mb-top.mb-left .mb-quick { transform-origin: 15% 0; }
+.mb-top .mb-tray { transform: translateY(-8px) scale(.96); }
+.mb-top.mb-open .mb-tray { transform: none; }
 
 /* collapsed pill */
 .mb-pill {
@@ -173,6 +243,7 @@
   .mb-tray { width: calc(100vw - 24px); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .mb-menu, .mb-menu-open .mb-menu, .mb-quick, .mb-quick-open .mb-quick, .mb-seg-thumb, .mb-sw::after { transition: none; }
   .mb-tray, .mb-open .mb-tray, .mb-caret, .mb-main, .mb-acts, .mb-status, .mb-fdot::before { transition: none; }
   .mb-tray { transform: none; }
   .mb-spin, .mb-pulse { animation-duration: 2.4s; }
@@ -214,6 +285,8 @@
     return s.replace(/\s+/g, " ").trim();
   }
 
+  const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");
+  const KEY_LABEL = () => ({ Control: "Ctrl", Alt: IS_MAC ? "⌥" : "Alt", Shift: "Shift", Meta: IS_MAC ? "⌘" : "Win", off: "Off" });
   function el(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -309,26 +382,273 @@
     pill.append(pillText, pulse, badge, caret);
 
     const power = button("mb-power", "✎");
+    power.setAttribute("aria-haspopup", "menu");
+    power.setAttribute("aria-expanded", "false");
+    const menu = el("div", "mb-menu");
+    menu.setAttribute("role", "menu");
+    const miPower = button("mb-mi mb-mi-power");
+    miPower.setAttribute("role", "menuitem");
+    const miSet = button("mb-mi mb-mi-set");
+    miSet.setAttribute("role", "menuitem");
+    miSet.innerHTML = '<span class="mb-ic">⚙</span>Settings';
+    menu.append(miPower, miSet);
+    const penWrap = el("div", "mb-penwrap");
+    penWrap.append(menu, power);
     const row = el("div", "mb-row");
-    row.append(power, pill);
-    bar.append(tray, row);
+    row.append(penWrap, pill);
+
+    // quick settings: the model, how detailed answers are, colours
+    const quick = el("div", "mb-quick");
+    quick.setAttribute("role", "dialog");
+    quick.setAttribute("aria-label", "Margin settings");
+    bar.append(tray, quick, row);
     let off = false;
     function renderPower() {
       bar.classList.toggle("mb-off", off);
-      const t = off ? `Margin is off on ${label}. Click to turn it on` : `Margin is on. Click to turn it off on ${label}`;
+      const t = off ? `Margin is off on ${label}. Point here to turn it on · drag to move` : `Margin · point here for Turn off and Settings · drag to move`;
       power.title = t;
-      power.setAttribute("aria-label", t);
-      power.setAttribute("aria-pressed", String(!off));
+      power.setAttribute("aria-label", off ? `Margin (off on ${label})` : "Margin");
+      let key = "";
+      try {
+        const p = opts.getPrefs && opts.getPrefs();
+        key = p && p.toggleKey && p.toggleKey !== "off" ? KEY_LABEL()[p.toggleKey] || p.toggleKey : "";
+      } catch (_) {} // (settings not loaded yet)
+      miPower.innerHTML = `<span class="mb-ic">⏻</span>${off ? "Turn on" : "Turn off"}`;
+      if (key) miPower.append(el("span", "mb-kbd", `${key} ×2`));
+      miPower.title = (off ? `Turn Margin back on on ${label}` : `Turn Margin off on ${label}: no highlighting, no double-click. Your notes stay`) + (key ? `. Shortcut: double-tap ${key}` : "");
     }
     renderPower();
+    mount.appendChild(bar);
+
+    // ---- the ✎ menu: appears when you point at ✎ (or click it) ----
+    let menuOpen = false;
+    let menuPinned = false;
+    let menuTimer = 0;
+    function setMenu(v, pinned) {
+      clearTimeout(menuTimer);
+      menuPinned = v && !!pinned;
+      if (v === menuOpen) return;
+      if (v) renderPower();
+      menuOpen = v;
+      bar.classList.toggle("mb-menu-open", v);
+      power.setAttribute("aria-expanded", String(v));
+      wake();
+    }
+    penWrap.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "touch" || drag) return;
+      clearTimeout(menuTimer);
+      if (!menuOpen) menuTimer = setTimeout(() => !drag && setMenu(true), 70);
+    });
+    penWrap.addEventListener("pointerleave", () => {
+      clearTimeout(menuTimer);
+      if (menuOpen && !menuPinned) menuTimer = setTimeout(() => setMenu(false), 320);
+    });
     power.addEventListener("click", () => {
+      if (justDragged) return;
+      if (menuOpen && menuPinned) setMenu(false);
+      else {
+        setMenu(true, true);
+        if (document.activeElement && power.matches(":focus-visible")) miPower.focus({ preventScroll: true });
+      }
+    });
+    miPower.addEventListener("click", () => {
       const turnOn = off;
       off = !off; // show it right away; the page catches up in a moment
-      if (off) setOpen(false);
+      setMenu(false);
       renderPower();
       call("setOn", turnOn);
     });
-    mount.appendChild(bar);
+    miSet.addEventListener("click", () => {
+      setMenu(false);
+      setQuick(!quickOpen);
+    });
+    menu.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      (document.activeElement === miPower ? miSet : miPower).focus();
+    });
+
+    // ---- quick settings ----
+    let quickOpen = false;
+    const models = Array.isArray(opts.models) && opts.models.length ? opts.models : null;
+    const LEN_NAMES = ["Brief", "Normal", "Deep"];
+    const KEYS = ["Control", "Alt", "Shift", "Meta", "off"];
+    function seg(name, items, current, onPick) {
+      const s = el("div", "mb-seg");
+      s.setAttribute("role", "radiogroup");
+      s.setAttribute("aria-label", name);
+      const thumb = el("span", "mb-seg-thumb");
+      s.append(thumb);
+      const set = (i) => {
+        s.style.setProperty("--n", items.length);
+        s.style.setProperty("--i", Math.max(0, i));
+        [...s.querySelectorAll("button")].forEach((b, j) => b.setAttribute("aria-checked", String(j === i)));
+      };
+      items.forEach((it, i) => {
+        const b = button("", it.name, it.hint);
+        b.setAttribute("role", "radio");
+        b.addEventListener("click", () => {
+          set(i);
+          onPick(it.id);
+        });
+        s.append(b);
+      });
+      set(items.findIndex((it) => it.id === current));
+      return s;
+    }
+    function renderQuick() {
+      const p = (opts.getPrefs && opts.getPrefs()) || {};
+      quick.textContent = "";
+      const head = el("div", "mb-head");
+      const x = button("mb-close", "▾", "Close");
+      x.setAttribute("aria-label", "Close settings");
+      x.addEventListener("click", () => setQuick(false));
+      head.append(el("span", "mb-title", "Margin"), el("span", "mb-count", `on ${label}`), x);
+      quick.append(head);
+      const rk = el("div", "mb-qrow mb-qkey");
+      const lk = el("div", "mb-qlabel", "Turn on/off");
+      lk.append(el("small", null, "double-tap"));
+      const names = KEY_LABEL();
+      rk.append(lk, seg("On/off shortcut", KEYS.map((k) => ({ id: k, name: names[k] || "Off", hint: k === "off" ? "No shortcut" : `Double-tap ${names[k]} to turn Margin on or off` })), p.toggleKey || "Shift", (v) => {
+        call("setPref", "toggleKey", v);
+        setTimeout(renderQuick, 0); // the notes shortcut may have moved to another key
+      }));
+      quick.append(rk);
+      if (models) {
+        const r = el("div", "mb-qrow mb-qmodel");
+        const l = el("div", "mb-qlabel", "Model");
+        l.append(el("small", null, "unless a note has its own"));
+        r.append(l, seg("Model", models, p.model || "", (v) => call("setPref", "model", v)));
+        quick.append(r);
+      }
+      const r2 = el("div", "mb-qrow mb-qlen");
+      const l2 = el("div", "mb-qlabel", "Detail");
+      l2.append(el("small", null, "how long answers are"));
+      r2.append(l2, seg("Detail", LEN_NAMES.map((n, i) => ({ id: i, name: n })), Number.isInteger(p.length) ? p.length : 1, (v) => call("setPref", "length", v)));
+      quick.append(r2);
+      const sw = button("mb-qswitch");
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-checked", String(!!p.colors));
+      sw.append(document.createTextNode("Colour-code notes"), el("span", "mb-sw"));
+      sw.addEventListener("click", () => {
+        const v = sw.getAttribute("aria-checked") !== "true";
+        sw.setAttribute("aria-checked", String(v));
+        call("setPref", "colors", v);
+      });
+      quick.append(sw);
+      const foot = el("div", "mb-qfoot");
+      const all = button("mb-qall", "All settings");
+      all.addEventListener("click", () => {
+        setQuick(false);
+        call("settings");
+      });
+      foot.append(el("span", null, p.hint || ""), all);
+      quick.append(foot);
+    }
+    function setQuick(v) {
+      v = !!v;
+      if (v === quickOpen) return;
+      quickOpen = v;
+      if (v) {
+        setOpen(false);
+        renderQuick();
+      }
+      bar.classList.toggle("mb-quick-open", v);
+      wake();
+    }
+
+    // ---- drag ✎ anywhere; it remembers where ----
+    let drag = null;
+    let justDragged = false;
+    let pos = null; // { h: "l"|"r", x, v: "t"|"b", y }
+    function applyPos() {
+      const s = bar.style;
+      if (!pos) {
+        s.left = s.top = s.right = s.bottom = "";
+        bar.classList.remove("mb-left", "mb-top");
+        bar.classList.add("mb-right");
+        return;
+      }
+      const x = Math.max(4, Math.min(pos.x, innerWidth - 44));
+      const y = Math.max(4, Math.min(pos.y, innerHeight - 44));
+      s.left = pos.h === "l" ? `${x}px` : "auto";
+      s.right = pos.h === "r" ? `${x}px` : "auto";
+      s.top = pos.v === "t" ? `${y}px` : "auto";
+      s.bottom = pos.v === "b" ? `${y}px` : "auto";
+      bar.classList.toggle("mb-left", pos.h === "l");
+      bar.classList.toggle("mb-right", pos.h === "r");
+      bar.classList.toggle("mb-top", pos.v === "t");
+    }
+    applyPos();
+    power.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const r = row.getBoundingClientRect();
+      drag = { x: e.clientX, y: e.clientY, l: r.left, t: r.top, w: r.width, h: r.height, on: false, id: e.pointerId };
+    });
+    function onDragMove(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (!drag.on) {
+        if (Math.hypot(dx, dy) < 5) return;
+        drag.on = true;
+        bar.classList.add("mb-dragging");
+        setMenu(false);
+        setOpen(false);
+        setQuick(false);
+      }
+      e.preventDefault();
+      const l = Math.max(4, Math.min(drag.l + dx, innerWidth - drag.w - 4));
+      const t = Math.max(4, Math.min(drag.t + dy, innerHeight - drag.h - 4));
+      // while dragging, the row's top-left follows the pointer
+      Object.assign(bar.style, { left: `${l}px`, top: `${t}px`, right: "auto", bottom: "auto" });
+      bar.classList.remove("mb-left", "mb-top", "mb-right");
+      bar.classList.add("mb-left", "mb-top");
+      drag.last = { l, t };
+    }
+    function onDragEnd(e) {
+      if (!drag || (e && e.pointerId !== drag.id)) return;
+      const d = drag;
+      drag = null;
+      if (!d.on) return;
+      bar.classList.remove("mb-dragging");
+      justDragged = true;
+      setTimeout(() => (justDragged = false), 0);
+      const { l, t } = d.last || { l: d.l, t: d.t };
+      // stick to the nearest corner, so it stays put when the window changes size
+      const right = l + d.w / 2 > innerWidth / 2;
+      const bottom = t + d.h / 2 > innerHeight / 2;
+      pos = { h: right ? "r" : "l", x: Math.round(right ? innerWidth - l - d.w : l), v: bottom ? "b" : "t", y: Math.round(bottom ? innerHeight - t - d.h : t) };
+      applyPos();
+      call("savePos", pos);
+      wake();
+    }
+    window.addEventListener("pointermove", onDragMove, true);
+    window.addEventListener("pointerup", onDragEnd, true);
+    window.addEventListener("pointercancel", onDragEnd, true);
+    const onResize = () => pos && applyPos();
+    window.addEventListener("resize", onResize);
+
+    // ---- fade back when it's not in use ----
+    let idleTimer = 0;
+    let pointerIn = false;
+    function wake() {
+      clearTimeout(idleTimer);
+      bar.classList.remove("mb-idle");
+      if (!pointerIn && !isOpen && !quickOpen && !menuOpen && !drag) idleTimer = setTimeout(() => bar.classList.add("mb-idle"), 2200);
+    }
+    for (const t of [row, tray, quick]) {
+      t.addEventListener("pointerenter", () => {
+        pointerIn = true;
+        wake();
+      });
+      t.addEventListener("pointerleave", () => {
+        pointerIn = false;
+        wake();
+      });
+    }
+    bar.addEventListener("focusin", wake);
+    wake();
 
     // ---- rendering ----
     const noteSig = (n) =>
@@ -539,7 +859,12 @@
       v = !!v;
       if (v === isOpen) return;
       isOpen = v;
+      if (v) {
+        setQuick(false);
+        setMenu(false);
+      }
       bar.classList.toggle("mb-open", v);
+      wake();
       pill.setAttribute("aria-expanded", String(v));
       if (v) {
         render(true);
@@ -685,6 +1010,14 @@
     // Esc closes the tray. Leave Esc alone while the user types somewhere else
     // (e.g. a bubble's question box), so it only closes what they're in.
     function onKey(e) {
+      if (e.key === "Escape" && (menuOpen || quickOpen) && (e.composedPath ? e.composedPath() : []).includes(bar)) {
+        e.stopPropagation();
+        const back = quickOpen;
+        setMenu(false);
+        setQuick(false);
+        if (back) power.focus({ preventScroll: true });
+        return;
+      }
       if (!isOpen || e.key !== "Escape") return;
       const path = e.composedPath ? e.composedPath() : [];
       if (path.includes(bar)) {
@@ -698,10 +1031,11 @@
     }
     // A click on the page (not on Margin's own UI) closes the tray.
     function onDown(e) {
-      if (!isOpen) return;
       const path = e.composedPath ? e.composedPath() : [];
       if (path.includes(mount)) return;
-      setOpen(false);
+      if (menuOpen) setMenu(false);
+      if (quickOpen) setQuick(false);
+      if (isOpen) setOpen(false);
     }
     window.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onDown, true);
@@ -728,13 +1062,26 @@
         if (!v) setOpen(false);
       },
       setOff(v) {
-        off = !!v;
-        if (off) setOpen(false);
+        off = !!v; // off: no hover highlight, no new questions; notes and this list stay
         renderPower();
       },
+      setPos(p) {
+        pos = p && (p.h === "l" || p.h === "r") && (p.v === "t" || p.v === "b") && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null;
+        applyPos();
+      },
+      refreshPrefs() {
+        if (quickOpen) renderQuick();
+      },
+      openSettings: () => setQuick(true),
       destroy() {
         window.removeEventListener("keydown", onKey, true);
         document.removeEventListener("pointerdown", onDown, true);
+        window.removeEventListener("pointermove", onDragMove, true);
+        window.removeEventListener("pointerup", onDragEnd, true);
+        window.removeEventListener("pointercancel", onDragEnd, true);
+        window.removeEventListener("resize", onResize);
+        clearTimeout(idleTimer);
+        clearTimeout(menuTimer);
         clearTimeout(copyTimer);
         bar.remove();
         rows.clear();

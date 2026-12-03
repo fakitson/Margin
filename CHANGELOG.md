@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.12.0
+
+- **Turning Margin off never hides your notes.** It's a notebook: notes stay until you close one with ✕. Off only stops the hover highlight and double-click, so you can read in peace. Turning it back on doesn't pop anything up.
+- **Point at ✎** and two small buttons appear: *Turn off* (or *Turn on*) and *Settings*. Clicking ✎ shows them too, so one stray click no longer turns Margin off.
+- **Double-tap Shift to turn Margin on or off** on the site you're on. Pick another key (Ctrl, Alt, Win/⌘) or none, first thing in quick settings and in Settings. Double-tap Ctrl still opens your notes.
+- **Quick settings, right there:** pick the model (Auto, Haiku, Sonnet, Opus), how detailed answers are, and colour-coding, without leaving the chat. *All settings* opens the full page.
+- **Switch the model on a note.** Click the model's name under an answer (for example *Haiku 5.5*) and pick another one for that note's next answers. The note shows *Haiku 5.5 → Opus* until the next answer arrives.
+- **Put ✎ anywhere.** Drag it to any corner or edge; it stays there, and the notes list opens the right way.
+- **✎ fades back** when you're not using it, and lights up orange when you point at it.
+
 ## v0.11.0
 
 **A new look.** Every part of Margin was redrawn to feel calm and quick: frosted-glass panels, softer shadows, rounder shapes, a system font, and short springy motion when a note opens, settles, moves or answers.

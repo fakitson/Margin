@@ -56,8 +56,18 @@
     <label>gemini.google.com <input type="checkbox" id="gemini"></label>
   </section>
   <section>
-    <h2>Shortcut</h2>
-    <label class="sel">Double-tap
+    <h2>Shortcuts</h2>
+    <label class="sel"><span><b>Turn Margin on/off</b>: double-tap</span>
+      <select id="toggleKey">
+        <option value="Control">Ctrl</option>
+        <option value="Alt">Alt / Option</option>
+        <option value="Shift">Shift</option>
+        <option value="Meta">⌘ / Windows key</option>
+        <option value="off">Off</option>
+      </select>
+    </label>
+    <small class="hint">Off stops the highlight and double-click on that site. Your notes always stay.</small>
+    <label class="sel"><span>Open your notes: double-tap</span>
       <select id="hotkey">
         <option value="Control">Ctrl</option>
         <option value="Alt">Alt / Option</option>
@@ -66,7 +76,7 @@
         <option value="off">Off</option>
       </select>
     </label>
-    <small class="hint">Tap the key twice quickly to open your notes, same as clicking <b>Margin</b> in the bottom-right corner.</small>
+    <small class="hint">Tap the key twice quickly, on its own. Same as clicking <b>Margin</b> next to ✎.</small>
   </section>
   <section>
     <h2>Notes</h2>
@@ -80,9 +90,9 @@
     <small class="hint">Where a new note starts. Each note has its own little slider too.</small>
     <label class="sel">Claude model
       <select id="model">
-        <option value="">Same as claude.ai</option>
+        <option value="">Auto (same as claude.ai)</option>
         <option value="claude-haiku-5-5">Haiku (fastest)</option>
-        <option value="claude-sonnet-5-5">Sonnet</option>
+        <option value="claude-sonnet-5-5">Sonnet (balanced)</option>
         <option value="claude-opus-5-5">Opus (deepest)</option>
       </select>
     </label>
@@ -102,7 +112,7 @@
       <li>Or select some words, or press <kbd>Alt</kbd>+<kbd>Q</kbd></li>
       <li><b>Drag</b> a note by its title, <b>📌</b> pins it to the screen</li>
       <li>All your notes are in <b>Margin</b>, bottom right</li>
-      <li>The round <b>✎</b> next to it turns Margin off and on</li>
+      <li>Point at the round <b>✎</b> next to it for <b>Turn off</b> and quick <b>Settings</b> (model, detail). Drag it anywhere.</li>
     </ul>
   </section>
   <footer>

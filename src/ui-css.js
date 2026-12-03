@@ -219,6 +219,25 @@ svg.wires circle { opacity: .85; }
 .len.compact .len-name { display: none; }
 .card:hover .len.compact, .foot:focus-within .len.compact { opacity: 1; }
 .meta { margin-top: 10px; font-size: 11px; color: var(--faint); letter-spacing: .01em; }
+.meta .model {
+  font: inherit; color: inherit; background: none; border: 0; padding: 2px 6px; margin: -2px -2px -2px -6px; border-radius: 999px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 3px; transition: color .15s ease, background .15s ease;
+}
+.meta .model .caret { font-size: 8px; opacity: .5; transform: translateY(-1px); transition: opacity .15s ease; }
+.meta .model:hover .caret, .meta .model:focus-visible .caret { opacity: 1; }
+.meta .model:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.meta .model .arrow { color: var(--accent); }
+.palette.menu { display: flex; flex-direction: column; gap: 1px; padding: 6px; min-width: 200px; transform-origin: 20px 0; }
+.menu-h { font-size: 11px; color: var(--faint); padding: 4px 10px 6px; }
+.mi {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 10px; background: none;
+  font: inherit; font-size: 13px; color: var(--ink); text-align: left; cursor: pointer; transition: background .12s ease;
+}
+.mi b { font-weight: 600; }
+.mi span { color: var(--faint); font-size: 11.5px; flex: 1; }
+.mi i { font-style: normal; color: var(--focus); opacity: 0; font-weight: 700; }
+.mi.on i { opacity: 1; }
+.mi:hover, .mi:focus-visible { background: color-mix(in srgb, var(--focus) 10%, transparent); outline: none; }
 
 /* the question box */
 .compose { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
