@@ -295,7 +295,7 @@ const __marginMain = () => {
       if (key === convKey) lastSaved = stable(data);
       if (data.notes.length || data.sideConvId)
         chrome.storage.local.set({ [storageKey(key)]: data }).catch((e) => {
-          if (!isDeadContext(e)) toast("Couldn't save your notes. Use Copy all in ✎ Margin to keep a copy.", 8000);
+          if (!isDeadContext(e)) toast("Couldn't save your notes. Copy all (in your notes list) keeps a copy.", 8000);
         });
       else chrome.storage.local.remove(storageKey(key)).catch(() => {});
     } catch {
@@ -357,9 +357,20 @@ const __marginMain = () => {
   };
   mount();
 
-  function toast(msg, ms = 3500, action) {
+  // A short message at the top centre of the screen (never over ✎, your notes or
+  // the site's message box). One at a time; it stays while you point at it.
+  // Tips that only teach something (onceKey) are shown once, ever.
+  let toastSeen = {};
+  chrome.storage.local.get("toastSeen").then((r) => (toastSeen = r.toastSeen || {})).catch(() => {});
+  function toast(msg, ms = 2600, action, onceKey) {
+    if (onceKey) {
+      if (toastSeen[onceKey]) return;
+      toastSeen[onceKey] = 1;
+      chrome.storage.local.set({ toastSeen }).catch(() => {});
+    }
     root.querySelectorAll(".toast").forEach((t) => t.remove());
     const t = h("div", "toast");
+    t.setAttribute("role", "status");
     t.appendChild(document.createTextNode(msg));
     if (action) {
       const b = h("button", "toast-act");
@@ -371,8 +382,20 @@ const __marginMain = () => {
       t.appendChild(b);
     }
     root.appendChild(t);
-    setTimeout(() => t.remove(), ms);
+    let timer = 0;
+    const leave = () => {
+      t.classList.add("out");
+      setTimeout(() => t.remove(), 220);
+    };
+    const arm = (wait) => {
+      clearTimeout(timer);
+      timer = setTimeout(leave, wait);
+    };
+    t.addEventListener("mouseenter", () => clearTimeout(timer));
+    t.addEventListener("mouseleave", () => arm(1200));
+    arm(ms);
   }
+  const onOffToast = (on) => toast(on ? "Margin is on" : "Margin is off · your notes stay", 1800);
 
   // Card heights are measured by a ResizeObserver, so layout never has to ask
   // the browser for them in the middle of moving things (that's what makes
@@ -573,7 +596,7 @@ const __marginMain = () => {
     {
       const note = mine[(mine.findIndex((n) => n.id === focusedId) + 1) % mine.length]; // several notes on one line: each click brings the next
       if (note.state !== "open") note.state = "open";
-      focusedId = note.id;
+      focusedId = anchorId = note.id;
       renderNote(note);
       const rec = live.get(note.id);
       if (rec) {
@@ -906,7 +929,7 @@ const __marginMain = () => {
     };
     anchorCache.set(note.id, at.lineEl);
     store.notes.push(note);
-    focusedId = note.id;
+    focusedId = anchorId = note.id;
     note.busy = true;
     renderNote(note);
     // the side chat is set up at the same time as the conversation is gathered
@@ -944,7 +967,7 @@ const __marginMain = () => {
     if (helperExplained || !site.usesHelper) return;
     helperExplained = true;
     chrome.storage.local.set({ helperExplained: true }).catch(() => {});
-    toast(`Margin asks ${site.label} in a background tab. Leave it open; it closes by itself when you're done.`, 9000);
+    toast(`Margin asks ${site.label} in a background tab. Leave it open; it closes by itself.`, 6000, null, "helper-tab");
   }
   async function askHelper(note, follow, onText) {
     explainHelper();
@@ -968,7 +991,7 @@ const __marginMain = () => {
       if (!(e.status >= 400 && e.status < 500) || e.status === 401 || e.status === 403 || e.status === 429) throw e;
       if (!apiSend.warned) {
         apiSend.warned = true;
-        toast(`claude.ai didn't accept ${modelName(model) || model}, so this note uses your usual model.`, 6000);
+        toast(`claude.ai didn't take ${modelName(model) || model}; this note uses your usual model.`, 5000);
       }
       return API.send(opts);
     }
@@ -1238,7 +1261,7 @@ const __marginMain = () => {
     const { card } = rec;
     card.style.setProperty("--accent", colorOf(note));
     card.classList.toggle("tinted", useColors); // colour-coded notes are tinted like sticky notes
-    rec.pin.style.background = colorOf(note);
+    rec.pin.style.setProperty("--accent", colorOf(note)); // (a hidden note shows as a ring, a variable keeps that possible)
     card.classList.toggle("folded", note.state === "folded");
     card.classList.toggle("expanded", !!note.expanded);
     card.classList.toggle("free", note.mode === "free");
@@ -1391,14 +1414,14 @@ const __marginMain = () => {
           note.mode = "pin";
           note.scr = { x: Math.round(r.left), y: Math.round(r.top) };
           if (!note.w) note.w = Math.round(r.width);
-          toast("Pinned: this note stays on screen while you scroll.", 2500);
+          toast("Pinned. It stays on screen while you scroll.", 2400, null, "pinned");
         }
         break;
       case "dock":
         return dock(note);
       case "min":
         note.state = "min";
-        toast("Hidden. It's in your notes list (✎ Margin).", 2500);
+        toast("Hidden. Find it in your notes list.", 2400, null, "hidden");
         break;
       case "del":
         return removeNote(note);
@@ -1481,7 +1504,7 @@ const __marginMain = () => {
     schedule();
     barSoon();
     const key = convKey;
-    toast("Note deleted.", 6000, {
+    toast("Note deleted", 6000, {
       label: "Undo",
       run: () => {
         if (convKey !== key || byId(note.id)) return; // you've moved on to another chat
@@ -1514,7 +1537,7 @@ const __marginMain = () => {
         useColors = true;
         chrome.storage.local.set({ colors: true }).catch(() => {});
         store.notes.forEach((n) => n !== note && renderNote(n));
-        toast("Colours are on. Each note keeps its own; turn them off in ✎ → Settings.", 4000);
+        toast("Colours are on. Turn them off in ✎ Settings.", 3200);
       }
       renderNote(note);
       schedule();
@@ -1523,12 +1546,17 @@ const __marginMain = () => {
     };
     const r = dotEl.getBoundingClientRect();
     root.appendChild(palette);
-    // below the dot, or above it when there's no room at the bottom of the screen
-    const ph = palette.offsetHeight;
-    const top = r.bottom + 6 + ph > innerHeight - 8 ? Math.max(8, r.top - 6 - ph) : r.bottom + 6;
-    Object.assign(palette.style, { left: `${Math.max(8, Math.min(r.left - 6, innerWidth - palette.offsetWidth - 8))}px`, top: `${top}px` });
+    // the first swatch right under the dot; above it when there's no room at the bottom of the screen
+    placePopover(palette, r, r.left + r.width / 2 - 21);
     palette._dot = dotEl;
     palette._top = r.top;
+  }
+  function placePopover(el, r, left) {
+    const ph = el.offsetHeight;
+    const up = r.bottom + 8 + ph > innerHeight - 8 && r.top - 8 - ph >= 8;
+    el.classList.toggle("up", up);
+    const top = up ? r.top - 8 - ph : Math.max(8, Math.min(r.bottom + 8, innerHeight - 8 - ph));
+    Object.assign(el.style, { left: `${Math.round(Math.max(8, Math.min(left, innerWidth - el.offsetWidth - 8)))}px`, top: `${Math.round(top)}px` });
   }
   // Which model answers this note next: click the model's name under an answer.
   function openModelMenu(note, btn) {
@@ -1553,9 +1581,8 @@ const __marginMain = () => {
     };
     const r = btn.getBoundingClientRect();
     root.appendChild(palette);
-    const ph = palette.offsetHeight;
-    const top = r.bottom + 6 + ph > innerHeight - 8 ? Math.max(8, r.top - 6 - ph) : r.bottom + 6;
-    Object.assign(palette.style, { left: `${Math.max(8, Math.min(r.left - 8, innerWidth - palette.offsetWidth - 8))}px`, top: `${top}px` });
+    // the model names line up with the name you clicked
+    placePopover(palette, r, r.left - 10);
     palette._dot = btn;
     palette._top = r.top;
   }
@@ -1716,7 +1743,7 @@ const __marginMain = () => {
         exportMarkdown: () => exportMarkdown(),
         setOn: (on) => {
           setEnabled(on);
-          toast(on ? `Margin is on. Double-click any line to ask.` : `Margin is off on ${site.label}: no highlighting, no double-click. Your notes stay.`, 3000);
+          onOffToast(on);
         },
         setPref: (k, v) => {
           // take effect right away here; storage tells every other tab and the settings page
@@ -1728,7 +1755,7 @@ const __marginMain = () => {
             if (v !== "off" && v === hotkey) more.hotkey = hotkey = toggleKey === "off" ? "off" : toggleKey;
             toggleKey = v;
           }
-          chrome.storage.local.set({ [k]: v, ...more }).catch(() => toast("Couldn't save that setting. Try again from Margin's toolbar button."));
+          chrome.storage.local.set({ [k]: v, ...more }).catch(() => toast("Couldn't save that setting. Try again from Margin's toolbar button.", 4000));
         },
         savePos: (p) => chrome.storage.local.set({ barPos: p }).catch(() => {}),
         settings: () => chrome.runtime.sendMessage({ type: "margin-settings" }).catch(() => toast("Open Margin's settings from its toolbar button.")),
@@ -1755,7 +1782,7 @@ const __marginMain = () => {
     const note = byId(id);
     if (!note) return;
     if (!keepState && note.state !== "open") note.state = "open";
-    focusedId = note.id;
+    focusedId = anchorId = note.id;
     renderNote(note);
     saveSoon();
     const rec = live.get(note.id);
@@ -1774,7 +1801,7 @@ const __marginMain = () => {
           const tr = tray && tray.getBoundingClientRect();
           if (cr && tr && cr.right > tr.left && cr.bottom > tr.top) bar.close();
         });
-    } else if (note.mode !== "pin") toast("That line isn't on the page right now. Scroll up to load older messages.", 4000);
+    } else if (note.mode !== "pin") toast("That line isn't on the page right now. Scroll up to load it.", 3500);
     if (rec) {
       rec.card.classList.remove("flash");
       void rec.card.offsetWidth;
@@ -1796,7 +1823,7 @@ const __marginMain = () => {
     flashEl._t = setTimeout(() => {
       flashEl.classList.remove("on");
       flashEl._el = null;
-    }, 1600);
+    }, 1200);
     schedule();
   }
 
@@ -1814,7 +1841,7 @@ const __marginMain = () => {
     }
     store.notes.forEach((n) => renderNote(n));
     saveSoon();
-    toast("Tidied up: notes are back next to their lines.", 6000, {
+    toast("Notes are back beside their lines", 6000, {
       label: "Undo",
       run: () => {
         if (convKey !== key) return;
@@ -1864,10 +1891,43 @@ const __marginMain = () => {
     return sp;
   }
 
-  const curve = (x1, y1, x2, y2, color) => {
+  // What Margin draws on the page. One shape language everywhere: a line with a
+  // note gets the same soft wash as the hover highlight (same size, same corners)
+  // with a thin bar in the note's colour down its left edge. Wires leave from the
+  // wash's edge and stay in the margins where they can, so they don't cross text.
+  const R = (v) => Math.round(v * 10) / 10;
+  const wash = (r) => ({ x: r.left - 8, y: r.top - 3, w: r.width + 16, h: r.height + 6 });
+  function markSvg(r, color, strong, dark) {
+    const { x, y, w, h: hh } = wash(r);
+    const rad = Math.min(10, hh / 2);
+    const b = 2.5; // the bar follows the wash's rounded corners, like the hover highlight's
+    const cut = rad - Math.sqrt(rad * rad - (rad - b) * (rad - b));
+    const fill = strong ? (dark ? 0.2 : 0.14) : dark ? 0.11 : 0.075;
+    return (
+      `<rect x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${rad}" fill="${color}" opacity="${fill}"/>` +
+      `<path class="bar" d="M${R(x + b)},${R(y + cut)} A${rad},${rad} 0 0 0 ${R(x)},${R(y + rad)} L${R(x)},${R(y + hh - rad)} A${rad},${rad} 0 0 0 ${R(x + b)},${R(y + hh - cut)} Z" fill="${color}" opacity="${strong ? 0.9 : 0.6}"/>`
+    );
+  }
+  const wire = (d, x1, y1, color, strong) => `<path class="w${strong ? " on" : ""}" d="${d}" stroke="${color}"/><circle cx="${R(x1)}" cy="${R(y1)}" r="2.5" fill="${color}"${strong ? "" : ' opacity=".6"'}/>`;
+  // an S-curve sideways, from the edge of a line to a note beside it
+  const curve = (x1, y1, x2, y2, color, strong) => {
     const dx = Math.max(16, Math.abs(x2 - x1) / 2) * (x2 >= x1 ? 1 : -1);
-    return `<path d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}" stroke="${color}"/><circle cx="${x1}" cy="${y1}" r="3" fill="${color}"/>`;
+    return wire(`M${R(x1)},${R(y1)} C${R(x1 + dx)},${R(y1)} ${R(x2 - dx)},${R(y2)} ${R(x2)},${R(y2)}`, x1, y1, color, strong);
   };
+  // straight down (or up) the margin, then across to the note, with a rounded corner
+  const elbow = (x1, y1, x2, y2, color, strong, dot = true) => {
+    const rr = Math.max(0, Math.min(8, Math.abs(y2 - y1) / 2, Math.abs(x2 - x1)));
+    const sy = y2 >= y1 ? 1 : -1;
+    const sx = x2 >= x1 ? 1 : -1;
+    const d = x1 === x2 ? `M${R(x1)},${R(y1)} L${R(x2)},${R(y2)}` : `M${R(x1)},${R(y1)} L${R(x1)},${R(y2 - sy * rr)} Q${R(x1)},${R(y2)} ${R(x1 + sx * rr)},${R(y2)} L${R(x2)},${R(y2)}`;
+    return dot ? wire(d, x1, y1, color, strong) : `<path class="w${strong ? " on" : ""}" d="${d}" stroke="${color}"/>`;
+  };
+  // Which docked note sits exactly beside its line (the others make room around
+  // it): the one you just asked, clicked the line of, or picked in the notes list.
+  // Clicking inside a note doesn't move it, so nothing jumps away from your mouse.
+  let anchorId = null;
+  let lastAnchor = null;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
   let retired = false;
   function retire() {
@@ -1910,6 +1970,7 @@ const __marginMain = () => {
     clip.style.clipPath = `inset(${vpTop}px 0 ${Math.max(0, innerHeight - vpBottom)}px 0)`;
 
     let svg = "";
+    const dark = root.classList.contains("dark");
     const docked = [];
     const placed = [];
     const pins = [];
@@ -1930,10 +1991,9 @@ const __marginMain = () => {
         it.r = el.getBoundingClientRect();
         it.mr = colRect(el);
         it.onScreen = it.r.bottom > vpTop && it.r.top < vpBottom;
-        // a coloured tick in front of each line that has a note
-        // the line itself is softly tinted in the note's colour (stronger for the note you're on)
-        if (it.onScreen && note.state !== "min")
-          svg += `<rect x="${it.r.left - 6}" y="${it.r.top - 2}" width="${it.r.width + 12}" height="${it.r.height + 4}" rx="6" fill="${colorOf(note)}" opacity="${note.id === focusedId ? 0.24 : 0.15}"/><rect x="${it.mr.left - 12}" y="${it.r.top}" width="4" height="${it.r.height}" rx="2" fill="${colorOf(note)}" opacity=".75"/>`;
+        // the line is softly washed in the note's colour, with a thin bar down its
+        // left edge (a little stronger for the note you're on)
+        if (it.onScreen && note.state !== "min") svg += markSvg(it.r, colorOf(note), note.id === focusedId, dark);
       }
       if (note.state === "min") {
         show(rec.card, false);
@@ -1947,7 +2007,7 @@ const __marginMain = () => {
       else {
         const el = composer.lineEl;
         const r = el.getBoundingClientRect();
-        svg += `<rect x="${r.left - 6}" y="${r.top - 2}" width="${r.width + 12}" height="${r.height + 4}" rx="6" fill="${composer.accent}" opacity=".16"/>`;
+        svg += markSvg(r, composer.accent, true, dark);
         docked.push({ composer: true, rec: { card: composer.card }, el, r, mr: colRect(el), note: { color: composer.accent, state: "open" } });
       }
     }
@@ -1961,8 +2021,24 @@ const __marginMain = () => {
     const wide = gutterW >= 240;
 
     const groups = new Map(); // anchor -> items, for inline mode
-    let lastBottom = -Infinity;
-    for (const it of docked) {
+    // Wide window: stack the docked notes down the margin without overlaps. The
+    // question box, or else the note you're on, sits right beside its line; notes
+    // above it make room upwards and notes below it downwards, so the note you care
+    // about is never pushed far below its line by the ones before it.
+    const tops = [];
+    if (wide && docked.length) {
+      const want = docked.map((it) => (it.composer ? Math.min(it.r.top - 6, vpBottom - heightOf(it.rec.card) - 12) : it.r.top - 6));
+      let a = docked.findIndex((it) => it.composer);
+      if (a < 0 && (a = docked.findIndex((it) => it.note.id === anchorId)) < 0) anchorId = null; // (moved, hidden or deleted: the others glide back)
+      const from = Math.max(0, a);
+      tops[from] = want[from];
+      for (let i = from + 1; i < docked.length; i++) tops[i] = Math.max(want[i], tops[i - 1] + heightOf(docked[i - 1].rec.card) + 10);
+      for (let i = from - 1; i >= 0; i--) tops[i] = Math.min(want[i], tops[i + 1] - heightOf(docked[i].rec.card) - 10);
+    }
+    const nowAnchor = composer ? "composer" : anchorId;
+    const slide = nowAnchor !== lastAnchor && !calm.matches;
+    lastAnchor = nowAnchor;
+    for (const [i, it] of docked.entries()) {
       const { r, mr, rec, note } = it;
       const card = rec.card;
       const dragging = drag && drag.rec === rec;
@@ -1972,9 +2048,13 @@ const __marginMain = () => {
         const base = note.expanded ? 560 : 380;
         const w = Math.max(220, Math.min(note.w || base, gutterW));
         const hgt = heightOf(card);
-        let top = Math.max(r.top - 6, lastBottom + 10);
-        if (it.composer) top = Math.min(top, vpBottom - hgt - 12);
-        lastBottom = top + hgt;
+        const top = tops[i];
+        // when the note in focus changes, the others glide to their new places
+        // (scrolling never animates: a note's place next to its line stays the same)
+        const dy = Math.round(top - r.top);
+        if (slide && !it.composer && !dragging && rec.dy != null && Math.abs(rec.dy - dy) > 2 && card.style.display !== "none" && card.animate)
+          card.animate([{ transform: `translateY(${rec.dy - dy}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22,.8,.24,1)" });
+        if (!it.composer) rec.dy = dy;
         const visible = top < vpBottom + 200 && top + hgt > vpTop - 200;
         show(card, visible || it.composer || dragging); // (a note you're dragging stays visible while the page scrolls)
         if (!visible && !it.composer && !dragging) continue;
@@ -1983,7 +2063,7 @@ const __marginMain = () => {
           setS(card, "left", `${Math.round(gutterX)}px`);
           setS(card, "top", `${Math.round(top)}px`);
         }
-        if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 6, r.top + Math.min(r.height, 26) / 2, gutterX, top + 16, colorOf(note));
+        if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 8, r.top + Math.min(r.height, 26) / 2, gutterX, top + 17, colorOf(note), it.composer || note.id === focusedId);
       } else {
         // narrow: notes sit in a gap under their line (a folded one keeps its title bar there)
         if (rec.pin) show(rec.pin, false);
@@ -2022,7 +2102,7 @@ const __marginMain = () => {
           setS(it.rec.card, "top", `${Math.round(top)}px`);
         }
         total += hs[i] + 10;
-        svg += `<path d="M${mr.left + 8},${it.r.bottom - 2} L${mr.left + 8},${top + 16} L${mr.left + 20},${top + 16}" stroke="${colorOf(it.note)}"/>`;
+        svg += elbow(it.r.left - 8 + 1.25, it.r.bottom + 3, mr.left + 20, top + 17, colorOf(it.note), it.composer || it.note.id === focusedId, false);
       });
     }
     for (const [el, sp] of spacers) {
@@ -2059,10 +2139,25 @@ const __marginMain = () => {
       if (!card.style.zIndex) card.style.zIndex = note.mode === "pin" ? "3" : "2";
       if (it.el && it.onScreen) {
         const cr = busyHere ? card.getBoundingClientRect() : { left: x, right: x + w, top: y };
+        const ch = heightOf(card);
+        const strong = note.id === focusedId;
+        const color = colorOf(note);
         const y1 = r.top + Math.min(r.height, 26) / 2;
-        const lineMid = (r.left + Math.min(mr.right, r.right)) / 2;
-        if (cr.left >= lineMid) svg += curve(Math.min(mr.right, r.right) + 6, y1, cr.left, cr.top + 16, colorOf(note));
-        else if (cr.right <= lineMid) svg += curve(mr.left - 6, y1, cr.right, cr.top + 16, colorOf(note));
+        const xr = Math.min(mr.right, r.right) + 8; // the wash's right edge
+        const xl = r.left - 8 + 1.25; // its left bar
+        if (cr.left >= xr - 4) svg += curve(xr, y1, cr.left, cr.top + 17, color, strong);
+        else if (cr.right <= xl + 4) svg += curve(xl, y1, cr.right, cr.top + 17, color, strong);
+        else if (cr.top > r.bottom + 3 || cr.top + ch < r.top - 3) {
+          // the note is above or below its line, over the text: run the wire down the
+          // margin beside the text instead of across it, then in to the note
+          const below = cr.top > r.bottom;
+          const leftSide = cr.left + cr.right < mr.left + mr.right;
+          const gx = leftSide ? xl : xr;
+          const y0 = below ? r.bottom + 3 : r.top - 3;
+          if (leftSide ? cr.left > gx + 4 : cr.right < gx - 4) svg += elbow(gx, y0, leftSide ? cr.left : cr.right, cr.top + 17, color, strong);
+          else svg += elbow(gx, y0, gx, below ? cr.top : cr.top + ch, color, strong);
+        }
+        // (a note sitting on its own line needs no wire)
       }
     }
 
@@ -2071,7 +2166,7 @@ const __marginMain = () => {
       const { rec, r, mr } = it;
       show(rec.pin, it.onScreen);
       if (!it.onScreen) continue;
-      setS(rec.pin, "left", `${Math.round(Math.max(4, mr.left - 40))}px`);
+      setS(rec.pin, "left", `${Math.round(Math.max(4, it.r.left - 8 - 26))}px`);
       setS(rec.pin, "top", `${Math.round(r.top + Math.min(r.height, 26) / 2 - 10)}px`);
       rec.pin.classList.add("min");
     }
@@ -2083,8 +2178,8 @@ const __marginMain = () => {
     for (const it of placed) show(it.rec.pin, false);
 
     if (flashEl && flashEl._el && flashEl._el.isConnected) {
-      const r = flashEl._el.getBoundingClientRect();
-      Object.assign(flashEl.style, { left: `${r.left - 8}px`, top: `${r.top - 3}px`, width: `${r.width + 16}px`, height: `${r.height + 6}px` });
+      const { x, y, w, h: hh } = wash(flashEl._el.getBoundingClientRect());
+      Object.assign(flashEl.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${hh}px` });
     }
     if (wires._svg !== svg) {
       wires._svg = svg;
@@ -2158,15 +2253,40 @@ const __marginMain = () => {
   let welcomeEl = null;
   function maybeWelcome(found) {
     if (welcomed || hidden || !convKey || !found || welcomeEl || store.notes.length) return;
+    const off = toggleKey && toggleKey !== "off" ? ` Double-tap ${esc(keyName(toggleKey))} to turn Margin off and on.` : "";
     welcomeEl = h(
       "div",
       "welcome",
-      `<b>✎ Margin is on</b>
-      <p>Stuck on one line? <b>Double-click it</b> and ask about just that line. The answer appears right beside it, as a note you can move and pin.</p>
-         <div class="row"><span class="hint">Point at the round ✎ for Turn off and Settings. Drag it anywhere.</span><button class="send" data-act="ok">Got it</button></div>`
+      `<b>Stuck on a line? Double-click it.</b>
+      <p>Ask about just that line and the answer appears beside it as a note. Or <b>select a few words</b> to ask about those.</p>
+         <div class="row"><span class="hint">Point at ✎ for settings.${off}</span><button class="send" data-act="ok">Got it</button></div>`
     );
     welcomeEl.querySelector('[data-act="ok"]').onclick = doneWelcome;
     root.appendChild(welcomeEl);
+    placeByPen(welcomeEl);
+  }
+  // beside the round ✎ button, wherever you've dragged it, opening away from the screen's edge
+  function placeByPen(el) {
+    const pen = barMount.querySelector(".mb-power");
+    const p = pen && pen.getBoundingClientRect();
+    if (!p || !p.width) return;
+    const w = el.offsetWidth;
+    const hh = el.offsetHeight;
+    const right = p.left + p.width / 2 > innerWidth / 2;
+    const below = p.top + p.height / 2 < innerHeight / 2;
+    const left = right ? p.right - w : p.left;
+    let top = below ? p.bottom + 10 : p.top - 10 - hh;
+    // and never over the site's own message box
+    const box = site.composer();
+    const b = box && box.getBoundingClientRect();
+    if (b && b.width && left < b.right && left + w > b.left && top < b.bottom && top + hh > b.top - 8) top = below ? Math.max(top, b.bottom + 10) : Math.min(top, b.top - 10 - hh);
+    Object.assign(el.style, {
+      left: `${Math.round(Math.max(8, Math.min(left, innerWidth - w - 8)))}px`,
+      top: `${Math.round(Math.max(8, Math.min(top, innerHeight - hh - 8)))}px`,
+      right: "auto",
+      bottom: "auto",
+      transformOrigin: `${right ? "90%" : "10%"} ${below ? "0" : "100%"}`,
+    });
   }
   function doneWelcome() {
     welcomed = true;
@@ -2259,7 +2379,7 @@ const __marginMain = () => {
           if (!convKey) return;
           setEnabled(hidden);
           if (bar) bar.setOff(!hidden);
-          toast(hidden ? `Margin is on. Double-click any line to ask.` : `Margin is off: no highlighting, no double-click. Your notes stay.`, 2200);
+          onOffToast(hidden);
         } else if (bar && convKey) bar.isOpen() ? bar.close() : bar.open();
       } else lastTap = now;
     },
