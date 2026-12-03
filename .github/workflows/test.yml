@@ -55,6 +55,7 @@ jobs:
           - e2e-math.mjs
           - e2e-code-project.mjs
           - e2e-perf.mjs
+          - e2e-web.mjs
           - unit-render.mjs
     steps:
       - uses: actions/checkout@v4

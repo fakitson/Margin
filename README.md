@@ -7,6 +7,7 @@
 ### Stuck on one line? Double-click it.
 
 Ask Claude, ChatGPT or Gemini about **just that line** and get a short answer in the margin, not another wall of text.
+Now on **any website** too: highlight it, ask it, done.
 
 <a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip"><b>⬇ Download (free)</b></a> · <a href="#install">Install in 30 s</a> · <a href="https://fakitson.github.io/margin/">Website</a>
 
@@ -26,15 +27,25 @@ The AI gives you 40 lines and line 6 makes no sense. In a normal chat you'd past
 
 - **Double-click any line** (an equation, a sentence, some code) and ask. The answer pops up beside it.
 - **Select a few words** and click **✎ Ask Margin**.
+- **Highlight anything on any website** (a news article, a recipe, the terms and conditions you were never going to read) and tap **Ask Margin**. Your own Claude answers right beside it. Or right-click → *Ask Margin*.
+- **Summarise any page** with one tap on Margin's toolbar button. Three bullets beside the headline, instead of 2,000 words and four cookie banners.
 - **Follow up** inside the note, or tap *Simpler*, *More detail* or *Give an example*.
 - **Work from red to green:** tick each note Focus, Review or Got it. One tap asks the chat about everything still red. Notes are still there tomorrow.
 
-Every note knows the whole conversation, so it answers in context.
+Every note knows the whole conversation (or, on a website, the paragraph you're in), so it answers in context.
+
+## Two modes
+
+- **Simple:** short, plain answers. No colours, no sliders, nothing to learn. Three sentences, then it stops talking. Like a friend who read the article.
+- **Study:** the full notebook. Notes you colour from red to green, a detail slider, Export.
+
+You pick one with a single tap when you install, and can switch any time.
 
 ## Who it's for
 
 - **Students** working through derivations, proofs and problem sets.
 - **Anyone with a quick question** about one line of a long answer, in any subject, from code to contracts.
+- **Anyone who uses AI like a search box** and is tired of scrolling through slop. Simple mode is for you (and your parents).
 
 ## Where it works
 
@@ -43,6 +54,7 @@ Every note knows the whole conversation, so it answers in context.
 | **claude.ai**, including Projects and Claude Code on the web | The Claude, ChatGPT and Gemini **desktop and phone apps** |
 | **chatgpt.com** | Safari |
 | **gemini.google.com** | |
+| **Any website**, if you allow it (right-click works everywhere anyway) | Banking, payment and sign-in pages, on purpose |
 | Chrome, Edge, Brave, Arc. Firefox is experimental. | |
 
 It works in any chat, on any subject. You use your own login and subscription, with no API key, no account and no server.
@@ -51,7 +63,7 @@ It works in any chat, on any subject. You use your own login and subscription, w
 
 1. [**Download margin.zip**](https://github.com/fakitson/margin/releases/latest/download/margin.zip) and unzip it.
 2. Open `chrome://extensions`, switch on **Developer mode**, click **Load unpacked** and pick the folder.
-3. Open a chat on Claude, ChatGPT or Gemini and double-click a line.
+3. Margin asks you two things (Simple or Study? Any website?). Tap, tap. That's the whole setup.
 
 Margin tells you when there's an update. To update, unzip the new version over the old folder and click ↻ on the extensions page. It isn't in the Chrome Web Store yet.
 
@@ -60,6 +72,7 @@ Margin tells you when there's an update. To update, unzip the new version over t
 - **It uses the sites' own pages, not an official API.** If a site changes its layout, Margin can break until it's fixed. [Tell us](../../issues) and it usually gets fixed fast.
 - **Questions count toward your normal usage**, the same as typing them yourself.
 - **Side chats go to your history.** On Claude that's one side chat per conversation, in the same Project. On Gemini, every note is saved. On ChatGPT side chats are temporary by default. On ChatGPT and Gemini, Margin works in a background tab next to yours.
+- **On websites, Margin sends only what you highlight**, the paragraph around it, and the page's title and address (minus anything after `?`), and only when you tap Ask. It goes to your own assistant: Claude answers from a claude.ai tab (yours, or a background one Margin opens). Your browser will warn that Margin can "read and change data on websites"; that's what it takes to see a highlight, and it's off until you say yes.
 - **Notes stay in this browser.** They don't sync between devices yet. *Copy all* exports them as Markdown.
 - Not affiliated with Anthropic, OpenAI or Google.
 
@@ -75,6 +88,14 @@ your chat tab
      │    Claude:  claude.ai's own web endpoints, with your session
      │    ChatGPT / Gemini: a background tab of the site, typed like you would
      └─ streams the answer into a note tied to that line
+
+any other website
+ └─ src/page.js (only if you allowed it, or after right-click → Ask Margin)
+     ├─ "Ask Margin" when you highlight text
+     ├─ sends the highlight + its paragraph + page title/address to background.js
+     │    Claude:  a claude.ai tab asks claude.ai's web API (src/claude-proxy.js)
+     │    ChatGPT / Gemini / fallback: a background tab, typed like you would
+     └─ notes saved per page, re-found by their text when you come back
 ```
 
 - `src/content.js` is the UI. `src/claude-api.js` handles Claude. `src/helper.js` and `src/background.js` run the background tab. `src/notes-bar.js` is the notes list.

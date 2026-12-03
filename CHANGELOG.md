@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.20.0
+
+**Ask Margin on any website.** Highlight something on a news site, a recipe, a contract, a Wikipedia rabbit hole, and tap **Ask Margin**. A short answer from your own Claude appears right beside it, as a note. Follow up inside it, tap *Simpler* or *Example*. Come back tomorrow and the note is still there, its text softly highlighted.
+- **No API key, no account, no screen sharing.** Claude answers from a claude.ai tab you're logged into (yours, or a background one Margin opens and closes by itself). If claude.ai's web API ever changes, Margin types the question into that tab instead. Prefer ChatGPT or Gemini? Pick it in Settings → Any website.
+- **Only what you highlight leaves the page**: that text, the paragraph around it, and the page's title and address (without anything after `?` or `#`), and only when you tap Ask. Website notes go into your one "✎ Margin notes" chat on Claude, not a new chat each time.
+- **Never offered on banking, payment, password-manager, sign-in or checkout pages.** The ✕ on the button turns it off for that site; the toolbar button turns it back on.
+- **Summarise this page.** One tap on Margin's toolbar button (or right-click → *Summarise this page with Margin*) and a short summary note sits beside the headline: three plain bullets and why it matters in Simple mode, the key points and one thing worth knowing in Study mode. Ask follow-ups in it like any note.
+- **Off until you say yes.** The browser has to ask before an extension can see highlights on every site. Say no and right-click → *Ask Margin* still works anywhere, one page at a time.
+- **Side by side here too.** With ChatGPT or Gemini, website notes share the same background tabs (up to 3, in the Margin tab group) as your chat notes, so several questions are answered at once and never type over each other.
+
+**Simple or Study.** Installing now asks one thing: how do you want Margin?
+- **Simple:** short, plain answers (2 to 4 sentences, no jargon). No colours, no length slider, no progress bar. For anyone who uses AI like a search box and is tired of scrolling.
+- **Study:** everything from v0.18, red to green.
+Switch any time at the top of Settings. Simple answers still get v0.19.1's clean formulas when a formula is needed.
+
 ## v0.19.1
 
 **Several questions at once, whole answers, cleaner formulas.**

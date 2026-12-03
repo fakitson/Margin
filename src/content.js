@@ -1630,15 +1630,16 @@ const __marginMain = () => {
   // Formulas: always real LaTeX in delimiters Margin typesets (badly formed math was the
   // main reason a note's formulas looked broken).
   const MATH_RULE = "Write every formula in LaTeX: $...$ inline and $$...$$ on its own line, with balanced braces; never plain-text or Unicode math, and never in a code block.";
+  // chatgpt.com doesn't typeset $…$ and its Markdown eats the backslashes in it (\{ \, \\),
+  // so ChatGPT writes math in the delimiters it renders; Margin reads back the exact TeX.
+  const mathRule = () =>
+    site.name === "chatgpt" ? "Write every formula in LaTeX as \\(...\\) inline and \\[...\\] on its own line (never $), with balanced braces; never plain-text or Unicode math, and never in a code block." : MATH_RULE;
+  const FRESH = "Only if my question depends on something that may have changed after your training (news, prices, versions), say so in a few words.";
   const RULES_BY_LEN = [
-    `Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. ${MATH_RULE} No preamble and no recap.`,
-    `Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what. ${MATH_RULE} No preamble and no recap.`,
-    `Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). ${MATH_RULE} No preamble and no recap.`,
-  ].map((r) => `${r} Only if my question depends on something that may have changed after your training (news, prices, versions), say so in a few words. ${TITLE_ASK}`).map((r) =>
-    // chatgpt.com doesn't typeset $…$ and its Markdown eats the backslashes in it (\{ \, \\),
-    // so ChatGPT writes math in the delimiters it renders; Margin reads back the exact TeX.
-    site.name === "chatgpt" ? r.replace(MATH_RULE, "Write every formula in LaTeX as \\(...\\) inline and \\[...\\] on its own line (never $), with balanced braces; never plain-text or Unicode math, and never in a code block.") : r
-  );
+    `Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. ${mathRule()} No preamble and no recap.`,
+    `Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what. ${mathRule()} No preamble and no recap.`,
+    `Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). ${mathRule()} No preamble and no recap.`,
+  ].map((r) => `${r} ${FRESH} ${TITLE_ASK}`);
   const FOLLOW_BY_LEN = ["(Still about the same part. One or two sentences.", "(Still about the same part. As short as this question allows.", "(Still about the same part. Explain it thoroughly, step by step."].map(
     (r) => `${r} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`
   );
@@ -1685,10 +1686,20 @@ const __marginMain = () => {
     const q = String((note.turns[0] && note.turns[0].q) || "").replace(/\s+/g, " ").trim();
     return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
   }
-  const withRules = (s, note) => s.replace(RULES_MARK, RULES_BY_LEN[lenOf(note)]);
+  // Simple mode (Settings): short, plain answers, whatever the note's length slider says.
+  let simple = false;
+  const SIMPLE_RULES = `Answer in plain, everyday words, the way you'd explain it to a friend: 2 to 4 short sentences, under 70 words. No jargon (or explain it in passing), no headings, no lists, no preamble. If a formula is needed: ${mathRule()} ${FRESH} ${TITLE_ASK}`;
+  const SIMPLE_FOLLOW = '(Still about the same part. Plain words, 2 to 4 short sentences. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)';
+  const followRule = (note) => (simple ? SIMPLE_FOLLOW : FOLLOW_BY_LEN[lenOf(note)]);
+  const withRules = (s, note) => s.replace(RULES_MARK, simple ? SIMPLE_RULES : RULES_BY_LEN[lenOf(note)]);
   let defaultLen = 1;
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
-  chrome.storage.local.get(["length", "model"]).then((r) => {
+  const setSimple = (m) => {
+    simple = m === "simple";
+    root.classList.toggle("simple", simple);
+  };
+  chrome.storage.local.get(["length", "model", "mode"]).then((r) => {
+    setSimple(r.mode);
     if (Number.isInteger(r.length)) defaultLen = r.length;
     modelPref = r.model || "";
   }).catch(() => {});
@@ -1696,6 +1707,7 @@ const __marginMain = () => {
     if (area !== "local") return;
     if (ch.length && Number.isInteger(ch.length.newValue)) defaultLen = ch.length.newValue;
     if (ch.model) modelPref = ch.model.newValue || "";
+    if (ch.mode) setSimple(ch.mode.newValue);
   });
   // The models you can pick for notes on claude.ai ("" = whatever claude.ai uses for you).
   const MODELS = [
@@ -2228,7 +2240,9 @@ const __marginMain = () => {
     };
     const since = first ? null : newSince(note);
     try {
-      const follow = first ? null : `${since.text}${turn.q}\n\n${FOLLOW_BY_LEN[lenOf(note)]}`;
+      const follow = first ? null : `${since.text}${turn.q}
+
+${followRule(note)}`;
       if (viaHelper(note)) {
         const res = await askHelper(note, follow, onText);
         turn.a = res.text || turn.a;
@@ -2398,13 +2412,13 @@ const __marginMain = () => {
     saveSoon();
   }
   function metaHtml(note) {
-    const len = lenHtml(lenOf(note), true);
-    if (!pickedOn(note)) return `<span class="by">${esc(site.label)}</span> · ${len}`;
+    const len = simple ? "" : lenHtml(lenOf(note), true); // Simple mode: no slider, so no " · " before it
+    if (!pickedOn(note)) return `<span class="by">${esc(site.label)}</span>${len ? ` · ${len}` : ""}`;
     const was = modelName(note.model) || "Claude";
     const next = typeof note.modelPick === "string" ? note.modelPick : ""; // only a choice made on this note
     const change = next && family(next) !== family(note.model) ? MODELS.find((m) => m.id === next) : null;
     const tip = change ? `This answer: ${was}. Next answers: ${change.name}. Click to change.` : `Answered by ${was}. Click to pick the model for this note's next answers.`;
-    return `<button class="model" data-act="model" title="${esc(tip)}">${esc(was)}${change ? ` <span class="arrow">→</span> ${esc(change.name)}` : ""}<span class="caret">▾</span></button> · ${len}`;
+    return `<button class="model" data-act="model" title="${esc(tip)}">${esc(was)}${change ? ` <span class="arrow">→</span> ${esc(change.name)}` : ""}<span class="caret">▾</span></button>${len ? ` · ${len}` : ""}`;
   }
   const lenHtml = (v, compact) =>
     `<div class="len${compact ? " compact" : ""}" data-len="${v}" role="slider" tabindex="0" aria-label="Answer length" aria-valuemin="0" aria-valuemax="2" aria-valuenow="${v}" aria-valuetext="${LENGTHS[v]}" title="Answer length: ${LENGTHS[v]}">` +
