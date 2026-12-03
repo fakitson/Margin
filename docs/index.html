@@ -33,7 +33,7 @@
   .btn:hover { transform: translateY(-1px); }
   .small { color: var(--muted); font-size: 14px; margin-top: 12px; }
   .demo { margin: 36px auto 0; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(40, 30, 10, .14); background: var(--paper); }
-  .demo img { display: block; width: 100%; height: auto; }
+  .demo img, .demo video { display: block; width: 100%; height: auto; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 56px 0; }
   .card { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
   .card h3 { margin: 0 0 6px; font-size: 17px; }
@@ -68,7 +68,7 @@
       <a class="btn" href="https://github.com/fakitson/margin">★ Star on GitHub</a>
     </div>
     <p class="small">Free and open source · No API key · Works with your own Claude, ChatGPT or Gemini login</p>
-    <div class="demo"><img src="demo.gif" alt="Double-clicking an equation in a Claude answer, asking where the minus sign comes from, and getting a short answer beside it"></div>
+    <div class="demo"><video src="demo.mp4" autoplay muted loop playsinline aria-label="Margin demo: double-click a line, ask about it, follow up, select words, pin, colour and drag notes"></video></div>
   </div>
 
   <div class="grid">
