@@ -13,33 +13,77 @@
   const fetch = typeof content !== "undefined" && content && content.fetch ? content.fetch.bind(content) : window.fetch.bind(window);
   let orgPromise = null;
 
+  // claude.ai sometimes answers with a web page instead of data: its login page after you
+  // log out, or a "checking your browser" page. Those become clear errors, never "Unexpected token <".
+  const looksHtml = (t) => /^\s*(<!doctype|<html|<head|<body|<)/i.test(t || "");
+  const isChallenge = (t) => /cf-chl|challenge-platform|just a moment|checking your browser|cf_clearance/i.test(t || "");
+  function pageError(res, body) {
+    const login = (res && res.redirected && /\/(login|logout|auth)/i.test(res.url || "")) || /log ?in|sign ?in/i.test(String(body).slice(0, 4000));
+    const challenge = isChallenge(body);
+    const e = new Error(challenge ? "claude.ai is checking this browser" : login ? "claude.ai sent its login page" : "claude.ai sent a web page instead of an answer");
+    e.status = challenge ? 403 : login ? 401 : 502;
+    if (challenge) e.challenge = true;
+    e.body = String(body || "").slice(0, 500);
+    return e;
+  }
   async function json(res) {
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       const err = new Error(`claude.ai answered ${res.status}`);
       err.status = res.status;
       err.body = body.slice(0, 500);
+      // the message claude.ai gave, so callers can tell "model not available" from "too long"
+      try {
+        const j = JSON.parse(body);
+        const m = (j && j.error && (j.error.message || j.error.type)) || (j && j.detail) || "";
+        if (m) err.detail = String(typeof m === "string" ? m : JSON.stringify(m)).slice(0, 300);
+      } catch {
+        if (isChallenge(body)) err.challenge = true;
+      }
       // logged out, or switched account: look the organization up again next time
       if (res.status === 401 || res.status === 403) orgPromise = null;
       throw err;
     }
-    return res.json();
+    const body = await res.text();
+    try {
+      return JSON.parse(body);
+    } catch {
+      const e = looksHtml(body) ? pageError(res, body) : Object.assign(new Error("claude.ai sent something Margin can't read"), { status: 502 });
+      if (e.status === 401 || e.status === 403) orgPromise = null;
+      throw e;
+    }
   }
 
   // How long a reply may stay silent before Margin gives up on it and tries again.
   // claude.ai sends something (text, thinking or a ping) every few seconds while it works.
   const LIMITS = { firstByteMs: 45000, idleMs: 60000 };
 
+  // The organization claude.ai has you in. You can switch organization in another tab:
+  // claude.ai's lastActiveOrg cookie then names another one, so it's checked every time.
+  let orgList = null; // uuids of your organizations, from the last lookup
+  let orgChosen = null;
+  const cookieOrg = () => {
+    const m = document.cookie.match(/(?:^|;\s*)lastActiveOrg=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : null;
+  };
   function getOrgId() {
+    const want = cookieOrg();
+    if (orgPromise && orgChosen && want && want !== orgChosen) {
+      if (orgList && orgList.includes(want)) {
+        orgChosen = want;
+        orgPromise = Promise.resolve(want);
+      } else orgPromise = null; // an organization Margin hasn't seen: look them up again
+    }
     if (!orgPromise) {
       orgPromise = fetch("/api/organizations", { credentials: "include" })
         .then(json)
         .then((orgs) => {
-          if (!Array.isArray(orgs) || !orgs.length) throw new Error("No claude.ai organization found. Are you logged in?");
-          const cookie = document.cookie.match(/(?:^|;\s*)lastActiveOrg=([^;]+)/);
-          const active = cookie && orgs.find((o) => o.uuid === decodeURIComponent(cookie[1]));
+          if (!Array.isArray(orgs) || !orgs.length) throw Object.assign(new Error("No claude.ai organization found. Are you logged in?"), { status: 401 });
+          orgList = orgs.map((o) => o.uuid);
+          const cookie = cookieOrg();
+          const active = cookie && orgs.find((o) => o.uuid === cookie);
           const chatOrg = orgs.find((o) => (o.capabilities || []).includes("chat"));
-          return (active || chatOrg || orgs[0]).uuid;
+          return (orgChosen = (active || chatOrg || orgs[0]).uuid);
         })
         .catch((e) => {
           orgPromise = null;
@@ -93,7 +137,9 @@
     }
   }
 
-  async function lastAssistantUuid(convId) {
+  // The answer just written, when the stream didn't say its id. The side chat is shared by
+  // many notes, so the newest answer may be another note's: the one with this text wins.
+  async function lastAssistantUuid(convId, text) {
     const org = await getOrgId();
     const conv = await fetch(
       `/api/organizations/${org}/chat_conversations/${convId}?tree=True&rendering_mode=messages`,
@@ -101,7 +147,11 @@
     ).then(json);
     const msgs = (conv.chat_messages || []).filter((m) => m.sender === "assistant");
     msgs.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-    return msgs.length ? msgs[msgs.length - 1].uuid : null;
+    const head = String(text || "").slice(0, 200);
+    const textOf = (m) => (Array.isArray(m.content) ? m.content.filter((c) => c && c.type === "text").map((c) => c.text || "").join("\n\n") : m.text || "");
+    const same = head ? msgs.filter((m) => textOf(m).startsWith(head)) : [];
+    const pick = same.length ? same : msgs;
+    return pick.length ? pick[pick.length - 1].uuid : null;
   }
 
   // Streams one message into a conversation. onText(fullTextSoFar) is called as
@@ -114,7 +164,15 @@
     const er = (ev && ev.error) || {};
     const kind = String(er.type || "");
     const e = new Error(er.message || kind || "claude.ai stream error");
-    e.status = /overloaded/i.test(kind) ? 529 : /rate_limit/i.test(kind) ? 429 : /permission|auth/i.test(kind) ? 403 : /not_found/i.test(kind) ? 404 : 500;
+    const said = `${kind} ${er.message || ""}`;
+    e.status = /overloaded/i.test(kind) ? 529
+      : /rate_limit/i.test(kind) ? 429
+      : /too long|too large|too many tokens|exceeds?.{0,40}(context|limit|maximum)|context (window|length)|maximum context/i.test(said) ? 413
+      : /permission|auth/i.test(kind) ? 403
+      : /not_found/i.test(kind) ? 404
+      : /invalid_request/i.test(kind) ? 400
+      : 500;
+    e.detail = String(er.message || "").slice(0, 300);
     return e;
   }
 
@@ -176,6 +234,8 @@
     let assistantUuid = null;
     let usedModel = model || null;
     let stopped = false; // claude.ai said the message is complete
+    let started = false; // a message_start came (today's stream format), so a message_stop should too
+    let thought = false; // Claude was thinking (extended thinking), which isn't shown
     const fail = (e) => {
       if (why === "timeout") {
         e = new Error("timeout: claude.ai stopped answering");
@@ -190,7 +250,7 @@
     };
 
     try {
-      const res = await fetch(`/api/organizations/${org}/chat_conversations/${convId}/completion`, {
+      let res = await fetch(`/api/organizations/${org}/chat_conversations/${convId}/completion`, {
         method: "POST",
         credentials: "include",
         signal: ctl.signal,
@@ -214,6 +274,20 @@
       });
       alive();
       if (!res.ok) await json(res); // throws with status
+      // a web page (login, "checking your browser") or a JSON error where the stream should be
+      const type = String((res.headers && res.headers.get && res.headers.get("content-type")) || "");
+      if (/html|json/i.test(type)) {
+        const body = await res.text().catch(() => "");
+        if (/html/i.test(type) || looksHtml(body)) throw pageError(res, body);
+        let j = null;
+        try {
+          j = JSON.parse(body);
+        } catch {}
+        if (j && (j.error || j.type === "error")) throw streamError(j);
+        if (!/^\s*(data:|event:)/m.test(body)) throw Object.assign(new Error("claude.ai sent something Margin can't read"), { status: 502 });
+        // otherwise it's a stream after all, just labelled oddly: read it below
+        res = new Response(body);
+      }
       if (!res.body) throw Object.assign(new Error("claude.ai sent an empty reply"), { status: 502 });
 
       const handle = (data) => {
@@ -225,15 +299,19 @@
         }
         if (!ev || typeof ev !== "object") return;
         if (ev.type === "message_start" && ev.message) {
+          started = true;
           assistantUuid = ev.message.uuid || assistantUuid;
           if (ev.message.model) usedModel = ev.message.model;
+          return;
+        } else if (ev.type === "content_block_delta" && ev.delta && /thinking|signature/i.test(String(ev.delta.type || ""))) {
+          thought = true;
           return;
         } else if (ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string") {
           text += ev.delta.text;
         } else if (typeof ev.completion === "string") {
           text += ev.completion; // older stream format
           if (ev.stop_reason) stopped = true;
-        } else if (ev.type === "message_stop") {
+        } else if (ev.type === "message_stop" || (ev.type === "message_delta" && ev.delta && ev.delta.stop_reason)) {
           stopped = true;
           return;
         } else if (ev.type === "error" || ev.error) {
@@ -261,24 +339,31 @@
       clearTimeout(timer);
       if (signal) signal.removeEventListener("abort", onOuterAbort);
     }
+    if (!text && thought) {
+      // only thinking, no answer written (it ran out of room, or stopped while thinking)
+      throw Object.assign(new Error("Claude only thought and didn't write an answer"), { status: 502, emptyAnswer: true });
+    }
     if (!assistantUuid) {
       try {
-        assistantUuid = await lastAssistantUuid(convId);
+        assistantUuid = await lastAssistantUuid(convId, text);
       } catch {
         /* follow-ups will start a fresh branch instead */
       }
     }
-    return { text, assistantUuid, convId, model: usedModel, complete: stopped };
+    // cutOff: the stream ended without claude.ai saying the answer was finished (a dropped
+    // connection that closed cleanly); the caller decides whether to try again.
+    return { text, assistantUuid, convId, model: usedModel, complete: stopped, cutOff: started && !stopped && !!text };
   }
 
   // The whole conversation as claude.ai stores it (the branch you're looking at),
   // including the text of files you attached: [{ role, text, files: [{ name, text }] }].
   // The whole chat, fetched once and reused for a few seconds (the transcript and
   // the project both come from it, and warm() starts it while you type your question).
+  // maxAgeMs: how old a copy may be (Margin asks for a fresh one when the page shows new messages).
   const convCache = new Map(); // uuid -> { at, promise }
-  function fullConv(uuid) {
+  function fullConv(uuid, maxAgeMs = 15000) {
     const c = convCache.get(uuid);
-    if (c && Date.now() - c.at < 15000) return c.promise;
+    if (c && Date.now() - c.at < maxAgeMs) return c.promise;
     const promise = getOrgId()
       .then((org) => fetch(`/api/organizations/${org}/chat_conversations/${uuid}?tree=True&rendering_mode=messages&render_all_tools=true`, { credentials: "include" }))
       .then(json);
@@ -287,13 +372,13 @@
     return promise;
   }
   // Get ready for a question about this chat (called when the question box opens).
-  function warm(uuid) {
+  function warm(uuid, maxAgeMs) {
     getOrgId().catch(() => {});
-    if (uuid) fullConv(uuid).catch(() => {});
+    if (uuid) fullConv(uuid, maxAgeMs).catch(() => {});
   }
 
-  async function transcript(uuid) {
-    const conv = await fullConv(uuid);
+  async function transcript(uuid, maxAgeMs) {
+    const conv = await fullConv(uuid, maxAgeMs);
     const all = conv.chat_messages || [];
     const byId = new Map(all.map((m) => [m.uuid, m]));
     let branch = [];
