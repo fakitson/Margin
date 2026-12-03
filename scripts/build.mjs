@@ -26,5 +26,6 @@ pack("margin.zip", manifest);
 // Firefox: background scripts instead of a service worker, plus an add-on id.
 const ff = structuredClone(manifest);
 ff.background = { scripts: [manifest.background.service_worker] };
-ff.browser_specific_settings = { gecko: { id: "margin@fakitson.github.io", strict_min_version: "121.0" } };
+ff.permissions = ff.permissions.filter((p) => p !== "tabGroups"); // Firefox has no tab groups API
+ff.browser_specific_settings = { gecko: { id: "margin@fakitson.github.io", strict_min_version: "128.0" } };
 pack("margin-firefox.zip", ff);

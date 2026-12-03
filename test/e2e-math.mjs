@@ -81,7 +81,9 @@ const UNIT_SRC = [
     ["\\text, \\operatorname, \\boldsymbol, \\mathbb", "$\\operatorname{rank}(A) = \\boldsymbol{v} \\in \\mathbb{R}^n \\text{ if } n>0$", { tex: ["\\operatorname{rank}(A) = \\boldsymbol{v} \\in \\mathbb{R}^n \\text{ if } n>0"] }],
     ["unicode minus", "$x \u2212 1 = 0$", { tex: ["x \u2212 1 = 0"] }],
     ["\\label is dropped, not an error", "$$x = 1 \\label{eq:1}$$", { tex: ["x = 1 \\label{eq:1}"], src: 0 }],
-    ["broken TeX falls back to readable TeX", "Bad $\\frac{1}{$ but then $y$", { tex: ["y"], src: 1, text: ["\\frac{1}{"] }],
+    // (v0.19.1: a missing brace is repaired, so it's typeset instead of shown as source)
+    ["broken TeX is repaired", "Bad $\\frac{1}{$ but then $y$", { tex: ["\\frac{1}{", "y"], src: 0 }],
+    ["TeX beyond repair falls back to readable TeX", "Bad $\\begin{bogus}$ but then $y$", { tex: ["y"], src: 1, text: ["\\begin{bogus}"] }],
     ["unclosed $$ while streaming", "Partial $$\\int_0^", { tex: [], text: ["Partial $$\\int_0^"] }],
     ["unclosed \\[ while streaming", "First $a$ then \\[ x = ", { tex: ["a"], text: ["\\[ x ="] }],
     ["two formulas side by side", "$a$ $b$ and $c$$d$", { tex: ["a", "b", "c", "d"] }],
@@ -165,7 +167,7 @@ const UNIT_SRC = [
   ok(md.includes("- outer\n  - inner $\\{x \\mid x>0\\}$"), "toMd: nested list, backslashes kept");
   ok(md.includes("| n | $b_n$ |\n| --- | --- |\n| 1 | $\\frac{4}{\\pi}$ |\n| a\\|b | $|x|$ |"), "toMd: table rows with math, pipes in text escaped");
   ok(md.includes('```python\nprint("$5")\n```') && !md.includes("Copy code"), "toMd: code block without the site's label and Copy button");
-  ok(JSON.stringify(ex.tex) === JSON.stringify(["f(x) = x^2", "[0, 1]", "\\int_0^1 x^2\\,dx = \\frac{1}{3}", "a_n", "a_n = \\frac{2}{n}", "E=mc^2", "\\{x \\mid x>0\\}", "b_n", "\\frac{4}{\\pi}", "|x|", "y = mx + b"]), `toMd + renderMd: every formula rendered once, in order (${ex.tex.length})`);
+  ok(JSON.stringify(ex.tex) === JSON.stringify(["f(x) = x^2", "[0, 1]", "\\int_0^1 x^2\\,dx = \\frac{1}{3}", "\\frac{1}{", "a_n", "a_n = \\frac{2}{n}", "E=mc^2", "\\{x \\mid x>0\\}", "b_n", "\\frac{4}{\\pi}", "|x|", "y = mx + b"]), `toMd + renderMd: every formula rendered once, in order (${ex.tex.length}) ${JSON.stringify(ex.tex)}`);
   ok(ex.text.includes("it costs $5 and $10.") && ex.text.includes("a|b"), "toMd + renderMd: money and escaped pipes read as written");
   ok(ex.gmd === "Let $f(x) = x^2$ on $[0, 1]$; it costs $5 and $10.\n\n$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$", `Gemini's data-math gives the same Markdown (${JSON.stringify(ex.gmd)})`);
 

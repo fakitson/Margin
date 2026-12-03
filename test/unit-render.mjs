@@ -199,6 +199,17 @@ const flashes = await page.evaluate((prefixes) => {
 }, prefixes);
 ok(!flashes.length, `while streaming, an open code fence or display formula never shows as raw text${flashes.length ? ` (${JSON.stringify(flashes.slice(0, 3))})` : ""}`);
 // a finished answer with a fence that never closed still reads as code
+// slightly broken TeX from a model still comes out typeset, not as raw source
+for (const [src, what] of [
+  ["$\\frac{a}{b$", "an unclosed brace"],
+  ["$\\frac{1}{2}}$", "a stray closing brace"],
+  ["$\\\\frac{1}{2}$", "doubled backslashes"],
+  ["$\\left( x + 1$", "a \\left with no \\right"],
+  ["$x ≤ 2 · y$", "Unicode signs"],
+]) {
+  const html = await page.evaluate((s) => window.M.renderMd(s), src);
+  ok(/class="katex/.test(html) && !/tex-src/.test(html), `broken TeX is repaired: ${what} (${src})`);
+}
 ok(await page.evaluate(() => /<pre><code>x = 1/.test(window.M.renderMd("```\nx = 1"))), "a code fence that never closed still shows as code");
 ok(await page.evaluate(() => /<strong>bold <em>it<\/em> on<\/strong>/.test(window.M.renderMd("**bold *it* on**"))), "italic inside bold");
 ok(await page.evaluate(() => /<blockquote>/.test(window.M.renderMd("> quoted"))), "> quotes are quotes");

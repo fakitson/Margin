@@ -84,6 +84,10 @@
     function wake() {
       for (const f of [...wakers]) f();
     }
+    // Let the page run its animation frames now (see frames.js): a hidden tab never does,
+    // and ChatGPT and Gemini reveal the end of an answer with one.
+    document.documentElement.setAttribute("data-margin-helper", "");
+    const frame = () => document.dispatchEvent(new Event("margin-frame"));
     // Resolves with fn()'s first truthy value (or null after ms). fn runs at once, on every
     // change to the page, on every tap, and at least every `every` ms.
     function waitFor(fn, ms, every = 200) {
@@ -554,6 +558,7 @@
       problemSince = 0;
       const end = Date.now() + 180000;
       for (;;) {
+        frame();
         const ts = targets();
         const now = Date.now();
         lastRead = now;
@@ -574,7 +579,9 @@
         const quiet = now - changedAt;
         if (last && !stop) {
           if (!weak && final && quiet >= 100) break; // the site marked it finished
-          if (!weak && sawStop && now - stopGoneAt >= 350 && quiet >= 350) break; // its Stop button went away
+          // its Stop button went away and the text has settled (Gemini keeps revealing the
+          // end of an answer for a moment after its Stop button goes)
+          if (!weak && sawStop && now - stopGoneAt >= 350 && quiet >= (SITE_NAME === "gemini" ? 1000 : 400)) break;
           if (!weak && !sawStop && quiet >= 1200) break; // no signs at all: nothing new for a while
           if (weak && quiet >= 8000) break; // a "still writing" mark that never clears
         }
@@ -620,6 +627,7 @@
       else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt));
       else if (m.type === "gpt-tick") {
         // Margin's background part checks this tab still has the question, and wakes it up
+        frame();
         wake();
         reply({ has: working.has(m.reqId) });
       } else if (m.type === "gpt-fresh") {
@@ -732,6 +740,7 @@
       if (!m || m.type !== "margin-released" || released) return;
       released = true;
       window.__marginRetiredWorker = true;
+      document.documentElement.removeAttribute("data-margin-helper"); // your tab now: its animations run as usual
       if (typeof window.__marginStartLater === "function") window.__marginStartLater();
     });
   });

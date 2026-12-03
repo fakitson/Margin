@@ -97,6 +97,15 @@ function trySend() {
   if (rich) { const th = document.createElement('model-thoughts'); th.innerHTML = tt.createHTML('<button>Show thinking</button><div class="thoughts-content">Secret reasoning</div>'); md.closest('model-response').prepend(th); }
   const t = setInterval(() => {
     i += /SLOWLY/.test(q) ? 40 : 600; md.innerHTML = tt.createHTML(full.slice(0, i).replace(/<[^>]*$/, ''));
+    if (i >= full.length && /REVEAL/.test(q)) {
+      // REVEAL: like Gemini, the stream ends (Stop goes away) but the text is still being
+      // revealed by an animation, which only runs in animation frames
+      clearInterval(t); send.classList.remove('stop'); send.setAttribute('aria-label', 'Send message'); md.setAttribute('aria-busy', 'false'); sync();
+      let k = Math.floor(full.length / 3); md.innerHTML = tt.createHTML(full.slice(0, k).replace(/<[^>]*$/, ''));
+      const step = () => { k += 300; md.innerHTML = tt.createHTML(full.slice(0, k).replace(/<[^>]*$/, '')); if (k < full.length) requestAnimationFrame(step); else md.innerHTML = tt.createHTML(full); };
+      requestAnimationFrame(step);
+      return;
+    }
     if (i >= full.length) { md.innerHTML = tt.createHTML(full); md.setAttribute('aria-busy', 'false'); clearInterval(t); send.classList.remove('stop'); send.setAttribute('aria-label', 'Send message'); sync(); }
   }, 80);
 }

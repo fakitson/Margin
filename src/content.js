@@ -610,11 +610,38 @@ const __marginMain = () => {
     // numbered environments without their "(1)": a note has nothing to refer to
     const x0 = t.replace(/\\(begin|end)\{(align|alignat|equation|gather|multline)\}/g, "\\$1{$2*}");
     if (!t || !window.katex) return `<span class="tex-src">${esc(src)}</span>`;
-    const tries = [x0, x0.replace(/\\label\{[^{}]*\}|\\(?:nonumber|notag)\b/g, "").replace(display ? /(?!)/ : /\\tag\*?\{[^{}]*\}/g, "")];
-    for (const x of tries) {
+    const x1 = x0.replace(/\\label\{[^{}]*\}|\\(?:nonumber|notag)\b/g, "").replace(display ? /(?!)/ : /\\tag\*?\{[^{}]*\}/g, "");
+    // Models sometimes write slightly broken TeX. Before giving up, try the usual repairs:
+    // doubled backslashes (\\frac, from Markdown escaping), unbalanced braces, an unpaired
+    // \left or \right, and Unicode signs KaTeX can't place.
+    const balance = (x) => {
+      let open = 0;
+      let out = "";
+      for (let i = 0; i < x.length; i++) {
+        const ch = x[i];
+        if (ch === "\\") {
+          out += ch + (x[i + 1] || "");
+          i++;
+          continue;
+        }
+        if (ch === "{") open++;
+        if (ch === "}") {
+          if (!open) continue; // a closing brace with nothing to close
+          open--;
+        }
+        out += ch;
+      }
+      return out + "}".repeat(open);
+    };
+    const UNI = { "−": "-", "×": "\\times ", "·": "\\cdot ", "≤": "\\le ", "≥": "\\ge ", "≠": "\\ne ", "≈": "\\approx ", "→": "\\to ", "∞": "\\infty ", "√": "\\sqrt ", "∑": "\\sum ", "∫": "\\int ", "∂": "\\partial " };
+    const fixUni = (x) => x.replace(/[−×·≤≥≠≈→∞√∑∫∂]/g, (c) => UNI[c]);
+    const undouble = (x) => x.replace(/\\\\(?=[a-zA-Z{}])/g, "\\");
+    const tries = [x0, x1, undouble(x1), balance(undouble(x1)), fixUni(balance(undouble(x1))), fixUni(balance(undouble(x1))).replace(/\\(left|right)\b\s*/g, "")];
+    const opts = (x) => ({ displayMode: display || TEX_DISPLAY_ENV.test(x), output: "html", strict: "ignore" });
+    const tag = (html) => html.replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // the TeX, for copying and tests
+    for (const x of [...new Set(tries)]) {
       try {
-        const html = window.katex.renderToString(x, { displayMode: display || TEX_DISPLAY_ENV.test(x), throwOnError: true, output: "html", strict: "ignore" });
-        return html.replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // the TeX, for copying and tests
+        return tag(window.katex.renderToString(x, { ...opts(x), throwOnError: true }));
       } catch {}
     }
     return `<span class="tex-src">${esc(src)}</span>`;
@@ -1600,14 +1627,17 @@ const __marginMain = () => {
     'Last, on its own final line, write "Note title:" and a 2 to 6 word title for this note, like a heading in tidy study notes. Name the specific thing you explained (for example "How to calculate variance" or "Why the log turns a product into a sum"), so it makes sense on its own months later in a list of notes. Never a bare word like "Explain" or "Why". Plain words, not my wording or typos, no math markup.';
   // How long an answer should be: Brief, Normal (as short as the question allows) or Deep.
   const LENGTHS = ["Brief", "Normal", "Deep"];
+  // Formulas: always real LaTeX in delimiters Margin typesets (badly formed math was the
+  // main reason a note's formulas looked broken).
+  const MATH_RULE = "Write every formula in LaTeX: $...$ inline and $$...$$ on its own line, with balanced braces; never plain-text or Unicode math, and never in a code block.";
   const RULES_BY_LEN = [
-    "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. Use $...$ for math. No preamble and no recap.",
-    "Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what. Use $...$ for math. No preamble and no recap.",
-    "Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). Use $...$ for math. No preamble and no recap.",
+    `Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. ${MATH_RULE} No preamble and no recap.`,
+    `Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what. ${MATH_RULE} No preamble and no recap.`,
+    `Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). ${MATH_RULE} No preamble and no recap.`,
   ].map((r) => `${r} Only if my question depends on something that may have changed after your training (news, prices, versions), say so in a few words. ${TITLE_ASK}`).map((r) =>
     // chatgpt.com doesn't typeset $…$ and its Markdown eats the backslashes in it (\{ \, \\),
     // so ChatGPT writes math in the delimiters it renders; Margin reads back the exact TeX.
-    site.name === "chatgpt" ? r.replace("Use $...$ for math.", "Write math as \\(...\\) inline and \\[...\\] for display, never with $.") : r
+    site.name === "chatgpt" ? r.replace(MATH_RULE, "Write every formula in LaTeX as \\(...\\) inline and \\[...\\] on its own line (never $), with balanced braces; never plain-text or Unicode math, and never in a code block.") : r
   );
   const FOLLOW_BY_LEN = ["(Still about the same part. One or two sentences.", "(Still about the same part. As short as this question allows.", "(Still about the same part. Explain it thoroughly, step by step."].map(
     (r) => `${r} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`
@@ -1864,7 +1894,7 @@ const __marginMain = () => {
       `My question about that part: ${note.turns[0].q}`,
       RULES_MARK,
     ];
-    const c = { conv, cap: CAP, extra };
+    const c = { conv, cap: CAP, extra, extraQuote: note.quote };
     setDoc(c, conv.doc);
     contexts.set(note.id, c);
     return c;
@@ -1877,8 +1907,20 @@ const __marginMain = () => {
   // claude.ai said the message is too long: send a shorter conversation (the marked answer
   // and what's around it stay). False once it can't shrink any more.
   function shrink(c) {
+    if (c.minimal) return false;
     const cap = Math.floor(c.cap / 3);
-    if (cap < 3000 || !c.conv || !c.conv.msgs) return false;
+    if (cap < 3000 || !c.conv || !c.conv.msgs) {
+      // last step: just the part of the answer around your line, so the note still answers
+      const marked = (c.conv && c.conv.msgs && c.conv.msgs[c.conv.mark]) || null;
+      const text = String((marked && marked.text) || "");
+      const at = Math.max(0, text.indexOf(String(c.extraQuote || "").slice(0, 40)));
+      const from = Math.max(0, at - 1500);
+      const bit = text ? `${from ? "[…]\n" : ""}${text.slice(from, at + 1500)}${at + 1500 < text.length ? "\n[…]" : ""}` : "";
+      c.minimal = true;
+      c.cap = 3000;
+      setDoc(c, `[The conversation is very long; only the part of the answer around my line is included.]\n\n## You${MARK}\n\n${bit}`);
+      return true;
+    }
     c.cap = cap;
     setDoc(c, transcriptMd(c.conv.msgs, c.conv.mark, cap));
     return true;
@@ -2040,7 +2082,11 @@ const __marginMain = () => {
   const transient = (e) => !!e && !e.cancelled && !e.challenge && (e.retry || e.status >= 500 || e.status === 409 || (!e.status && /failed to fetch|network|timeout|aborted|overloaded|load failed/i.test(String(e.message))));
   const saidOf = (e) => `${(e && e.detail) || ""} ${(e && e.body) || ""} ${(e && e.message) || ""}`;
   // The message (with the conversation) is more than claude.ai takes.
-  const tooBig = (e) => !!e && (e.status === 413 || (e.status >= 400 && e.status < 500 && /too long|too large|too many tokens|exceeds?.{0,40}(context|limit|maximum)|context (window|length)/i.test(saidOf(e))));
+  // (Never a usage or rate limit that happens to say "exceeded … limit".)
+  const tooBig = (e) =>
+    !!e &&
+    (e.status === 413 ||
+      (e.status >= 400 && e.status < 500 && e.status !== 429 && !/usage|rate.?limit|message limit|quota/i.test(saidOf(e)) && /too long|too large|too many tokens|exceeds?.{0,40}(context|maximum|token)|context (window|length)/i.test(saidOf(e))));
   // The answer a follow-up continues from isn't there any more.
   const parentGone = (e) => !!e && e.status >= 400 && e.status < 500 && /parent/i.test(saidOf(e));
   // Any other 4xx: something in the request claude.ai didn't take.
@@ -2148,7 +2194,7 @@ const __marginMain = () => {
         const attachments = inline ? [] : [{ name: "conversation.md", text: ctx.doc }];
         return await sendIn(id, { prompt, parentUuid: null, onText, signal, attachments }, note);
       } catch (e) {
-        if (tries >= 6 || e.partial || e.cancelled) throw e;
+        if (tries >= 8 || e.partial || e.cancelled) throw e;
         if (e.status === 404 && !dropped.has(id)) {
           // the side chat was deleted in claude.ai: make a new one
           dropped.add(id);
@@ -2279,7 +2325,7 @@ const __marginMain = () => {
     if (e.cutOff) return "The answer was cut off part way. Try again for the rest.";
     if (site.usesHelper) return e.message || `${site.label} didn't answer.`;
     if (e.challenge) return "claude.ai wants to check this browser. Reload the page, then try again.";
-    if (e.tooBig || tooBig(e)) return "This chat is too long to send along with your question. Ask in the main chat instead.";
+    if (e.tooBig || tooBig(e)) return `claude.ai wouldn't take this question even with a short excerpt of the chat${saidOf(e).trim() ? ` ("${trimTo(saidOf(e).trim(), 120)}")` : ""}. Try again, or ask in the main chat.`;
     if (e.emptyAnswer) return "Claude didn't write an answer. Try again.";
     if (e.status === 401 || e.status === 403) return "You don't seem to be logged in to claude.ai in this tab.";
     if (e.status === 429) return "You've hit your Claude usage limit for now. Try again later, or ask in the main chat.";

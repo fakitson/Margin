@@ -42,10 +42,10 @@ svg.wires path.w.on { opacity: .7; }
 .hover-mark {
   position: absolute; border-radius: 10px; pointer-events: none; opacity: 0;
   background: color-mix(in srgb, var(--focus) 7%, transparent); box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--focus) 55%, transparent);
-  transition: top .16s var(--spring), left .16s var(--spring), width .16s var(--spring), height .16s var(--spring), opacity .1s ease;
+  transition: top .12s var(--ease), left .12s var(--ease), width .12s var(--ease), height .12s var(--ease), opacity .06s linear;
 }
 .hover-mark.on { opacity: 1; }
-.hover-mark.snap { transition: opacity .1s ease; }
+.hover-mark.snap { transition: opacity .06s linear; }
 .dark .hover-mark { background: color-mix(in srgb, var(--focus) 11%, transparent); }
 .hover-mark.hint.on::after {
   content: "double-click to ask"; position: absolute; left: calc(100% + 12px); top: 50%; transform: translate(-4px, -50%);
