@@ -90,8 +90,19 @@ svg.wires circle { opacity: .85; }
 }
 .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 0; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 22%, transparent); background: var(--accent); cursor: pointer; padding: 0; margin-right: 8px; transition: transform .2s var(--spring); }
 .dot:hover { transform: scale(1.2); }
-.dot.plain { cursor: inherit; width: 8px; height: 8px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
-.dot.plain:hover { transform: none; }
+.dot { position: relative; }
+.dot::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; } /* easier to hit */
+.dot.plain { width: 8px; height: 8px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.dot.plain:hover { transform: scale(1.35); }
+/* colour-coded notes read like coloured sticky notes */
+.card.tinted { background: color-mix(in srgb, var(--accent) 9%, var(--glass-strong)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent), var(--shadow); }
+.root.dark .card.tinted { background: color-mix(in srgb, var(--accent) 14%, var(--glass-strong)); }
+.card.tinted.dragging { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent), var(--shadow-lift); }
+.card.tinted .field, .card.tinted .more button { background: color-mix(in srgb, var(--paper) 72%, transparent); }
+.root.dark .card.tinted .field, .root.dark .card.tinted .more button { background: rgba(255,255,255,.07); }
+.card.tinted .more button:hover { background: color-mix(in srgb, var(--accent) 16%, var(--paper)); }
+.root.dark .card.tinted .more button:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.card.tinted .title b { color: color-mix(in srgb, var(--accent) 55%, var(--ink)); }
 .title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--ink); }
 .title b { font-weight: 600; }
 .card:not(.folded) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }

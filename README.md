@@ -39,7 +39,7 @@ Margin works like pen and paper instead:
 - **A notebook, not a chat log.** Notes are sticky notes you can arrange:
   - **drag** a note anywhere by its title; it stays tied to its line and scrolls with it,
   - **📌 pin** one to the screen so it stays in view while you scroll the answer,
-  - **colour-code** them if you like (switch it on in Settings, then click a note's dot): e.g. red for "still confused", green for "got it",
+  - **colour-code** them if you like: click a note's dot and pick a colour (e.g. red for "still confused", green for "got it"); the note, its line and its wire take that colour,
   - **⤢ expand** a note, or drag its corner to any size,
   - **fold** it to a one-line title (click the title), or **– hide** it (it stays in your notes list),
   - **↺** (or double-click the title) puts a note back next to its line.

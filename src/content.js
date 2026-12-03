@@ -1237,6 +1237,7 @@ const __marginMain = () => {
     const rec = recFor(note);
     const { card } = rec;
     card.style.setProperty("--accent", colorOf(note));
+    card.classList.toggle("tinted", useColors); // colour-coded notes are tinted like sticky notes
     rec.pin.style.background = colorOf(note);
     card.classList.toggle("folded", note.state === "folded");
     card.classList.toggle("expanded", !!note.expanded);
@@ -1274,7 +1275,7 @@ const __marginMain = () => {
     const title = `Asked: ${note.turns[0].q}`;
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
-        ${useColors ? '<button class="dot" data-act="color" title="Colour"></button>' : '<span class="dot plain"></span>'}
+        <button class="dot${useColors ? "" : " plain"}" data-act="color" title="${useColors ? "Colour" : "Give this note a colour"}" aria-label="Note colour"></button>
         <div class="title" data-act="fold"><b>${esc(note.turns[0].q)}</b></div>
         ${note.mode !== "dock" ? '<button class="hb" data-act="dock" title="Back beside its line">↺</button>' : ""}
         <button class="hb" data-act="expand" title="${note.expanded ? "Make it smaller" : "Make it bigger"}">${note.expanded ? "⤡" : "⤢"}</button>
@@ -1508,7 +1509,16 @@ const __marginMain = () => {
       if (!sw) return;
       note.color = sw.dataset.c;
       closePalette();
+      if (!useColors) {
+        // picking a colour is how you turn colour-coding on; no need to find the switch first
+        useColors = true;
+        chrome.storage.local.set({ colors: true }).catch(() => {});
+        store.notes.forEach((n) => n !== note && renderNote(n));
+        toast("Colours are on. Each note keeps its own; turn them off in ✎ → Settings.", 4000);
+      }
       renderNote(note);
+      schedule();
+      barSoon();
       saveSoon();
     };
     const r = dotEl.getBoundingClientRect();

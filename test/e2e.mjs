@@ -213,13 +213,7 @@ await shot("4-notes");
 
 // 4) arrange the notes like a notebook: colour one, drag one, open the notes bar
 const second = S(".card").nth(1);
-ok((await S(".card button.dot").count()) === 0, "colour-coding is off until you turn it on in Settings");
-{
-  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-  await sw.evaluate(() => chrome.storage.local.set({ colors: true }));
-  await page.waitForTimeout(400);
-}
-ok((await S(".card button.dot").count()) === 2, "turning it on gives every note a colour dot");
+ok((await S(".card .dot.plain").count()) === 2 && (await S(".card.tinted").count()) === 0, "colours are off at first: plain notes, a small dot");
 if (!record) await bc.evaluate((e) => e.scrollIntoView({ block: "start" }));
 await page.waitForTimeout(300);
 await glide(second.locator(".dot"));
@@ -233,6 +227,12 @@ await page.waitForTimeout(200);
 await green.click();
 await page.waitForTimeout(400);
 ok((await second.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2f7d6d", "picking a colour recolours the note");
+ok((await S(".card.tinted").count()) === 2 && (await S(".card .dot.plain").count()) === 0, "picking a colour turns colour-coding on: notes are tinted like sticky notes");
+ok(/Colours are on/.test(await S(".toast").innerText().catch(() => "")), "and says where to turn it off");
+{
+  const fills = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg.wires rect")].map((r) => r.getAttribute("fill")));
+  ok(fills.includes("#2f7d6d"), "its line is tinted in the same colour");
+}
 if (!record) await momentEq.evaluate((e) => e.scrollIntoView({ block: "start" }));
 await page.waitForTimeout(300);
 const head = first.locator(".title");

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.12.1
+
+- **Colours work the way you'd expect.** Click a note's dot and pick a colour. That's all: colour-coding switches itself on, no setting to find first. Coloured notes are now tinted like real sticky notes, and their line, wire and entry in the notes list take the same colour. Turn it off any time in ✎ → Settings.
+- The dot is easier to hit.
+
 ## v0.12.0
 
 - **Turning Margin off never hides your notes.** It's a notebook: notes stay until you close one with ✕. Off only stops the hover highlight and double-click, so you can read in peace. Turning it back on doesn't pop anything up.

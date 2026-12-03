@@ -149,7 +149,7 @@ async function suite(name) {
   const card = S(".card").first();
   await step("note has the same header buttons", async () => {
     const acts = await card.locator(".head [data-act]").evaluateAll((els) => els.map((e) => e.dataset.act).join(","));
-    return acts === "fold,expand,pin,min,del"; // (no colour dot until colour-coding is turned on)
+    return acts === "color,fold,expand,pin,min,del"; // (the dot works even before colour-coding is on)
   });
   await step("note sits in the margin, right of the text, not over it", async () => {
     [x, y] = await center(line);
