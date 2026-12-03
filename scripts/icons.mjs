@@ -1,100 +1,167 @@
-// Draws the Margin icon and exports every PNG size from one place.
-// Usage: node scripts/icons.mjs   (needs Playwright's Chromium)
+// Draws the Margin icon as true pixel art and exports every size.
+// Usage: node scripts/icons.mjs   (no dependencies)
 //
-// The 128 geometry is the master (art/margin.svg). Small sizes get their own
-// pixel-snapped geometry so lines land on whole pixels and stay sharp.
+// Each small size has its own hand-tuned pixel grid (16, 24, 32), so every
+// pixel lands on a real screen pixel. Bigger files are those grids scaled up by
+// whole numbers, which keeps the edges razor sharp.
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const ORANGE_TOP = "#D77655";
-const ORANGE_BOTTOM = "#C4613E";
-const CREAM = "#FFF9F4";
-
-// Continuous-corner rounded square (superellipse), like an app icon.
-function squircle(x, y, s, n = 5, steps = 360) {
-  const r = s / 2, cx = x + r, cy = y + r, pts = [];
-  for (let i = 0; i < steps; i++) {
-    const t = (i / steps) * 2 * Math.PI, c = Math.cos(t), si = Math.sin(t);
-    pts.push([
-      cx + r * Math.sign(c) * Math.abs(c) ** (2 / n),
-      cy + r * Math.sign(si) * Math.abs(si) ** (2 / n),
-    ]);
-  }
-  return "M" + pts.map(([a, b]) => `${a.toFixed(3)} ${b.toFixed(3)}`).join("L") + "Z";
-}
-
-// One spec per pixel size. All numbers are in that size's own pixels.
-// lines: [y-top, x-end] for top, middle, bottom; t = line thickness;
-// bubble: [x, y, w, h, radius]; neck = radius of the soft curve where the
-// middle line flows into the bubble (0 = plain join).
-const SPECS = {
-  16: { x0: 2, t: 2, lines: [[3, 7], [7, 10], [11, 6]], bubble: [9, 5, 5, 6, 1.5], neck: 0 },
-  32: { x0: 5, t: 2, lines: [[8, 15], [15, 20], [22, 14]], bubble: [19, 12, 8, 8, 2], neck: 1 },
-  48: { x0: 8, t: 3, lines: [[13, 23], [22, 29], [31, 21]], bubble: [28, 17, 12, 13, 3.5], neck: 1.5 },
-  128: { x0: 20, t: 8, lines: [[36, 62], [60, 78], [84, 58]], bubble: [76, 47, 32, 34, 9], neck: 4 },
+const C = {
+  body: "#C8461B",
+  rim: "#EE7E40",     // top and left edge
+  glint: "#FBB57C",   // top-left corner shine
+  spark: "#FFEBD2",
+  right: "#B03A14",
+  base: "#E25E24",    // light line above the bottom edge
+  edge: "#7F2611",    // bottom edge
+  shadow: "#4A170C",  // drop shadow under lines and the note
+  paper: "#FCE3CA",
+  paperHi: "#FFF6EA",
+  ink: "#8E6656",
 };
 
-function glyph(spec, k = 1) {
-  const { x0, t, lines, bubble } = spec;
-  const out = lines.map(([y, xe]) => {
-    const h = t * k;
-    return `<rect x="${x0 * k}" y="${y * k}" width="${(xe - x0) * k}" height="${h}" rx="${h / 2}"/>`;
-  });
-  const [bx, by, bw, bh, br] = bubble;
-  out.push(`<rect x="${bx * k}" y="${by * k}" width="${bw * k}" height="${bh * k}" rx="${br * k}"/>`);
-  const n = spec.neck, cy = by + bh / 2, f = (v) => +(v * k).toFixed(3);
-  if (n) {
-    // Concave fillets above and below the join, so line and bubble read as one shape.
-    const a = cy - t / 2, b = cy + t / 2;
-    out.push(`<path d="M${f(bx - n)} ${f(a)}Q${f(bx)} ${f(a)} ${f(bx)} ${f(a - n)}L${f(bx + 1)} ${f(a - n)}L${f(bx + 1)} ${f(b + n)}` +
-      `L${f(bx)} ${f(b + n)}Q${f(bx)} ${f(b)} ${f(bx - n)} ${f(b)}Z"/>`);
+// spec: grid size, corner insets per row, lines [row, xEnd], line start,
+// note [x, y, w, h], scribble rows (inside the note), shine pixels.
+const SPECS = {
+  16: {
+    n: 16, corner: [2, 1], x0: 3, t: 2,
+    lines: [[4, 7], [7, 9], [10, 6]], mid: 1, shadow: false,
+    note: [9, 5, 4, 6], scribbles: [], waves: [],
+    shine: { glint: [[2, 1], [1, 2]], spark: [] },
+    base: false,
+  },
+  24: {
+    n: 24, corner: [2, 1], x0: 4, t: 2,
+    lines: [[5, 10], [8, 11], [11, 13], [14, 10], [17, 12]], mid: 2,
+    note: [14, 8, 6, 8], scribbles: [11, 14], waves: ["_^^_", "^^__"],
+    shine: { glint: [[2, 1], [3, 1], [1, 2], [1, 3]], spark: [[2, 2]] },
+    base: true,
+  },
+  32: {
+    n: 32, corner: [3, 2, 1], x0: 6, t: 2,
+    lines: [[7, 14], [11, 16], [15, 19], [19, 15], [23, 18]], mid: 2,
+    note: [19, 10, 9, 11], scribbles: [13, 16, 19], waves: ["_^^^___", "___^^^_", "_^^^___"],
+    shine: { glint: [[3, 1], [4, 1], [5, 1], [2, 2], [1, 3], [1, 4], [1, 5]], spark: [[3, 2], [2, 3], [4, 3]] },
+    base: true,
+  },
+};
+
+function draw(s) {
+  const { n } = s, g = Array.from({ length: n }, () => Array(n).fill(null));
+  const inset = (y) => s.corner[y] ?? s.corner[n - 1 - y] ?? 0;
+  // Body with stepped round corners and a bevelled rim.
+  for (let y = 0; y < n; y++) {
+    const a = inset(y), b = n - 1 - inset(y);
+    for (let x = a; x <= b; x++) g[y][x] = C.body;
   }
-  return out.join("");
+  for (let y = 0; y < n; y++) {
+    const a = inset(y), b = n - 1 - inset(y);
+    g[y][a] = C.rim; g[y][b] = C.right;
+    // stair steps of the corner keep the rim colour of their side
+    const prev = y > 0 ? inset(y - 1) : n, next = y < n - 1 ? inset(y + 1) : n;
+    for (let x = a; x <= b; x++) {
+      if (y === 0 || (y < n / 2 && x < prev && false)) g[y][x] = C.rim;
+    }
+    if (y < n / 2) for (let x = a; x < Math.min(prev, n / 2); x++) g[y][x] = C.rim;
+    if (y < n / 2) for (let x = Math.max(n - prev, n / 2); x <= b; x++) g[y][x] = y === 0 ? C.rim : C.right;
+    if (y >= n / 2) for (let x = a; x < Math.min(next, n / 2); x++) g[y][x] = C.edge;
+    if (y >= n / 2) for (let x = Math.max(n - next, n / 2); x <= b; x++) g[y][x] = C.edge;
+  }
+  for (let x = inset(n - 1); x <= n - 1 - inset(n - 1); x++) g[n - 1][x] = C.edge;
+  if (s.base) for (let x = inset(n - 2) + 1; x < n - 1 - inset(n - 2); x++) if (g[n - 2][x] === C.body) g[n - 2][x] = C.base;
+  for (const [x, y] of s.shine.glint) g[y][x] = C.glint;
+  for (const [x, y] of s.shine.spark) g[y][x] = C.spark;
+
+  const put = (x, y, c) => { if (g[y] && g[y][x] !== undefined && g[y][x] !== null) g[y][x] = c; };
+  // Paper mask: the lines plus the note (a card with clipped corners).
+  const paper = new Map(), set = (x, y, hi) => paper.set(`${x},${y}`, hi);
+  const [nx, ny, nw, nh] = s.note, midRow = s.lines[s.mid][0];
+  for (const [y, xe] of s.lines) {
+    const end = y === midRow ? nx : xe;
+    for (let x = s.x0; x <= end; x++) for (let k = 0; k < s.t; k++) set(x, y + k, k === 0);
+  }
+  for (let y = ny; y < ny + nh; y++) for (let x = nx; x < nx + nw; x++) {
+    const corner = (y === ny || y === ny + nh - 1) && (x === nx || x === nx + nw - 1);
+    if (!corner) set(x, y, y === ny || (y === ny + 1 && (x === nx || x === nx + nw - 1)));
+  }
+  // Drop shadow: the same shape, one pixel down and right.
+  if (s.shadow !== false) for (const k of paper.keys()) {
+    const [x, y] = k.split(",").map(Number);
+    if (!paper.has(`${x + 1},${y + 1}`)) put(x + 1, y + 1, C.shadow);
+  }
+  for (const [k, hi] of paper) { const [x, y] = k.split(",").map(Number); put(x, y, hi ? C.paperHi : C.paper); }
+  // Scribbles: a small handwritten wave on each row.
+  s.scribbles.forEach((r, j) => {
+    const wave = s.waves[j % s.waves.length];
+    for (let i = 0; i < wave.length; i++) if (wave[i] !== " ") put(nx + 1 + i, r - (wave[i] === "^" ? 1 : 0), C.ink);
+  });
+  return g;
 }
 
-// size = output pixels; spec drawn on a box of `grid` px, scaled by k.
-function svg(size, { pad = 0, shadow = false } = {}) {
-  const grid = SPECS[size] ? size : 128;
-  const spec = SPECS[grid];
-  const inner = size - 2 * pad, k = inner / grid;
-  const defs = `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">` +
-    `<stop offset="0" stop-color="${ORANGE_TOP}"/><stop offset="1" stop-color="${ORANGE_BOTTOM}"/></linearGradient>` +
-    (shadow ? `<filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="${size / 64}" stdDeviation="${size / 48}" flood-color="#000" flood-opacity=".22"/></filter>` : "") +
-    `</defs>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${defs}` +
-    `<g${shadow ? ' filter="url(#s)"' : ""}><path d="${squircle(pad, pad, inner, grid <= 16 ? 4 : 5)}" fill="url(#g)"/></g>` +
-    `<g transform="translate(${pad} ${pad})" fill="${CREAM}">${glyph(spec, k)}</g></svg>`;
+const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+
+// Minimal PNG writer (RGBA, no dependencies).
+function png(g, scale = 1, pad = 0, shadow = false) {
+  const n = g.length, size = n * scale + 2 * pad;
+  const px = new Uint8Array(size * size * 4);
+  if (shadow) {
+    // Soft-edged pixel shadow for store artwork: one grid cell down.
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (g[y][x]) {
+      for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
+        const X = pad + x * scale + dx, Y = pad + (y + 1) * scale + dy;
+        if (Y < size) { const i = (Y * size + X) * 4; px[i + 3] = 70; }
+      }
+    }
+  }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const c = g[y][x]; if (!c) continue;
+    const [r, gg, b] = hex(c);
+    for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
+      const i = ((pad + y * scale + dy) * size + pad + x * scale + dx) * 4;
+      px[i] = r; px[i + 1] = gg; px[i + 2] = b; px[i + 3] = 255;
+    }
+  }
+  const raw = Buffer.alloc(size * (size * 4 + 1));
+  for (let y = 0; y < size; y++) { raw[y * (size * 4 + 1)] = 0; Buffer.from(px.buffer, y * size * 4, size * 4).copy(raw, y * (size * 4 + 1) + 1); }
+  const crcTable = Array.from({ length: 256 }, (_, k) => { let c = k; for (let i = 0; i < 8; i++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]), c = Buffer.alloc(4); c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
 }
 
-const outputs = [
-  // Extension icons (toolbar, extensions page, store listing from the manifest).
-  ["icons/16.png", svg(16)],
-  ["icons/32.png", svg(32)],
-  ["icons/48.png", svg(48)],
-  ["icons/128.png", svg(128)],
-  // Store artwork: Chrome Web Store wants 96px art inside 128 with room for a shadow.
-  ["art/store/chrome-128.png", svg(128, { pad: 16, shadow: true })],
-  ["art/store/edge-300.png", svg(300)],
-  ["art/store/512.png", svg(512)],
-  // Landing page favicon / header.
-  ["docs/icon.png", svg(128)],
-];
+// Vector master: the 32 grid as crisp squares.
+function svg(g) {
+  const n = g.length, rects = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n;) {
+    const c = g[y][x]; if (!c) { x++; continue; }
+    let w = 1; while (x + w < n && g[y][x + w] === c) w++;
+    rects.push(`<rect x="${x}" y="${y}" width="${w}" height="1" fill="${c}"/>`); x += w;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" width="512" height="512" shape-rendering="crispEdges">\n${rects.join("\n")}\n</svg>\n`;
+}
 
+const g16 = draw(SPECS[16]), g24 = draw(SPECS[24]), g32 = draw(SPECS[32]);
+const out = {
+  "icons/16.png": png(g16),
+  "icons/32.png": png(g32),
+  "icons/48.png": png(g24, 2),
+  "icons/128.png": png(g32, 4),
+  "docs/icon.png": png(g32, 4),
+  "art/store/chrome-128.png": png(g32, 3, 16, true), // 96px art + room, per Chrome Web Store
+  "art/store/edge-300.png": png(g32, 9, 6),          // 288px art centred in 300
+  "art/store/512.png": png(g32, 16),
+  "art/margin.svg": svg(g32),
+};
 fs.mkdirSync(path.join(root, "art/store"), { recursive: true });
-fs.writeFileSync(path.join(root, "art/margin.svg"), svg(128).replace(/(\d+\.\d{2})\d+/g, "$1") + "\n");
-
-const { chromium } = createRequire(import.meta.url)("playwright");
-const browser = await chromium.launch();
-const page = await browser.newPage();
-for (const [file, markup] of outputs) {
-  const size = Number(markup.match(/width="(\d+)"/)[1]);
-  await page.setViewportSize({ width: size, height: size });
-  await page.setContent(`<html><body style="margin:0;background:transparent">${markup}</body></html>`);
-  await page.locator("svg").screenshot({ path: path.join(root, file), omitBackground: true });
-  console.log("wrote", file);
-}
-await browser.close();
+for (const [f, data] of Object.entries(out)) { fs.writeFileSync(path.join(root, f), data); console.log("wrote", f); }
+if (process.argv.includes("--ascii")) for (const g of [g16, g24, g32]) console.log(g.map((r) => r.map((c) => c ? Object.keys(C).find((k) => C[k] === c)[0] : ".").join("")).join("\n") + "\n");
