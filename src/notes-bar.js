@@ -537,7 +537,7 @@
       quick.textContent = "";
       const head = el("div", "mb-head");
       const x = button("mb-close", null, "Close");
-      x.innerHTML = ICON.down;
+      x.innerHTML = ICON.x;
       x.setAttribute("aria-label", "Close settings");
       x.addEventListener("click", () => setQuick(false));
       head.append(el("span", "mb-title", "Settings"), el("span", "mb-count"), x);
@@ -632,6 +632,28 @@
       bar.classList.toggle("mb-right", pos.h === "r");
       bar.classList.toggle("mb-top", pos.v === "t");
     }
+    // After the window changes size, ✎ must not end up on top of the answer text:
+    // move it into the nearest side gutter, or back to its corner (the saved spot is kept).
+    function keepOffText() {
+      if (!pos || !opts.avoid) return;
+      let a = null;
+      try {
+        a = opts.avoid();
+      } catch (_) {}
+      const r = row.getBoundingClientRect();
+      if (!a || !r.width || r.right <= a.left || r.left >= a.right || r.bottom <= a.top || r.top >= a.bottom) return;
+      const s = bar.style;
+      if (innerWidth - a.right - r.width - 12 >= 4) Object.assign(s, { left: "auto", right: "12px" });
+      else if (a.left - r.width - 12 >= 4) Object.assign(s, { left: "12px", right: "auto" });
+      else {
+        Object.assign(s, { left: "", top: "", right: "", bottom: "" });
+        bar.classList.remove("mb-left", "mb-top");
+        bar.classList.add("mb-right");
+        return;
+      }
+      bar.classList.toggle("mb-left", s.left === "12px");
+      bar.classList.toggle("mb-right", s.right === "12px");
+    }
     applyPos();
     power.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
@@ -679,8 +701,13 @@
     window.addEventListener("pointermove", onDragMove, true);
     window.addEventListener("pointerup", onDragEnd, true);
     window.addEventListener("pointercancel", onDragEnd, true);
+    let resizeT = 0;
     const onResize = () => {
-      if (pos) applyPos();
+      if (pos) {
+        applyPos();
+        clearTimeout(resizeT);
+        resizeT = setTimeout(keepOffText, 150);
+      }
       if (isOpen) fit(tray);
       if (quickOpen) fit(quick);
     };
@@ -1127,6 +1154,7 @@
       setPos(p) {
         pos = p && (p.h === "l" || p.h === "r") && (p.v === "t" || p.v === "b") && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null;
         applyPos();
+        setTimeout(keepOffText, 300);
       },
       refreshPrefs() {
         if (quickOpen) renderQuick();

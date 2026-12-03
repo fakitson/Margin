@@ -2053,7 +2053,7 @@ const __marginMain = () => {
     const cur = modelFor(note);
     palette.innerHTML =
       `<div class="menu-h">Next answers on this note</div>` +
-      MODELS.map((m) => `<button class="mi${m.id === cur ? " on" : ""}" data-m="${m.id}"><b>${m.name}</b><span>${m.hint}</span><i>✓</i></button>`).join("");
+      MODELS.map((m) => `<button class="mi${m.id === cur ? " on" : ""}" data-m="${m.id}"><b>${m.name}</b><span>${!m.id && modelName(note.model) ? `claude.ai picks · last ${esc(modelName(note.model))}` : m.hint}</span><i>✓</i></button>`).join("");
     palette.onclick = (e) => {
       const it = e.target.closest("[data-m]");
       if (!it) return;
@@ -2172,6 +2172,14 @@ const __marginMain = () => {
     window.MarginBar.create({
       mount: barMount,
       label: site.label,
+      // the answer column, which ✎ shouldn't sit on after the window shrinks
+      avoid: () => {
+        const ms = site.assistantMessages();
+        const m = ms[ms.length - 1];
+        if (!m) return null;
+        const r = m.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: 0, bottom: innerHeight };
+      },
       models: site.name === "claude" ? MODELS : null,
       getPrefs: () => ({
         model: modelPref,
