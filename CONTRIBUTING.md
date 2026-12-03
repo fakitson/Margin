@@ -30,9 +30,13 @@ node test/e2e-chatgpt.mjs         # ChatGPT, with a stand-in chatgpt.com
 node test/e2e-gemini.mjs          # Gemini, with a stand-in gemini.google.com
 node test/e2e-claude-fallback.mjs # Claude's API "breaks": answers must still arrive
 node test/e2e-projects.mjs        # side chats go into the same Claude/ChatGPT project
+node test/e2e-markup.mjs          # ChatGPT and Gemini with all their markup renamed (--markup=known for the real names)
+node test/e2e-perf.mjs            # a 200-message chat: hover and streaming stay cheap
+npm run test:fast                 # syntax + manifest + unit tests + two quick browser suites (~1 min)
+npm test                          # everything, one after another
 ```
 
-They run automatically on every pull request. No accounts are needed: everything runs against local stand-in pages.
+They run automatically on every pull request, each suite in its own job. No accounts are needed: everything runs against local stand-in pages.
 
 ## Releasing
 
