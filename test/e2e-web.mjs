@@ -67,7 +67,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
           setTimeout(() => {
             res.writeHead(200, { "content-type": "text/event-stream" });
             res.end(sse("- The central bank kept rates the same.\n- Inflation is falling toward its goal.\n- Markets expect cuts next year.\n\nWhy it matters: mortgages may get cheaper."));
-          }, 300);
+          }, 1500); // slow enough to close it while it is still answering
           return;
         }
         const text = b.parent_message_uuid.startsWith("00000000")
@@ -258,6 +258,53 @@ await page.waitForTimeout(400);
 const saved = await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates"));
 const sn = saved["margin-web:https://news.example/2026/12/rates"].notes.find((n) => n.kind === "summary");
 ok(sn && !sn.context, "summary: saved with the page, without a copy of the whole page");
+ok((await M(".sumchip").count()) === 0, "summary chip: gone once the page has a summary");
+
+// One tap: the "Summarise" chip beside the headline (no right-click, no toolbar)
+await M(".card").last().locator('[data-act="del"]').click();
+await page.waitForTimeout(300);
+ok((await M(".card").count()) === 0 || !(await M('.card .title:has-text("Summary of this page")').count()), "summary: × closes it");
+await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
+ok(await M(".sumchip .ask").isVisible(), "summary chip: a Summarise button sits by the headline of an article");
+const chipBox = await M(".sumchip").boundingBox();
+const h1Box = await page.locator("h1").boundingBox();
+ok(chipBox && chipBox.y > h1Box.y - 10 && chipBox.y < h1Box.y + h1Box.height && chipBox.x > h1Box.x, `summary chip: right beside the headline (chip ${Math.round(chipBox?.x)},${Math.round(chipBox?.y)})`);
+await shot(page, "9-chip");
+// close it while it's still answering: the late answer mustn't bring it back
+let sumCount = bodies.length;
+await M(".sumchip .ask").click();
+await M('.card .title:has-text("Summary of this page")').waitFor({ timeout: 4000 });
+await M(".card").last().locator('[data-act="del"]').click();
+await page.waitForTimeout(2500);
+ok(bodies.length > sumCount, "summary chip: one tap asks for the summary");
+ok((await M('.card .title:has-text("Summary of this page")').count()) === 0, "summary: × while it's still answering closes it for good");
+// and it works normally
+await M(".sumchip .ask").waitFor({ timeout: 4000 });
+await M(".sumchip .ask").click();
+await M('.card .a:has-text("Why it matters")').waitFor({ timeout: 20000 });
+ok(true, "summary chip: the summary arrives beside the headline");
+await M(".card").last().locator('[data-act="del"]').click();
+await page.waitForTimeout(300);
+ok((await M('.card .title:has-text("Summary of this page")').count()) === 0, "summary: × closes a finished summary too");
+// you can say no to the chip, once, everywhere
+await M(".sumchip").waitFor({ timeout: 4000 });
+await M(".sumchip").hover();
+await M(".sumchip .no").click();
+await page.waitForTimeout(300);
+ok((await M(".sumchip").count()) === 0 && (await sw.evaluate(() => chrome.storage.local.get("summaryChip"))).summaryChip === false, "summary chip: ✕ hides it everywhere");
+await page.reload();
+await page.waitForTimeout(1500);
+ok((await M(".sumchip").count()) === 0, "...and it stays hidden");
+await sw.evaluate(() => chrome.storage.local.set({ summaryChip: true }));
+await page.waitForTimeout(1500);
+ok((await M(".sumchip").count()) === 1, "...until you switch it back on in Settings");
+// not on pages that aren't articles
+await page.goto("https://news.example/account/login");
+await page.waitForTimeout(1500);
+ok((await M(".sumchip").count()) === 0, "summary chip: never on a sign-in page");
+// the keyboard shortcut
+const cmds = await sw.evaluate(() => chrome.commands.getAll());
+ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")), `a keyboard shortcut summarises the page (${(cmds.find((c) => c.name === "summarise-page") || {}).shortcut})`);
 
 // claude.ai's API breaks: the question is typed into the background claude.ai tab instead
 apiBroken = true;

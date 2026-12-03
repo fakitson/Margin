@@ -11,7 +11,7 @@ Now on **any website** too: highlight it, ask it, done.
 
 <a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip"><b>⬇ Download (free)</b></a> · <a href="#install">Install in 30 s</a> · <a href="https://fakitson.github.io/margin/">Website</a>
 
-<img src="docs/demo.gif" alt="Margin demo: double-click a line of a Claude answer and ask about it, tap Why? on another line, select words and Ask Margin, mark notes red to green, open the notes list, then highlight text on a news site and ask, and summarise the page in one tap" width="900">
+<img src="docs/demo.gif" alt="Margin demo: double-click a line of a Claude answer and ask about it, tap Why? on another line, select words and Ask Margin, mark notes red to green, open the notes list, do the same on ChatGPT, highlight text on a news site and ask, tap Summarise beside the headline, and turn on sync and a backup folder" width="900">
 
 <a href="https://github.com/fakitson/margin/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/fakitson/margin?color=c8461b&label=version"></a>
 <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6b665b"></a>
@@ -28,7 +28,7 @@ The AI gives you 40 lines and line 6 makes no sense. In a normal chat you'd past
 - **Double-click any line** (an equation, a sentence, some code) and ask. The answer pops up beside it.
 - **Select a few words** and click **✎ Ask Margin**.
 - **Highlight anything on any website** (a news article, a recipe, the terms and conditions you were never going to read) and tap **Ask Margin**. Your own Claude answers right beside it. Or right-click → *Ask Margin*.
-- **Summarise any page** with one tap on Margin's toolbar button. Three bullets beside the headline, instead of 2,000 words and four cookie banners.
+- **Summarise any article in one tap:** the little **✎ Summarise** beside the headline, or press **Alt+Shift+S**. Three bullets beside the headline, instead of 2,000 words and four cookie banners.
 - **Follow up** inside the note, or tap *Simpler*, *More detail* or *Give an example*.
 - **Work from red to green:** tick each note Focus, Review or Got it. One tap asks the chat about everything still red. Notes are still there tomorrow, and on your other computers.
 - **Keep a backup folder** of your notes as plain text files, sorted by colour and subject. Drag one into your AI to get quizzed or make flashcards.
