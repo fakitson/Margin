@@ -206,6 +206,32 @@ const doc = ((bodies[0] && bodies[0].attachments) || [])[0]?.extracted_content |
 ok(/## Me\n\nDerive the tip deflection/.test(doc) && /## You {2}← THE ANSWER MY QUESTION IS ABOUT\n\n[^]*no deflection and no slope/.test(doc), "the conversation is read from the page: your message, then the marked answer");
 ok(/Can you check it numerically/.test(doc) && /0\.127 mm/.test(doc), "later turns go along too");
 ok(!/Fourier series HW 4|2 messages · today|Read notes\/beams\.md/.test(doc), "sidebar and tool chips are left out of the conversation");
+// Claude Code: notes know they sit beside a coding session, and hand work to it
+const prompt0 = String(bodies[0].prompt || "");
+ok(/Claude Code session/.test(prompt0) && /never say you can't pick up the work/.test(prompt0), "the note is told it sits beside a Claude Code session (no \"can't pick up that chat's work\")");
+await S(".card .a").first().click().catch(() => {});
+await page.waitForTimeout(400);
+const chip = S(".card .more button.to-session");
+ok((await chip.count()) === 1 && /Send to session/.test(await chip.textContent()), "the answered note offers Send to session");
+await chip.click();
+await page.waitForTimeout(300);
+const boxVal = await page.locator("#box").inputValue();
+ok(/^> .*no deflection and no slope/.test(boxVal) && /Why is the slope zero at the wall\?/.test(boxVal), `Send to session puts the line and the question into the session's chat box (${JSON.stringify(boxVal.slice(0, 60))})`);
+ok(await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".toast, [class*=toast]")].some((t) => /Press Enter/.test(t.textContent))), "a toast says to press Enter (nothing is sent by itself)");
+await shot("2b-send-to-session");
+await page.locator("#box").fill("");
+// the question box offers it too
+{
+  const b = await hoverLine(page.locator(".k13 p", { hasText: "Put the fixed support" }));
+  await page.mouse.dblclick(b.x + Math.min(80, b.width / 2), b.y + b.height / 2);
+  await S(".compose textarea").waitFor({ timeout: 5000 });
+  await page.keyboard.type("Rename x to s everywhere");
+  await S('.compose [data-act="main"]').click();
+  await page.waitForTimeout(300);
+  const v = await page.locator("#box").inputValue();
+  ok(/Put the fixed support/.test(v) && /Rename x to s everywhere/.test(v) && (await S(".compose textarea").count()) === 0, "the question box's Send to session hands it over and closes");
+  await page.locator("#box").fill("");
+}
 const saved1 = await stored(key1);
 ok(saved1 && saved1.notes && saved1.notes.length === 1, `note saved for this thread (${key1})`);
 
@@ -265,6 +291,12 @@ await askAbout(page.locator(".font-claude-response p", { hasText: "sign conventi
 const madeP = creates.filter((c) => /Margin notes/.test(c.name || ""));
 ok(madeP.length === 1 && madeP[0].project_uuid === PROJ, `classic Project chat reached without a reload: Margin works, side chat in the same project (${JSON.stringify(madeP.map((c) => c.project_uuid || "none"))})`);
 ok(!!(await stored(`margin:claude:${chatId}`)), "notes saved for that chat");
+
+// the projects browse page is not a project
+await page.goto("https://claude.ai/code/projects/browse");
+await page.waitForTimeout(1000);
+const dbg2 = await page.evaluate(async () => { await navigator.clipboard.writeText(""); const b = document.querySelector("margin-notes").shadowRoot.querySelector(".mb-notice-act"); if (b) b.click(); await new Promise((r) => setTimeout(r, 400)); return navigator.clipboard.readText(); });
+ok(!/chat key: project/.test(dbg2), `projects browse page isn't taken for a project (${(dbg2.match(/chat key: \S+/) || ["no debug"])[0]})`);
 
 ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(" | ")})`);
 await ctx.close();

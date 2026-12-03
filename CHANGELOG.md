@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.16.0
+
+**Margin in Claude Code.** Margin already ran on Claude Code session pages; now it fits them.
+- **Explain here, act in the session.** In a Claude Code session, notes answer like a sharp colleague beside the line, and never say they "can't pick up that chat's work". When you want something fixed, changed or run, tap **Send to session** under the note (or in the question box): the line and your question go into the session's own chat box, and you press Enter. The session has your repo, so it does the work.
+- Side questions still go to the one "✎ Margin notes" chat, so your session history stays clean.
+
+**Fixed**
+- The Claude Code projects list (/code/projects/browse) was mistaken for a project called "browse".
+- Margin finds Claude Code's chat box first, even when other editable spots are on the page.
+
 ## v0.15.1
 
 **A new face.** Margin's icon is now pixel art: five lines, the middle one leading into a little note with scribbles, on a bevelled orange tile. Every square sits on a real screen pixel, so it's sharp in the toolbar, on the extensions page and in the store. At 16 px it keeps three lines and a plain note so it still reads at a glance.
