@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.21.1
+
+**Fixed**
+- **Two website questions at once on Claude no longer slow Margin down.** claude.ai writes one answer at a time per chat. A second website question (or one asked while a note on claude.ai was answering) was refused, and Margin took that as "claude.ai's API changed" and typed every website question for the next 5 minutes. Now the second question goes to a spare side chat ("✎ Margin notes 2"), the same spares notes on claude.ai use, and a follow-up waits a moment for its own chat. Busy never counts as broken.
+- A website question with too much text now says so, instead of switching to typing.
+- The README and website now say how Claude side chats really work: one shared "✎ Margin notes" chat (per Project), each note its own branch.
+
+**A new demo.** 25 seconds instead of 40, and it shows today's Margin: several notes at once with clean titles, red to green, the notes list, and then Ask Margin and Summarise this page on a news site. The README GIF is less than half the size (3.4 MB), so it loads faster. The website now covers website notes, summaries, sync and the backup folder, and says honestly where notes go when sync is on.
+
 ## v0.21.0
 
 **Your notes, safe.** Until now your notes lived in one browser on one computer. Now they come with you, and you can keep a copy you can hold.
