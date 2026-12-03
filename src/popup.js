@@ -336,12 +336,21 @@ async function turnOnEverywhere() {
   await chrome.storage.local.set({ everywhere: !!ok });
   return ok;
 }
-Promise.all([hasEverywhere(), chrome.storage.local.get(["everywhere", "pageEngine"])]).then(([has, { everywhere, pageEngine }]) => {
+// The Summarise shortcut, as the browser has it now (you can change it on its shortcuts page).
+if (chrome.commands)
+  chrome.commands.getAll().then((all) => {
+    const key = (all.find((c) => c.name === "summarise-page") || {}).shortcut;
+    $("sumKey").textContent = key || "a shortcut you set";
+    if (key) $("summ").title = `Summarise this page (${key})`;
+  }).catch(() => {});
+Promise.all([hasEverywhere(), chrome.storage.local.get(["everywhere", "pageEngine", "summaryChip"])]).then(([has, { everywhere, pageEngine, summaryChip }]) => {
   $("everywhere").checked = has && everywhere !== false;
   $("everywhere").onchange = async () => {
     if ($("everywhere").checked) $("everywhere").checked = await turnOnEverywhere();
     else chrome.storage.local.set({ everywhere: false });
   };
+  $("sumChip").checked = summaryChip !== false;
+  $("sumChip").onchange = () => chrome.storage.local.set({ summaryChip: $("sumChip").checked });
   $("engine").value = pageEngine || "auto";
   $("engine").onchange = () => chrome.storage.local.set({ pageEngine: $("engine").value });
 });

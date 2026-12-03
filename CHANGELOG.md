@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.22.0
+
+**Summarise in one tap, right on the page.** No more right-click or toolbar hunting.
+- **A small ✎ Summarise button sits beside the headline** of any article, where Margin runs by itself (Settings → Any website). One tap and the summary appears right there. It only shows on pages that read like an article (never on sign-in, banking or payment pages), and goes away once the page has a summary. Not for you? Its ✕ hides it everywhere, and a switch in Settings brings it back.
+- **Or press Alt+Shift+S** (⌥⇧S on a Mac) on any page. Change the keys on your browser's extension shortcuts page; Settings shows the ones you have.
+- The toolbar button and right-click still work too.
+
+**Fixed**
+- **The ✕ on a website note now always closes it.** If you closed a summary (or any website note) while it was still answering, the rest of the answer brought it back, and then ✕ did nothing. Now a closed note stays closed.
+
+**A new demo** that shows everything in 32 seconds: double-click a line on Claude, many notes at once, select words, red to green and the notes list; the same on ChatGPT; Ask Margin and the one-tap Summarise on a news site; and your notes syncing and backing up.
+
 ## v0.21.1
 
 **Fixed**

@@ -669,6 +669,14 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "ask-margin") intoTab(tab.id, info.frameId || 0, { type: "page-open", text: info.selectionText || "" });
   if (info.menuItemId === "summarise") intoTab(tab.id, 0, { type: "page-summary" });
 });
+// The keyboard shortcut (Alt+Shift+S unless you changed it): summarise the page you're on.
+// Pressing it lets Margin into that one tab, like clicking its button.
+if (chrome.commands)
+  chrome.commands.onCommand.addListener(async (command, tab) => {
+    if (command !== "summarise-page") return;
+    const t = tab && tab.id != null ? tab : (await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []))[0];
+    if (t && t.id != null) intoTab(t.id, 0, { type: "page-summary" });
+  });
 // "Summarise this page" in the toolbar popup (clicking Margin's button lets it into that tab)
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (!msg || msg.type !== "summarise-tab" || msg.tabId == null) return;

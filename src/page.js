@@ -23,21 +23,23 @@
   let defaultLen = 1;
   let offHere = false; // you said "not on this site"
   let auto = false; // "Ask Margin on every website" is on
+  let chipOn = true; // the "Summarise" button beside an article's headline
   const pageKey = () => `margin-web:${location.origin}${location.pathname}`;
   const readSettings = () =>
     chrome.storage.local
-      .get(["mode", "length", "pageOff", "everywhereActive"])
+      .get(["mode", "length", "pageOff", "everywhereActive", "summaryChip"])
       .then((r) => {
         mode = r.mode === "simple" ? "simple" : "study";
         if (Number.isInteger(r.length)) defaultLen = r.length;
         offHere = !!(r.pageOff || {})[location.hostname];
         auto = !!r.everywhereActive;
+        chipOn = r.summaryChip !== false;
         root.classList.toggle("simple", mode === "simple");
       })
       .catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
-    if (ch.mode || ch.length || ch.pageOff || ch.everywhereActive) readSettings();
+    if (ch.mode || ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
   });
 
   // ---------- the overlay (a shadow root, so the page's styles can't touch it) ----------
@@ -107,6 +109,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .pill .no:hover { color: var(--ink); }
 .pill .no::before { content: ""; position: absolute; margin-left: -26px; width: .5px; height: 14px; background: var(--line); }
 @keyframes pop { from { opacity: 0; transform: scale(.85) translateY(-3px); } to { opacity: 1; transform: none; } }
+/* "Summarise" beside an article's headline: quieter than Ask Margin until you point at it */
+.sumchip { position: absolute; display: flex; align-items: center; height: 28px; border-radius: 999px; background: var(--paper); white-space: nowrap;
+  box-shadow: 0 0 0 .5px var(--line), 0 1px 3px rgba(0,0,0,.06); transform-origin: center left; animation: pop .34s var(--spring) .15s both; transition: box-shadow .2s var(--ease); }
+.sumchip:hover { box-shadow: var(--shadow); }
+.sumchip .ask { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px 0 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--focus); }
+.sumchip .ask:hover { background: color-mix(in srgb, var(--focus) 10%, transparent); }
+.sumchip .no { width: 0; height: 28px; overflow: hidden; border-radius: 0 999px 999px 0; color: var(--faint); display: grid; place-items: center; transition: width .18s var(--ease); }
+.sumchip:hover .no, .sumchip .no:focus-visible { width: 24px; margin-left: -4px; }
+.sumchip .no:hover { color: var(--ink); }
 
 /* a note */
 .card {
@@ -397,6 +408,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   }
 
   function render(note, streamingOnly) {
+    // closed while it was still answering: the rest of the answer mustn't bring it back
+    if (!notes.includes(note)) return;
     let rec = cards.get(note.id);
     if (!rec || !rec.card) {
       const card = document.createElement("div");
@@ -866,6 +879,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         turns: [],
         createdAt: Date.now(),
       };
+      hideChip();
       notes.push(note);
       anchor(note);
       run(note, "Summarise this page.");
@@ -882,8 +896,68 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     if (r) compose({ range: r, quote: norm(text) });
   }
 
-  readSettings().then(() => {
+  // ---------- one tap: "Summarise" beside an article's headline ----------
+  // Only where Margin runs by itself, only on pages that read like an article, never twice.
+  let chip = null;
+  let articleFor = "";
+  let articleSince = 0;
+  let isArticle = false;
+  function hideChip() {
+    if (chip) chip.remove();
+    chip = null;
+  }
+  function articleLike() {
+    const here = location.origin + location.pathname;
+    if (articleFor !== here) {
+      articleFor = here;
+      articleSince = Date.now();
+      isArticle = false;
+    }
+    // pages that fill in late get 10 seconds to turn into an article
+    if (!isArticle && Date.now() - articleSince < 10000) {
+      const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
+      const og = (document.querySelector('meta[property="og:type"]') || {}).content || "";
+      isArticle = paras >= 4 && (/article/i.test(og) || !!document.querySelector("article") || paras >= 8);
+    }
+    return isArticle;
+  }
+  function placeChip() {
+    const h = chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary") && !sensitive() && articleLike() && headline();
+    const el = h && h.commonAncestorContainer;
+    const lines = el && norm(el.innerText).length >= 12 ? h.getClientRects() : [];
+    if (!lines.length) return hideChip();
+    if (!chip) {
+      paint();
+      chip = document.createElement("div");
+      chip.className = "sumchip";
+      chip.innerHTML = `<button class="ask" title="Summarise this page beside its headline">${ICON.pen}Summarise</button><button class="no" title="Don't show this button" aria-label="Don't show the Summarise button">${ICON.small}</button>`;
+      root.append(chip);
+      chip.querySelector(".ask").onclick = () => summarise();
+      chip.querySelector(".no").onclick = () => {
+        hideChip();
+        chrome.storage.local.set({ summaryChip: false }).catch(() => {});
+        toast("Got it. Margin's toolbar button still summarises any page.", 4500);
+      };
+    }
+    // right after the headline's last word if there's room, else in the margin beside it
+    const vw = document.documentElement.clientWidth;
+    const box = el.getBoundingClientRect();
+    const w = chip.offsetWidth || 110;
+    const last = lines[lines.length - 1];
+    let x;
+    let at;
+    if (last.right + 14 + w <= Math.min(box.right, vw - 8)) [x, at] = [last.right + 14, last];
+    else if (box.right + 20 + w <= vw - 8) [x, at] = [box.right + 20, lines[0]];
+    else return hideChip();
+    chip.style.left = `${Math.round(scrollX + x)}px`;
+    chip.style.top = `${Math.round(scrollY + at.top + (at.height - 28) / 2)}px`;
+  }
+  setInterval(placeChip, 1200);
+  addEventListener("resize", () => chip && placeChip(), { passive: true });
+
+  readSettings().then(async () => {
     paint();
-    if (!CHAT_HOST.test(location.hostname)) loadNotes();
+    if (!CHAT_HOST.test(location.hostname)) await loadNotes();
+    setTimeout(placeChip, 600);
   });
 })();
