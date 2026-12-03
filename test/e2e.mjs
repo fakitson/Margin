@@ -160,7 +160,7 @@ await page.waitForTimeout(400);
 ok(await S(".compose textarea").isVisible(), "double-clicking the line opens the composer");
 ok((await S(".welcome").count()) === 0, "and it goes away once you've found the trick");
 ok(await page.evaluate(() => getSelection().toString() === ""), "no word left selected by the double-click");
-ok(await S(".sel-chip").isHidden(), "no '✎ Ask in a note' chip from the double-click");
+ok(await S(".sel-chip").isHidden(), "no '✎ Ask Margin' chip from the double-click");
 await page.keyboard.type("Where does the minus sign come from?", { delay: record ? 45 : 0 });
 await page.waitForTimeout(300);
 await shot("2-compose");
@@ -263,7 +263,7 @@ const completions = calls.filter((c) => c.startsWith("completion"));
 ok(completions.length === 3, `3 questions sent through claude.ai (${completions.join(", ")})`);
 ok(completions[0].includes("00000000") && completions[1].includes("00000000") && !completions[2].includes("00000000"), "each line is its own branch, follow-up continues its branch");
 
-// 4c) dragging over a few words still offers "✎ Ask in a note"
+// 4c) dragging over a few words still offers "✎ Ask Margin"
 const tipP = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " p", { hasText: "8 times larger" });
 await tipP.evaluate((e) => e.scrollIntoView({ block: "center" }));
 await page.waitForTimeout(300);
@@ -273,7 +273,7 @@ await page.mouse.down();
 await page.mouse.move(box.x + 300, box.y + box.height / 2, { steps: 8 });
 await page.mouse.up();
 await page.waitForTimeout(300);
-ok((await S(".sel-chip").isVisible()) && /Ask in a note/.test(await S(".sel-chip").textContent()), "drag-selecting words shows Margin's own '✎ Ask in a note'");
+ok((await S(".sel-chip").isVisible()) && /Ask Margin/.test(await S(".sel-chip").textContent()), "drag-selecting words shows Margin's own '✎ Ask Margin'");
 await page.mouse.click(box.x + 5, box.y - 40);
 await page.waitForTimeout(200);
 
@@ -419,7 +419,7 @@ if (!record) {
     const covers = sel.some((r) => chip.x < r.r && chip.x + chip.width > r.l && chip.y < r.b && chip.y + chip.height > r.t);
     ok(
       Math.abs(chip.y + chip.height / 2 - (btn.y + btn.height / 2)) <= 1.5 && Math.abs(chip.height - btn.height) <= 1 && gap >= 5.5 && gap <= 8.5 && !covers,
-      `with the site's own "Reply" button, '✎ Ask in a note' lines up right beside it (gap ${gap.toFixed(1)}px, heights ${chip.height}/${btn.height})`
+      `with the site's own "Reply" button, '✎ Ask Margin' lines up right beside it (gap ${gap.toFixed(1)}px, heights ${chip.height}/${btn.height})`
     );
   }
   await shot("4c-chip-beside-reply");

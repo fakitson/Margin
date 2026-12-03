@@ -54,7 +54,7 @@ svg.wires path.w.on { opacity: .7; }
 }
 @keyframes hint { to { opacity: 1; transform: translate(0, -50%); } }
 
-/* "✎ Ask in a note" next to a selection: Margin's own orange, so it never reads as the site's button */
+/* "✎ Ask Margin" next to a selection: Margin's own orange, so it never reads as the site's button */
 .sel-chip {
   position: absolute; pointer-events: auto; cursor: pointer; box-sizing: border-box; height: 28px;
   display: inline-flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; border-radius: 999px;

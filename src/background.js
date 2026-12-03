@@ -128,7 +128,10 @@ async function ask(msg, originTab, site) {
   const st = (state[slot] = state[slot] || { workerTabId: null, heldKey: null, url: null });
   const url = await helperUrl(site, project);
   const reuse = st.heldKey === msg.key && st.url === url && (await tabAlive(st.workerTabId));
-  if (!reuse) await freshChat(st, url, originTab);
+  // A fresh chat loaded ahead of time (while you typed your question) saves a whole page load.
+  const warmed = !reuse && st.warm && st.heldKey == null && st.url === url && (await tabAlive(st.workerTabId));
+  st.warm = false;
+  if (!reuse && !warmed) await freshChat(st, url, originTab);
   const workerTabId = st.workerTabId;
   st.heldKey = msg.key;
   saveState();
@@ -140,6 +143,7 @@ async function ask(msg, originTab, site) {
       ended = true;
       chrome.runtime.onMessage.removeListener(listener);
       active.delete(msg.reqId);
+      chrome.tabs.get(workerTabId).then((t) => t.active && release(workerTabId)).catch(() => {});
       if (error) {
         st.heldKey = null;
         saveState();
@@ -176,6 +180,46 @@ async function ask(msg, originTab, site) {
   });
 }
 
+// You opened a question box: load a fresh chat in the helper tab now, so it's ready when
+// you press Enter (a chat page takes a few seconds to load; typing a question takes longer).
+// Only when that helper is idle, so it never disturbs an answer that's arriving.
+async function warm(msg, originTab, site) {
+  await loadState;
+  const project = cleanProject(site, msg.project);
+  const slot = slotKey(site, project);
+  if (queues.has(slot)) return;
+  const st = (state[slot] = state[slot] || { workerTabId: null, heldKey: null, url: null });
+  const url = await helperUrl(site, project);
+  if (st.warm && st.url === url && (await tabAlive(st.workerTabId))) return; // already waiting for you
+  const job = freshChat(st, url, originTab)
+    .then(() => {
+      st.warm = true;
+      saveState();
+      chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
+    })
+    .catch(() => {});
+  queues.set(slot, job);
+  job.then(() => queues.get(slot) === job && queues.delete(slot));
+}
+
+// You switched to the helper tab yourself (to read a side chat, or you kept using it):
+// from now on it's your tab. Margin stops asking there (the next question opens a new
+// helper) and turns on in it like in any other tab.
+async function release(tabId) {
+  await loadState;
+  for (const st of Object.values(state)) {
+    if (st.workerTabId !== tabId) continue;
+    if ([...active.values()].some((a) => a.workerTabId === tabId)) return; // answering: let it finish first
+    st.workerTabId = null;
+    st.heldKey = null;
+    st.warm = false;
+    saveState();
+    ready.delete(tabId);
+    chrome.tabs.sendMessage(tabId, { type: "margin-released" }).catch(() => {});
+  }
+}
+chrome.tabs.onActivated.addListener(({ tabId }) => release(tabId));
+
 // While a question waits or is answered, tell the page every few seconds that Margin is
 // still on it. The page gives up only when these stop (the background part was shut down),
 // instead of waiting minutes. Calling an extension API also keeps this worker awake.
@@ -206,6 +250,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     queues.set(slot, next);
     next.then(() => queues.get(slot) === next && queues.delete(slot));
     reply({ queued: true });
+    return;
+  }
+  if (msg.type === "gpt-warm" && sender.tab) {
+    warm(msg, sender.tab, siteOf(sender));
     return;
   }
   if (msg.type === "gpt-show") {

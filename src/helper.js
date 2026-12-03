@@ -296,16 +296,32 @@
       if (!msg || msg === "problem") return fail(id, "waiting for the answer");
       let last = "";
       let stableSince = Date.now();
+      let sawStop = false; // the site's "still answering" sign works here, so its end can be trusted
       const end = Date.now() + 180000;
-      while (Date.now() < end) {
-        await sleep(250);
-        const body = msg.querySelector(SITE.body) || msg;
-        const text = toMd(body);
-        if (text !== last) {
-          last = text;
-          stableSince = Date.now();
-          post({ id, text });
-        } else if (text && !stopBtn() && Date.now() - stableSince > 1200) break;
+      // Read the answer as it changes (not on a fixed beat), at most every 120 ms.
+      let changed = true;
+      const mo = new MutationObserver(() => (changed = true));
+      mo.observe(msg, { subtree: true, childList: true, characterData: true, attributes: true });
+      try {
+        while (Date.now() < end) {
+          await sleep(changed ? 120 : 200);
+          const stop = stopBtn();
+          if (stop) sawStop = true;
+          if (changed) {
+            changed = false;
+            const body = msg.querySelector(SITE.body) || msg;
+            const text = toMd(body);
+            if (text !== last) {
+              last = text;
+              stableSince = Date.now();
+              post({ id, text });
+              continue;
+            }
+          }
+          if (last && !stop && Date.now() - stableSince > (sawStop ? 400 : 1200)) break;
+        }
+      } finally {
+        mo.disconnect();
       }
       if (!last) return fail(id, "reading the answer");
       // The site moves a new saved chat to its own address (…/c/<id>, /chat/<id>, /app/<id>) once it starts.
@@ -323,11 +339,11 @@
     }
 
     chrome.runtime.onMessage.addListener((m) => {
-      if (!m || m.type !== "gpt-do-ask") return;
+      if (!m || m.type !== "gpt-do-ask" || window.__marginRetiredWorker) return;
       busy = busy.then(() => ask(m.reqId, m.prompt, !!m.wantUrl)).catch((err) => post({ id: m.reqId, error: String(err) }));
     });
     chrome.runtime.onMessage.addListener((m) => {
-      if (!m || m.type !== "gpt-do-wait") return;
+      if (!m || m.type !== "gpt-do-wait" || window.__marginRetiredWorker) return;
       busy = busy.then(() => waitOnly(m.reqId, !!m.wantUrl)).catch((err) => post({ id: m.reqId, error: String(err) }));
     });
     waitFor(composer, 35000).then((ok) => chrome.runtime.sendMessage({ type: "gpt-ready", ok: !!ok }).catch(() => {}));
@@ -386,6 +402,19 @@
   const show = (project = gptProject()) => chrome.runtime.sendMessage({ type: "gpt-show", project }).then((r) => !!(r && r.shown)).catch(() => false);
   const forget = (key) => chrome.runtime.sendMessage({ type: "gpt-forget", key }).catch(() => {});
 
-  window.MarginHelper = { send, show, forget };
-  role.then((isWorker) => isWorker && startWorker());
+  const warm = (project = gptProject()) => chrome.runtime.sendMessage({ type: "gpt-warm", project: project || null }).catch(() => {});
+
+  window.MarginHelper = { send, show, forget, warm };
+  role.then((isWorker) => {
+    if (!isWorker) return;
+    startWorker();
+    // You took this tab over: Margin stops asking here and turns on like in any tab.
+    chrome.runtime.onMessage.addListener((m) => {
+      if (!m || m.type !== "margin-released" || released) return;
+      released = true;
+      window.__marginRetiredWorker = true;
+      if (typeof window.__marginStartLater === "function") window.__marginStartLater();
+    });
+  });
+  let released = false;
 })();
