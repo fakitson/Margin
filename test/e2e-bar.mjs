@@ -109,15 +109,41 @@ ok((await page.locator('.mb-item[data-id="n2"] .mb-status').innerText()).include
 ok((await page.locator('.mb-item[data-id="n6"] .mb-status').innerText()).includes("hidden"), "status: hidden shows 'hidden'");
 ok((await page.locator('.mb-item[data-id="n1"] .mb-status').innerText()) === "", "status: plain note has no status");
 
-// ---- colour filter ----
-const dots = page.locator(".mb-fdot");
-ok((await dots.count()) === 5, "filter: one dot per colour used (5)");
-await page.locator(`.mb-fdot[data-color="${C[0]}"]`).click();
-ok(JSON.stringify(await items.evaluateAll((els) => els.map((e) => e.dataset.id))) === '["n1","n4"]', "filter: only that colour's notes shown");
-await page.locator(`.mb-fdot[data-color="${C[1]}"]`).click();
-ok(JSON.stringify(await items.evaluateAll((els) => els.map((e) => e.dataset.id))) === '["n2","n7"]', "filter: switching colour");
-await page.locator(`.mb-fdot[data-color="${C[1]}"]`).click();
-ok((await items.count()) === 8, "filter: click again clears it");
+// ---- levels: sections, progress, tick, ask ----
+const ids = () => items.evaluateAll((els) => els.map((e) => e.dataset.id));
+ok(!(await page.locator(".mb-prog").isVisible()) && !(await page.locator(".mb-sec-h").first().isVisible()), "nothing sorted: a plain list, no sections or progress");
+await page.evaluate(() => {
+  const lv = { n1: "focus", n4: "focus", n2: "review", n8: "got" };
+  window.notes.forEach((n) => (n.level = lv[n.id]));
+  window.bar.update();
+});
+ok(JSON.stringify(await ids()) === '["n1","n4","n2","n3","n5","n6","n7","n8"]', "sections in order: Focus, Review, not sorted, Got it");
+ok(JSON.stringify(await page.locator(".mb-sec:not([hidden]) .mb-sec-name").allInnerTexts()) === '["Focus","Review","Not sorted","Got it"]', "section headers name each level");
+ok((await page.locator(".mb-prog-txt").innerText()).includes("1 of 8"), `progress: 1 of 8 got it (${await page.locator(".mb-prog-txt").innerText()})`);
+ok(await page.locator(".mb-sec-act.mb-ask").isVisible(), "Focus offers to ask the chat about all of them");
+await calls();
+await page.locator(".mb-sec-act.mb-ask").click();
+ok(JSON.stringify(await calls()) === '[["askFocus"]]', "Ask fires askFocus");
+ok(await page.locator(".mb-sec-act.mb-settle").isVisible(), "after asking: tick them all off in one tap");
+await page.locator('.mb-item[data-id="n3"]').hover();
+await page.locator('.mb-item[data-id="n3"] .mb-tick').click();
+ok(JSON.stringify(await calls()) === '[["setLevel","n3","got"]]', "the row's ✓ ticks a note off");
+ok(JSON.stringify(await ids()).endsWith('"n3","n8"]'), "and it moves to Got it, in reading order");
+await page.evaluate(() => {
+  window.notes.forEach((n) => (n.level = "got"));
+  window.bar.update();
+});
+ok(await page.locator(".mb-prog-act").isVisible() && /All 8 green/.test(await page.locator(".mb-prog-txt").innerText()), "all green: says so and offers Export");
+await page.evaluate(() => {
+  window.notes.forEach((n) => (n.level = undefined, n.askedAt = 0));
+  window.trash = [{ id: "t1", title: "Old note about torque", quote: "x" }];
+  window.bar.update();
+});
+// ---- recently deleted ----
+ok((await page.locator(".mb-trash-t").innerText()).includes("Recently deleted · 1"), "Recently deleted shows at the bottom");
+await page.locator(".mb-trash-t").click();
+await page.locator(".mb-restore").click();
+{ const rc = await calls(); const vis = await page.locator(".mb-trash").isVisible(); ok(JSON.stringify(rc) === `[["restore","t1"]]` && !vis, `Restore brings a note back (${JSON.stringify(rc)} ${vis})`); }
 
 // ---- actions ----
 await calls();
@@ -137,10 +163,7 @@ ok((await page.locator('.mb-item[data-id="n2"] .mb-eye').getAttribute("title")) 
 await page.locator('.mb-item[data-id="n8"]').hover();
 await page.locator('.mb-item[data-id="n8"] .mb-del').click();
 c = await calls();
-ok(c.length === 0 && (await page.locator('.mb-item[data-id="n8"] .mb-del').innerText()) === "Delete", "delete asks for a second click");
-await page.locator('.mb-item[data-id="n8"] .mb-del').click();
-c = await calls();
-ok(JSON.stringify(c) === '[["remove","n8"]]', "remove fires with the id on confirm");
+ok(JSON.stringify(c) === '[["remove","n8"]]', "one click deletes (it goes to Recently deleted)");
 ok((await page.locator('.mb-item[data-id="n8"]').count()) === 0 && /7 notes/.test(await pill.innerText()), "removed note leaves the list and the count");
 await page.locator(".mb-tools .mb-tool", { hasText: "Put all back" }).click();
 await page.locator(".mb-tools .mb-tool", { hasText: "Fold all" }).click();

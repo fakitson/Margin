@@ -1,7 +1,7 @@
 // Margin notes bar: a small notebook-style index of every note in this chat.
 // Docked bottom-right. Collapsed it's a pill ("✎ Margin · 5 notes"); open it's
-// a tray listing the notes in reading order, with a colour filter and a few
-// tidy-up tools. It only draws; content.js owns the notes and passes actions in.
+// a tray listing the notes grouped by how well you understand them (Focus,
+// Review, not sorted, Got it), with progress toward all green and a few tools. It only draws; content.js owns the notes and passes actions in.
 // Plain JS, no dependencies. Everything is prefixed mb- so it can't clash.
 (() => {
   if (window.MarginBar) return;
@@ -160,17 +160,46 @@
 .mb-head { display: flex; align-items: center; gap: 2px; min-height: 28px; padding: 10px 8px 8px 16px; }
 .mb-title { font-weight: 650; font-size: 14px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .mb-count { margin: 0 auto 0 5px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* colour filter: its own slim line under the title, only when notes use 2+ colours */
-.mb-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 0 12px 8px 11px; margin-top: -2px; }
-.mb-fdot { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
-.mb-bar .mb-fdot:focus-visible { outline-offset: 0; }
-.mb-fdot::before {
-  content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--mb-c);
-  box-shadow: 0 0 0 0 var(--paper), 0 0 0 0 var(--mb-c); transition: box-shadow .15s ease, opacity .15s ease, transform .15s ease;
-}
-.mb-fdot:hover::before { transform: scale(1.15); }
-.mb-filtering .mb-fdot::before { opacity: .35; }
-.mb-filtering .mb-fdot.mb-on::before { opacity: 1; box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--mb-c); }
+/* progress toward all green: one slim bar in the level colours */
+.mb-prog { display: flex; align-items: center; gap: 10px; padding: 0 16px 10px; font-size: 12px; color: var(--muted); }
+.mb-prog[hidden] { display: none; }
+.mb-prog-bar { flex: 1; display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: var(--chip); gap: 1.5px; }
+.mb-prog-bar i { display: block; height: 100%; background: var(--mb-c); transition: flex-grow .4s var(--ease); min-width: 0; }
+.mb-prog-txt { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mb-prog-txt b { color: var(--ink); font-weight: 600; }
+.mb-allgreen .mb-prog-txt { color: var(--mb-got); font-weight: 600; }
+.mb-prog-act { color: var(--focus); font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 10%, var(--chip)); white-space: nowrap; }
+.mb-prog-act[hidden] { display: none; }
+/* sections by level (only once something is sorted) */
+.mb-sec[hidden] { display: none; }
+.mb-sec + .mb-sec { margin-top: 4px; }
+.mb-sec-h { display: none; align-items: center; gap: 7px; min-height: 26px; padding: 4px 6px 2px 12px; font-size: 11.5px; font-weight: 650; letter-spacing: .02em; color: var(--muted); }
+.mb-grouped .mb-sec-h { display: flex; }
+.mb-sec-h::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--mb-c); flex: none; }
+.mb-grouped .mb-sec[data-sec="none"] .mb-dot { background: transparent; border: 1.5px solid color-mix(in srgb, var(--muted) 55%, transparent); }
+.mb-sec[data-sec="none"] .mb-sec-h::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); }
+.mb-sec-n { font-weight: 500; font-variant-numeric: tabular-nums; opacity: .8; }
+.mb-sec-acts { margin-left: auto; display: flex; gap: 4px; }
+.mb-sec-act { height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--mb-c); background: color-mix(in srgb, var(--mb-c) 11%, var(--chip)); white-space: nowrap; letter-spacing: 0; transition: background-color .15s ease, transform .2s var(--spring); }
+.mb-sec-act:hover { background: color-mix(in srgb, var(--mb-c) 18%, var(--chip)); }
+.mb-bar .mb-sec-act:active { transform: scale(.94); }
+.mb-sec-act.mb-quiet { color: var(--muted); background: transparent; }
+.mb-sec-act.mb-quiet:hover { color: var(--ink); background: var(--chip); }
+.mb-sec-act.mb-confirm { color: #fff; background: #c4372c; }
+/* Recently deleted, at the bottom of the list */
+.mb-trash { margin: 6px 0 0; border-top: .5px solid var(--line); padding-top: 4px; }
+.mb-trash[hidden] { display: none; }
+.mb-trash-t { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 12px; border-radius: 10px; font-size: 12px; color: var(--muted); text-align: left; }
+.mb-trash-t:hover { color: var(--ink); background: var(--chip); }
+.mb-trash-t .mb-caret2 { font-size: 9px; transition: transform .2s ease; }
+.mb-trash-open .mb-trash-t .mb-caret2 { transform: rotate(90deg); }
+.mb-trash-list { display: none; }
+.mb-trash-open .mb-trash-list { display: block; }
+.mb-trow { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 26px; font-size: 12.5px; }
+.mb-trow span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.mb-trow button, .mb-trash-empty { font-size: 11.5px; font-weight: 600; color: var(--focus); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.mb-trow button:hover, .mb-trash-empty:hover { background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
+.mb-trash-empty { color: var(--muted); margin: 2px 0 4px 18px; font-weight: 500; }
 .mb-close { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; transition: color .12s ease, background-color .12s ease; }
 .mb-close:hover { background: var(--chip); color: var(--ink); }
 
@@ -212,7 +241,7 @@
   overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; padding: 6px;
   scrollbar-width: thin; scrollbar-color: var(--line) transparent;
 }
-.mb-list:empty { display: none; }
+.mb-list:empty, .mb-empty-list .mb-list { display: none; }
 .mb-item { position: relative; border-radius: 12px; --mb-bg: transparent; }
 .mb-item[hidden] { display: none; }
 .mb-item + .mb-item { margin-top: 1px; }
@@ -256,6 +285,10 @@
 .mb-item:hover .mb-acts, .mb-item:focus-within .mb-acts { opacity: 1; pointer-events: auto; }
 .mb-act { width: 26px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .mb-act:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.mb-act svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mb-tick:hover, .mb-tick.mb-on { color: var(--mb-got); }
+.mb-tick.mb-on { background: color-mix(in srgb, var(--mb-got) 14%, transparent); }
+.mb-item.mb-got .mb-q { color: color-mix(in srgb, var(--ink) 72%, transparent); }
 .mb-act.mb-confirm { width: auto; padding: 0 9px; background: #c4372c; color: #fff; font-size: 11.5px; font-weight: 600; }
 .mb-act.mb-confirm:hover { background: #a92e24; color: #fff; }
 
@@ -277,7 +310,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .mb-menu, .mb-menu-open .mb-menu, .mb-quick, .mb-quick-open .mb-quick, .mb-seg-thumb, .mb-sw::after { transition: none; }
-  .mb-tray, .mb-open .mb-tray, .mb-caret, .mb-main, .mb-acts, .mb-status, .mb-fdot::before { transition: none; }
+  .mb-tray, .mb-open .mb-tray, .mb-caret, .mb-main, .mb-acts, .mb-status { transition: none; }
   .mb-tray { transform: none; }
   .mb-spin, .mb-pulse { animation-duration: 2.4s; }
 }
@@ -292,6 +325,7 @@
     sliders:
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h6M12 4.5h1.5M2.5 11.5h1.5M7.5 11.5h6"/><circle cx="10.2" cy="4.5" r="1.7"/><circle cx="5.8" cy="11.5" r="1.7"/></svg>',
     down: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>',
+    tick: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4 6.6 11.3 12.5 4.9"/></svg>',
     search: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg>',
   };
 
@@ -370,7 +404,10 @@
     let allHidden = false;
     let allFolded = false; // every note on the page is folded: the button unfolds them
     let notice = null;
-    let filter = null; // a colour, or null for all
+    const getLevels = opts.getLevels || (() => []);
+    const getTrash = opts.getTrash || (() => []);
+    let trashOpen = false;
+    let lastTrashSig = null;
     let query = ""; // search text
     let foldable = true; // false while every note is hidden: there is nothing to fold
     let lastSig = null;
@@ -395,9 +432,13 @@
     const head = el("div", "mb-head");
     const title = el("span", "mb-title", "Notes in this chat");
     const count = el("span", "mb-count");
-    const filters = el("div", "mb-filters");
-    filters.setAttribute("role", "group");
-    filters.setAttribute("aria-label", "Filter by colour");
+    // progress toward all green
+    const prog = el("div", "mb-prog");
+    const progBar = el("div", "mb-prog-bar");
+    const progTxt = el("span", "mb-prog-txt");
+    const progAct = button("mb-prog-act", "Export ↓", "Download all your notes as one Markdown (.md) file");
+    prog.append(progBar, progTxt, progAct);
+    prog.hidden = true;
     const gearBtn = button("mb-close mb-gear", null, "All settings");
     gearBtn.innerHTML = ICON.sliders;
     gearBtn.setAttribute("aria-label", "All settings");
@@ -438,7 +479,6 @@
     nomatch.hidden = true;
 
     const list = el("div", "mb-list");
-    list.setAttribute("role", "list");
 
     const empty = el("div", "mb-empty");
     empty.append(
@@ -447,7 +487,32 @@
       el("div", "mb-empty-sub", `Your notes on this ${label} chat will be listed here.`)
     );
 
-    tray.append(noticeBox, head, searchBox, filters, tools, list, nomatch, empty);
+    // the list: one section per level, in the order you'd work through them
+    const SECS = ["focus", "review", "none", "got"];
+    const secs = new Map();
+    for (const key of SECS) {
+      const sec = el("div", "mb-sec");
+      sec.dataset.sec = key;
+      const h = el("div", "mb-sec-h");
+      const name = el("span", "mb-sec-name");
+      const n = el("span", "mb-sec-n");
+      const acts = el("span", "mb-sec-acts");
+      h.append(name, n, acts);
+      const rowsEl = el("div", "mb-sec-rows");
+      rowsEl.setAttribute("role", "list");
+      sec.append(h, rowsEl);
+      sec.hidden = true;
+      list.append(sec);
+      secs.set(key, { sec, h, name, n, acts, rowsEl, actSig: null });
+    }
+    const trash = el("div", "mb-trash");
+    const trashT = button("mb-trash-t");
+    const trashList = el("div", "mb-trash-list");
+    trash.append(trashT, trashList);
+    trash.hidden = true;
+    list.append(trash);
+
+    tray.append(noticeBox, head, searchBox, prog, tools, list, nomatch, empty);
 
     const pill = button("mb-pill");
     pill.setAttribute("aria-expanded", "false");
@@ -613,16 +678,6 @@
       l2.append(el("small", null, "answer length"));
       r2.append(l2, seg("Detail", LEN_NAMES.map((n, i) => ({ id: i, name: n })), Number.isInteger(p.length) ? p.length : 1, (v) => call("setPref", "length", v)));
       quick.append(r2);
-      const sw = button("mb-qswitch");
-      sw.setAttribute("role", "switch");
-      sw.setAttribute("aria-checked", String(!!p.colors));
-      sw.append(document.createTextNode("Colour-code notes"), el("span", "mb-sw"));
-      sw.addEventListener("click", () => {
-        const v = sw.getAttribute("aria-checked") !== "true";
-        sw.setAttribute("aria-checked", String(v));
-        call("setPref", "colors", v);
-      });
-      quick.append(sw);
       const foot = el("div", "mb-qfoot");
       const all = button("mb-qall", "All settings");
       all.addEventListener("click", () => {
@@ -786,7 +841,7 @@
 
     // ---- rendering ----
     const noteSig = (n) =>
-      [n.id, n.color, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.focused ? 1 : 0].join("\u0001");
+      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.focused ? 1 : 0].join("\u0001");
 
     function makeRow(n) {
       const row = el("div", "mb-item");
@@ -798,11 +853,13 @@
       text.append(el("span", "mb-q"), el("span", "mb-quote"));
       main.append(dot, text, el("span", "mb-status"));
       const acts = el("span", "mb-acts");
+      const tick = button("mb-act mb-tick");
+      tick.innerHTML = ICON.tick;
       const eye = button("mb-act mb-eye");
-      const del = button("mb-act mb-del", null, "Delete note");
+      const del = button("mb-act mb-del", null, "Delete (it goes to Recently deleted)");
       del.setAttribute("aria-label", "Delete note");
       del.innerHTML = ICON.x;
-      acts.append(eye, del);
+      acts.append(tick, eye, del);
       row.append(main, acts);
       return row;
     }
@@ -818,6 +875,7 @@
       row.classList.toggle("mb-is-busy", !!n.busy);
       row.classList.toggle("mb-is-error", !!n.error);
       row.classList.toggle("mb-is-pinned", !!n.pinned);
+      row.classList.toggle("mb-got", n.level === "got");
       text.children[0].textContent = titleText;
       if (n.questions > 1) text.children[0].append(el("span", "mb-qs", `${n.questions} questions`));
       text.children[1].textContent = quoteText;
@@ -845,32 +903,21 @@
       }
       if (n.hidden) status.append(el("span", "mb-st-hidden", "hidden"));
 
-      const eye = acts.children[0];
+      const tick = acts.children[0];
+      const got = n.level === "got";
+      const gotName = (levelById("got") || {}).name || "Got it";
+      tick.classList.toggle("mb-on", got);
+      tick.title = got ? `${gotName} ✓ (click to undo)` : `${gotName}: tick it off`;
+      tick.setAttribute("aria-label", tick.title);
+      tick.setAttribute("aria-pressed", String(got));
+      const eye = acts.children[1];
       eye.innerHTML = n.hidden ? ICON.eyeOff : ICON.eye;
       const eyeLabel = n.hidden ? "Show note" : "Hide note";
       eye.title = eyeLabel;
       eye.setAttribute("aria-label", eyeLabel);
     }
 
-    function renderFilters(colors) {
-      const fsig = colors.join("|") + "#" + (filter || "");
-      if (fsig === lastFilterSig) return;
-      lastFilterSig = fsig;
-      filters.textContent = "";
-      filters.hidden = colors.length < 2;
-      bar.classList.toggle("mb-filtering", !!filter);
-      for (const c of colors) {
-        const b = button("mb-fdot" + (c === filter ? " mb-on" : ""));
-        b.style.setProperty("--mb-c", c);
-        b.dataset.color = c;
-        const lbl = c === filter ? "Show all colours again" : "Show only notes in this colour";
-        b.title = lbl;
-        b.setAttribute("aria-label", lbl);
-        b.setAttribute("aria-pressed", c === filter ? "true" : "false");
-        filters.append(b);
-      }
-    }
-
+    const levelById = (id) => getLevels().find((l) => l.id === id);
     const fold = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     function matches(note, words) {
       if (!words.length) return true;
@@ -881,9 +928,10 @@
       const words = fold(query).split(/\s+/).filter(Boolean);
       let shown = 0;
       for (const { row, note } of rows.values()) {
-        row.hidden = (!!filter && note.color !== filter) || !matches(note, words);
+        row.hidden = !matches(note, words);
         if (!row.hidden) shown++;
       }
+      for (const { sec, rowsEl } of secs.values()) sec.hidden = !rowsEl.querySelector(".mb-item:not([hidden])");
       nomatch.hidden = !(notes.length && !shown && words.length);
       if (!nomatch.hidden) nomatch.textContent = `No notes match “${query.trim()}”`;
     }
@@ -912,17 +960,18 @@
       const sigs = new Array(list0.length);
       for (let i = 0; i < list0.length; i++) sigs[i] = noteSig(list0[i]);
       const sig = sigs.join("\u0002");
-      if (!force && sig === lastSig) return;
+      if (!force && sig === lastSig) {
+        renderTrash(); // Recently deleted changes without the notes changing
+        bar.classList.toggle("mb-empty-list", !notes.length && trash.hidden);
+        return;
+      }
       lastSig = sig;
       notes = list0;
 
       renderPill();
       count.textContent = notes.length ? `· ${notes.length}` : "";
 
-      const colors = [];
-      for (const n of notes) if (n.color && !colors.includes(n.color)) colors.push(n.color);
-      if (filter && !colors.includes(filter)) filter = null;
-      renderFilters(colors);
+      renderProgress();
 
       // Update rows in place; create new ones; drop missing ones.
       const seen = new Set();
@@ -949,17 +998,24 @@
           rows.delete(key);
         }
       }
-      // Put rows in reading order, moving only the ones out of place.
-      let cursor = list.firstElementChild;
-      for (const n of notes) {
-        const row = rows.get(String(n.id)).row;
-        if (row === cursor) cursor = cursor.nextElementSibling;
-        else list.insertBefore(row, cursor);
+      // Each row in its level's section, in reading order, moving only the ones out of place.
+      const secOf = (n) => (SECS.includes(n.level) ? n.level : "none");
+      for (const [key, S] of secs) {
+        let cursor = S.rowsEl.firstElementChild;
+        for (const n of notes) {
+          if (secOf(n) !== key) continue;
+          const row = rows.get(String(n.id)).row;
+          if (row === cursor) cursor = cursor.nextElementSibling;
+          else S.rowsEl.insertBefore(row, cursor);
+        }
       }
+      renderSections();
       applyFilter();
 
       const none = !notes.length;
       empty.hidden = !none;
+      renderTrash();
+      bar.classList.toggle("mb-empty-list", none && trash.hidden);
       for (const b of [tidyBtn, hideBtn, copyBtn, exportBtn]) b.disabled = none;
       renderFoldBtn();
       tools.hidden = none; // nothing to tidy, fold or copy yet
@@ -982,6 +1038,89 @@
       if (centre) list.scrollTop = Math.max(0, top - (list.clientHeight - r.offsetHeight) / 2);
       else if (top < list.scrollTop + pad) list.scrollTop = Math.max(0, top - pad);
       else if (top + r.offsetHeight > list.scrollTop + list.clientHeight - pad) list.scrollTop = top + r.offsetHeight - list.clientHeight + pad;
+    }
+
+    function renderProgress() {
+      const L = getLevels();
+      const c = { focus: 0, review: 0, got: 0, none: 0 };
+      for (const n of notes) c[SECS.includes(n.level) ? n.level : "none"]++;
+      const sorted = c.focus + c.review + c.got;
+      const allGreen = notes.length > 0 && c.got === notes.length;
+      prog.hidden = !sorted;
+      bar.classList.toggle("mb-grouped", sorted > 0);
+      bar.classList.toggle("mb-allgreen", allGreen);
+      const got = L.find((l) => l.id === "got");
+      if (got) bar.style.setProperty("--mb-got", got.color);
+      progBar.textContent = "";
+      for (const key of ["got", "review", "focus", "none"]) {
+        if (!c[key]) continue;
+        const i = el("i");
+        i.style.flexGrow = String(c[key]);
+        i.style.setProperty("--mb-c", key === "none" ? "color-mix(in srgb, var(--muted) 22%, transparent)" : (L.find((l) => l.id === key) || {}).color || "var(--focus)");
+        progBar.append(i);
+      }
+      progTxt.textContent = "";
+      if (allGreen) progTxt.append(notes.length === 1 ? "All green" : `All ${notes.length} green. Nicely done`);
+      else progTxt.append(el("b", null, String(c.got)), ` of ${notes.length} ${got ? got.name.toLowerCase() : "got it"}`);
+      progAct.hidden = !allGreen || !actions.exportAll;
+      progBar.title = SECS.filter((k) => c[k]).map((k) => `${c[k]} ${k === "none" ? "not sorted" : (L.find((l) => l.id === k) || {}).name || k}`).join(" · ");
+    }
+
+    function renderSections() {
+      const L = getLevels();
+      for (const [key, S] of secs) {
+        const lv = L.find((l) => l.id === key);
+        const inSec = notes.filter((n) => (SECS.includes(n.level) ? n.level : "none") === key);
+        S.sec.style.setProperty("--mb-c", lv ? lv.color : "var(--muted)");
+        S.name.textContent = lv ? lv.name : "Not sorted";
+        S.n.textContent = String(inSec.length);
+        // actions: ask the main chat about every Focus note at once; tick them off after; clear Got it
+        const asked = key === "focus" && inSec.some((n) => n.askedAt);
+        const sig = `${key}|${inSec.length}|${asked}`;
+        if (sig === S.actSig) continue;
+        S.actSig = sig;
+        S.acts.textContent = "";
+        if (key === "focus" && inSec.length && actions.askFocus) {
+          if (asked && actions.settleFocus) {
+            const done = button("mb-sec-act mb-settle", `All ${((L.find((l) => l.id === "got") || {}).name || "got it").toLowerCase()} ✓`, "The main chat cleared them up: tick them all off");
+            S.acts.append(done);
+          }
+          const ask = button(`mb-sec-act mb-ask${asked ? " mb-quiet" : ""}`, asked ? "Ask again" : inSec.length === 1 ? "Ask the chat" : `Ask the chat about all ${inSec.length}`, "Put one clear question about these notes into the chat box, in order. You check it and send it");
+          S.acts.append(ask);
+          if (actions.stuckFile) {
+            const f = button("mb-sec-act mb-quiet mb-stuck", ".md ↓", "Download what you're stuck on as a file, with a ready-made prompt: drop it into this chat or any AI");
+            f.setAttribute("aria-label", "Download what you're stuck on as a Markdown file");
+            S.acts.append(f);
+          }
+        }
+        if (key === "got" && inSec.length && actions.clearGot) S.acts.append(button("mb-sec-act mb-quiet mb-clear-got", "Clear", "Move these notes to Recently deleted"));
+      }
+    }
+
+    function renderTrash() {
+      const t = (() => {
+        try {
+          return getTrash() || [];
+        } catch {
+          return [];
+        }
+      })();
+      const sig = t.map((x) => x.id).join("|") + (trashOpen ? "#o" : "");
+      if (sig === lastTrashSig) return;
+      lastTrashSig = sig;
+      trash.hidden = !t.length;
+      trash.classList.toggle("mb-trash-open", trashOpen && !!t.length);
+      trashT.textContent = "";
+      trashT.append(el("span", "mb-caret2", "▸"), `Recently deleted · ${t.length}`);
+      trashT.setAttribute("aria-expanded", String(trashOpen));
+      trashList.textContent = "";
+      for (const x of t) {
+        const r = el("div", "mb-trow");
+        r.dataset.id = String(x.id);
+        r.append(el("span", null, String(x.title || "Untitled note")), button("mb-restore", "Restore", "Put this note back"));
+        trashList.append(r);
+      }
+      if (t.length) trashList.append(button("mb-trash-empty", "Empty", "Delete these for good"));
     }
 
     function renderNotice() {
@@ -1024,6 +1163,7 @@
       wake();
       pill.setAttribute("aria-expanded", String(v));
       if (v) {
+        call("opened");
         render(true);
         fit(tray);
         if (lastFocusedId) revealRow(lastFocusedId, true);
@@ -1051,12 +1191,38 @@
       }
     });
 
-    filters.addEventListener("click", (e) => {
-      const b = e.target.closest(".mb-fdot");
+    progAct.addEventListener("click", () => call("exportAll"));
+    list.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
       if (!b) return;
-      filter = filter === b.dataset.color ? null : b.dataset.color;
-      lastFilterSig = null;
-      render(true);
+      if (b.classList.contains("mb-ask")) return call("askFocus");
+      if (b.classList.contains("mb-settle")) return call("settleFocus");
+      if (b.classList.contains("mb-stuck")) return call("stuckFile");
+      if (b.classList.contains("mb-clear-got")) {
+        // two steps, though it can be undone: a whole group at once deserves a second look
+        if (!b.classList.contains("mb-confirm")) {
+          b.classList.add("mb-confirm");
+          b.textContent = "Clear all?";
+          setTimeout(() => {
+            if (b.isConnected) {
+              b.classList.remove("mb-confirm");
+              b.textContent = "Clear";
+            }
+          }, 2600);
+          return;
+        }
+        return call("clearGot");
+      }
+      if (b === trashT) {
+        trashOpen = !trashOpen;
+        lastTrashSig = null;
+        return renderTrash();
+      }
+      if (b.classList.contains("mb-restore")) return call("restore", b.closest(".mb-trow").dataset.id);
+      if (b.classList.contains("mb-trash-empty")) {
+        trashOpen = false;
+        return call("emptyTrash");
+      }
     });
 
     searchIn.addEventListener("input", () => {
@@ -1156,13 +1322,6 @@
       const rec = row && rows.get(row.dataset.id);
       return rec ? rec.note.id : undefined;
     };
-    const confirmTimers = new WeakMap();
-    function resetConfirm(del) {
-      del.classList.remove("mb-confirm");
-      del.innerHTML = ICON.x;
-      del.title = "Delete note";
-      del.setAttribute("aria-label", "Delete note");
-    }
     list.addEventListener("click", (e) => {
       const btn = e.target.closest("button");
       const row = e.target.closest(".mb-item");
@@ -1175,31 +1334,15 @@
         if (window.innerWidth < 1100) setOpen(false);
       } else if (btn.classList.contains("mb-eye")) {
         call("toggleHidden", id);
+      } else if (btn.classList.contains("mb-tick")) {
+        call("setLevel", id, "got");
       } else if (btn.classList.contains("mb-del")) {
-        // Two steps, so a stray click can't throw away a note.
-        if (!btn.classList.contains("mb-confirm")) {
-          btn.classList.add("mb-confirm");
-          btn.textContent = "Delete";
-          btn.title = "Click again to delete";
-          btn.setAttribute("aria-label", "Click again to delete this note");
-          clearTimeout(confirmTimers.get(btn));
-          confirmTimers.set(btn, setTimeout(() => resetConfirm(btn), 2600));
-          return;
-        }
-        clearTimeout(confirmTimers.get(btn));
-        resetConfirm(btn);
-        // Keep keyboard focus in the list after the row goes away.
+        // it goes to Recently deleted (and Undo), so one click is enough
         const next = row.nextElementSibling || row.previousElementSibling;
         const hadFocus = focusInside();
         call("remove", id);
         if (hadFocus && next && next.isConnected) next.querySelector(".mb-main").focus({ preventScroll: true });
         else if (hadFocus && !row.isConnected) closeBtn.focus({ preventScroll: true });
-      }
-    });
-    list.addEventListener("mouseleave", () => {
-      for (const b of list.querySelectorAll(".mb-del.mb-confirm")) {
-        clearTimeout(confirmTimers.get(b));
-        confirmTimers.set(b, setTimeout(() => resetConfirm(b), 900));
       }
     });
 
