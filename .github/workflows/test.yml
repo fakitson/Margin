@@ -26,7 +26,6 @@ jobs:
       - run: node test/check.mjs
       - run: node test/unit-api.mjs
       - run: node test/unit-pure.mjs
-      - run: node test/unit-render.mjs
 
   e2e:
     name: e2e ${{ matrix.suite }}
@@ -56,6 +55,7 @@ jobs:
           - e2e-math.mjs
           - e2e-code-project.mjs
           - e2e-perf.mjs
+          - unit-render.mjs
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
