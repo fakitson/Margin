@@ -7,6 +7,8 @@
 - A website question with too much text now says so, instead of switching to typing.
 - The README and website now say how Claude side chats really work: one shared "✎ Margin notes" chat (per Project), each note its own branch.
 
+**A new demo.** 25 seconds instead of 40, and it shows today's Margin: several notes at once with clean titles, red to green, the notes list, and then Ask Margin and Summarise this page on a news site. The README GIF is less than half the size (3.4 MB), so it loads faster. The website now covers website notes, summaries, sync and the backup folder, and says honestly where notes go when sync is on.
+
 ## v0.21.0
 
 **Your notes, safe.** Until now your notes lived in one browser on one computer. Now they come with you, and you can keep a copy you can hold.

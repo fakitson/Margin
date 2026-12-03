@@ -11,7 +11,7 @@ Now on **any website** too: highlight it, ask it, done.
 
 <a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip"><b>⬇ Download (free)</b></a> · <a href="#install">Install in 30 s</a> · <a href="https://fakitson.github.io/margin/">Website</a>
 
-<img src="docs/demo.gif" alt="Margin demo: double-click a line of a Claude answer and ask about it, tap Why? on another line, follow up inside the note, select words and Ask Margin, pin a note while scrolling, colour and drag notes, open the notes list" width="900">
+<img src="docs/demo.gif" alt="Margin demo: double-click a line of a Claude answer and ask about it, tap Why? on another line, select words and Ask Margin, mark notes red to green, open the notes list, then highlight text on a news site and ask, and summarise the page in one tap" width="900">
 
 <a href="https://github.com/fakitson/margin/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/fakitson/margin?color=c8461b&label=version"></a>
 <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6b665b"></a>

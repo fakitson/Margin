@@ -1,6 +1,8 @@
-// Records the README demo video: Margin's best moves on a study problem.
-// Same offline stand-in for claude.ai as test/e2e.mjs, nothing goes online.
-// Run: node test/demo.mjs   -> test/out/demo-raw.webm (then: sh scripts/demo-video.sh)
+// Records the README demo video: Margin's best moves, fast. Part A on a stand-in claude.ai
+// (a study problem): double-click a line, a one-tap "Why?", select words and ask, red to
+// green, the notes list. Part B on a stand-in news site: highlight and ask, then summarise
+// the page. Everything is offline; nothing goes online.
+// Run: node test/demo.mjs   -> test/out/demo-raw.webm + demo-marks.json (then: sh scripts/demo-video.sh)
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
@@ -9,26 +11,35 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const ext = path.resolve(here, "..");
+const src = path.resolve(here, "..");
 const out = path.join(here, "out");
 fs.mkdirSync(out, { recursive: true });
 const CONV = "11111111-2222-4333-8444-555555555555";
 const W = 1600, H = 900;
 
+// A copy of Margin with "every website" already allowed (a test can't click the browser's prompt).
+const ext = fs.mkdtempSync(path.join(os.tmpdir(), "margin-demo-ext-"));
+for (const f of ["src", "vendor", "icons"]) fs.cpSync(path.join(src, f), path.join(ext, f), { recursive: true });
+const manifest = JSON.parse(fs.readFileSync(path.join(src, "manifest.json"), "utf8"));
+manifest.host_permissions = manifest.optional_host_permissions;
+fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest));
+
 const ANSWERS = [
-  [/minus/i, "It's a **sign convention**. Cut the beam and look right: $P$ pulls the tip *down*, so the beam curves like a frown (top stretched, bottom squashed). Engineers call that negative bending.\n\nThe lever arm is just how far the cut is from the load: $(L - x)$."],
-  [/why\?/i, "The wall **clamps** the beam. At $x = 0$ it can't move, $v(0)=0$, and can't tilt, $v'(0)=0$.\n\nPut $x=0$ into the slope equation: every term with $x$ disappears, leaving $C_1 = 0$. Same trick on $v$ gives $C_2 = 0$."],
-  [/simpl|like i'm|five/i, "Imagine holding a ruler flat off a table edge and pressing its tip. It bends most near the table, where the push has the most leverage. $M(x)$ is that leverage at each point; it's biggest at the wall."],
-  [/8|eight/i, "Because $\\delta \\propto L^3$, and $(2L)^3 = 8L^3$.\n\nLength sneaks in three times: once in the lever arm, then twice more as curvature adds up into slope, then deflection."],
+  [/minus/i, "It's a **sign convention**. Cut the beam and look right: $P$ pulls the tip *down*, so the beam curves like a frown. Engineers call that negative bending.\n\nNote title: Where the minus sign comes from"],
+  [/why\?/i, "The wall **clamps** the beam: at $x = 0$ it can't move, $v(0)=0$, and can't tilt, $v'(0)=0$. Put $x=0$ in and every $C$ drops out.\n\nNote title: Why the constants are zero"],
+  [/8|eight/i, "Because $\\delta \\propto L^3$, and $(2L)^3 = 8L^3$. Length sneaks in three times: lever arm, slope, deflection.\n\nNote title: Why doubling L gives 8 times"],
+  [/cold/i, "Cold makes the battery's liquid **thicker**, so the ions crawl. The phone sees the voltage dip and *thinks* it's empty. Warm it up and the charge is still there.\n\nNote title: Why cold drains a phone"],
 ];
+const SUMMARY = "- Cold doesn't drain the battery; it slows the ions inside it.\n- The voltage dips, so the phone shuts down early.\n- Warm it up and most of the charge comes back.\n\nWhy it matters: an inside pocket saves your battery.";
 const answerFor = (prompt) => {
+  if (prompt.includes("<page>")) return SUMMARY;
   const q = (prompt.match(/My question about that part: (.*)/) || [null, prompt])[1];
   for (const [re, a] of ANSWERS) if (re.test(q)) return a;
-  return "It follows from the line above by integrating once with respect to $x$.";
+  return "It follows from the line above by integrating once with respect to $x$.\n\nNote title: Where this line comes from";
 };
 const sse = (text, model) => {
-  const parts = text.match(/.{1,10}/gs) || [];
-  let s = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { uuid: `a-${Date.now()}`, model: `${model || "claude-sonnet-5-5"}-20261001` } })}\n\n`;
+  const parts = text.match(/.{1,12}/gs) || [];
+  let s = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { uuid: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, model: `${model || "claude-sonnet-5-5"}-20261001` } })}\n\n`;
   for (const p of parts) s += `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: p } })}\n\n`;
   return s + `event: message_stop\ndata: {"type":"message_stop"}\n\n`;
 };
@@ -45,7 +56,7 @@ const ctx = await chromium.launchPersistentContext(userDir, {
 });
 await ctx.route("https://claude.ai/**", async (route) => {
   const req = route.request(), p = new URL(req.url()).pathname;
-  if (p.startsWith("/__mock/")) return route.fulfill({ path: path.join(ext, "vendor/katex", path.basename(p)) });
+  if (p.startsWith("/__mock/")) return route.fulfill({ path: path.join(src, "vendor/katex", path.basename(p)) });
   if (p === "/api/organizations") return route.fulfill({ json: [{ uuid: "org-1", capabilities: ["chat"] }] });
   if (/\/chat_conversations$/.test(p) && req.method() === "POST") { const b = req.postDataJSON(); return route.fulfill({ json: { uuid: b.uuid, name: b.name } }); }
   if (p.endsWith(`/chat_conversations/${CONV}`) && req.method() === "GET")
@@ -55,13 +66,18 @@ await ctx.route("https://claude.ai/**", async (route) => {
     ] } });
   if (/\/completion$/.test(p)) {
     const b = req.postDataJSON();
-    await new Promise((r) => setTimeout(r, 700));
+    await new Promise((r) => setTimeout(r, 450));
     return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse(answerFor(b.prompt), b.model) });
   }
   if (p.startsWith("/api/")) return route.fulfill({ json: {} });
   return route.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(here, "mock-claude.html"), "utf8") });
 });
+await ctx.route("https://news.example/**", (route) => route.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(here, "demo-article.html"), "utf8") }));
+await ctx.route("https://api.github.com/**", (route) => route.fulfill({ status: 404, json: {} }));
 
+let [sw] = ctx.serviceWorkers();
+if (!sw) sw = await ctx.waitForEvent("serviceworker");
+await sw.evaluate(() => chrome.storage.local.set({ mode: "study", welcomed: true, pageEngine: "claude" }));
 await new Promise((r) => setTimeout(r, 1200));
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
@@ -69,165 +85,172 @@ const marks = [];
 const mark = (name) => marks.push([name, (Date.now() - tLaunch) / 1000]); // seconds into the video
 const wait = (ms) => page.waitForTimeout(ms);
 
-await page.goto(`https://claude.ai/chat/${CONV}`);
-await page.waitForSelector(".font-claude-response .katex-display");
-// a soft cursor and a caption pill, drawn into the page so the video shows them
-await page.evaluate(() => {
-  const c = document.createElement("div");
-  c.id = "fake-cursor";
-  c.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 2l7 19 2.5-7.5L20 11z" fill="#1f1d1a" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-  Object.assign(c.style, { position: "fixed", left: "0", top: "0", zIndex: 2147483647, pointerEvents: "none", transform: "translate(-3px,-2px)", filter: "drop-shadow(0 1px 2px rgba(0,0,0,.25))" });
-  document.body.appendChild(c);
-  addEventListener("mousemove", (e) => { c.style.left = e.clientX + "px"; c.style.top = e.clientY + "px"; window.__mx = e.clientX; window.__my = e.clientY; }, true);
-  const cap = document.createElement("div");
-  cap.id = "demo-cap";
-  Object.assign(cap.style, {
-    position: "fixed", left: "calc(50% + 110px)", bottom: "92px", transform: "translate(-50%, 8px)", zIndex: 2147483646, pointerEvents: "none",
-    background: "rgba(31,29,26,.92)", color: "#fff", font: "600 21px/1.2 Inter, -apple-system, system-ui, sans-serif", letterSpacing: "-.01em",
-    padding: "13px 22px", borderRadius: "999px", boxShadow: "0 8px 30px rgba(0,0,0,.18)", opacity: "0", transition: "opacity .35s, transform .35s", whiteSpace: "nowrap",
-  });
-  document.body.appendChild(cap);
-  window.__cap = (t) => {
-    if (!t) { cap.style.opacity = "0"; cap.style.transform = "translate(-50%, 8px)"; return; }
-    cap.innerHTML = t; cap.style.opacity = "1"; cap.style.transform = "translate(-50%, 0)";
-  };
-});
+// A soft cursor and a caption pill, drawn into the page so the video shows them.
+async function overlay(capLeft, extraCss = "") {
+  await page.evaluate(([capLeft, extraCss]) => {
+    const st = document.createElement("style");
+    st.textContent = extraCss;
+    document.head.appendChild(st);
+    const c = document.createElement("div");
+    c.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 2l7 19 2.5-7.5L20 11z" fill="#1f1d1a" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    Object.assign(c.style, { position: "fixed", left: "-40px", top: "0", zIndex: 2147483647, pointerEvents: "none", transform: "translate(-3px,-2px)", filter: "drop-shadow(0 1px 2px rgba(0,0,0,.25))" });
+    document.body.appendChild(c);
+    addEventListener("mousemove", (e) => { c.style.left = e.clientX + "px"; c.style.top = e.clientY + "px"; window.__mx = e.clientX; window.__my = e.clientY; }, true);
+    const cap = document.createElement("div");
+    Object.assign(cap.style, {
+      position: "fixed", left: capLeft, bottom: "96px", transform: "translate(-50%, 10px) scale(.98)", zIndex: 2147483646, pointerEvents: "none",
+      background: "rgba(29,29,31,.94)", color: "#fff", font: "650 24px/1.2 Inter, -apple-system, system-ui, sans-serif", letterSpacing: "-.015em",
+      padding: "14px 26px", borderRadius: "999px", boxShadow: "0 10px 34px rgba(0,0,0,.2)", opacity: "0", transition: "opacity .28s ease, transform .28s cubic-bezier(.2,.8,.2,1)", whiteSpace: "nowrap",
+    });
+    document.body.appendChild(cap);
+    window.__cap = (t) => {
+      if (!t) { cap.style.opacity = "0"; cap.style.transform = "translate(-50%, 10px) scale(.98)"; return; }
+      cap.innerHTML = t; cap.style.opacity = "1"; cap.style.transform = "translate(-50%, 0) scale(1)";
+    };
+  }, [capLeft, extraCss]);
+}
+const hl = (t) => `<span style='color:#f6a37c'>${t}</span>`;
 const caption = (t) => page.evaluate((t) => window.__cap(t), t);
-const S = (sel) => page.locator("margin-notes").locator(sel);
 const glide = async (loc, opts = {}) => {
   const b = await loc.boundingBox();
-  await page.mouse.move(b.x + (opts.dx ?? b.width / 2), b.y + (opts.dy ?? b.height / 2), { steps: opts.steps ?? 18 });
+  await page.mouse.move(b.x + (opts.dx ?? b.width / 2), b.y + (opts.dy ?? b.height / 2), { steps: opts.steps ?? 16 });
 };
 const dbl = async () => { const p = await page.evaluate(() => [window.__mx, window.__my]); await page.mouse.dblclick(p[0], p[1]); };
-const blur = () => page.evaluate(() => { const r = document.querySelector("margin-notes").shadowRoot; r.activeElement && r.activeElement.blur(); document.activeElement && document.activeElement.blur(); });
-const type = (t) => page.keyboard.type(t, { delay: 38 });
+const type = (t) => page.keyboard.type(t, { delay: 26 });
+// drag over exactly these words inside an element
+async function dragOver(el, from, to) {
+  const r = await el.evaluate((p, [from, to]) => {
+    const tn = [...p.childNodes].find((n) => n.nodeType === 3 && n.textContent.includes(from));
+    const i = tn.textContent.indexOf(from), j = tn.textContent.indexOf(to) + to.length;
+    const range = document.createRange();
+    range.setStart(tn, i); range.setEnd(tn, i + 1); const a = range.getBoundingClientRect();
+    range.setStart(tn, j - 1); range.setEnd(tn, j); const z = range.getBoundingClientRect();
+    return { x0: a.left + 1, y0: a.top + a.height / 2, x1: z.right - 1, y1: z.top + z.height / 2 };
+  }, [from, to]);
+  await page.mouse.move(r.x0, r.y0, { steps: 14 });
+  await wait(120);
+  await page.mouse.down();
+  await page.mouse.move(r.x1, r.y1, { steps: 20 });
+  await page.mouse.up();
+}
+
+// ================= A: a study chat on claude.ai =================
+await page.goto(`https://claude.ai/chat/${CONV}`);
+await page.waitForSelector(".font-claude-response .katex-display");
+await overlay("calc(50% + 110px)", ".composer button { visibility: hidden; }");
+const S = (sel) => page.locator("margin-notes").locator(sel);
 const ans = ".font-claude-response";
-const scrollTo = (loc, block = "center") => loc.evaluate((e, block) => e.scrollIntoView({ block, behavior: "smooth" }), block);
+await page.mouse.move(980, 140);
+await wait(900);
+mark("a-start");
+await wait(300);
 
-await page.mouse.move(900, 160);
-mark("start");
-await wait(700);
-
-// 1. the hero move
-await caption("Stuck on one line? <span style='color:#f3a27a'>Double-click it.</span>");
+// 1. the hero move: double-click the line you're stuck on
+await caption(`Stuck on one line? ${hl("Double-click it.")}`);
 const moment = page.locator(`${ans} .katex-display`).first();
-await glide(moment, { dx: 140, steps: 30 });
-await wait(650);
-await dbl();
+await glide(moment, { dx: 150, steps: 22 });
 await wait(350);
-await type("Where does the minus sign come from?");
-await wait(250);
-await page.keyboard.press("Enter");
-await caption("A short, tutor-style answer, right beside the line");
-await S('.card .a:has-text("sign convention")').waitFor();
-await wait(2600);
-
-// 2. a one-tap question on another line
-const bc = page.locator(`${ans} p`, { hasText: "no deflection and no slope" });
-await caption("One tap for the classic: <span style='color:#f3a27a'>Why?</span>");
-await glide(bc, { dx: 220, steps: 26 });
-await wait(450);
 await dbl();
-await wait(450);
-const why = S('.chips button:has-text("Why?")');
-await glide(why, { steps: 14 });
 await wait(250);
+await type("where does the minus come from?");
+await page.keyboard.press("Enter");
+await caption("A short answer, right beside that line");
+await S('.card .a:has-text("sign convention")').waitFor();
+await wait(1500);
+
+// 2. many notes at once: a one-tap Why? on another line
+const bc = page.locator(`${ans} p`, { hasText: "no deflection and no slope" });
+await caption(`Many notes at once. One tap: ${hl("Why?")}`);
+await glide(bc, { dx: 240, steps: 18 });
+await wait(250);
+await dbl();
+await wait(300);
+const why = S('.chips button:has-text("Why?")');
+await glide(why, { steps: 10 });
 await why.click();
 await S('.card .a:has-text("clamps")').waitFor();
-await wait(2300);
+await wait(1300);
 
-// 3. follow up inside the note
-const first = S(".card").first();
-await caption("Still fuzzy? Follow up inside the note");
-await scrollTo(moment);
-await wait(500);
-await glide(first.locator(".foot input"), { steps: 20 });
-await first.locator(".foot input").click();
-await type("Explain it like I'm five");
-await page.keyboard.press("Enter");
-await S('.card .a:has-text("ruler")').waitFor();
-await blur();
-await wait(2600);
-
-// 4. select a few words anywhere
+// 3. select a few words anywhere
 const tip = page.locator(`${ans} p`, { hasText: "8 times larger" });
-await caption("Or select any words and <span style='color:#f3a27a'>✎ Ask Margin</span>");
-await scrollTo(tip);
-await wait(700);
-{
-  const b = await tip.boundingBox();
-  const range = await tip.evaluate((p) => {
-    const r = document.createRange(), tn = [...p.childNodes].find((n) => n.nodeType === 3 && n.textContent.includes("8 times"));
-    const i = tn.textContent.indexOf("Doubling"), j = tn.textContent.indexOf("larger") + 6;
-    r.setStart(tn, i); const a = r.getBoundingClientRect(); r.setEnd(tn, j); const z = r.getBoundingClientRect();
-    return { x0: a.left, x1: z.right, y: z.top + z.height / 2 };
-  }).catch(() => ({ x0: b.x + 330, x1: b.x + 620, y: b.y + b.height / 2 }));
-  await page.mouse.move(range.x0 + 1, range.y, { steps: 18 });
-  await wait(200);
-  await page.mouse.down();
-  await page.mouse.move(range.x1, range.y, { steps: 22 });
-  await page.mouse.up();
-}
-await wait(500);
-await glide(S(".sel-chip"), { steps: 14 });
+await caption(`Or select any words → ${hl("✎ Ask Margin")}`);
+await tip.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "smooth" }));
+await wait(600);
+await dragOver(tip, "Doubling", "larger");
 await wait(250);
+await glide(S(".sel-chip"), { steps: 10 });
 await S(".sel-chip").click();
-await wait(350);
-await type("Why 8 and not 2?");
+await wait(200);
+await type("why 8 and not 2?");
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("sneaks in")').waitFor();
-await blur();
-await wait(2500);
+await page.evaluate(() => { const r = document.querySelector("margin-notes").shadowRoot; r.activeElement && r.activeElement.blur(); });
+await wait(1400);
 
-// 5. pin a note: it stays on screen while you scroll
-const bcCard = S(".card").nth(1);
-await caption("Pin a note. It stays put while you scroll.");
-await scrollTo(bc);
-await wait(700);
-await glide(bcCard.locator(".title"), { steps: 16 });
-await wait(350);
-await glide(bcCard.locator('[data-act="pin"]'), { steps: 10 });
-await wait(250);
-await bcCard.locator('[data-act="pin"]').click();
-await wait(600);
-await page.mouse.move(820, 450, { steps: 16 });
-for (const y of [-260, -260, -200]) { await page.mouse.wheel(0, y); await wait(420); }
-await wait(900);
-for (const y of [240, 240, 240]) { await page.mouse.wheel(0, y); await wait(380); }
-await wait(900);
-
-// 6. sticky notes: colour and drag
-await caption("Colour them. Drag them. It's your notebook.");
-await scrollTo(moment, "start");
-await wait(700);
-await glide(first.locator(".dot"), { steps: 16 });
+// 4. red to green
+await caption(`Track what you get: ${hl("red → green")}`);
+const tipCard = S(".card").filter({ hasText: "sneaks in" });
+const got = tipCard.locator('[data-act="level"][data-lv="got"]');
+await glide(got, { steps: 12 });
 await wait(200);
-await first.locator(".dot").click();
-await wait(350);
-const sw = S('.palette .sw[data-c="#2f7d6d"]');
-await glide(sw, { steps: 10 });
-await sw.click();
+await got.click();
 await wait(700);
-{
-  const hb = await first.locator(".title").boundingBox();
-  const cardX = (await first.boundingBox()).x;
-  await glide(first.locator(".title"), { steps: 12 });
-  await page.mouse.down();
-  await page.mouse.move(hb.x + hb.width / 2 - (cardX - 250), hb.y + 70, { steps: 36 });
-  await page.mouse.up();
-}
-await wait(1200);
+await moment.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "smooth" }));
+await wait(700);
+const focus = S(".card").filter({ hasText: "clamps" }).locator('[data-act="level"][data-lv="focus"]');
+await glide(focus, { steps: 14 });
+await wait(200);
+await focus.click();
+await wait(900);
 
-// 7. everything in one list
-await caption("Every note, one click away");
-await glide(S(".mb-pill"), { steps: 22 });
-await wait(250);
+// 5. every note in one list, sorted by what's left
+await caption("Every note, titled and sorted");
+await glide(S(".mb-pill"), { steps: 16 });
 await S(".mb-pill").click();
-await wait(2600);
+await wait(2200);
 await caption("");
-await page.mouse.move(1200, 820, { steps: 16 });
-await wait(700);
-mark("end");
+await wait(300);
+mark("a-end");
+
+// ================= B: any website =================
+// (a claude.ai tab in the background answers website questions, as on a real computer)
+const bg = await ctx.newPage();
+await bg.goto("https://claude.ai/new");
+await page.bringToFront();
+await page.goto("https://news.example/tech/phone-cold");
+await page.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 });
+await overlay("50%");
+const P = (sel) => page.locator("margin-page").locator(sel);
+await page.mouse.move(1180, 260);
+await wait(800);
+mark("b-start");
+await wait(300);
+
+// 6. highlight anything on any page
+await caption(`Now on ${hl("any website")}. Highlight and ask.`);
+await dragOver(page.locator("article p").nth(1), "lithium ions", "cold");
+await wait(300);
+await glide(P(".pill .ask"), { steps: 10 });
+await P(".pill .ask").click();
+await P(".card .field input").waitFor();
+await wait(150);
+await type("why does cold matter?");
+await page.keyboard.press("Enter");
+await P('.card .a:has-text("thicker")').waitFor({ timeout: 20000 });
+await wait(1600);
+
+// 7. summarise the whole page in one tap (Margin's toolbar button)
+await caption(`Or summarise the page in ${hl("one tap")}`);
+await page.mouse.move(1500, 120, { steps: 16 });
+await sw.evaluate(async () => {
+  const [t] = await chrome.tabs.query({ url: "https://news.example/*" });
+  await intoTab(t.id, 0, { type: "page-summary" }); // what the toolbar button does
+});
+await P('.card .a:has-text("Why it matters")').waitFor({ timeout: 20000 });
+await wait(2200);
+await caption("");
+await wait(300);
+mark("b-end");
 
 const video = page.video();
 await ctx.close();
@@ -236,16 +259,16 @@ fs.writeFileSync(path.join(out, "demo-marks.json"), JSON.stringify(marks));
 
 // title and end cards, same size as the video
 {
-  const logo = "data:image/png;base64," + fs.readFileSync(path.join(ext, "icons/32.png")).toString("base64");
+  const logo = "data:image/png;base64," + fs.readFileSync(path.join(src, "icons/128.png")).toString("base64");
   const card = (size, title, sub, foot) => `<html><body style="margin:0;width:${W}px;height:${H}px;background:#f8f6f0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Inter,-apple-system,system-ui,sans-serif">
 <img src="${logo}" style="width:${size}px;height:${size}px;image-rendering:pixelated">
-<div style="font:700 88px/1.05 Georgia,'Times New Roman',serif;color:#1f1d1a;letter-spacing:-.02em;margin-top:42px">${title}</div>
-<div style="font-size:34px;color:#6b665b;margin-top:22px">${sub}</div>
-${foot ? `<div style="font-size:26px;color:#9a9488;margin-top:52px">${foot}</div>` : ""}</body></html>`;
+<div style="font:700 84px/1.08 Georgia,'Times New Roman',serif;color:#1d1d1f;letter-spacing:-.02em;margin-top:40px;text-align:center">${title}</div>
+<div style="font-size:33px;color:#6b665b;margin-top:22px;text-align:center">${sub}</div>
+${foot ? `<div style="font-size:25px;color:#9a9488;margin-top:50px">${foot}</div>` : ""}</body></html>`;
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: W, height: H } });
-  await p.setContent(card(192, "Margin", 'Double-click any line. Ask about <i style="color:#C8461B">just</i> that line.'));
+  await p.setContent(card(176, "Margin", 'Stuck on one line? Ask about <i style="color:#C8461B">just</i> that line.'));
   await p.screenshot({ path: path.join(out, "demo-intro.png") });
-  await p.setContent(card(160, "Margin notes that answer back.", "For Claude, ChatGPT and Gemini. No API key, uses your own login.", "Free &amp; open source · github.com/fakitson/margin"));
+  await p.setContent(card(144, "Many notes at once.<br>Any chatbot. Any page.", "Claude, ChatGPT, Gemini and the whole web, with your own login.", "Free &amp; open source · github.com/fakitson/margin"));
   await p.screenshot({ path: path.join(out, "demo-outro.png") });
   await b.close();
 }
