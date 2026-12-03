@@ -237,7 +237,9 @@ const __marginMain = () => {
         this.name === "chatgpt"
           ? 'div.ProseMirror[data-composer-markdown], #prompt-textarea, textarea'
           : '#prompt-textarea, div.ProseMirror[contenteditable="true"], rich-textarea .ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea';
-      const all = [...document.querySelectorAll(sel)];
+      // Claude Code's web UI marks its chat box (a tiptap editor); prefer it over any other editable spot
+      const pref = this.name === "claude" ? [...document.querySelectorAll('[data-composer-editor][contenteditable="true"], fieldset[data-cds="ChatComposer"] [contenteditable="true"]')] : [];
+      const all = [...pref, ...document.querySelectorAll(sel)].filter((e) => !e.closest("margin-notes"));
       return all.find((e) => e.getClientRects().length > 0) || null;
     },
     isDark() {
@@ -1162,7 +1164,7 @@ const __marginMain = () => {
       <div class="compose">
         <div class="field"><textarea rows="1" placeholder="Ask about this line…" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
         <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
-        <div class="row">${lenHtml(len)}${site.name === "claude" ? "" : `<button class="link" data-act="main" title="Put this line and your question into ${esc(site.label)}'s own chat box">Ask in the main chat</button>`}</div>
+        <div class="row">${lenHtml(len)}${inCode() ? `<button class="link" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${SEND_LABEL}</button>` : site.name === "claude" ? "" : `<button class="link" data-act="main" title="Put this line and your question into ${esc(site.label)}'s own chat box">Ask in the main chat</button>`}</div>
       </div>`;
     const ta = card.querySelector("textarea");
     liveField(ta);
@@ -1221,6 +1223,7 @@ const __marginMain = () => {
       sel.addRange(r);
       document.execCommand("insertText", false, text);
     }
+    if (inCode()) toast("In the session's chat box. Press Enter to send.");
   }
 
   // ---------- asking (through your own logged-in tab) ----------
@@ -1232,7 +1235,16 @@ const __marginMain = () => {
   // picked, and never audits it: a side chat can't see the main chat, its files or tools,
   // and without this it tends to say "I can't verify that" instead of explaining.
   const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  // Claude Code on the web (claude.ai/code/…): the session is a coding agent with a repo.
+  // Notes explain; anything that needs the repo goes to the session itself (Send to session).
+  const inCode = () => site.name === "claude" && /^\/code(\/|$)/.test(location.pathname);
+  const SEND_LABEL = "Send to session";
   const INTRO = () =>
+    inCode() ? [
+      `I'm working in a Claude Code session (you, as a coding agent with my repo) and have a question about ONE specific part of one of your messages there. Answer it here, beside that line, like a sharp colleague: direct, practical, programming-minded. (Today is ${today()}.)`,
+      "Take that session as given: it really happened. Don't question whether it's real and don't comment on what you can or can't access. Everything you need is below. If something in it is actually wrong, say so in one short sentence, then help.",
+      `You can't run commands or edit files from here, and that's fine: the session can. If I ask you to fix, change, run or check something, never say you can't pick up the work. Say in a few words what to do (a short code snippet is fine), then end with one line: "${SEND_LABEL} to have Claude Code do it."`,
+    ].join("\n") :
     [
       `I'm studying a conversation I had with you and have a question about ONE specific part of one of your answers. Be my tutor: help me understand it. (Today is ${today()}.)`,
       "Take that conversation as given: it really happened, in another chat. Don't question whether it's real, don't say you can't see that chat, its files or its tools, and don't comment on what you can or can't access. Everything you need is below. If something in it is actually wrong, say so in one short sentence, then help.",
@@ -1710,7 +1722,7 @@ const __marginMain = () => {
     open: svg('<path d="M6.5 3.5h6v6M12.5 3.5 4 12"/>'),
     copy: svg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="2"/><path d="M10.5 3.5A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5"/>'),
     done: svg('<path d="M3.5 8.5l3 3 6-7"/>'),
-    up: svg('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" stroke-width="1.9"/>'),
+    up: svg('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" stroke-width="1.9"/>'),    send: svg('<path d="M2.75 8h8.5M8 4.5 11.5 8 8 11.5"/><path d="M13.5 3.5v9"/>'),
   };
   // A three-step length slider: Brief · Normal · Deep. Small, but you can drag it.
   // under an answer: which model wrote it (click to pick another on Claude) · how detailed
@@ -1902,7 +1914,8 @@ const __marginMain = () => {
     // One-click follow-ups sit under the follow-up field and open up only on the note you're
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
-    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}</div></div></div>` : "";
+    const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
+    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${toSession}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${useColors ? "" : " plain"}" data-act="color" title="${useColors ? "Colour" : "Give this note a colour"}" aria-label="Note colour"></button>
@@ -1918,7 +1931,7 @@ const __marginMain = () => {
       <div class="body">
         <div class="quote" data-act="goto" title="Scroll to this line">${quoteHtml(note.quote)}</div>
         <div class="turns">${turnsHtml(note)}</div>
-        ${note.error ? `<div class="err" role="alert"><span class="err-msg">${esc(note.error.replace(/\s*Try again\.?$/i, ""))}</span><span class="err-acts"><button class="link strong" data-act="retry">Try again</button>${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button>` : ""}<button class="link" data-act="main">Ask in main chat</button></span></div>` : ""}
+        ${note.error ? `<div class="err" role="alert"><span class="err-msg">${esc(note.error.replace(/\s*Try again\.?$/i, ""))}</span><span class="err-acts"><button class="link strong" data-act="retry">Try again</button>${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button>` : ""}<button class="link" data-act="main">${inCode() ? SEND_LABEL : "Ask in main chat"}</button></span></div>` : ""}
         ${after}
       </div>
       <div class="foot">
