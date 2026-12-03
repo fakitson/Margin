@@ -174,6 +174,28 @@
 .mb-close { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; transition: color .12s ease, background-color .12s ease; }
 .mb-close:hover { background: var(--chip); color: var(--ink); }
 
+/* search: once a chat has enough notes to need it */
+.mb-search { position: relative; margin: 0 12px 10px; }
+.mb-search[hidden] { display: none; }
+.mb-search svg { position: absolute; left: 10px; top: 50%; width: 13px; height: 13px; margin-top: -6.5px; color: var(--muted); pointer-events: none; }
+.mb-search input {
+  width: 100%; box-sizing: border-box; height: 30px; padding: 0 28px 0 30px; border: 0; border-radius: 9px;
+  background: var(--chip); color: var(--ink); font: inherit; font-size: 13px; outline: none;
+  transition: box-shadow .15s ease, background-color .15s ease;
+}
+.mb-search input::placeholder { color: var(--muted); }
+.mb-search input:focus { background: var(--paper); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent); }
+.mb-search input::-webkit-search-cancel-button { display: none; }
+.mb-clear {
+  position: absolute; right: 5px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--muted);
+}
+.mb-clear[hidden] { display: none; }
+.mb-clear:hover { color: var(--ink); }
+.mb-clear svg { position: static; margin: 0; width: 12px; height: 12px; }
+.mb-nomatch { padding: 18px 20px 22px; text-align: center; font-size: 12.5px; color: var(--muted); }
+.mb-nomatch[hidden] { display: none; }
+.mb-qs { color: var(--muted); font-weight: 500; font-size: 11px; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .mb-tools { display: flex; gap: 5px; padding: 2px 16px 12px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }
 .mb-tool {
   height: 26px; padding: 0 10px; border-radius: 999px; background: var(--chip); color: var(--muted);
@@ -181,7 +203,9 @@
 }
 .mb-tool:hover:not(:disabled) { color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--chip)); }
 .mb-bar .mb-tool:active:not(:disabled) { transform: scale(.94); }
-.mb-tool:disabled { opacity: .45; cursor: default; }
+.mb-tool:disabled { opacity: .4; cursor: default; }
+.mb-tool[hidden] { display: none; }
+.mb-export { margin-right: 4px; color: var(--focus); background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
 .mb-tool.mb-done { color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--chip)); }
 
 .mb-list {
@@ -204,9 +228,9 @@
 .mb-focused .mb-main { box-shadow: inset 3px 0 0 var(--mb-c); }
 .mb-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mb-c); align-self: start; margin-top: 6px; box-sizing: border-box; }
 .mb-text { min-width: 0; display: flex; flex-direction: column; }
-.mb-q, .mb-quote { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mb-q { font-weight: 600; font-size: 13px; line-height: 19px; }
-.mb-quote { font-size: 12px; line-height: 17px; color: var(--muted); }
+.mb-quote { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.005em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mb-quote { font-size: 12px; line-height: 17px; color: var(--muted); margin-top: 1px; }
 .mb-quote::before { content: "“"; }
 .mb-quote::after { content: "”"; }
 .mb-quote:empty { display: none; }
@@ -268,6 +292,7 @@
     sliders:
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h6M12 4.5h1.5M2.5 11.5h1.5M7.5 11.5h6"/><circle cx="10.2" cy="4.5" r="1.7"/><circle cx="5.8" cy="11.5" r="1.7"/></svg>',
     down: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>',
+    search: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg>',
   };
 
   // Turn light LaTeX into readable plain text for the one-line quote preview.
@@ -346,6 +371,8 @@
     let allFolded = false; // every note on the page is folded: the button unfolds them
     let notice = null;
     let filter = null; // a colour, or null for all
+    let query = ""; // search text
+    let foldable = true; // false while every note is hidden: there is nothing to fold
     let lastSig = null;
     let lastFilterSig = null;
     let lastFocusedId = null;
@@ -385,8 +412,30 @@
     const tidyBtn = button("mb-tool", "Put all back", "Every note back beside its line, folded except the newest");
     const foldBtn = button("mb-tool", "Fold all", "Fold every note down to its question");
     const hideBtn = button("mb-tool", "Hide all", "Hide every note on the page (they stay listed here)");
-    const copyBtn = button("mb-tool", "Copy all", "Copy every note as Markdown");
+    const copyBtn = button("mb-tool", "Copy all", "Copy this chat's notes as Markdown");
+    const exportBtn = button("mb-tool mb-export", "Export", "Download all your notes, from every chat, as one Markdown (.md) file");
+    exportBtn.hidden = !(opts.actions && opts.actions.exportAll);
+    head.insertBefore(exportBtn, gearBtn); // it's about every chat, so it sits up top, not with this chat's tools
     tools.append(tidyBtn, foldBtn, hideBtn, copyBtn);
+
+    const searchBox = el("div", "mb-search");
+    searchBox.innerHTML = ICON.search;
+    const searchIn = el("input");
+    searchIn.type = "search";
+    searchIn.placeholder = "Search notes";
+    searchIn.setAttribute("aria-label", "Search notes");
+    searchIn.spellcheck = false;
+    searchIn.autocomplete = "off";
+    const clearBtn = button("mb-clear", null, "Clear search");
+    clearBtn.innerHTML = ICON.x;
+    clearBtn.setAttribute("aria-label", "Clear search");
+    clearBtn.hidden = true;
+    searchBox.append(searchIn, clearBtn);
+    searchBox.hidden = true;
+    const SEARCH_FROM = 5; // notes in a chat before the search field shows
+
+    const nomatch = el("div", "mb-nomatch");
+    nomatch.hidden = true;
 
     const list = el("div", "mb-list");
     list.setAttribute("role", "list");
@@ -398,7 +447,7 @@
       el("div", "mb-empty-sub", `Your notes on this ${label} chat will be listed here.`)
     );
 
-    tray.append(noticeBox, head, filters, tools, list, empty);
+    tray.append(noticeBox, head, searchBox, filters, tools, list, nomatch, empty);
 
     const pill = button("mb-pill");
     pill.setAttribute("aria-expanded", "false");
@@ -737,7 +786,7 @@
 
     // ---- rendering ----
     const noteSig = (n) =>
-      [n.id, n.color, n.title, n.quote, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.focused ? 1 : 0].join("\u0001");
+      [n.id, n.color, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.focused ? 1 : 0].join("\u0001");
 
     function makeRow(n) {
       const row = el("div", "mb-item");
@@ -770,8 +819,10 @@
       row.classList.toggle("mb-is-error", !!n.error);
       row.classList.toggle("mb-is-pinned", !!n.pinned);
       text.children[0].textContent = titleText;
+      if (n.questions > 1) text.children[0].append(el("span", "mb-qs", `${n.questions} questions`));
       text.children[1].textContent = quoteText;
-      main.title = quoteText ? `${titleText}\n“${quoteText}”` : titleText;
+      const asked = String(n.asked || "").replace(/\s+/g, " ").trim();
+      main.title = [titleText, asked && asked !== titleText ? `You asked: ${asked}` : "", quoteText ? `On: “${quoteText}”` : ""].filter(Boolean).join("\n");
       main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}. Jump to note`);
       if (n.focused) main.setAttribute("aria-current", "true");
       else main.removeAttribute("aria-current");
@@ -820,8 +871,21 @@
       }
     }
 
+    const fold = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    function matches(note, words) {
+      if (!words.length) return true;
+      const hay = fold(`${note.title}\n${note.quote}\n${plain(note.quote)}\n${note.text || note.asked || ""}`);
+      return words.every((w) => hay.includes(w));
+    }
     function applyFilter() {
-      for (const { row, note } of rows.values()) row.hidden = !!filter && note.color !== filter;
+      const words = fold(query).split(/\s+/).filter(Boolean);
+      let shown = 0;
+      for (const { row, note } of rows.values()) {
+        row.hidden = (!!filter && note.color !== filter) || !matches(note, words);
+        if (!row.hidden) shown++;
+      }
+      nomatch.hidden = !(notes.length && !shown && words.length);
+      if (!nomatch.hidden) nomatch.textContent = `No notes match “${query.trim()}”`;
     }
 
     function renderPill() {
@@ -896,8 +960,11 @@
 
       const none = !notes.length;
       empty.hidden = !none;
-      for (const b of [tidyBtn, foldBtn, hideBtn, copyBtn]) b.disabled = none;
+      for (const b of [tidyBtn, hideBtn, copyBtn, exportBtn]) b.disabled = none;
+      renderFoldBtn();
       tools.hidden = none; // nothing to tidy, fold or copy yet
+      const wantSearch = notes.length >= SEARCH_FROM || !!query;
+      if (searchBox.hidden === wantSearch) searchBox.hidden = !wantSearch;
 
       if (focusedId !== lastFocusedId) {
         lastFocusedId = focusedId;
@@ -930,7 +997,8 @@
 
     function renderFoldBtn() {
       foldBtn.textContent = allFolded ? "Unfold all" : "Fold all";
-      foldBtn.title = allFolded ? "Open every note on the page again" : "Fold every note down to its question";
+      foldBtn.disabled = !notes.length || !foldable;
+      foldBtn.title = !foldable ? "Your notes are hidden. Show them to fold or unfold them" : allFolded ? "Open every note on the page again" : "Fold every note down to its title";
     }
     function renderHiddenBtn() {
       hideBtn.textContent = allHidden ? "Show all" : "Hide all";
@@ -963,8 +1031,9 @@
           const target = (lastFocusedId && rows.get(lastFocusedId) && rows.get(lastFocusedId).row.querySelector(".mb-main")) || list.querySelector(".mb-item:not([hidden]) .mb-main") || closeBtn;
           target.focus({ preventScroll: true });
         }
-      } else if (focusInside()) {
-        pill.focus({ preventScroll: true });
+      } else {
+        if (focusInside()) pill.focus({ preventScroll: true });
+        clearSearch(); // the list opens complete next time
       }
     }
 
@@ -989,6 +1058,39 @@
       lastFilterSig = null;
       render(true);
     });
+
+    searchIn.addEventListener("input", () => {
+      query = searchIn.value;
+      clearBtn.hidden = !query;
+      applyFilter();
+      list.scrollTop = 0;
+    });
+    function clearSearch() {
+      if (!query) return false;
+      searchIn.value = query = "";
+      clearBtn.hidden = true;
+      applyFilter();
+      return true;
+    }
+    clearBtn.addEventListener("click", () => {
+      clearSearch();
+      searchIn.focus({ preventScroll: true });
+    });
+    searchIn.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && clearSearch()) {
+        e.preventDefault();
+        e.stopPropagation(); // first Esc clears the search, the next one closes the list
+      } else if (e.key === "ArrowDown" || e.key === "Enter") {
+        const first = list.querySelector(".mb-item:not([hidden]) .mb-main");
+        if (!first) return;
+        e.preventDefault();
+        if (e.key === "Enter") first.click();
+        else first.focus();
+      }
+    });
+
+    // typing here is for Margin only: keep the page's own shortcuts out of it
+    for (const t of ["keydown", "keyup", "keypress"]) searchIn.addEventListener(t, (e) => e.stopPropagation());
 
     tidyBtn.addEventListener("click", () => call("tidy"));
     foldBtn.addEventListener("click", () => {
@@ -1018,6 +1120,18 @@
       copyTimer = setTimeout(() => {
         copyBtn.textContent = "Copy all";
         copyBtn.classList.remove("mb-done");
+      }, 1600);
+    });
+    let exportTimer = 0;
+    exportBtn.addEventListener("click", async () => {
+      const n = await call("exportAll");
+      if (!n) return;
+      clearTimeout(exportTimer);
+      exportBtn.textContent = "Saved ✓";
+      exportBtn.classList.add("mb-done");
+      exportTimer = setTimeout(() => {
+        exportBtn.textContent = "Export";
+        exportBtn.classList.remove("mb-done");
       }, 1600);
     });
     // Old-school copy for pages where the clipboard API is blocked.
@@ -1095,6 +1209,10 @@
       const mains = [...list.querySelectorAll(".mb-item:not([hidden]) .mb-main")];
       if (!mains.length) return;
       const cur = mains.indexOf(e.target.closest(".mb-item") && e.target.closest(".mb-item").querySelector(".mb-main"));
+      if (e.key === "ArrowUp" && cur === 0 && !searchBox.hidden) {
+        e.preventDefault();
+        return searchIn.focus();
+      }
       let i = e.key === "Home" ? 0 : e.key === "End" ? mains.length - 1 : cur + (e.key === "ArrowDown" ? 1 : -1);
       i = Math.max(0, Math.min(mains.length - 1, i));
       e.preventDefault();
@@ -1116,6 +1234,7 @@
       const path = e.composedPath ? e.composedPath() : [];
       if (path.includes(bar)) {
         e.stopPropagation();
+        if (path.includes(searchIn) && clearSearch()) return e.preventDefault(); // first Esc clears the search
         setOpen(false);
         return;
       }
@@ -1152,6 +1271,11 @@
       setAllHidden(v) {
         allHidden = !!v;
         renderHiddenBtn();
+      },
+      setFoldable(v) {
+        if (foldable === !!v) return;
+        foldable = !!v;
+        renderFoldBtn();
       },
       open: () => setOpen(true),
       close: () => setOpen(false),

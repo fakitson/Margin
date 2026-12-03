@@ -492,6 +492,9 @@ const __marginMain = () => {
   const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
   function persist(key, s) {
     const data = { sideConvId: s.sideConvId, sideProject: s.sideProject || null, notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
+    // what the chat is called and where it is, for Export (kept from earlier saves when saving another chat)
+    if (key === convKey) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
+    if (s.chatTitle) Object.assign(data, { chatTitle: s.chatTitle, url: s.url || null, updated: s.updated || 0 });
     try {
       if (key === convKey) lastSaved = stable(data);
       if (data.notes.length || data.sideConvId)
@@ -1249,20 +1252,67 @@ const __marginMain = () => {
       `I'm studying a conversation I had with you and have a question about ONE specific part of one of your answers. Be my tutor: help me understand it. (Today is ${today()}.)`,
       "Take that conversation as given: it really happened, in another chat. Don't question whether it's real, don't say you can't see that chat, its files or its tools, and don't comment on what you can or can't access. Everything you need is below. If something in it is actually wrong, say so in one short sentence, then help.",
     ].join("\n");
+  // Every answer ends with a short title for the note, so the notes list reads like tidy
+  // study notes ("How to calculate variance") instead of what was typed in a hurry
+  // ("wait what do you meeaan"). It rides along with the answer: no extra request.
+  const TITLE_ASK =
+    'Last, on its own final line, write "Note title:" and a 2 to 6 word title for this note, like a heading in tidy study notes. Name the key thing you explained (for example "How to calculate variance"), in plain words, not my wording or typos, no math markup.';
   // How long an answer should be: Brief, Normal (as short as the question allows) or Deep.
   const LENGTHS = ["Brief", "Normal", "Deep"];
   const RULES_BY_LEN = [
     "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. Use $...$ for math. No preamble and no recap.",
     "Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what. Use $...$ for math. No preamble and no recap.",
     "Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). Use $...$ for math. No preamble and no recap.",
-  ].map((r) => `${r} If my question depends on something that may have changed after your training (news, prices, versions), say so in a few words.`).map((r) =>
+  ].map((r) => `${r} If my question depends on something that may have changed after your training (news, prices, versions), say so in a few words. ${TITLE_ASK}`).map((r) =>
     // chatgpt.com doesn't typeset $…$ and its Markdown eats the backslashes in it (\{ \, \\),
     // so ChatGPT writes math in the delimiters it renders; Margin reads back the exact TeX.
     site.name === "chatgpt" ? r.replace("Use $...$ for math.", "Write math as \\(...\\) inline and \\[...\\] for display, never with $.") : r
   );
-  const FOLLOW_BY_LEN = ["(Still about the same part. One or two sentences.)", "(Still about the same part. As short as this question allows.)", "(Still about the same part. Explain it thoroughly, step by step.)"];
+  const FOLLOW_BY_LEN = ["(Still about the same part. One or two sentences.", "(Still about the same part. As short as this question allows.", "(Still about the same part. Explain it thoroughly, step by step."].map(
+    (r) => `${r} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`
+  );
   const lenOf = (note) => (note && Number.isInteger(note.len) && note.len >= 0 && note.len <= 2 ? note.len : defaultLen);
   const RULES_MARK = "{{MARGIN_RULES}}";
+  // Take the "Note title: …" line off an answer. While it streams, a last line that is still
+  // on its way to becoming one ("Note ti") is held back too, so it never flashes up.
+  const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
+  function splitTitle(text, streaming) {
+    const lines = String(text || "").replace(/\s+$/, "").split("\n");
+    let title = "";
+    let cut = false;
+    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 4; i--) {
+      const m = lines[i].match(TITLE_LINE);
+      if (m) {
+        title = m[1];
+        lines.splice(i, 1);
+        cut = true;
+        break;
+      }
+    }
+    if (!cut && streaming && lines.length > 1) {
+      const tail = lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").replace(/\s+/g, " ").toLowerCase();
+      if (tail && "note title:".startsWith(tail)) {
+        lines.pop();
+        cut = true;
+      }
+    }
+    if (cut) while (lines.length && /^\s*(?:[-*_]\s*)*$/.test(lines[lines.length - 1])) lines.pop(); // blank lines and a --- rule before it
+    title = title.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 70);
+    if (title) title = title[0].toUpperCase() + title.slice(1);
+    return { body: cut ? lines.join("\n") : String(text || ""), title };
+  }
+  function takeTitle(note, turn, streaming) {
+    const { body, title } = splitTitle(turn.a, streaming);
+    turn.a = body;
+    if (title) note.title = title;
+  }
+  // What a note is called: its generated title, or (older notes, or before the first answer)
+  // the question as typed, tidied a little.
+  function noteTitle(note) {
+    if (note.title) return note.title;
+    const q = String((note.turns[0] && note.turns[0].q) || "").replace(/\s+/g, " ").trim();
+    return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
+  }
   const withRules = (s, note) => s.replace(RULES_MARK, RULES_BY_LEN[lenOf(note)]);
   let defaultLen = 1;
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
@@ -1604,6 +1654,7 @@ const __marginMain = () => {
     renderNote(note);
     const onText = (t) => {
       turn.a = t;
+      takeTitle(note, turn, true);
       renderNote(note, true);
     };
     try {
@@ -1660,6 +1711,7 @@ const __marginMain = () => {
         }
       }
     } catch (e) {
+      takeTitle(note, turn);
       if (e && e.cancelled) {
         note.busy = false; // the note was deleted (Undo brings it back ready for Try again)
         if (!turn.a) note.error = "Stopped.";
@@ -1667,6 +1719,7 @@ const __marginMain = () => {
       }
       note.error = explain(e);
     }
+    takeTitle(note, turn);
     note.busy = false;
     if (store !== home) return finishedElsewhere(note, homeKey);
     renderNote(note);
@@ -1676,7 +1729,7 @@ const __marginMain = () => {
   // the chat it belongs to (and show it, if you've come back to that chat).
   async function finishedElsewhere(note, key) {
     if (!key) return;
-    const done = { turns: note.turns, lastUuid: note.lastUuid, chatUrl: note.chatUrl, viaHelper: note.viaHelper, error: note.error };
+    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, chatUrl: note.chatUrl, viaHelper: note.viaHelper, error: note.error };
     const here = convKey === key && byId(note.id);
     if (here) {
       Object.assign(here, done);
@@ -1919,7 +1972,7 @@ const __marginMain = () => {
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${useColors ? "" : " plain"}" data-act="color" title="${useColors ? "Colour" : "Give this note a colour"}" aria-label="Note colour"></button>
-        <div class="title" data-act="fold"><b>${esc(note.turns[0].q)}</b></div>
+        <div class="title" data-act="fold"><b>${esc(noteTitle(note))}</b></div>
         <div class="hbs">
         ${note.mode !== "dock" ? `<button class="hb" data-act="dock" title="Back beside its line" aria-label="Back beside its line">${ICON.dock}</button>` : ""}
         <button class="hb" data-act="expand" title="${note.expanded ? "Make it smaller" : "Make it bigger"}" aria-label="${note.expanded ? "Make it smaller" : "Make it bigger"}">${note.expanded ? ICON.shrink : ICON.expand}</button>
@@ -2339,7 +2392,13 @@ const __marginMain = () => {
           id: n.id,
           index: i + 1,
           color: colorOf(n),
-          title: n.turns[0].q,
+          title: noteTitle(n),
+          asked: n.turns[0].q,
+          questions: n.turns.length,
+          // what search looks through (read only when you search)
+          get text() {
+            return n.turns.map((t) => `${t.q}\n${t.a || ""}`).join("\n");
+          },
           quote: n.quote,
           busy: !!n.busy,
           error: !!n.error,
@@ -2382,6 +2441,7 @@ const __marginMain = () => {
           saveSoon();
         },
         exportMarkdown: () => exportMarkdown(),
+        exportAll: () => exportAll(),
         setOn: (on) => {
           setEnabled(on);
           onOffToast(on);
@@ -2493,17 +2553,72 @@ const __marginMain = () => {
     });
   }
 
+  // One note as Markdown: its title as a heading, the line it's about, then every question and answer.
+  function noteMd(n, level) {
+    const md = [`${"#".repeat(level)} ${noteTitle(n)}`, "", `> ${String(n.quote || "").replace(/\n/g, "\n> ")}`, ""];
+    n.turns.forEach((t, i) => {
+      if (i || n.title) md.push(`**${i ? "Then:" : "Q:"}** ${t.q}`, "");
+      md.push(t.a || "_(no answer yet)_", "");
+    });
+    return md;
+  }
   // "Copy all" in the notes bar: every note in this chat as Markdown (the bar copies it).
   function exportMarkdown() {
     const md = [`# Margin notes · ${site.title()}`, "", `_${new Date().toLocaleString()} · ${location.href}_`, ""];
-    for (const n of store.notes) {
-      md.push(`## ${n.turns[0].q}`, "", `> ${n.quote.replace(/\n/g, "\n> ")}`, "");
-      n.turns.forEach((t, i) => {
-        if (i) md.push(`**${t.q}**`, "");
-        md.push(t.a || "_(no answer yet)_", "");
+    for (const n of store.notes) md.push(...noteMd(n, 2));
+    return md.join("\n");
+  }
+  // "Export": every note from every chat (Claude, ChatGPT and Gemini) in one .md file to keep
+  // with your course files. Newest chats first; this chat's notes as they are right now.
+  const SITE_LABEL = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
+  async function exportAll() {
+    let all = {};
+    try {
+      all = await chrome.storage.local.get(null);
+    } catch (e) {
+      return toast(isDeadContext(e) ? "Margin was updated. Reload this page to export." : "Couldn't read your notes. Try again.");
+    }
+    const chats = [];
+    for (const [k, v] of Object.entries(all)) {
+      const m = k.match(/^margin:(claude|chatgpt|gemini):(.+)$/);
+      if (!m || !v || !Array.isArray(v.notes) || !v.notes.length) continue;
+      const here = m[1] === site.name && m[2] === convKey;
+      chats.push({
+        site: m[1],
+        title: here ? site.title() : v.chatTitle || "Untitled chat",
+        url: here ? location.href.split("#")[0] : v.url || "",
+        updated: here ? Date.now() : v.updated || 0,
+        notes: (here ? store.notes : v.notes).filter((n) => n && Array.isArray(n.turns) && n.turns.length),
       });
     }
-    return md.join("\n");
+    if (!chats.some((c) => c.notes.length)) return toast("No notes to export yet.");
+    chats.sort((a, b) => b.updated - a.updated);
+    const count = chats.reduce((a, c) => a + c.notes.length, 0);
+    const date = new Date();
+    const md = [
+      "# Margin notes",
+      "",
+      `_Exported ${date.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })} · ${count} note${count === 1 ? "" : "s"} from ${chats.length} chat${chats.length === 1 ? "" : "s"}_`,
+      "",
+    ];
+    if (chats.length > 1) {
+      md.push("## Contents", "");
+      for (const c of chats) md.push(`- ${c.title} (${c.notes.length})`);
+      md.push("");
+    }
+    for (const c of chats) {
+      md.push("---", "", `## ${c.title}`, "", `_${SITE_LABEL[c.site]} · ${c.notes.length} note${c.notes.length === 1 ? "" : "s"}${c.url ? ` · [open chat](${c.url})` : ""}_`, "");
+      for (const n of c.notes) md.push(...noteMd(n, 3));
+    }
+    const blob = new Blob([md.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `Margin notes ${date.toISOString().slice(0, 10)}.md`;
+    document.documentElement.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    return count;
   }
 
   // ---------- layout ----------
@@ -2998,6 +3113,8 @@ const __marginMain = () => {
     const shown = store.notes.filter((n) => n.state !== "min");
     const allFolded = shown.length > 0 && shown.every((n) => n.state === "folded");
     if (allFolded !== lastAllFolded && bar.setAllFolded) bar.setAllFolded((lastAllFolded = allFolded));
+    // every note hidden: folding would change nothing you can see, so Fold all rests
+    if (bar.setFoldable) bar.setFoldable(shown.length > 0);
     const key = notice ? `${notice.text}|${notice.action && notice.action.label}` : "";
     if (key !== noticeKey) {
       noticeKey = key;
