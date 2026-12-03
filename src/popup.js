@@ -191,3 +191,95 @@ chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {
 
 // Mac keyboards call Alt "Option" (⌥)
 if (IS_MAC) for (const k of document.querySelectorAll("kbd")) if (k.textContent === "Alt") k.textContent = "⌥ Option";
+
+// ---------- Mode: Simple (short, plain answers, nothing extra) or Study (red → green) ----------
+const MODE_HINTS = {
+  simple: "Short, plain answers. No colours, no extras, no scrolling.",
+  study: "Notes you colour from red to green, a detail slider, and Export.",
+};
+chrome.storage.local.get("mode").then(({ mode }) => {
+  const cur = mode === "simple" ? "simple" : "study";
+  const show = (v) => {
+    document.body.classList.toggle("simple", v === "simple");
+    $("modeHint").textContent = MODE_HINTS[v];
+  };
+  const setMode = seg(
+    $("mode"),
+    [
+      { id: "simple", name: "Simple", hint: MODE_HINTS.simple },
+      { id: "study", name: "Study", hint: MODE_HINTS.study },
+    ],
+    (v) => {
+      show(v);
+      chrome.storage.local.set({ mode: v });
+    }
+  );
+  setMode(cur);
+  show(cur);
+});
+
+// ---------- Any website ----------
+const EVERYWHERE = ["https://*/*", "http://*/*"];
+const hasEverywhere = () => chrome.permissions.contains({ origins: EVERYWHERE }).catch(() => false);
+// Asks the browser once (it shows its own "read and change data on websites" prompt).
+async function turnOnEverywhere() {
+  let ok = await hasEverywhere();
+  if (!ok) ok = await chrome.permissions.request({ origins: EVERYWHERE }).catch(() => false);
+  await chrome.storage.local.set({ everywhere: !!ok });
+  return ok;
+}
+Promise.all([hasEverywhere(), chrome.storage.local.get(["everywhere", "pageEngine"])]).then(([has, { everywhere, pageEngine }]) => {
+  $("everywhere").checked = has && everywhere !== false;
+  $("everywhere").onchange = async () => {
+    if ($("everywhere").checked) $("everywhere").checked = await turnOnEverywhere();
+    else chrome.storage.local.set({ everywhere: false });
+  };
+  $("engine").value = pageEngine || "auto";
+  $("engine").onchange = () => chrome.storage.local.set({ pageEngine: $("engine").value });
+});
+// In the toolbar popup on a website: a switch just for this site.
+if (!document.body.classList.contains("page") && chrome.tabs)
+  chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
+    let host = "";
+    try {
+      const u = new URL(tab.url);
+      if (/^https?:$/.test(u.protocol) && !/(^|\.)(claude\.ai|chatgpt\.com|gemini\.google\.com)$/.test(u.hostname)) host = u.hostname;
+    } catch {}
+    if (!host) return;
+    const { pageOff } = await chrome.storage.local.get("pageOff");
+    $("hereRow").classList.remove("hide");
+    $("hereName").textContent = `On ${host.replace(/^www\./, "")}`;
+    $("here").checked = !(pageOff || {})[host];
+    $("here").onchange = async () => {
+      const { pageOff: now } = await chrome.storage.local.get("pageOff");
+      const off = { ...(now || {}) };
+      if ($("here").checked) delete off[host];
+      else off[host] = true;
+      chrome.storage.local.set({ pageOff: off });
+    };
+  }).catch(() => {});
+
+// ---------- First run: pick a mode, say yes or no to websites, done ----------
+if (document.body.classList.contains("welcome")) {
+  const step = (n) => document.querySelectorAll(".step").forEach((s) => s.classList.toggle("on", s.id === `step${n}`));
+  for (const b of document.querySelectorAll(".choice"))
+    b.onclick = () => {
+      chrome.storage.local.set({ mode: b.dataset.mode });
+      step(2);
+    };
+  $("allow").onclick = async () => {
+    const ok = await turnOnEverywhere();
+    if (!ok) $("doneWeb").textContent = "or right-click text on any website → Ask Margin";
+    step(3);
+  };
+  $("skip").onclick = () => {
+    chrome.storage.local.set({ everywhere: false });
+    $("doneWeb").textContent = "or right-click text on any website → Ask Margin";
+    step(3);
+  };
+  $("showSettings").onclick = (e) => {
+    e.preventDefault();
+    document.body.classList.add("ready");
+    $("first").style.display = "none";
+  };
+}

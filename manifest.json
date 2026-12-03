@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Margin: double-click a line, ask Claude, ChatGPT or Gemini",
+  "name": "Margin: highlight anything, ask Claude, ChatGPT or Gemini",
   "short_name": "Margin",
   "version": "0.18.1",
-  "description": "Double-click any line of a Claude, ChatGPT or Gemini answer to ask about just that line. A short answer pops up beside it.",
+  "description": "Ask about any line of a Claude, ChatGPT or Gemini answer, or anything you highlight on the web. A short answer pops up beside it.",
   "icons": {
     "16": "icons/16.png",
     "32": "icons/32.png",
@@ -13,7 +13,14 @@
   "permissions": [
     "storage",
     "unlimitedStorage",
-    "alarms"
+    "alarms",
+    "contextMenus",
+    "scripting",
+    "activeTab"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
   ],
   "content_scripts": [
     {
@@ -25,6 +32,7 @@
         "src/ui-css.js",
         "src/helper.js",
         "src/claude-api.js",
+        "src/claude-proxy.js",
         "src/notes-bar.js",
         "src/content.js"
       ],

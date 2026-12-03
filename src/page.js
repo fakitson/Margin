@@ -1,0 +1,818 @@
+// Ask Margin on any website: highlight some text, tap "Ask Margin" (or right-click → Ask
+// Margin), and a short answer appears beside it as a note, from your own Claude (or
+// ChatGPT / Gemini). Notes stay with the page: come back and they're still there.
+//
+// What leaves this page, and only when you ask: the text you highlighted, the paragraph
+// around it, and the page's title and address (without the part after "?"). It goes to
+// Margin's background part, which asks your own logged-in assistant. Nothing else is read.
+//
+// Runs on its own (no other Margin file is needed), injected either on every website (if
+// you turned that on) or into one tab when you right-click → Ask Margin.
+(() => {
+  if (window.__marginPage) return;
+  window.__marginPage = true;
+  const CHAT_HOST = /(^|\.)(claude\.ai|chatgpt\.com|gemini\.google\.com)$/i;
+  // Banks, payments, password managers, sign-in, checkout and tax pages: the "Ask Margin"
+  // button never shows up here by itself. (Right-click → Ask Margin still works: your call.)
+  const SENSITIVE_HOST = /bank|banque|banco|sparkasse|raiffeisen|paypal|revolut|klarna|venmo|coinbase|binance|kraken|wellsfargo|americanexpress|capitalone|schwab|fidelity|vanguard|barclays|santander|natwest|1password|bitwarden|lastpass|dashlane|elster|finanzamt|steuer|mychart|(^|[.-])(n26|ing|dkb|comdirect|consorsbank|wise|stripe|cash|chase|citi|amex|hsbc|lloyds|keeper|irs|hmrc|patient|login|signin|auth|accounts|id|sso|secure|checkout|pay|wallet)([.-]|$)/i;
+  const SENSITIVE_PATH = /\/(login|log-in|signin|sign-in|signup|sign-up|auth|oauth|sso|password|reset|checkout|payment|pay|billing|wallet|account\/security|2fa|mfa|verify)(\/|$|\?)/i;
+  const sensitive = () => SENSITIVE_HOST.test(location.hostname) || SENSITIVE_PATH.test(location.pathname) || [...document.querySelectorAll('input[type="password"]')].some((i) => i.getClientRects().length); // a sign-in form on screen
+
+  // ---------- settings ----------
+  let mode = "study"; // "simple": short, plain answers and nothing extra · "study": the full thing
+  let defaultLen = 1;
+  let offHere = false; // you said "not on this site"
+  let auto = false; // "Ask Margin on every website" is on
+  const pageKey = () => `margin-web:${location.origin}${location.pathname}`;
+  const readSettings = () =>
+    chrome.storage.local
+      .get(["mode", "length", "pageOff", "everywhereActive"])
+      .then((r) => {
+        mode = r.mode === "simple" ? "simple" : "study";
+        if (Number.isInteger(r.length)) defaultLen = r.length;
+        offHere = !!(r.pageOff || {})[location.hostname];
+        auto = !!r.everywhereActive;
+        root.classList.toggle("simple", mode === "simple");
+      })
+      .catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local") return;
+    if (ch.mode || ch.length || ch.pageOff || ch.everywhereActive) readSettings();
+  });
+
+  // ---------- the overlay (a shadow root, so the page's styles can't touch it) ----------
+  const host = document.createElement("margin-page");
+  host.style.cssText = "all:initial;position:absolute;top:0;left:0;width:0;height:0;z-index:2147483646;";
+  const shadow = host.attachShadow({ mode: "open" });
+  const root = document.createElement("div");
+  root.className = "root";
+  shadow.append(root);
+  // Constructed style sheets: allowed even on pages whose security policy blocks <style>.
+  const sheet = new CSSStyleSheet();
+  shadow.adoptedStyleSheets = [sheet];
+  // The text a note is about gets a soft highlight (the CSS Highlight API: the page itself isn't changed).
+  const pageSheet = new CSSStyleSheet();
+  try {
+    pageSheet.replaceSync("::highlight(margin-note) { background-color: rgba(201,100,66,.20); }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, pageSheet];
+  } catch {}
+  const marks = typeof Highlight === "function" && CSS.highlights ? new Highlight() : null;
+  if (marks) CSS.highlights.set("margin-note", marks);
+  const mount = () => {
+    if (!host.isConnected) (document.documentElement || document.body).append(host);
+  };
+  mount();
+  // Typing in Margin's boxes stays there: the page's own shortcuts mustn't fire.
+  for (const t of ["keydown", "keypress", "keyup", "input", "beforeinput", "paste", "copy", "cut", "mousedown", "mouseup", "pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"])
+    host.addEventListener(t, (e) => e.stopPropagation());
+
+  function isDark() {
+    for (const el of [document.body, document.documentElement]) {
+      if (!el) continue;
+      const m = getComputedStyle(el).backgroundColor.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
+      if (m && (m[4] == null || +m[4] > 0.5)) return 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] < 110;
+    }
+    return matchMedia("(prefers-color-scheme: dark)").matches && !document.body?.style.backgroundColor;
+  }
+  const paint = () => root.classList.toggle("dark", isDark());
+
+  sheet.replaceSync(`
+.root {
+  --ink: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6; --paper: #fffefb; --chip: #f2f1ee; --line: rgba(0,0,0,.08);
+  --focus: #c96442; --shadow: 0 0 0 .5px rgba(0,0,0,.07), 0 2px 6px rgba(0,0,0,.05), 0 12px 28px rgba(0,0,0,.10);
+  --lift: 0 0 0 .5px rgba(0,0,0,.08), 0 4px 10px rgba(0,0,0,.06), 0 24px 56px rgba(0,0,0,.16);
+  --spring: cubic-bezier(.32,1.28,.54,1); --ease: cubic-bezier(.22,.8,.24,1);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink); -webkit-font-smoothing: antialiased; letter-spacing: -.003em; text-align: left;
+}
+.root.dark {
+  --ink: #f5f5f7; --muted: #a1a1a6; --faint: #6e6e73; --paper: #2a2927; --chip: #3a3936; --line: rgba(255,255,255,.10);
+  --focus: #e08a67; --shadow: 0 0 0 .5px rgba(255,255,255,.09), 0 2px 6px rgba(0,0,0,.3), 0 14px 36px rgba(0,0,0,.4);
+  --lift: 0 0 0 .5px rgba(255,255,255,.12), 0 6px 14px rgba(0,0,0,.35), 0 28px 64px rgba(0,0,0,.5);
+}
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+button:focus { outline: none; }
+button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, transparent); outline-offset: 2px; }
+
+/* the little "Ask Margin" button that appears when you highlight text */
+.pill {
+  position: absolute; display: flex; align-items: center; height: 30px; border-radius: 999px; background: var(--paper);
+  box-shadow: var(--shadow); white-space: nowrap; animation: pop .26s var(--spring) both; transform-origin: top left;
+}
+.pill .ask { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 10px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--focus); }
+.pill .ask:hover { background: color-mix(in srgb, var(--focus) 10%, transparent); }
+.pill .ask svg { flex: none; }
+.pill .no { width: 26px; height: 30px; margin-left: -4px; border-radius: 0 999px 999px 0; color: var(--faint); display: grid; place-items: center; }
+.pill .no:hover { color: var(--ink); }
+.pill .no::before { content: ""; position: absolute; margin-left: -26px; width: .5px; height: 14px; background: var(--line); }
+@keyframes pop { from { opacity: 0; transform: scale(.85) translateY(-3px); } to { opacity: 1; transform: none; } }
+
+/* a note */
+.card {
+  position: absolute; width: 320px; max-width: calc(100vw - 24px); background: var(--paper); border-radius: 14px; box-shadow: var(--shadow);
+  border-top: 3px solid var(--focus); animation: grow .32s var(--spring) both; transform-origin: top left;
+  transition: top .28s var(--ease), left .28s var(--ease), box-shadow .2s ease;
+}
+.card.drag { transition: none; box-shadow: var(--lift); }
+.card:hover { box-shadow: var(--lift); }
+@keyframes grow { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+.head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 4px 12px; cursor: grab; user-select: none; }
+.head .title { flex: 1; min-width: 0; font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.hb { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--faint); flex: none; }
+.hb:hover { color: var(--ink); background: var(--chip); }
+.body { padding: 0 12px 10px; max-height: 360px; overflow: auto; overscroll-behavior: contain; }
+.folded .body, .folded .foot, .folded .more { display: none; }
+.folded .head { padding-bottom: 8px; }
+.quote { margin: 2px 0 8px; padding-left: 8px; border-left: 2px solid color-mix(in srgb, var(--focus) 45%, transparent); color: var(--muted); font-size: 12.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.q { margin: 8px 0 4px; font-weight: 600; font-size: 13px; }
+.q:first-child { margin-top: 0; }
+.a { font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.a p { margin: 0 0 8px; } .a p:last-child { margin-bottom: 0; }
+.a ul, .a ol { margin: 0 0 8px; padding-left: 20px; } .a li + li { margin-top: 2px; }
+.a code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--chip); padding: 1px 4px; border-radius: 4px; }
+.a pre { background: var(--chip); padding: 8px 10px; border-radius: 8px; overflow: auto; } .a pre code { background: none; padding: 0; }
+.a strong { font-weight: 650; }
+.skel { display: grid; gap: 7px; padding: 4px 0 2px; }
+.skel i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--chip) 25%, color-mix(in srgb, var(--chip) 40%, var(--paper)) 50%, var(--chip) 75%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+.skel i:nth-child(2) { width: 86%; } .skel i:nth-child(3) { width: 58%; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.meta { margin-top: 8px; color: var(--faint); font-size: 11.5px; }
+.err { margin-top: 6px; padding: 8px 10px; border-radius: 9px; background: color-mix(in srgb, #d6443a 10%, var(--paper)); font-size: 12.5px; }
+.err button { color: var(--focus); font-weight: 600; margin-left: 6px; }
+.foot { display: flex; align-items: center; gap: 6px; padding: 0 10px 10px; }
+.field { flex: 1; display: flex; align-items: center; height: 32px; border-radius: 999px; background: var(--chip); padding: 0 4px 0 12px; }
+.field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; outline: none; }
+.field input::placeholder { color: var(--faint); }
+.go { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--focus); color: #fff; flex: none; }
+.go:disabled { opacity: .35; cursor: default; }
+.more { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
+.more button { height: 26px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 9%, var(--chip)); font-size: 12px; font-weight: 550; color: var(--ink); }
+.more button:hover { background: color-mix(in srgb, var(--focus) 16%, var(--chip)); }
+.simple .meta, .simple .more .study { display: none; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
+  padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: pop .26s var(--spring) both;
+}
+.toast button { color: var(--focus); font-weight: 650; }
+@media (prefers-reduced-motion: reduce) { .pill, .card, .toast { animation: none; } .card { transition: none; } }
+`);
+
+  // ---------- small helpers ----------
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  const svg = (d, s = 14) => `<svg viewBox="0 0 16 16" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    pen: svg('<path d="M10.8 2.7a1.6 1.6 0 0 1 2.3 2.3L5.6 12.5l-3 .8.8-3z"/><path d="M9.6 3.9l2.5 2.5"/>', 15),
+    close: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>'),
+    small: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 11),
+    copy: svg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="2"/><path d="M10.5 3.5A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5"/>'),
+    up: svg('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" stroke-width="1.9"/>', 13),
+  };
+  const SKELETON = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
+
+  // Light, safe Markdown: everything is escaped first, then a few marks become tags.
+  function renderMd(src) {
+    const blocks = String(src || "").replace(/\r/g, "").split(/\n{2,}/);
+    const inline = (t) =>
+      esc(t)
+        .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g, "$1<em>$2</em>")
+        .replace(/\n/g, "<br>");
+    const out = [];
+    for (const b of blocks) {
+      if (!b.trim()) continue;
+      const fence = b.match(/^```[\w+-]*\n([\s\S]*?)\n?```$/);
+      if (fence) {
+        out.push(`<pre><code>${esc(fence[1])}</code></pre>`);
+        continue;
+      }
+      const lines = b.split("\n");
+      if (lines.every((l) => /^\s*([-*•]|\d+[.)])\s+/.test(l) || !l.trim())) {
+        const ol = /^\s*\d/.test(lines[0]);
+        out.push(`<${ol ? "ol" : "ul"}>${lines.filter((l) => l.trim()).map((l) => `<li>${inline(l.replace(/^\s*([-*•]|\d+[.)])\s+/, ""))}</li>`).join("")}</${ol ? "ol" : "ul"}>`);
+        continue;
+      }
+      out.push(`<p>${inline(b.replace(/^#{1,6}\s+(.*)$/gm, "**$1**"))}</p>`);
+    }
+    return out.join("");
+  }
+
+  // "Note title: …" on the answer's last line names the note (and is taken off the answer).
+  const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
+  function splitTitle(text, streaming) {
+    const lines = String(text || "").replace(/\s+$/, "").split("\n");
+    let title = "";
+    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 4; i--) {
+      const m = lines[i].match(TITLE_LINE);
+      if (m) {
+        title = m[1];
+        lines.splice(i, 1);
+        break;
+      }
+    }
+    if (!title && streaming && lines.length > 1) {
+      const tail = lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").toLowerCase();
+      if (tail && "note title:".startsWith(tail)) lines.pop();
+    }
+    while (lines.length && /^\s*(?:[-*_]\s*)*$/.test(lines[lines.length - 1])) lines.pop();
+    title = title.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 70);
+    if (!/\s/.test(title)) title = "";
+    return { body: lines.join("\n"), title: title && title[0].toUpperCase() + title.slice(1) };
+  }
+
+  // ---------- what the question is about ----------
+  const BLOCKY = /^(block|list-item|table-cell|flex|grid|flow-root|table)$/;
+  function blockOf(node) {
+    let el = node && (node.nodeType === 1 ? node : node.parentElement);
+    while (el && el !== document.body && el !== document.documentElement) {
+      if (BLOCKY.test(getComputedStyle(el).display) && norm(el.innerText).length > 40) return el;
+      el = el.parentElement;
+    }
+    return document.body;
+  }
+  // The paragraph around what you highlighted (a little more if it's short), at most ~1800 characters.
+  function surrounding(range, quote) {
+    const block = blockOf(range.commonAncestorContainer);
+    let text = norm(block.innerText);
+    if (text.length < 300 && block !== document.body) {
+      const prev = block.previousElementSibling ? norm(block.previousElementSibling.innerText).slice(-600) : "";
+      const next = block.nextElementSibling ? norm(block.nextElementSibling.innerText).slice(0, 600) : "";
+      text = [prev, text, next].filter(Boolean).join("\n\n");
+    }
+    if (text.length > 1800) {
+      const at = Math.max(0, text.indexOf(norm(quote).slice(0, 60)));
+      const from = Math.max(0, at - 800);
+      text = (from ? "… " : "") + text.slice(from, from + 1800) + " …";
+    }
+    return text;
+  }
+  const pageTitle = () => {
+    const h1 = norm(document.querySelector("h1") && document.querySelector("h1").innerText);
+    const t = norm(document.title);
+    return h1 && !t.toLowerCase().includes(h1.toLowerCase()) ? `${t} — ${h1}` : t || h1 || location.hostname;
+  };
+
+  // ---------- the question, as the assistant sees it ----------
+  const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const TITLE_ASK = 'Last, on its own final line, write "Note title:" and a 2 to 6 word title naming what you explained, so it makes sense on its own in a list of notes.';
+  const RULES = {
+    simple:
+      "Answer in plain, everyday words, the way you'd explain it to a friend: 2 to 4 short sentences, under 70 words. No jargon (or explain it in passing), no headings, no lists, no preamble.",
+    study: [
+      "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. No preamble.",
+      "Answer like a note in the margin: as short as the question allows. Explain the why, not just the what. No preamble and no recap.",
+      "Explain it thoroughly, step by step, with a small example if it helps (up to about 300 words). No preamble and no recap.",
+    ],
+  };
+  const rules = () => (mode === "simple" ? RULES.simple : RULES.study[Math.max(0, Math.min(2, defaultLen))]);
+  function firstPrompt(note) {
+    return [
+      `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
+      "Everything you need is below. Don't comment on whether you can open the page. Use what it says plus what you know; if something in it looks wrong or one-sided, say so in a sentence. If the answer may have changed after your training (news, prices, versions), say so in a few words.",
+      `The page: "${note.pageTitle}" (${note.url})`,
+      `<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`,
+      `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
+      `My question about that part: ${note.turns[0].q}`,
+      `${rules()} ${TITLE_ASK}`,
+    ].join("\n\n");
+  }
+  const followRule = () => `(Still about the same part. ${mode === "simple" ? "Plain words, 2 to 4 short sentences." : "As short as this question allows."} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
+
+  // ---------- asking (through Margin's background part) ----------
+  const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
+  chrome.runtime.onMessage.addListener((m) => {
+    if (!m) return;
+    if (m.type === "page-open") return openFromMenu(m.text);
+    if (m.type !== "gpt-progress") return;
+    const w = waiting.get(m.reqId);
+    if (!w) return;
+    w.heard = Date.now();
+    if (m.error) {
+      waiting.delete(m.reqId);
+      w.reject(new Error(m.error));
+    } else if (m.done) {
+      waiting.delete(m.reqId);
+      w.resolve(m);
+    } else if (typeof m.text === "string") w.onText(m.text);
+  });
+  function send(payload, onText) {
+    const reqId = uid();
+    return new Promise((resolve, reject) => {
+      const w = { onText, resolve, reject, heard: Date.now() };
+      waiting.set(reqId, w);
+      const watch = setInterval(() => {
+        if (!waiting.has(reqId)) return clearInterval(watch);
+        if (Date.now() - w.heard > 45000) {
+          clearInterval(watch);
+          waiting.delete(reqId);
+          reject(new Error("Margin lost touch with its background tab. Try again."));
+        }
+      }, 2000);
+      chrome.runtime.sendMessage({ type: "page-ask", reqId, ...payload }).catch(() => {
+        waiting.delete(reqId);
+        reject(new Error("Margin was just updated. Reload this page and ask again."));
+      });
+    });
+  }
+
+  // ---------- notes ----------
+  let notes = [];
+  const cards = new Map(); // id -> { card, range }
+  let engineName = "Claude";
+  chrome.runtime.sendMessage({ type: "page-engine" }).then((r) => r && r.name && (engineName = r.name)).catch(() => {});
+
+  async function run(note, q) {
+    const first = note.turns.length === 0;
+    note.turns.push({ q, a: "" });
+    const turn = note.turns[note.turns.length - 1];
+    note.busy = true;
+    note.error = null;
+    render(note);
+    const full = first
+      ? firstPrompt(note)
+      : `${firstPrompt({ ...note, turns: note.turns.slice(0, 1) })}\n\n${note.turns
+          .slice(0, -1)
+          .map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`)
+          .join("\n\n")}\n\nNow: ${q}\n\n${followRule()}`;
+    try {
+      const res = await send(
+        { key: note.id, prompt: first ? full : `${q}\n\n${followRule()}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid },
+        (t) => {
+          turn.a = splitTitle(t, true).body;
+          render(note, true);
+        }
+      );
+      const { body, title } = splitTitle(res.text || turn.a);
+      turn.a = body;
+      if (title) note.title = title;
+      if (res.uuid) {
+        note.convId = res.convId;
+        note.lastUuid = res.uuid;
+      } else note.lastUuid = null; // typed in a tab: the next question goes with everything
+      note.model = res.model || null;
+      note.engine = ({ claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" })[res.engine] || res.engine || engineName;
+    } catch (e) {
+      note.error = String(e.message || e);
+    }
+    note.busy = false;
+    render(note);
+    save();
+  }
+
+  function render(note, streamingOnly) {
+    let rec = cards.get(note.id);
+    if (!rec || !rec.card) {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.setAttribute("role", "dialog");
+      root.append(card);
+      rec = Object.assign(rec || {}, { card });
+      cards.set(note.id, rec);
+      wire(note, rec);
+    }
+    const { card } = rec;
+    card.classList.toggle("folded", !!note.folded);
+    const last = note.turns[note.turns.length - 1];
+    if (streamingOnly) {
+      const a = card.querySelector(".turns .a:last-child");
+      if (a) a.innerHTML = last && last.a ? renderMd(last.a) : SKELETON;
+      return layoutSoon();
+    }
+    const asking = !note.turns.length; // the question box, before anything is asked
+    const title = note.title || (note.turns[0] && note.turns[0].q) || "Ask Margin";
+    const typed = card.querySelector(".field input");
+    const keep = typed ? typed.value : "";
+    const focused = typed && shadow.activeElement === typed;
+    card.innerHTML = `
+      <div class="head" title="Drag to move · click the title to fold">
+        <div class="title" data-act="fold">${esc(title)}</div>
+        ${asking ? "" : `<button class="hb" data-act="copy" title="Copy this note" aria-label="Copy">${ICON.copy}</button>`}
+        <button class="hb" data-act="del" title="${asking ? "Cancel" : "Delete this note"}" aria-label="Delete">${ICON.close}</button>
+      </div>
+      <div class="body">
+        <div class="quote">${esc(note.quote)}</div>
+        <div class="turns">${note.turns
+          .map((t, i) => `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? SKELETON : ""}</div>`)
+          .join("")}</div>
+        ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
+        ${!asking && !note.busy && !note.error && last.a ? `<div class="meta">${esc(note.engine || engineName)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}</div>` : ""}
+      </div>
+      <div class="foot"><div class="field"><input placeholder="${asking ? "Ask about this, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      ${
+        asking
+          ? `<div class="more"><button data-q="Explain this simply.">Explain simply</button><button data-q="Why does this matter?">Why does it matter?</button><button class="study" data-q="Give me an example.">Example</button></div>`
+          : !note.busy && !note.error && last.a
+            ? `<div class="more"><button data-q="Explain that more simply.">Simpler</button><button data-q="Give me an example.">Example</button><button class="study" data-q="Is that true? What's the evidence?">Is that true?</button></div>`
+            : ""
+      }`;
+    const input = card.querySelector(".field input");
+    input.value = keep;
+    if (asking || focused) requestAnimationFrame(() => input.focus({ preventScroll: true }));
+    const body = card.querySelector(".body");
+    body.scrollTop = body.scrollHeight;
+    layoutSoon();
+  }
+  const modelName = (m) => {
+    const x = String(m || "").match(/(opus|sonnet|haiku)[-_ ]?(\d+)(?:[-_.](\d{1,2}))?(?!\d)/i);
+    return x ? `${x[1][0].toUpperCase()}${x[1].slice(1).toLowerCase()} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : "";
+  };
+
+  function wire(note, rec) {
+    const { card } = rec;
+    const ask = (q) => {
+      q = norm(q);
+      if (note.busy) return;
+      const field = card.querySelector(".field input");
+      if (field) field.value = "";
+      if (!note.turns.length) {
+        run(note, q || "Explain this.");
+        return;
+      }
+      if (q) run(note, q);
+    };
+    card.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-act], [data-q]");
+      if (!b) return;
+      if (b.dataset.q) return ask(b.dataset.q);
+      const act = b.dataset.act;
+      if (act === "send") return ask(card.querySelector(".field input").value);
+      if (act === "fold" && note.turns.length && !rec.dragged) {
+        note.folded = !note.folded;
+        render(note);
+        save();
+      }
+      if (act === "del") remove(note);
+      if (act === "retry") {
+        const t = note.turns.pop();
+        note.error = null;
+        run(note, t ? t.q : "Explain this.");
+      }
+      if (act === "copy") {
+        const text = [`> ${note.quote}`, "", ...note.turns.flatMap((t, i) => [...(i ? [`**${t.q}**`] : []), t.a, ""]), `${note.pageTitle} · ${note.url}`].join("\n");
+        navigator.clipboard.writeText(text).then(() => toast("Copied")).catch(() => toast("Couldn't copy here"));
+      }
+    });
+    card.addEventListener("keydown", (e) => {
+      if (!e.target.matches(".field input")) return;
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        ask(e.target.value);
+      }
+      if (e.key === "Escape" && !note.turns.length) remove(note);
+    });
+    // drag a note by its title bar; it stays where you put it
+    card.addEventListener("pointerdown", (e) => {
+      const head = e.target.closest(".head");
+      if (!head || e.target.closest("button") || e.button !== 0) return;
+      const r = card.getBoundingClientRect();
+      const dx = e.clientX - r.left;
+      const dy = e.clientY - r.top;
+      const sx = e.clientX;
+      const sy = e.clientY;
+      rec.dragged = false;
+      const move = (ev) => {
+        if (!rec.dragged && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+        rec.dragged = true;
+        card.classList.add("drag");
+        note.off = { x: Math.round(ev.clientX - dx + scrollX), y: Math.round(ev.clientY - dy + scrollY) };
+        card.style.left = `${note.off.x}px`;
+        card.style.top = `${note.off.y}px`;
+      };
+      const up = () => {
+        removeEventListener("pointermove", move, true);
+        removeEventListener("pointerup", up, true);
+        card.classList.remove("drag");
+        if (rec.dragged) save();
+        setTimeout(() => (rec.dragged = false), 0);
+      };
+      addEventListener("pointermove", move, true);
+      addEventListener("pointerup", up, true);
+    });
+    card.addEventListener("dblclick", (e) => {
+      if (!e.target.closest(".head") || !note.off) return;
+      delete note.off; // back beside its text
+      layout();
+      save();
+    });
+  }
+
+  let undoTimer = 0;
+  function remove(note) {
+    const i = notes.indexOf(note);
+    if (i < 0) return;
+    notes.splice(i, 1);
+    const rec = cards.get(note.id);
+    if (rec) {
+      rec.card.remove();
+      if (rec.range && marks) marks.delete(rec.range);
+    }
+    cards.delete(note.id);
+    if (!note.turns.length) return; // a question box you closed: nothing to undo
+    save();
+    clearTimeout(undoTimer);
+    toast("Note deleted", 5000, "Undo", () => {
+      notes.splice(Math.min(i, notes.length), 0, note);
+      note.busy = false;
+      anchor(note);
+      render(note);
+      save();
+    });
+  }
+
+  function toast(text, ms = 1800, action, onAction) {
+    shadow.querySelectorAll(".toast").forEach((t) => t.remove());
+    const t = document.createElement("div");
+    t.className = "toast";
+    t.setAttribute("role", "status");
+    t.textContent = text;
+    if (action) {
+      const b = document.createElement("button");
+      b.textContent = action;
+      b.onclick = () => {
+        t.remove();
+        onAction();
+      };
+      t.append(b);
+    }
+    root.append(t);
+    undoTimer = setTimeout(() => t.remove(), ms);
+  }
+
+  // ---------- saving: notes belong to the page (its address without "?" or "#") ----------
+  let saveTimer = 0;
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      const keep = notes.filter((n) => n.turns.length && n.turns[0].a).map(({ busy, error, ...n }) => n);
+      const key = pageKey();
+      (keep.length ? chrome.storage.local.set({ [key]: { title: pageTitle(), url: location.origin + location.pathname, updated: Date.now(), notes: keep } }) : chrome.storage.local.remove(key)).catch(() => {});
+    }, 200);
+  }
+  async function loadNotes() {
+    const key = pageKey();
+    const r = await chrome.storage.local.get(key).catch(() => ({}));
+    const saved = ((r[key] || {}).notes || []).filter((n) => n && n.id && Array.isArray(n.turns) && n.turns.length);
+    for (const n of saved) {
+      if (cards.has(n.id)) continue;
+      n.folded = true; // come back to a calm page: notes start folded, beside their text
+      notes.push(n);
+      anchor(n);
+      render(n);
+    }
+  }
+
+  // ---------- finding a note's text again ----------
+  // Every text node, with where its characters land in one whitespace-collapsed string.
+  function textIndex() {
+    const map = []; // [node, startInFlat]
+    let flat = "";
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement && n.parentElement.closest("script,style,noscript,textarea,margin-page") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      map.push([n, flat.length, n.data]);
+      flat += n.data;
+    }
+    return { flat, map };
+  }
+  function rangeFor(quote, before) {
+    const q = norm(quote);
+    if (!q || !document.body) return null;
+    const { flat, map } = textIndex();
+    // collapse whitespace while remembering positions
+    let squashed = "";
+    const pos = [];
+    let space = false;
+    for (let i = 0; i < flat.length; i++) {
+      const c = flat[i];
+      if (/\s/.test(c)) {
+        if (!space && squashed) {
+          squashed += " ";
+          pos.push(i);
+        }
+        space = true;
+      } else {
+        squashed += c;
+        pos.push(i);
+        space = false;
+      }
+    }
+    let at = -1;
+    let best = -1;
+    for (let i = squashed.indexOf(q); i >= 0; i = squashed.indexOf(q, i + 1)) {
+      // several matches: the one whose words before it match best
+      const pre = norm(before);
+      const score = pre && squashed.slice(Math.max(0, i - pre.length - 1), i).includes(pre.slice(-20)) ? 2 : 1;
+      if (score > best) {
+        best = score;
+        at = i;
+      }
+      if (score === 2) break;
+    }
+    if (at < 0) return null;
+    const startFlat = pos[at];
+    const endFlat = pos[at + q.length - 1] + 1;
+    const locate = (f) => {
+      for (let i = map.length - 1; i >= 0; i--) if (map[i][1] <= f) return [map[i][0], Math.min(f - map[i][1], map[i][2].length)];
+      return null;
+    };
+    const a = locate(startFlat);
+    const b = locate(endFlat - 1);
+    if (!a || !b) return null;
+    const r = document.createRange();
+    r.setStart(a[0], a[1]);
+    r.setEnd(b[0], b[1] + 1);
+    return r;
+  }
+  function anchor(note, range) {
+    const rec = cards.get(note.id) || {};
+    const r = range || rangeFor(note.quote, note.before);
+    if (rec.range && marks) marks.delete(rec.range);
+    rec.range = r;
+    if (r && marks) marks.add(r);
+    if (!cards.has(note.id)) cards.set(note.id, rec);
+  }
+
+  // ---------- layout: notes sit beside their text (or just under it, on narrow pages) ----------
+  const W = 320;
+  let layoutRaf = 0;
+  const layoutSoon = () => layoutRaf || (layoutRaf = requestAnimationFrame(() => ((layoutRaf = 0), layout())));
+  function layout() {
+    mount();
+    const vw = document.documentElement.clientWidth;
+    const placed = [];
+    const items = notes
+      .map((n) => {
+        const rec = cards.get(n.id);
+        if (!rec || !rec.card) return null;
+        const r = rec.range && rec.range.getClientRects().length ? rec.range.getBoundingClientRect() : null;
+        return { n, rec, r };
+      })
+      .filter(Boolean)
+      .sort((a, b) => (a.r ? a.r.top : -1e9) - (b.r ? b.r.top : -1e9));
+    for (const { n, rec, r } of items) {
+      const h = rec.card.offsetHeight;
+      let x;
+      let y;
+      if (n.off) ({ x, y } = n.off);
+      else if (!r) {
+        x = scrollX + vw - W - 16; // its text isn't on the page any more: top right
+        y = scrollY + 72;
+      } else {
+        const block = blockOf(rec.range.commonAncestorContainer).getBoundingClientRect();
+        if (block.right + 24 + W <= vw - 8) x = block.right + 24;
+        else if (block.left - 24 - W >= 8) x = block.left - 24 - W;
+        else x = Math.max(8, Math.min(r.left, vw - W - 8));
+        y = block.right + 24 + W <= vw - 8 || block.left - 24 - W >= 8 ? r.top - 4 : r.bottom + 10;
+        x += scrollX;
+        y += scrollY;
+        // never on top of the note above it in the same column
+        for (const p of placed) if (Math.abs(p.x - x) < W && y < p.y + p.h + 10 && y + h > p.y) y = p.y + p.h + 10;
+      }
+      placed.push({ x, y, h });
+      rec.card.style.left = `${Math.round(x)}px`;
+      rec.card.style.top = `${Math.round(y)}px`;
+    }
+  }
+  addEventListener("resize", layoutSoon, { passive: true });
+  // Pages change under us (images load, menus open): keep notes beside their text.
+  setInterval(() => {
+    if (!notes.length) return;
+    if (location.origin + location.pathname !== shownFor) return switchPage();
+    for (const n of notes) {
+      const rec = cards.get(n.id);
+      if (rec && (!rec.range || !rec.range.startContainer.isConnected) && !rec.retried) {
+        rec.retried = true; // a page that redraws itself: look for the text once more
+        anchor(n);
+      }
+    }
+    layoutSoon();
+  }, 1200);
+  let shownFor = location.origin + location.pathname;
+  function switchPage() {
+    shownFor = location.origin + location.pathname;
+    for (const rec of cards.values()) rec.card && rec.card.remove();
+    cards.clear();
+    if (marks) marks.clear();
+    notes = [];
+    loadNotes();
+  }
+
+  // ---------- highlight → "Ask Margin" ----------
+  let pill = null;
+  let picked = null; // { range, quote }
+  const hidePill = () => {
+    if (pill) pill.remove();
+    pill = null;
+  };
+  function selectionInfo() {
+    const sel = getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    const quote = norm(sel.toString());
+    if (quote.length < 2 || quote.length > 4000) return null;
+    const n = range.commonAncestorContainer;
+    const el = n.nodeType === 1 ? n : n.parentElement;
+    if (!el || el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], margin-page')) return null;
+    return { range: range.cloneRange(), quote };
+  }
+  function showPill(info) {
+    hidePill();
+    picked = info;
+    const rects = info.range.getClientRects();
+    const firstR = rects[0] || info.range.getBoundingClientRect();
+    const last = rects[rects.length - 1] || firstR;
+    pill = document.createElement("div");
+    pill.className = "pill";
+    pill.innerHTML = `<button class="ask" title="Ask Margin about what you highlighted">${ICON.pen}Ask Margin</button><button class="no" title="Don't offer this on ${esc(location.hostname)}" aria-label="Not on this site">${ICON.small}</button>`;
+    root.append(pill);
+    // just above what you highlighted (below it if that's off the top of the screen), never over the words
+    const vw = document.documentElement.clientWidth;
+    const w = pill.offsetWidth || 140;
+    const above = firstR.top > 48;
+    const r = above ? firstR : last;
+    const mid = rects.length > 1 && above ? firstR.left + 30 : (r.left + r.right) / 2;
+    pill.style.left = `${Math.round(scrollX + Math.max(8, Math.min(mid - w / 2, vw - w - 8)))}px`;
+    pill.style.top = `${Math.round(scrollY + (above ? r.top - 30 - 8 : r.bottom + 8))}px`;
+    pill.style.transformOrigin = above ? "bottom center" : "top center";
+    // pressing it mustn't clear your highlight
+    pill.addEventListener("mousedown", (e) => e.preventDefault());
+    pill.querySelector(".ask").onclick = () => {
+      hidePill();
+      compose(picked);
+    };
+    pill.querySelector(".no").onclick = () => {
+      hidePill();
+      chrome.storage.local
+        .get("pageOff")
+        .then(({ pageOff }) => chrome.storage.local.set({ pageOff: { ...(pageOff || {}), [location.hostname]: true } }))
+        .catch(() => {});
+      toast(`Margin won't offer here. Right-click → Ask Margin still works.`, 4500);
+    };
+  }
+  document.addEventListener(
+    "mouseup",
+    (e) => {
+      if (e.button !== 0 || e.composedPath().includes(host)) return;
+      setTimeout(() => {
+        if (!auto || offHere || sensitive()) return;
+        const info = selectionInfo();
+        if (info) showPill(info);
+        else hidePill();
+      }, 10);
+    },
+    true
+  );
+  document.addEventListener("mousedown", (e) => !e.composedPath().includes(host) && hidePill(), true);
+  document.addEventListener("keydown", (e) => e.key === "Escape" && hidePill(), true);
+  document.addEventListener("selectionchange", () => pill && !selectionInfo() && hidePill());
+
+  // Opens a note's question box beside what you highlighted.
+  function compose(info) {
+    if (!info) return;
+    paint();
+    const flatBefore = (() => {
+      try {
+        const r = document.createRange();
+        r.setStart(blockOf(info.range.startContainer), 0);
+        r.setEnd(info.range.startContainer, info.range.startOffset);
+        return norm(r.toString()).slice(-40);
+      } catch {
+        return "";
+      }
+    })();
+    const note = {
+      id: uid(),
+      quote: info.quote.slice(0, 1500),
+      before: flatBefore,
+      context: surrounding(info.range, info.quote),
+      pageTitle: pageTitle(),
+      url: location.origin + location.pathname,
+      turns: [],
+      createdAt: Date.now(),
+    };
+    // an empty question box from before goes away
+    for (const n of [...notes]) if (!n.turns.length) remove(n);
+    notes.push(note);
+    anchor(note, info.range);
+    render(note);
+    getSelection().removeAllRanges();
+  }
+  // Right-click → Ask Margin: use the highlight if it's still there, else find that text.
+  function openFromMenu(text) {
+    readSettings();
+    const info = selectionInfo();
+    if (info) return compose(info);
+    const r = rangeFor(text);
+    if (r) compose({ range: r, quote: norm(text) });
+  }
+
+  readSettings().then(() => {
+    paint();
+    if (!CHAT_HOST.test(location.hostname)) loadNotes();
+  });
+})();

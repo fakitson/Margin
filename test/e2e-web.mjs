@@ -1,0 +1,221 @@
+// Ask Margin on any website (mocked, offline): highlight text on a stand-in news site,
+// tap Ask Margin, and the answer comes from a stand-in claude.ai, asked from a
+// background claude.ai tab. Also: what is (and isn't) sent, notes coming back after a
+// reload, follow-ups, Simple mode, sensitive pages, "not on this site", and the welcome page.
+// Run: node test/e2e-web.mjs
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import https from "node:https";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const src = path.resolve(here, "..");
+// The browser can't click its own permission prompt in a test, so this copy of Margin has
+// "every website" granted from the start (as if you'd said yes on the welcome page).
+const ext = fs.mkdtempSync(path.join(os.tmpdir(), "margin-web-ext-"));
+for (const f of ["src", "vendor", "icons"]) fs.cpSync(path.join(src, f), path.join(ext, f), { recursive: true });
+const manifest = JSON.parse(fs.readFileSync(path.join(src, "manifest.json"), "utf8"));
+manifest.host_permissions = manifest.optional_host_permissions;
+fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest));
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-web-cert-"));
+execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=claude.ai"], { stdio: "ignore" });
+const sse = (text) => {
+  let s = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { uuid: `a-${Math.random().toString(36).slice(2, 8)}`, model: "claude-haiku-5-5-20261001" } })}\n\n`;
+  for (const p of text.match(/.{1,16}/gs)) s += `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: p } })}\n\n`;
+  return s + `event: message_stop\ndata: {"type":"message_stop"}\n\n`;
+};
+const bodies = [];
+const creates = [];
+const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
+  const host = req.headers.host || "";
+  const p = new URL(req.url, "https://x").pathname;
+  const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", () => {
+    if (host.startsWith("claude.ai")) {
+      if (p.startsWith("/__mock/")) {
+        const f = path.join(src, "vendor/katex", path.basename(p));
+        res.writeHead(200, { "content-type": f.endsWith(".css") ? "text/css" : "text/javascript" });
+        return res.end(fs.readFileSync(f));
+      }
+      if (p === "/api/organizations") return json(200, [{ uuid: "org-1", capabilities: ["chat"] }]);
+      if (p.endsWith("/chat_conversations") && req.method === "POST") {
+        const b = JSON.parse(raw);
+        creates.push(b.name);
+        return json(200, { uuid: b.uuid, name: b.name });
+      }
+      if (p.endsWith("/completion")) {
+        const b = JSON.parse(raw);
+        bodies.push(b);
+        const simple = /under 70 words/.test(b.prompt);
+        const text = b.parent_message_uuid.startsWith("00000000")
+          ? simple
+            ? "It means short-term rates are above long-term ones, which usually signals that people expect rates to fall.\n\nNote title: What an inverted yield curve means"
+            : "An **inverted yield curve** means short-term bonds pay more than long-term ones. A *narrowing* inversion suggests markets expect the central bank to cut rates.\n\nNote title: Yield curve inversion, explained"
+          : "Picture borrowing for one year costing more than for ten. That's an inversion.\n\nNote title: Yield curve inversion, simply";
+        setTimeout(() => {
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          res.end(sse(text));
+        }, 400);
+        return;
+      }
+      if (p.startsWith("/api/")) return json(200, {});
+      res.writeHead(200, { "content-type": "text/html" });
+      return res.end(fs.readFileSync(path.join(here, "mock-claude.html")));
+    }
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(fs.readFileSync(path.join(here, "mock-article.html")));
+  });
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const port = server.address().port;
+const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-web-")), {
+  channel: "chromium",
+  headless: true,
+  viewport: { width: 1440, height: 900 },
+  ignoreHTTPSErrors: true,
+  args: [
+    `--disable-extensions-except=${ext}`,
+    `--load-extension=${ext}`,
+    "--no-proxy-server",
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port}`,
+    "--ignore-certificate-errors",
+  ],
+});
+const shots = process.argv.includes("--shots") ? path.join(here, "out") : null;
+if (shots) fs.mkdirSync(shots, { recursive: true });
+const shot = async (p, name) => shots && (await p.waitForTimeout(450), await p.screenshot({ path: path.join(shots, `web-${name}.png`) }));
+const ok = (c, m) => {
+  console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
+  if (!c) process.exitCode = 1;
+};
+let sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+const extId = sw.url().split("/")[2];
+await new Promise((r) => setTimeout(r, 1200));
+for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
+const page = ctx.pages()[0] || (await ctx.newPage());
+await page.bringToFront();
+page.on("console", (m) => /error/i.test(m.type()) && console.log("CONSOLE", m.text()));
+page.on("pageerror", (e) => console.log("PAGEERR", e.message));
+await page.goto("https://news.example/2026/12/rates?utm_source=secret#comments");
+const M = (sel) => page.locator("margin-page").locator(sel);
+await page.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 }).catch(() => {});
+ok((await page.locator("margin-page").count()) === 1, "Margin is on the news site (every website is on)");
+
+// highlight "yield curve inversion" by dragging over it
+async function dragSelect(text, inSel = "#p2") {
+  const box = await page.evaluate(
+    ([t, s]) => {
+      const p = document.querySelector(s);
+      const node = [...p.childNodes].find((n) => n.nodeType === 3 && n.data.includes(t));
+      const i = node.data.indexOf(t);
+      const r = document.createRange();
+      r.setStart(node, i);
+      r.setEnd(node, i + 1);
+      const a = r.getBoundingClientRect();
+      r.setStart(node, i + t.length - 1);
+      r.setEnd(node, i + t.length);
+      const b = r.getBoundingClientRect();
+      return { x1: a.left + 1, y1: a.top + a.height / 2, x2: b.right - 1, y2: b.top + b.height / 2 };
+    },
+    [text, inSel]
+  );
+  await page.mouse.move(box.x1, box.y1);
+  await page.mouse.down();
+  await page.mouse.move(box.x2, box.y2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+}
+await dragSelect("yield curve inversion");
+ok(await M(".pill .ask").isVisible(), "highlighting text shows a small Ask Margin button");
+await shot(page, "1-pill");
+ok((await page.evaluate(() => getSelection().toString())) === "yield curve inversion", "your highlight is untouched");
+await M(".pill .ask").click();
+await M(".card .field input").waitFor();
+ok(await M(".card .field input").evaluate((el) => el.getRootNode().activeElement === el), "the question box opens, ready to type");
+await shot(page, "2-ask");
+await page.keyboard.type("What does this mean?");
+await page.keyboard.press("Enter");
+await M('.card .a:has-text("inverted yield curve")').waitFor({ timeout: 40000 });
+ok(true, "the answer arrives in a note beside the text");
+await page.waitForTimeout(500);
+await shot(page, "3-note");
+ok((await M(".card .title").innerText()).includes("Yield curve inversion, explained"), "the note gets a clean title");
+ok(!(await M(".card .a").innerText()).includes("Note title"), "the title line isn't left in the answer");
+const card = await M(".card").boundingBox();
+const para = await page.locator("#p2").boundingBox();
+ok(card.x > para.x + para.width, `the note sits beside the paragraph, not on top of it (note x=${Math.round(card.x)}, text ends ${Math.round(para.x + para.width)})`);
+ok(page === ctx.pages().find((p) => p.url().includes("news.example")) && (await page.evaluate(() => document.visibilityState)) === "visible", "the news page stays in front");
+ok(ctx.pages().some((p) => p.url().startsWith("https://claude.ai/")), "Claude was asked from a background claude.ai tab");
+const b0 = bodies[0] || { prompt: "" };
+ok(b0.prompt.includes("<the_part_i_mean>\nyield curve inversion\n</the_part_i_mean>"), "sent: exactly what you highlighted");
+ok(b0.prompt.includes("Core inflation, which strips out food and energy"), "sent: the paragraph around it");
+ok(b0.prompt.includes("Central bank holds rates") && b0.prompt.includes("https://news.example/2026/12/rates"), "sent: the page's title and address");
+ok(!b0.prompt.includes("utm_source") && !b0.prompt.includes("secret") && !b0.prompt.includes("#comments"), "not sent: the part of the address after ? or #");
+ok(!b0.prompt.includes("Mortgage rates"), "not sent: the rest of the page");
+ok(creates.length === 1 && creates[0] === "✎ Margin notes", "it goes into the one shared side chat, not a new chat each time");
+
+// a follow-up continues the same branch
+await M(".card .field input").fill("simpler?");
+await page.keyboard.press("Enter");
+await M('.card .a:has-text("Picture borrowing")').waitFor({ timeout: 20000 });
+ok(bodies.length === 2 && !bodies[1].parent_message_uuid.startsWith("00000000"), "a follow-up continues the note's own thread");
+
+// notes stay with the page
+await page.waitForTimeout(400);
+await page.reload();
+await M(".card").first().waitFor({ timeout: 8000 });
+ok((await M(".card").count()) === 1, "after a reload the note is back");
+ok(await M(".card").evaluate((c) => c.classList.contains("folded")), "...folded, so the page is calm");
+ok(await page.evaluate(() => CSS.highlights.get("margin-note")?.size === 1), "...and its text is softly highlighted again");
+await M(".card .title").click();
+ok(await M('.card .a:has-text("Picture borrowing")').isVisible(), "click its title to open it");
+
+// Simple mode: short, plain answers
+await sw.evaluate(() => chrome.storage.local.set({ mode: "simple" }));
+await page.waitForTimeout(200);
+await dragSelect("Core inflation");
+await M(".pill .ask").click();
+await M('.more button:has-text("Explain simply")').click();
+await M('.card .a:has-text("short-term rates are above")').waitFor({ timeout: 20000 });
+await page.waitForTimeout(500);
+await shot(page, "4-simple");
+ok(/under 70 words/.test(bodies[bodies.length - 1].prompt), "Simple mode asks for a short, plain answer");
+ok((await M(".card .meta").count()) === 0 || !(await M(".card .meta").first().isVisible()), "Simple mode shows no extras under the answer");
+
+// "not on this site"
+await dragSelect("labour market", "article p:nth-of-type(1)");
+await M(".pill .no").click();
+await page.waitForTimeout(300);
+await dragSelect("widely expected", "article p:nth-of-type(3)");
+ok((await M(".pill").count()) === 0, "after ✕ the button doesn't show up on this site again");
+ok((await sw.evaluate(() => chrome.storage.local.get("pageOff"))).pageOff["news.example"] === true, "...remembered for this site only");
+
+// sensitive pages: never offered by itself
+await sw.evaluate(() => chrome.storage.local.set({ pageOff: {} }));
+for (const url of ["https://news.example/account/login", "https://www.mybank.example/"]) {
+  await page.goto(url);
+  await page.waitForTimeout(700);
+  await dragSelect("widely expected", "article p:nth-of-type(3)");
+  ok((await M(".pill").count()) === 0, `not offered on ${url}`);
+}
+
+// the welcome page: one tap for the mode
+const welcome = await ctx.newPage();
+await welcome.goto(`chrome-extension://${extId}/src/popup.html#welcome`);
+await shot(welcome, "5-welcome");
+await welcome.locator('.choice[data-mode="study"]').click();
+await shot(welcome, "6-welcome-web");
+ok(await welcome.locator("#step2").isVisible(), "welcome: picking a mode goes straight to the next question");
+ok((await sw.evaluate(() => chrome.storage.local.get("mode"))).mode === "study", "welcome: the mode is saved");
+await welcome.locator("#skip").click();
+ok(await welcome.locator("#step3").isVisible(), "welcome: Not now → done");
+
+await ctx.close();
+server.close();
