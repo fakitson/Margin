@@ -1236,8 +1236,9 @@ const __marginMain = () => {
     "mousemove",
     (e) => {
       const t = e.timeStamp;
-      if (lastMove) speed = speed * 0.4 + (Math.hypot(e.clientX - lastMove.x, e.clientY - lastMove.y) / Math.max(1, t - lastMove.t)) * 0.6;
       const recent = !!lastMove && t - lastMove.t < 60; // (after a pause the speed estimate means nothing)
+      // after a pause, start the estimate afresh: a mouse that rests, then creeps onto a line, is reading
+      speed = recent ? speed * 0.4 + (Math.hypot(e.clientX - lastMove.x, e.clientY - lastMove.y) / Math.max(1, t - lastMove.t)) * 0.6 : 0;
       lastMove = { x: e.clientX, y: e.clientY, t };
       lastButtons = e.buttons;
       if (hoverOff(e.buttons)) {
