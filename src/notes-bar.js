@@ -13,7 +13,8 @@
   pointer-events: none; font-size: 13px; line-height: 1.4; color: var(--ink);
 }
 .mb-bar[hidden], .mb-bar [hidden] { display: none !important; }
-.mb-bar button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mb-bar button:focus { outline: none; }
+.mb-bar button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 75%, transparent); outline-offset: 2px; }
 .mb-bar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
 
 /* the round ✎ button: point at it for Turn off / Settings, drag it anywhere.
@@ -45,38 +46,43 @@
 .mb-off .mb-power::after { background: var(--faint); transform: scale(.8); }
 .mb-off .mb-power:hover, .mb-off.mb-menu-open .mb-power { opacity: 1; }
 
-/* the little menu that appears when you point at ✎ */
+/* the little menu that appears when you point at ✎: one small card, same order wherever ✎ is.
+   (.mb-menu is a see-through bridge so the pointer can travel from ✎ to the card.) */
 .mb-menu {
-  position: absolute; left: 0; bottom: 100%; padding-bottom: 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
-  opacity: 0; visibility: hidden; transform: translateY(6px) scale(.9); transform-origin: 16px 100%;
+  position: absolute; left: 0; bottom: 100%; padding-bottom: 8px;
+  opacity: 0; visibility: hidden; transform: translateY(6px) scale(.94); transform-origin: 16px 100%;
   transition: opacity .14s ease, transform .18s var(--ease), visibility 0s linear .18s;
 }
-.mb-right .mb-menu { left: auto; right: 0; align-items: flex-end; transform-origin: calc(100% - 16px) 100%; }
-.mb-top .mb-menu { bottom: auto; top: 100%; padding: 8px 0 0; flex-direction: column-reverse; transform: translateY(-6px) scale(.9); transform-origin: 16px 0; }
+.mb-right .mb-menu { left: auto; right: 0; transform-origin: calc(100% - 16px) 100%; }
+.mb-top .mb-menu { bottom: auto; top: 100%; padding: 8px 0 0; transform: translateY(-6px) scale(.94); transform-origin: 16px 0; }
+.mb-top.mb-right .mb-menu { transform-origin: calc(100% - 16px) 0; }
 .mb-menu-open .mb-menu { opacity: 1; visibility: visible; transform: none; transition: opacity .18s ease, transform .34s var(--spring), visibility 0s; }
-.mb-mi {
-  display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px 0 11px; border-radius: 999px; white-space: nowrap;
-  background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); box-shadow: var(--shadow); font-size: 12.5px; font-weight: 500; color: var(--ink);
-  transition: color .15s ease, background .15s ease, transform .25s var(--spring);
+.mb-menu-card {
+  display: flex; flex-direction: column; gap: 1px; min-width: 176px; padding: 5px; border-radius: 14px; box-sizing: border-box;
+  background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); box-shadow: var(--shadow-lift);
 }
-.mb-kbd { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--chip); color: var(--faint); font-size: 10.5px; font-weight: 500; }
-.mb-mi .mb-ic { width: 16px; text-align: center; color: var(--muted); font-size: 13px; transition: color .15s ease; }
-.mb-mi:hover, .mb-mi:focus-visible { color: var(--focus); }
-.mb-mi:hover .mb-ic, .mb-mi:focus-visible .mb-ic { color: var(--focus); }
-.mb-bar .mb-mi:active { transform: scale(.95); }
+.mb-mi {
+  display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 9px; border-radius: 9px; white-space: nowrap; box-sizing: border-box;
+  font-size: 13px; font-weight: 500; color: var(--ink); text-align: left; transition: color .12s ease, background-color .12s ease;
+}
+.mb-kbd { margin-left: auto; padding-left: 14px; color: var(--faint); font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; transition: color .12s ease; }
+.mb-mi .mb-ic { flex: none; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); transition: color .12s ease; }
+.mb-mi:hover, .mb-mi:focus-visible { color: var(--focus); background: color-mix(in srgb, var(--focus) 11%, transparent); }
+.mb-mi:hover .mb-ic, .mb-mi:focus-visible .mb-ic, .mb-mi:hover .mb-kbd, .mb-mi:focus-visible .mb-kbd { color: var(--focus); }
+.mb-bar .mb-mi:focus-visible { outline: none; }
+.mb-bar .mb-mi:active { transform: none; background: color-mix(in srgb, var(--focus) 18%, transparent); }
 
 /* quick settings */
 .mb-quick {
-  pointer-events: auto; position: absolute; right: 0; bottom: calc(100% + 8px); width: min(300px, calc(100vw - 32px));
+  pointer-events: auto; position: absolute; right: 0; bottom: calc(100% + 8px); width: min(300px, calc(100vw - 24px)); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); border-radius: 18px; box-shadow: var(--shadow-lift); padding: 4px 0 6px;
   transform-origin: 85% 100%; opacity: 0; transform: translateY(8px) scale(.96); visibility: hidden;
   transition: opacity .16s ease, transform .2s var(--ease), visibility 0s linear .2s;
 }
 .mb-quick-open .mb-quick { opacity: 1; transform: none; visibility: visible; transition: opacity .2s ease, transform .38s var(--spring), visibility 0s; }
-.mb-quick .mb-head .mb-close { margin-left: auto; }
-.mb-qrow { padding: 10px 16px 4px; }
-.mb-qlabel { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 7px; }
-.mb-qlabel small { font-weight: 400; color: var(--faint); font-size: 11px; }
+.mb-qrow { padding: 8px 16px 6px; }
+.mb-qlabel { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--ink); margin-bottom: 7px; }
+.mb-qlabel small { font-weight: 400; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .mb-seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 2px; border-radius: 10px; background: var(--chip); }
 .mb-seg-thumb {
   position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--n)); border-radius: 8px;
@@ -84,26 +90,29 @@
   transform: translateX(calc(var(--i) * 100%)); transition: transform .34s var(--spring);
 }
 .dark .mb-seg-thumb { background: #55534f; }
-.mb-seg button { position: relative; height: 28px; font-size: 12px; font-weight: 500; color: var(--muted); border-radius: 8px; transition: color .15s ease; }
+.mb-seg button { position: relative; height: 28px; min-width: 0; font-size: 12px; font-weight: 500; color: var(--muted); border-radius: 8px; transition: color .15s ease; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-bar .mb-seg button:focus-visible { outline-offset: -2px; }
 .mb-seg button:hover { color: var(--ink); }
 .mb-seg button[aria-checked="true"] { color: var(--ink); font-weight: 600; }
 .mb-bar .mb-seg button:active { transform: none; }
-.mb-qswitch { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 12px 16px 8px; font-size: 12px; font-weight: 600; color: var(--ink); text-align: left; }
+.mb-qswitch { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 40px; padding: 6px 16px; margin-top: 2px; font-size: 12.5px; font-weight: 600; color: var(--ink); text-align: left; box-sizing: border-box; }
+.mb-bar .mb-qswitch:focus-visible { outline-offset: -3px; border-radius: 12px; }
 .mb-sw { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 16%, transparent); transition: background .2s ease; }
 .mb-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .3s var(--spring); }
 .mb-qswitch[aria-checked="true"] .mb-sw { background: #34c759; }
 .mb-qswitch[aria-checked="true"] .mb-sw::after { transform: translateX(14px); }
 .mb-bar .mb-qswitch:active { transform: none; }
-.mb-qfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 0; padding: 10px 16px 6px; border-top: .5px solid var(--line); font-size: 11.5px; color: var(--faint); }
-.mb-qall { color: var(--focus); font-weight: 500; font-size: 12px; }
-.mb-qall:hover { text-decoration: underline; }
+.mb-qfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 0; padding: 9px 16px 5px; border-top: .5px solid var(--line); font-size: 11.5px; color: var(--muted); }
+.mb-qfoot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-qall { flex: none; color: var(--focus); font-weight: 600; font-size: 12px; padding: 3px 7px; margin-right: -7px; border-radius: 7px; }
+.mb-qall:hover { background: color-mix(in srgb, var(--focus) 11%, transparent); }
 
 /* when ✎ has been moved to the left or top of the screen, things open the other way */
 .mb-left .mb-tray, .mb-left .mb-quick { right: auto; left: 0; transform-origin: 15% 100%; }
 .mb-top .mb-tray, .mb-top .mb-quick { bottom: auto; top: calc(100% + 8px); transform-origin: 85% 0; }
 .mb-top.mb-left .mb-tray, .mb-top.mb-left .mb-quick { transform-origin: 15% 0; }
-.mb-top .mb-tray { transform: translateY(-8px) scale(.96); }
-.mb-top.mb-open .mb-tray { transform: none; }
+.mb-top .mb-tray, .mb-top .mb-quick { transform: translateY(-8px) scale(.96); }
+.mb-top.mb-open .mb-tray, .mb-top.mb-quick-open .mb-quick { transform: none; }
 
 /* collapsed pill */
 .mb-pill {
@@ -112,12 +121,12 @@
   font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; user-select: none;
   transition: color .2s ease, box-shadow .2s ease, transform .25s var(--spring);
 }
-.mb-pill:hover { color: var(--ink); }
+.mb-pill:hover, .mb-open .mb-pill { color: var(--ink); }
 .mb-bar .mb-pill:active { transform: scale(.96); }
 .mb-pill b { color: var(--focus); font-weight: 650; }
 .mb-pen { color: var(--focus); font-size: 13px; }
 .mb-sep { opacity: .55; }
-.mb-caret { display: inline-block; font-size: 10px; margin-left: 1px; transition: transform .2s ease; }
+.mb-caret { display: inline-block; font-size: 9px; margin-left: 1px; opacity: .75; transition: transform .2s ease; }
 .mb-open .mb-caret { transform: rotate(180deg); }
 .mb-badge {
   display: none; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; margin-left: 2px;
@@ -131,7 +140,7 @@
 /* tray */
 .mb-tray {
   pointer-events: auto; position: absolute; right: 0; bottom: calc(100% + 8px);
-  width: min(340px, calc(100vw - 32px)); max-height: min(60vh, calc(100vh - 80px));
+  width: min(340px, calc(100vw - 24px)); max-height: min(60vh, calc(100vh - 80px)); box-sizing: border-box;
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); border-radius: 18px; box-shadow: var(--shadow-lift);
   transform-origin: 85% 100%; opacity: 0; transform: translateY(8px) scale(.96); visibility: hidden;
@@ -148,13 +157,13 @@
 .mb-notice-act { flex: none; color: var(--focus); font-weight: 600; font-size: 12px; padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
 .mb-notice-act:hover { background: color-mix(in srgb, var(--focus) 12%, transparent); }
 
-.mb-head { display: flex; align-items: center; gap: 8px; padding: 13px 8px 10px 16px; }
-.mb-title { font-weight: 650; font-size: 14px; letter-spacing: -.01em; white-space: nowrap; }
-.mb-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.mb-gear { margin-left: auto; }
-.mb-filters + .mb-gear { margin-left: 0; }
-.mb-filters { display: flex; align-items: center; gap: 0; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
-.mb-fdot { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.mb-head { display: flex; align-items: center; gap: 2px; min-height: 28px; padding: 10px 8px 8px 16px; }
+.mb-title { font-weight: 650; font-size: 14px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mb-count { margin: 0 auto 0 5px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* colour filter: its own slim line under the title, only when notes use 2+ colours */
+.mb-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 0 12px 8px 11px; margin-top: -2px; }
+.mb-fdot { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.mb-bar .mb-fdot:focus-visible { outline-offset: 0; }
 .mb-fdot::before {
   content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--mb-c);
   box-shadow: 0 0 0 0 var(--paper), 0 0 0 0 var(--mb-c); transition: box-shadow .15s ease, opacity .15s ease, transform .15s ease;
@@ -162,10 +171,10 @@
 .mb-fdot:hover::before { transform: scale(1.15); }
 .mb-filtering .mb-fdot::before { opacity: .35; }
 .mb-filtering .mb-fdot.mb-on::before { opacity: 1; box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--mb-c); }
-.mb-close { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; flex: none; }
+.mb-close { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; transition: color .12s ease, background-color .12s ease; }
 .mb-close:hover { background: var(--chip); color: var(--ink); }
 
-.mb-tools { display: flex; gap: 6px; padding: 0 12px 12px 14px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }
+.mb-tools { display: flex; gap: 6px; padding: 2px 16px 12px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }
 .mb-tool {
   height: 26px; padding: 0 11px; border-radius: 999px; background: var(--chip); color: var(--muted);
   font-size: 12px; font-weight: 500; white-space: nowrap; transition: color .15s ease, background .15s ease, transform .2s var(--spring);
@@ -173,10 +182,10 @@
 .mb-tool:hover:not(:disabled) { color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--chip)); }
 .mb-bar .mb-tool:active:not(:disabled) { transform: scale(.94); }
 .mb-tool:disabled { opacity: .45; cursor: default; }
-.mb-tool.mb-done { color: var(--focus); border-color: color-mix(in srgb, var(--focus) 45%, var(--line)); }
+.mb-tool.mb-done { color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--chip)); }
 
 .mb-list {
-  overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; padding: 4px 6px 6px;
+  overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; padding: 6px;
   scrollbar-width: thin; scrollbar-color: var(--line) transparent;
 }
 .mb-list:empty { display: none; }
@@ -188,7 +197,7 @@
 .mb-item.mb-focused:hover, .mb-item.mb-focused:focus-within { --mb-bg: color-mix(in srgb, var(--mb-c) 15%, var(--paper)); }
 .mb-main {
   display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 10px; align-items: center;
-  width: 100%; text-align: left; padding: 8px 10px 8px 11px; border-radius: 12px;
+  width: 100%; text-align: left; padding: 8px 10px; border-radius: 12px;
   background: var(--mb-bg); transition: background-color .15s ease;
 }
 .mb-bar .mb-main:focus-visible { outline-offset: -2px; }
@@ -240,7 +249,7 @@
 
 @media (max-width: 480px) {
   .mb-bar { right: 12px; bottom: 12px; }
-  .mb-tray { width: calc(100vw - 24px); }
+  .mb-tray, .mb-quick { width: calc(100vw - 24px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .mb-menu, .mb-menu-open .mb-menu, .mb-quick, .mb-quick-open .mb-quick, .mb-seg-thumb, .mb-sw::after { transition: none; }
@@ -255,6 +264,10 @@
     eyeOff:
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.3 3.8A6.9 6.9 0 0 1 8 3.6C12 3.6 14.4 8 14.4 8a12 12 0 0 1-1.7 2.3M10.2 11.9a5.9 5.9 0 0 1-2.2.5C4 12.4 1.6 8 1.6 8a12.3 12.3 0 0 1 2.6-3.1"/><path d="M2.5 2.5l11 11"/></svg>',
     x: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+    power: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2v5.3"/><path d="M4.6 4.4a5 5 0 1 0 6.8 0"/></svg>',
+    sliders:
+      '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h6M12 4.5h1.5M2.5 11.5h1.5M7.5 11.5h6"/><circle cx="10.2" cy="4.5" r="1.7"/><circle cx="5.8" cy="11.5" r="1.7"/></svg>',
+    down: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>',
   };
 
   // Turn light LaTeX into readable plain text for the one-line quote preview.
@@ -343,13 +356,15 @@
     const filters = el("div", "mb-filters");
     filters.setAttribute("role", "group");
     filters.setAttribute("aria-label", "Filter by colour");
-    const gearBtn = button("mb-close mb-gear", "⚙", "Settings: shortcut, sites");
-    gearBtn.setAttribute("aria-label", "Settings");
+    const gearBtn = button("mb-close mb-gear", null, "All settings");
+    gearBtn.innerHTML = ICON.sliders;
+    gearBtn.setAttribute("aria-label", "All settings");
     gearBtn.hidden = !(opts.actions && opts.actions.settings);
     gearBtn.addEventListener("click", () => call("settings"));
-    const closeBtn = button("mb-close", "▾", "Close (Esc)");
+    const closeBtn = button("mb-close", null, "Close");
+    closeBtn.innerHTML = ICON.down;
     closeBtn.setAttribute("aria-label", "Close notes list");
-    head.append(title, count, filters, gearBtn, closeBtn);
+    head.append(title, count, gearBtn, closeBtn);
 
     const tools = el("div", "mb-tools");
     const tidyBtn = button("mb-tool", "Put all back", "Every note back beside its line, folded except the newest");
@@ -368,7 +383,7 @@
       el("div", "mb-empty-sub", `Your notes on this ${label} chat will be listed here.`)
     );
 
-    tray.append(noticeBox, head, tools, list, empty);
+    tray.append(noticeBox, head, filters, tools, list, empty);
 
     const pill = button("mb-pill");
     pill.setAttribute("aria-expanded", "false");
@@ -390,8 +405,11 @@
     miPower.setAttribute("role", "menuitem");
     const miSet = button("mb-mi mb-mi-set");
     miSet.setAttribute("role", "menuitem");
-    miSet.innerHTML = '<span class="mb-ic">⚙</span>Settings';
-    menu.append(miPower, miSet);
+    miSet.innerHTML = `<span class="mb-ic">${ICON.sliders}</span>Settings`;
+    miSet.title = "Model, detail, shortcut";
+    const menuCard = el("div", "mb-menu-card");
+    menuCard.append(miPower, miSet);
+    menu.append(menuCard);
     const penWrap = el("div", "mb-penwrap");
     penWrap.append(menu, power);
     const row = el("div", "mb-row");
@@ -405,7 +423,7 @@
     let off = false;
     function renderPower() {
       bar.classList.toggle("mb-off", off);
-      const t = off ? `Margin is off on ${label}. Point here to turn it on · drag to move` : `Margin · point here for Turn off and Settings · drag to move`;
+      const t = off ? `Margin is off on ${label}. Your notes stay. Drag to move` : `Margin. Drag to move`;
       power.title = t;
       power.setAttribute("aria-label", off ? `Margin (off on ${label})` : "Margin");
       let key = "";
@@ -413,8 +431,12 @@
         const p = opts.getPrefs && opts.getPrefs();
         key = p && p.toggleKey && p.toggleKey !== "off" ? KEY_LABEL()[p.toggleKey] || p.toggleKey : "";
       } catch (_) {} // (settings not loaded yet)
-      miPower.innerHTML = `<span class="mb-ic">⏻</span>${off ? "Turn on" : "Turn off"}`;
-      if (key) miPower.append(el("span", "mb-kbd", `${key} ×2`));
+      miPower.innerHTML = `<span class="mb-ic">${ICON.power}</span>${off ? "Turn on" : "Turn off"}`;
+      if (key) {
+        const k = el("span", "mb-kbd", `${key} ×2`);
+        k.title = `Double-tap ${key}`;
+        miPower.append(k);
+      }
       miPower.title = (off ? `Turn Margin back on on ${label}` : `Turn Margin off on ${label}: no highlighting, no double-click. Your notes stay`) + (key ? `. Shortcut: double-tap ${key}` : "");
     }
     renderPower();
@@ -500,14 +522,15 @@
       const p = (opts.getPrefs && opts.getPrefs()) || {};
       quick.textContent = "";
       const head = el("div", "mb-head");
-      const x = button("mb-close", "▾", "Close");
+      const x = button("mb-close", null, "Close");
+      x.innerHTML = ICON.down;
       x.setAttribute("aria-label", "Close settings");
       x.addEventListener("click", () => setQuick(false));
-      head.append(el("span", "mb-title", "Margin"), el("span", "mb-count", `on ${label}`), x);
+      head.append(el("span", "mb-title", "Settings"), el("span", "mb-count"), x);
       quick.append(head);
       const rk = el("div", "mb-qrow mb-qkey");
       const lk = el("div", "mb-qlabel", "Turn on/off");
-      lk.append(el("small", null, "double-tap"));
+      lk.append(el("small", null, "double-tap a key"));
       const names = KEY_LABEL();
       rk.append(lk, seg("On/off shortcut", KEYS.map((k) => ({ id: k, name: names[k] || "Off", hint: k === "off" ? "No shortcut" : `Double-tap ${names[k]} to turn Margin on or off` })), p.toggleKey || "Shift", (v) => {
         call("setPref", "toggleKey", v);
@@ -517,13 +540,13 @@
       if (models) {
         const r = el("div", "mb-qrow mb-qmodel");
         const l = el("div", "mb-qlabel", "Model");
-        l.append(el("small", null, "unless a note has its own"));
+        l.append(el("small", null, "for new notes"));
         r.append(l, seg("Model", models, p.model || "", (v) => call("setPref", "model", v)));
         quick.append(r);
       }
       const r2 = el("div", "mb-qrow mb-qlen");
       const l2 = el("div", "mb-qlabel", "Detail");
-      l2.append(el("small", null, "how long answers are"));
+      l2.append(el("small", null, "answer length"));
       r2.append(l2, seg("Detail", LEN_NAMES.map((n, i) => ({ id: i, name: n })), Number.isInteger(p.length) ? p.length : 1, (v) => call("setPref", "length", v)));
       quick.append(r2);
       const sw = button("mb-qswitch");
@@ -552,9 +575,25 @@
       if (v) {
         setOpen(false);
         renderQuick();
+        fit(quick);
       }
       bar.classList.toggle("mb-quick-open", v);
       wake();
+    }
+
+    // Keep a panel inside the window wherever ✎ has been dragged: it opens toward the
+    // middle of the screen, is never taller than the room it has, and slides sideways if needed.
+    function fit(panel) {
+      const r = bar.getBoundingClientRect();
+      const top = bar.classList.contains("mb-top");
+      const room = Math.floor((top ? innerHeight - r.bottom : r.top) - 8 - 12);
+      const cap = panel === tray ? innerHeight * 0.6 : Infinity;
+      panel.style.maxHeight = `${Math.max(140, Math.min(cap, room))}px`;
+      const w = panel.offsetWidth;
+      let dx = 0;
+      if (bar.classList.contains("mb-left")) dx = Math.min(0, innerWidth - 12 - w - r.left);
+      else dx = Math.max(0, 12 - (r.right - w));
+      panel.style.translate = dx ? `${Math.round(dx)}px 0` : "";
     }
 
     // ---- drag ✎ anywhere; it remembers where ----
@@ -626,7 +665,11 @@
     window.addEventListener("pointermove", onDragMove, true);
     window.addEventListener("pointerup", onDragEnd, true);
     window.addEventListener("pointercancel", onDragEnd, true);
-    const onResize = () => pos && applyPos();
+    const onResize = () => {
+      if (pos) applyPos();
+      if (isOpen) fit(tray);
+      if (quickOpen) fit(quick);
+    };
     window.addEventListener("resize", onResize);
 
     // ---- fade back when it's not in use ----
@@ -868,6 +911,7 @@
       pill.setAttribute("aria-expanded", String(v));
       if (v) {
         render(true);
+        fit(tray);
         if (lastFocusedId) revealRow(lastFocusedId, true);
         if (how === "keyboard") {
           const target = (lastFocusedId && rows.get(lastFocusedId) && rows.get(lastFocusedId).row.querySelector(".mb-main")) || list.querySelector(".mb-item:not([hidden]) .mb-main") || closeBtn;
