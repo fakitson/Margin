@@ -329,7 +329,7 @@ const madeBefore12 = creates.length;
 plan = ["parent404", "ok"];
 {
   const card = S(".card:not(.composer)").last();
-  await card.locator(".foot input").click();
+  await card.locator(".foot input").focus();
   await page.keyboard.type("And the slope?");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card .a")].filter((a) => a.textContent.includes("clamps the beam")).length >= 2, null, { timeout: 20000 });
