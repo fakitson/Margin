@@ -77,6 +77,13 @@ const __marginMain = () => {
     label: { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" }[SITE_NAME],
     usesHelper: SITE_NAME !== "claude",
     convKey() {
+      try {
+        return this._convKey();
+      } catch {
+        return null;
+      }
+    },
+    _convKey() {
       if (this.name === "claude") return claudeKey(location);
       const re = {
         chatgpt: /\/c\/([0-9a-f-]{20,})/i,
@@ -87,11 +94,28 @@ const __marginMain = () => {
       return m ? m[1] : null;
     },
     // Known markers for the answers (Claude, ChatGPT, Gemini). Sites change their markup
-    // often, so these are only hints: answerOf() falls back to a structural guess.
+    // often, so these are only hints: when none of them is on the page, Margin tries the
+    // softer per-site HINTS, then a structural guess from the layout (_guess).
     KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], div[data-chatgpt-assistant-response] div[data-response-body], message-content, .model-response-text, [data-role="assistant"], [data-author="assistant"], [data-sender="assistant"], [data-message-role="assistant"]',
-    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], user-query, .query-text, [data-role="user"], [data-author="user"], [data-sender="user"], [data-message-role="user"]',
+    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], user-query, .query-text, [data-role="user"], [data-author="user"], [data-sender="user"], [data-message-role="user"], [data-turn="user"], .user-query-bubble-with-background',
     SKIP: 'nav, aside, header, footer, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
+    // Second tier: names that are less specific than KNOWN but have outlived several
+    // redesigns of each site (ChatGPT's turns are <article>s with a .markdown body;
+    // Gemini keeps .markdown-main-panel and model-response-message-content ids).
+    HINTS: {
+      chatgpt: 'article[data-turn="assistant"] .markdown, article[data-testid^="conversation-turn"] .markdown, .markdown.prose',
+      gemini: '[id^="model-response-message-content"], .markdown-main-panel, structured-content-container .markdown',
+    }[SITE_NAME],
+    // where an answer's turn ends when climbing from one of its lines (structural guess)
+    TURN: 'article, [role="article"], [data-testid^="conversation-turn"]',
     answerOf(el) {
+      try {
+        return this._answerOf(el);
+      } catch {
+        return null; // odd markup: no ✎ on this line, never an error
+      }
+    },
+    _answerOf(el) {
       if (!el || !(el instanceof Element)) return null;
       const known = el.closest(this.KNOWN);
       if (known) {
@@ -104,11 +128,12 @@ const __marginMain = () => {
       // chat box. What's left is one answer. Pages whose markup Margin doesn't know
       // (Claude Code's web UI in the newer Projects, a redesign) don't mark your
       // messages, so a turn that sits next to a message bubble (yours) also stops the climb.
+      const blocked = this._blocked; // (during _guess: the elements that hold a message of yours or the chat box)
       let a = el;
       for (;;) {
         const p = a.parentElement;
         if (!p || p === document.body || p === document.documentElement || p.matches("main")) break;
-        if (p.querySelector(this.USER) || p.querySelector('[contenteditable="true"], textarea, form')) break;
+        if (blocked ? blocked.has(p) : p.querySelector(this.USER) || p.querySelector('[contenteditable="true"], textarea, form')) break;
         if (!a.matches(BLOCK_SEL) && p.childElementCount > 1) {
           let userSib = false;
           let otherTurn = false;
@@ -126,6 +151,8 @@ const __marginMain = () => {
           }
           if (userSib) break;
         }
+        // a chat turn (ChatGPT's are <article>s): one answer, whatever sits next to it
+        if (a.matches(this.TURN) && p.childElementCount > 1) break;
         a = p;
       }
       return a === el ? el.parentElement : a;
@@ -136,21 +163,33 @@ const __marginMain = () => {
     _userCache: new WeakMap(),
     _users: new Set(),
     _userish(el) {
+      // (asked for every turn of a long chat during one search: each answer only once)
+      const seen = this._once && this._once.get(el);
+      if (seen !== undefined) return seen;
+      const v = this._userish0(el);
+      if (this._once) this._once.set(el, v);
+      return v;
+    },
+    _userish0(el) {
       if (el.matches(this.USER) || el.querySelector(this.USER)) return true;
       if (el.matches(BLOCK_SEL) || el.matches("code, img, svg, button, a, input, script, style, template") || el.closest(this.SKIP)) return false;
       const c = this._userCache.get(el);
       if (c && c.n === el.childElementCount) return c.v;
-      const v = this._bubble(el);
+      let v = false;
+      try {
+        v = this._bubble(el);
+      } catch {}
       this._userCache.set(el, { n: el.childElementCount, v });
       return v;
     },
     _bubble(el) {
       const len = (n) => (n.textContent || "").trim().length;
       const total = len(el);
-      if (!total || el.querySelector("h1, h2, h3, h4, h5, h6, .katex-display, table")) return false;
+      if (!total || !el.parentElement || el.querySelector("h1, h2, h3, h4, h5, h6, .katex-display, table")) return false;
       const page = pageBg(el.parentElement);
       let n = el;
-      for (let d = 0; d < 5; d++) {
+      // (ChatGPT's bubble sits about 7 wrappers deep in its turn)
+      for (let d = 0; d < 9; d++) {
         if (!n.matches("pre, code") && !n.closest("pre")) {
           const cs = getComputedStyle(n);
           const bg = cs.backgroundColor;
@@ -172,40 +211,160 @@ const __marginMain = () => {
       if (!list.width || !r.width) return false;
       return r.width < list.width * 0.8 && r.left - list.left > list.width * 0.2 && list.right - r.right < list.width * 0.12;
     },
+    // The answers on the page. Recomputed only when the page changed outside the answers
+    // found last time (_dirty, set by the MutationObserver): while an answer streams in,
+    // only its own text changes, and a long chat isn't searched again on every token.
+    // A full search still runs every few seconds, to pick up what the observer can't see.
+    _dirty: true,
+    _at: 0,
+    _set: new Set(),
     assistantMessages() {
       if (this._gen === domGen && this._msgs) return this._msgs;
-      const msgs = this._find();
-      for (const m of msgs) if (!m.hasAttribute("data-margin-answer")) m.setAttribute("data-margin-answer", "");
-      return msgs;
+      const now = performance.now();
+      const prev = this._msgs || [];
+      try {
+        const fresh = prev.every((m) => m.isConnected);
+        if (fresh && !this._dirty && now - this._at < 3000) {
+          this._gen = domGen;
+          return prev;
+        }
+        // the page keeps changing outside the answers (a sidebar, a toolbar): look again at
+        // most every so often, and once more when that time is up
+        const wait = (this._guessed ? 300 : 100) - (now - this._at);
+        if (fresh && wait > 0) {
+          if (!this._retry) this._retry = setTimeout(() => ((this._retry = 0), domGen++, schedule()), wait + 5);
+          this._gen = domGen;
+          return prev;
+        }
+        const msgs = this._find();
+        this._dirty = false;
+        this._at = performance.now();
+        for (const m of prev) if (!this._set.has(m)) m.removeAttribute("data-margin-answer"); // no longer an answer
+        for (const m of msgs) if (!m.hasAttribute("data-margin-answer")) m.setAttribute("data-margin-answer", "");
+        return msgs;
+      } catch {
+        // a heuristic broke on markup it didn't expect: keep what was found before
+        // (no ✎ on new answers this time), never a broken page
+        this._blocked = null;
+        this._gen = domGen;
+        this._msgs = prev.filter((m) => m.isConnected);
+        this._set = new Set(this._msgs);
+        return this._msgs;
+      }
+    },
+    // Is this node inside one of the answers found last time? (Changes there don't
+    // change which answers there are.)
+    inAnswer(node) {
+      const el = node && (node.nodeType === 1 ? node : node.parentElement);
+      const a = el && el.closest("[data-margin-answer]");
+      return !!a && this._set.has(a);
+    },
+    _top(sel) {
+      return [...document.querySelectorAll(sel)].filter((k) => !k.parentElement || !k.parentElement.closest(sel));
+    },
+    // the part of the page that is the chat (not the sidebar), when the site marks it
+    _inMain(list) {
+      const main = document.querySelector('main, [role="main"]');
+      if (!main) return list;
+      const inside = list.filter((a) => main.contains(a));
+      // ChatGPT and Gemini keep the conversation in <main>; on Claude only prefer it
+      return inside.length || this.name !== "claude" ? inside : list;
     },
     _find() {
       // If the site marks its answers, trust only those. The structural guess is a
       // fallback for when the markers disappear (it can swallow the sidebar otherwise).
-      const known = [...document.querySelectorAll(this.KNOWN)].filter((k) => !k.parentElement || !k.parentElement.closest(this.KNOWN));
+      const known = this._top(this.KNOWN);
       this._guessed = !known.length;
-      if (known.length) {
-        this._msgs = known;
-        this._gen = domGen;
-        return known;
+      this._gen = domGen;
+      let out = known;
+      if (known.length) this._wasGuess = false;
+      if (!known.length) {
+        this._users = new Set();
+        this._once = new Map();
+        try {
+          const hinted = this.HINTS ? this._inMain(this._top(this.HINTS).filter((a) => !a.closest(this.SKIP) && !a.closest(this.USER) && this._prose(a))) : [];
+          out = hinted.length ? hinted : this._guess();
+          this._wasGuess = !hinted.length;
+          this._msgs = out;
+          this._set = new Set(out);
+          this._turnUsers(out);
+        } finally {
+          this._once = null;
+        }
       }
-      this._users = new Set();
+      this._msgs = out;
+      this._set = new Set(out);
+      return out;
+    },
+    _guess() {
+      // Every element that holds one of your messages or the chat box, worked out once
+      // (asking each step of each climb would search the whole chat again and again).
+      const blocked = new Set();
+      for (const u of document.querySelectorAll(`${this.USER}, [contenteditable="true"], textarea, form`)) for (let n = u.parentElement; n && !blocked.has(n); n = n.parentElement) blocked.add(n);
+      this._blocked = blocked;
       const seen = new Set();
       const out = [];
-      for (const el of document.body.querySelectorAll(LINE_SEL)) {
-        let inside = false;
-        for (let n = el.parentElement; n && !inside; n = n.parentElement) inside = seen.has(n);
-        if (inside) continue;
-        const a = this.answerOf(el);
-        if (a && !seen.has(a)) {
-          seen.add(a);
-          out.push(a);
+      // Answers found last time are kept as they are (an answer streaming in isn't worked
+      // out again from scratch), unless one of your messages or the chat box is inside one
+      // now. Every 10 s everything is worked out again.
+      const now = performance.now();
+      const keep = new Set();
+      if (this._wasGuess && now - this._fullAt < 10000) {
+        for (const a of this._msgs || []) if (a.isConnected && !blocked.has(a)) seen.add(a), out.push(a), keep.add(a);
+      } else this._fullAt = now;
+      try {
+        for (const el of document.body.querySelectorAll(LINE_SEL)) {
+          let inside = false;
+          for (let n = el.parentElement; n && !inside; n = n.parentElement) inside = seen.has(n);
+          if (inside) continue;
+          // text only screen readers get ("ChatGPT said:") is not a line of an answer
+          const r = el.getBoundingClientRect();
+          if (r.width <= 1 || r.height <= 1) continue;
+          const a = this.answerOf(el);
+          if (a && !seen.has(a)) {
+            seen.add(a);
+            out.push(a);
+          }
         }
+      } finally {
+        this._blocked = null;
       }
       // drop answers nested inside other answers, and lists of links (a sidebar of
       // chats is not an answer)
-      this._msgs = out.filter((a) => !out.some((b) => b !== a && b.contains(a)) && this._prose(a));
-      this._gen = domGen;
-      return this._msgs;
+      return this._inMain(out.filter((a) => !out.some((b) => b !== a && b.contains(a)) && (keep.has(a) || this._prose(a))));
+    },
+    // Your own messages, when the site doesn't mark them: what sits between the answers.
+    // In the list that holds the turns, a turn with text and no answer in it is yours;
+    // inside an answer's own turn, a bubble beside it is.
+    _turnUsers(answers) {
+      if (answers.length < 1) return;
+      const owner = new Map();
+      const shared = new Set();
+      for (const a of answers)
+        for (let n = a.parentElement; n && n !== document.body; n = n.parentElement) {
+          const o = owner.get(n);
+          if (o === undefined) owner.set(n, a);
+          else if (o !== a) {
+            shared.add(n);
+            break;
+          }
+        }
+      const done = new Set();
+      for (const a of answers) {
+        let n = a;
+        for (let d = 0; d < 12 && n.parentElement && n.parentElement !== document.body; d++) {
+          const p = n.parentElement;
+          const top = shared.has(p) || p.matches("main");
+          for (const c of p.children) {
+            if (c === n || done.has(c) || owner.has(c) || this._set.has(c)) continue;
+            done.add(c);
+            if (c.closest(this.SKIP)) continue;
+            if (top ? (c.textContent || "").trim() && !c.querySelector(this.SKIP) : this._userish(c)) this._users.add(c);
+          }
+          if (top) break;
+          n = p;
+        }
+      }
     },
     _prose(a) {
       if (a.closest("margin-notes") || !(a.matches(PROSE_SEL) || a.querySelector(PROSE_SEL))) return false;
@@ -215,13 +374,17 @@ const __marginMain = () => {
       return linked <= total * 0.5;
     },
     userMessages() {
-      const known = [...document.querySelectorAll(this.USER)];
-      this.assistantMessages(); // finds the bubbles on markup Margin doesn't know
-      if (!this._guessed) return known;
-      return [...new Set([...known, ...[...this._users].filter((u) => u.isConnected)])];
+      try {
+        const known = [...document.querySelectorAll(this.USER)];
+        this.assistantMessages(); // finds the bubbles on markup Margin doesn't know
+        if (!this._guessed) return known;
+        return [...new Set([...known, ...[...this._users].filter((u) => u.isConnected)])];
+      } catch {
+        return [];
+      }
     },
     isStreaming(msg) {
-      if (!msg) return false;
+      if (!msg || !msg.isConnected) return false;
       if (msg.closest('[data-is-streaming="true"]') && !msg.closest('[data-is-streaming="false"]')) return true;
       // ChatGPT marks a finished answer; while it streams the marker is missing.
       const resp = msg.matches('[data-chatgpt-assistant-response]') ? msg : msg.closest('[data-chatgpt-assistant-response]');
@@ -239,17 +402,34 @@ const __marginMain = () => {
           : '#prompt-textarea, div.ProseMirror[contenteditable="true"], rich-textarea .ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea';
       // Claude Code's web UI marks its chat box (a tiptap editor); prefer it over any other editable spot
       const pref = this.name === "claude" ? [...document.querySelectorAll('[data-composer-editor][contenteditable="true"], fieldset[data-cds="ChatComposer"] [contenteditable="true"]')] : [];
-      const all = [...pref, ...document.querySelectorAll(sel)].filter((e) => !e.closest("margin-notes"));
-      return all.find((e) => e.getClientRects().length > 0) || null;
+      // the last resort, if the site renamed its chat box: any editable spot on screen outside the answers
+      const any = '[contenteditable="true"][role="textbox"], textarea, [contenteditable="true"]';
+      try {
+        const all = [...pref, ...document.querySelectorAll(sel), ...document.querySelectorAll(any)].filter((e) => !e.closest("margin-notes, [data-margin-answer]"));
+        return all.find((e) => e.getClientRects().length > 0) || null;
+      } catch {
+        return null;
+      }
     },
     isDark() {
       const h = document.documentElement;
       const mode = (h.dataset.mode || h.dataset.theme || "").toLowerCase();
       if (mode) return mode.includes("dark");
-      if (h.classList.contains("dark")) return true;
+      if (h.classList.contains("dark") || h.classList.contains("dark-theme")) return true;
       const b = document.body && document.body.classList; // Gemini: dark-theme / light-theme on <body>
       if (b && b.contains("dark-theme")) return true;
-      if (b && b.contains("light-theme")) return false;
+      if (b && (b.contains("light-theme") || h.classList.contains("light"))) return false;
+      // no marker Margin knows: go by how bright the page behind the answers is
+      try {
+        const first = this._msgs && this._msgs.find((m) => m.isConnected);
+        for (let n = first || document.body; n && n.nodeType === 1; n = n.parentElement) {
+          const c = getComputedStyle(n).backgroundColor;
+          if (!visibleBg(c)) continue;
+          const [r, g, bl] = (c.match(/[\d.]+/g) || []).map(Number);
+          if (c.startsWith("rgb")) return 0.2126 * r + 0.7152 * g + 0.0722 * bl < 110;
+          break;
+        }
+      } catch {}
       return matchMedia("(prefers-color-scheme: dark)").matches;
     },
   };
@@ -334,6 +514,13 @@ const __marginMain = () => {
     return lines;
   }
   function computeLines(msg) {
+    try {
+      return computeLines0(msg);
+    } catch {
+      return []; // markup Margin can't read: no ✎ on this answer, never an error
+    }
+  }
+  function computeLines0(msg) {
     const all = [...msg.querySelectorAll(LINE_SEL)];
     return all.filter((el) => {
       if (el.parentElement && el.parentElement.closest(ATOMIC_SEL) && msg.contains(el.parentElement.closest(ATOMIC_SEL))) return false;
@@ -707,6 +894,13 @@ const __marginMain = () => {
   let hideTimer = 0;
   let dwellTimer = 0;
   function lineAt(target) {
+    try {
+      return lineAt0(target);
+    } catch {
+      return null;
+    }
+  }
+  function lineAt0(target) {
     if (!(target instanceof Element) || host.contains(target)) return null;
     const msg = site.assistantMessages().find((m) => m.contains(target));
     if (!msg) return null;
@@ -878,7 +1072,15 @@ const __marginMain = () => {
     dwellTimer = 0;
     pendingHit = null;
     if (!hoverLine || hideTimer) return;
-    hideTimer = setTimeout(dropHover, 110);
+    hideTimer = setTimeout(fadeHover, 110);
+  }
+  // The grace ran out: put the highlight away, but keep a line the mouse has just
+  // reached waiting to light up (a quick move across a gap must not cancel it).
+  function fadeHover() {
+    hideTimer = 0;
+    cancelAnimationFrame(hoverRaf);
+    if (hoverLine) hoverMark.classList.remove("on", "hint");
+    hoverLine = null;
   }
   const hitAt = (e) => {
     if (e.target === host) return null; // the mouse is on one of Margin's own notes
@@ -2599,6 +2801,9 @@ const __marginMain = () => {
     mount();
     root.classList.toggle("dark", site.isDark());
     paintCache = new WeakMap(); // the site may repaint its surfaces (theme, new layout)
+    // the site re-rendered or dropped the line under the mouse (a virtualised list): no
+    // highlight left floating where it was
+    if ((hoverLine && !hoverLine.el.isConnected) || (pendingHit && !pendingHit.el.isConnected)) dropHover();
     updateBarChrome();
     // nothing on the page to place: skip the rest (this runs on every change while a reply streams)
     if (!store.notes.length && !composer && !spacers.size && !(flashEl && flashEl._el)) {
@@ -2847,8 +3052,13 @@ const __marginMain = () => {
     },
     { passive: true }
   );
-  new MutationObserver(() => {
+  new MutationObserver((records) => {
     domGen++;
+    // a change outside the answers found so far may add or remove an answer
+    if (!site._dirty) for (const r of records) if (!site.inAnswer(r.target)) {
+      site._dirty = true;
+      break;
+    }
     schedule();
   }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
   function debugReport() {
