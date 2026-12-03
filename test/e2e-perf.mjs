@@ -1,0 +1,211 @@
+// Margin stays light on long chats. A stand-in claude.ai page with 200 messages (100 of
+// your questions, 100 answers of 20 lines with math), with Claude's known markup and with
+// all of it renamed (answers and your messages found from the layout alone). Checks:
+//  - hover: the work Margin does for one mouse move, on a still page and while an answer
+//    streams in (every move then follows a change to the page);
+//  - streaming: Margin's script time per frame while the newest answer grows, with notes on
+//    the page, against the same page without Margin.
+// Budgets are generous (CI machines are slow and vary); they catch work that grows with the
+// length of the chat, not small regressions. Run: node test/e2e-perf.mjs [--markup=known|bare]
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ext = path.resolve(here, "..");
+const CONV = "11111111-2222-4333-8444-555555555555";
+const only = (process.argv.find((a) => a.startsWith("--markup=")) || "").split("=")[1];
+const modes = only ? [only] : ["known", "bare"];
+const PAIRS = 100; // 100 questions + 100 answers = 200 messages
+const LINES = 20;
+// per-mode budgets in ms (a fast laptop is ~10x under these)
+const BUDGET = {
+  known: { hoverP95: 8, hoverStreamP95: 16, streamPerFrame: 4 },
+  bare: { hoverP95: 8, hoverStreamP95: 25, streamPerFrame: 8 },
+};
+
+const ok = (c, m) => {
+  console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
+  if (!c) process.exitCode = 1;
+};
+const rewrite = (mode, html) => (mode === "known" ? html : html.replaceAll("font-claude-response", "prose-x").replace('<div data-is-streaming="false">', "<div>").replaceAll("data-margin-user", "data-bubble"));
+
+async function open(mode, withExt) {
+  const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-perf-")), {
+    channel: "chromium",
+    headless: true,
+    viewport: { width: 1440, height: 860 },
+    args: withExt ? [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] : [],
+  });
+  await ctx.route("https://claude.ai/**", (route) => {
+    const p = new URL(route.request().url()).pathname;
+    if (p.startsWith("/__mock/")) return route.fulfill({ path: path.join(ext, "vendor/katex", path.basename(p)) });
+    if (p === "/api/organizations") return route.fulfill({ json: [{ uuid: "org-1", capabilities: ["chat"] }] });
+    if (p.startsWith("/api/")) return route.fulfill({ json: {} });
+    return route.fulfill({ contentType: "text/html", body: rewrite(mode, fs.readFileSync(path.join(here, "mock-claude.html"), "utf8")) });
+  });
+  let sw = null;
+  if (withExt) {
+    sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+    await new Promise((r) => setTimeout(r, 800));
+    for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
+    // a few notes on the page, so layout has real work to do
+    const notes = ["For small deflections, curvature is proportional to moment:", "Evaluate at $x = L$:", "Line 3 of answer 50: the term follows from step 2.", "Line 7 of answer 98: the term follows from step 6.", "A line that is no longer on the page (regenerated answer)."].map((lineText, i) => ({ id: `n${i}`, msgIndex: 0, lineText, quote: lineText, color: "#c96442", turns: [{ q: "Why?", a: "Because." }], state: "open", mode: "dock", createdAt: 1 }));
+    await sw.evaluate((v) => chrome.storage.local.set(v), { [`margin:claude:${CONV}`]: { sideConvId: "side-1", notes }, welcomed: true });
+  }
+  const page = ctx.pages()[0] || (await ctx.newPage());
+  await page.goto(`https://claude.ai/chat/${CONV}`);
+  await page.waitForSelector(".katex-display");
+  // a long chat: the first answer is the mock's own, then PAIRS-1 more pairs
+  await page.evaluate(
+    ([n, m, cls, userAttr]) => {
+      const col = document.getElementById("col");
+      for (let i = 1; i < n; i++) {
+        const u = document.createElement("div");
+        u.setAttribute(userAttr, "");
+        u.textContent = `Follow-up question number ${i}: what about case ${i}?`;
+        const w = document.createElement("div");
+        const a = document.createElement("div");
+        a.className = cls;
+        let html = "";
+        for (let j = 0; j < m; j++) html += j % 7 === 3 ? `<h3>Part ${j}</h3>` : `<p>Line ${j} of answer ${i}: the term ${katex.renderToString(`x_{${j}}^2`)} follows from step ${j - 1}.</p>`;
+        a.innerHTML = html;
+        w.appendChild(a);
+        col.append(u, w);
+      }
+    },
+    [PAIRS, LINES, mode === "known" ? "font-claude-response" : "prose-x", mode === "known" ? "data-margin-user" : "data-bubble"]
+  );
+  await page.waitForTimeout(1500);
+  return { ctx, page };
+}
+
+// One synthetic mouse move per visible line (dispatched like the browser does, on the element
+// under the pointer), timed around the dispatch: that is exactly Margin's listener work.
+// stream=true changes the page before each move, so Margin's caches are cold every time.
+const hoverTimes = (page, stream) =>
+  page.evaluate(async (stream) => {
+    const sc = document.querySelector(".scroll");
+    sc.scrollTop = sc.scrollHeight / 2;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const lines = [...document.querySelectorAll("#col p")].filter((p) => {
+      const r = p.getBoundingClientRect();
+      return r.top > 0 && r.bottom < innerHeight - 120;
+    });
+    const tick = document.createElement("p");
+    document.getElementById("col").lastElementChild.firstElementChild.appendChild(tick);
+    const times = [];
+    for (let k = 0; k < 4; k++)
+      for (const p of lines) {
+        if (stream) {
+          tick.textContent += "token ";
+          await null; // let the page's MutationObservers see the change
+          void document.body.offsetHeight; // the page's own relayout is not Margin's cost
+        }
+        const r = p.getBoundingClientRect();
+        const x = r.left + 40, y = r.top + r.height / 2;
+        const target = document.elementFromPoint(x, y);
+        const t0 = performance.now();
+        target.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY: y, view: window }));
+        times.push(performance.now() - t0);
+        await new Promise((r) => setTimeout(r, 4));
+      }
+    times.sort((a, b) => a - b);
+    return { n: times.length, p50: times[Math.floor(times.length / 2)], p95: times[Math.floor(times.length * 0.95)], max: times[times.length - 1] };
+  }, stream);
+
+// The newest answer streams for `ms`: a few words every frame, a new paragraph now and then.
+// turns: every 40 frames a new question and answer arrive (the page changes outside the
+// answers, so Margin has to look for answers again).
+async function streamCost(page, ms, turns, mode) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const metric = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((x) => [x.name, x.value]));
+  const a = await metric();
+  const frames = await page.evaluate(
+    ([ms, turns, cls, userAttr]) =>
+      new Promise((done) => {
+        let last = document.getElementById("col").lastElementChild.firstElementChild;
+        let p = document.createElement("p");
+        last.appendChild(p);
+        const end = performance.now() + ms;
+        let s = "";
+        let n = 0;
+        const tick = () => {
+          n++;
+          if (turns && n % 40 === 0) {
+            const col = document.getElementById("col");
+            const u = document.createElement("div");
+            u.setAttribute(userAttr, "");
+            u.textContent = `Another question ${n}?`;
+            const w = document.createElement("div");
+            last = document.createElement("div");
+            last.className = cls;
+            w.appendChild(last);
+            col.append(u, w);
+            p = document.createElement("p");
+            last.appendChild(p);
+            s = "";
+          }
+          s += "lorem ipsum ";
+          p.textContent = s;
+          if (s.length > 240) {
+            p = document.createElement("p");
+            last.appendChild(p);
+            s = "";
+          }
+          if (performance.now() < end) requestAnimationFrame(tick);
+          else done(n);
+        };
+        requestAnimationFrame(tick);
+      }),
+    [ms, !!turns, mode === "known" ? "font-claude-response" : "prose-x", mode === "known" ? "data-margin-user" : "data-bubble"]
+  );
+  const b = await metric();
+  await cdp.detach();
+  return { frames, scriptMs: (b.ScriptDuration - a.ScriptDuration) * 1000 };
+}
+
+const fmt = (x) => x.toFixed(2);
+for (const mode of modes) {
+  const budget = BUDGET[mode];
+  const per = (w, wo) => w.scriptMs / w.frames - wo.scriptMs / wo.frames;
+  const tag = `[${mode} markup, ${PAIRS * 2} messages]`;
+  // the same page without Margin, for the streaming baseline
+  const base = await open(mode, false);
+  const without = await streamCost(base.page, 2500, false, mode);
+  const withoutTurns = await streamCost(base.page, 2500, true, mode);
+  await base.ctx.close();
+
+  const { ctx, page } = await open(mode, true);
+  const found = await page.evaluate(() => document.querySelectorAll("[data-margin-answer]").length);
+  ok(found === PAIRS, `${tag} all ${PAIRS} answers are found (${found})`);
+  const still = await hoverTimes(page, false);
+  console.log(`      hover, still page: p50 ${fmt(still.p50)} ms, p95 ${fmt(still.p95)} ms, max ${fmt(still.max)} ms over ${still.n} moves`);
+  ok(still.p95 < budget.hoverP95, `${tag} a mouse move costs little on a still page (p95 ${fmt(still.p95)} ms < ${budget.hoverP95})`);
+  const streaming = await hoverTimes(page, true);
+  console.log(`      hover, while streaming: p50 ${fmt(streaming.p50)} ms, p95 ${fmt(streaming.p95)} ms, max ${fmt(streaming.max)} ms`);
+  ok(streaming.p95 < budget.hoverStreamP95, `${tag} ...and while an answer streams in (p95 ${fmt(streaming.p95)} ms < ${budget.hoverStreamP95})`);
+  const withM = await streamCost(page, 2500, false, mode);
+  console.log(`      streaming: ${fmt(withM.scriptMs / withM.frames)} ms script/frame with Margin, ${fmt(without.scriptMs / without.frames)} without (${withM.frames} frames)`);
+  ok(per(withM, without) < budget.streamPerFrame, `${tag} Margin adds little work per frame while an answer streams (${fmt(per(withM, without))} ms < ${budget.streamPerFrame})`);
+  const before = await page.evaluate(() => document.querySelectorAll("[data-margin-answer]").length);
+  const withT = await streamCost(page, 2500, true, mode);
+  console.log(`      new turns arriving: ${fmt(withT.scriptMs / withT.frames)} ms script/frame with Margin, ${fmt(withoutTurns.scriptMs / withoutTurns.frames)} without (${withT.frames} frames)`);
+  ok(per(withT, withoutTurns) < budget.streamPerFrame, `${tag} ...and while new questions and answers keep arriving (${fmt(per(withT, withoutTurns))} ms < ${budget.streamPerFrame})`);
+  await page.waitForTimeout(800);
+  const added = Math.floor(withT.frames / 40);
+  const after = await page.evaluate(() => document.querySelectorAll("[data-margin-answer]").length);
+  ok(after === before + added, `${tag} every new answer is found (${after - before} of ${added})`);
+  // hovering still works after all that
+  const line = page.locator("#col p", { hasText: "Line 5 of answer 60:" });
+  await line.scrollIntoViewIfNeeded();
+  const b = await line.boundingBox();
+  await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 4 });
+  await page.waitForTimeout(300);
+  ok((await page.locator("margin-notes").locator(".hover-mark.on").count()) === 1, `${tag} and the line under the mouse lights up`);
+  await ctx.close();
+}

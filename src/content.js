@@ -98,6 +98,13 @@ const __marginMain = () => {
     label: { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" }[SITE_NAME],
     usesHelper: SITE_NAME !== "claude",
     convKey() {
+      try {
+        return this._convKey();
+      } catch {
+        return null;
+      }
+    },
+    _convKey() {
       if (this.name === "claude") return claudeKey(location);
       const re = {
         chatgpt: /\/c\/([0-9a-f-]{20,})/i,
@@ -108,11 +115,28 @@ const __marginMain = () => {
       return m ? m[1] : null;
     },
     // Known markers for the answers (Claude, ChatGPT, Gemini). Sites change their markup
-    // often, so these are only hints: answerOf() falls back to a structural guess.
+    // often, so these are only hints: when none of them is on the page, Margin tries the
+    // softer per-site HINTS, then a structural guess from the layout (_guess).
     KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], div[data-chatgpt-assistant-response] div[data-response-body], message-content, .model-response-text, [data-role="assistant"], [data-author="assistant"], [data-sender="assistant"], [data-message-role="assistant"]',
-    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], user-query, .query-text, [data-role="user"], [data-author="user"], [data-sender="user"], [data-message-role="user"]',
-    SKIP: 'nav, aside, header, footer, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
+    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], user-query, .query-text, [data-role="user"], [data-author="user"], [data-sender="user"], [data-message-role="user"], [data-turn="user"], .user-query-bubble-with-background',
+    SKIP: 'nav, aside, header, footer, bard-sidenav, mat-sidenav, side-navigation-v2, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
+    // Second tier: names that are less specific than KNOWN but have outlived several
+    // redesigns of each site (ChatGPT's turns are <article>s with a .markdown body;
+    // Gemini keeps .markdown-main-panel and model-response-message-content ids).
+    HINTS: {
+      chatgpt: 'article[data-turn="assistant"] .markdown, article[data-testid^="conversation-turn"] .markdown, .markdown.prose',
+      gemini: '[id^="model-response-message-content"], .markdown-main-panel, structured-content-container .markdown',
+    }[SITE_NAME],
+    // where an answer's turn ends when climbing from one of its lines (structural guess)
+    TURN: 'article, [role="article"], [data-testid^="conversation-turn"]',
     answerOf(el) {
+      try {
+        return this._answerOf(el);
+      } catch {
+        return null; // odd markup: no ✎ on this line, never an error
+      }
+    },
+    _answerOf(el) {
       if (!el || !(el instanceof Element)) return null;
       const known = el.closest(this.KNOWN);
       if (known) {
@@ -125,11 +149,12 @@ const __marginMain = () => {
       // chat box. What's left is one answer. Pages whose markup Margin doesn't know
       // (Claude Code's web UI in the newer Projects, a redesign) don't mark your
       // messages, so a turn that sits next to a message bubble (yours) also stops the climb.
+      const blocked = this._blocked; // (during _guess: the elements that hold a message of yours or the chat box)
       let a = el;
       for (;;) {
         const p = a.parentElement;
         if (!p || p === document.body || p === document.documentElement || p.matches("main")) break;
-        if (p.querySelector(this.USER) || p.querySelector('[contenteditable="true"], textarea, form')) break;
+        if (blocked ? blocked.has(p) : p.querySelector(this.USER) || p.querySelector('[contenteditable="true"], textarea, form')) break;
         if (!a.matches(BLOCK_SEL) && p.childElementCount > 1) {
           let userSib = false;
           let otherTurn = false;
@@ -147,6 +172,8 @@ const __marginMain = () => {
           }
           if (userSib) break;
         }
+        // a chat turn (ChatGPT's are <article>s): one answer, whatever sits next to it
+        if (a.matches(this.TURN) && p.childElementCount > 1) break;
         a = p;
       }
       return a === el ? el.parentElement : a;
@@ -157,21 +184,33 @@ const __marginMain = () => {
     _userCache: new WeakMap(),
     _users: new Set(),
     _userish(el) {
+      // (asked for every turn of a long chat during one search: each answer only once)
+      const seen = this._once && this._once.get(el);
+      if (seen !== undefined) return seen;
+      const v = this._userish0(el);
+      if (this._once) this._once.set(el, v);
+      return v;
+    },
+    _userish0(el) {
       if (el.matches(this.USER) || el.querySelector(this.USER)) return true;
       if (el.matches(BLOCK_SEL) || el.matches("code, img, svg, button, a, input, script, style, template") || el.closest(this.SKIP)) return false;
       const c = this._userCache.get(el);
       if (c && c.n === el.childElementCount) return c.v;
-      const v = this._bubble(el);
+      let v = false;
+      try {
+        v = this._bubble(el);
+      } catch {}
       this._userCache.set(el, { n: el.childElementCount, v });
       return v;
     },
     _bubble(el) {
       const len = (n) => (n.textContent || "").trim().length;
       const total = len(el);
-      if (!total || el.querySelector("h1, h2, h3, h4, h5, h6, .katex-display, table")) return false;
+      if (!total || !el.parentElement || el.querySelector("h1, h2, h3, h4, h5, h6, .katex-display, table")) return false;
       const page = pageBg(el.parentElement);
       let n = el;
-      for (let d = 0; d < 5; d++) {
+      // (ChatGPT's bubble sits about 7 wrappers deep in its turn)
+      for (let d = 0; d < 9; d++) {
         if (!n.matches("pre, code") && !n.closest("pre")) {
           const cs = getComputedStyle(n);
           const bg = cs.backgroundColor;
@@ -193,40 +232,160 @@ const __marginMain = () => {
       if (!list.width || !r.width) return false;
       return r.width < list.width * 0.8 && r.left - list.left > list.width * 0.2 && list.right - r.right < list.width * 0.12;
     },
+    // The answers on the page. Recomputed only when the page changed outside the answers
+    // found last time (_dirty, set by the MutationObserver): while an answer streams in,
+    // only its own text changes, and a long chat isn't searched again on every token.
+    // A full search still runs every few seconds, to pick up what the observer can't see.
+    _dirty: true,
+    _at: 0,
+    _set: new Set(),
     assistantMessages() {
       if (this._gen === domGen && this._msgs) return this._msgs;
-      const msgs = this._find();
-      for (const m of msgs) if (!m.hasAttribute("data-margin-answer")) m.setAttribute("data-margin-answer", "");
-      return msgs;
+      const now = performance.now();
+      const prev = this._msgs || [];
+      try {
+        const fresh = prev.every((m) => m.isConnected);
+        if (fresh && !this._dirty && now - this._at < 3000) {
+          this._gen = domGen;
+          return prev;
+        }
+        // the page keeps changing outside the answers (a sidebar, a toolbar): look again at
+        // most every so often, and once more when that time is up
+        const wait = (this._guessed ? 300 : 100) - (now - this._at);
+        if (fresh && wait > 0) {
+          if (!this._retry) this._retry = setTimeout(() => ((this._retry = 0), domGen++, schedule()), wait + 5);
+          this._gen = domGen;
+          return prev;
+        }
+        const msgs = this._find();
+        this._dirty = false;
+        this._at = performance.now();
+        for (const m of prev) if (!this._set.has(m)) m.removeAttribute("data-margin-answer"); // no longer an answer
+        for (const m of msgs) if (!m.hasAttribute("data-margin-answer")) m.setAttribute("data-margin-answer", "");
+        return msgs;
+      } catch {
+        // a heuristic broke on markup it didn't expect: keep what was found before
+        // (no ✎ on new answers this time), never a broken page
+        this._blocked = null;
+        this._gen = domGen;
+        this._msgs = prev.filter((m) => m.isConnected);
+        this._set = new Set(this._msgs);
+        return this._msgs;
+      }
+    },
+    // Is this node inside one of the answers found last time? (Changes there don't
+    // change which answers there are.)
+    inAnswer(node) {
+      const el = node && (node.nodeType === 1 ? node : node.parentElement);
+      const a = el && el.closest("[data-margin-answer]");
+      return !!a && this._set.has(a);
+    },
+    _top(sel) {
+      return [...document.querySelectorAll(sel)].filter((k) => !k.parentElement || !k.parentElement.closest(sel));
+    },
+    // the part of the page that is the chat (not the sidebar), when the site marks it
+    _inMain(list) {
+      const main = document.querySelector('main, [role="main"]');
+      if (!main) return list;
+      const inside = list.filter((a) => main.contains(a));
+      // ChatGPT and Gemini keep the conversation in <main>; on Claude only prefer it
+      return inside.length || this.name !== "claude" ? inside : list;
     },
     _find() {
       // If the site marks its answers, trust only those. The structural guess is a
       // fallback for when the markers disappear (it can swallow the sidebar otherwise).
-      const known = [...document.querySelectorAll(this.KNOWN)].filter((k) => !k.parentElement || !k.parentElement.closest(this.KNOWN));
+      const known = this._top(this.KNOWN);
       this._guessed = !known.length;
-      if (known.length) {
-        this._msgs = known;
-        this._gen = domGen;
-        return known;
+      this._gen = domGen;
+      let out = known;
+      if (known.length) this._wasGuess = false;
+      if (!known.length) {
+        this._users = new Set();
+        this._once = new Map();
+        try {
+          const hinted = this.HINTS ? this._inMain(this._top(this.HINTS).filter((a) => !a.closest(this.SKIP) && !a.closest(this.USER) && this._prose(a))) : [];
+          out = hinted.length ? hinted : this._guess();
+          this._wasGuess = !hinted.length;
+          this._msgs = out;
+          this._set = new Set(out);
+          this._turnUsers(out);
+        } finally {
+          this._once = null;
+        }
       }
-      this._users = new Set();
+      this._msgs = out;
+      this._set = new Set(out);
+      return out;
+    },
+    _guess() {
+      // Every element that holds one of your messages or the chat box, worked out once
+      // (asking each step of each climb would search the whole chat again and again).
+      const blocked = new Set();
+      for (const u of document.querySelectorAll(`${this.USER}, [contenteditable="true"], textarea, form`)) for (let n = u.parentElement; n && !blocked.has(n); n = n.parentElement) blocked.add(n);
+      this._blocked = blocked;
       const seen = new Set();
       const out = [];
-      for (const el of document.body.querySelectorAll(LINE_SEL)) {
-        let inside = false;
-        for (let n = el.parentElement; n && !inside; n = n.parentElement) inside = seen.has(n);
-        if (inside) continue;
-        const a = this.answerOf(el);
-        if (a && !seen.has(a)) {
-          seen.add(a);
-          out.push(a);
+      // Answers found last time are kept as they are (an answer streaming in isn't worked
+      // out again from scratch), unless one of your messages or the chat box is inside one
+      // now. Every 10 s everything is worked out again.
+      const now = performance.now();
+      const keep = new Set();
+      if (this._wasGuess && now - this._fullAt < 10000) {
+        for (const a of this._msgs || []) if (a.isConnected && !blocked.has(a)) seen.add(a), out.push(a), keep.add(a);
+      } else this._fullAt = now;
+      try {
+        for (const el of document.body.querySelectorAll(LINE_SEL)) {
+          let inside = false;
+          for (let n = el.parentElement; n && !inside; n = n.parentElement) inside = seen.has(n);
+          if (inside) continue;
+          // text only screen readers get ("ChatGPT said:") is not a line of an answer
+          const r = el.getBoundingClientRect();
+          if (r.width <= 1 || r.height <= 1) continue;
+          const a = this.answerOf(el);
+          if (a && !seen.has(a)) {
+            seen.add(a);
+            out.push(a);
+          }
         }
+      } finally {
+        this._blocked = null;
       }
       // drop answers nested inside other answers, and lists of links (a sidebar of
       // chats is not an answer)
-      this._msgs = out.filter((a) => !out.some((b) => b !== a && b.contains(a)) && this._prose(a));
-      this._gen = domGen;
-      return this._msgs;
+      return this._inMain(out.filter((a) => !out.some((b) => b !== a && b.contains(a)) && (keep.has(a) || this._prose(a))));
+    },
+    // Your own messages, when the site doesn't mark them: what sits between the answers.
+    // In the list that holds the turns, a turn with text and no answer in it is yours;
+    // inside an answer's own turn, a bubble beside it is.
+    _turnUsers(answers) {
+      if (answers.length < 1) return;
+      const owner = new Map();
+      const shared = new Set();
+      for (const a of answers)
+        for (let n = a.parentElement; n && n !== document.body; n = n.parentElement) {
+          const o = owner.get(n);
+          if (o === undefined) owner.set(n, a);
+          else if (o !== a) {
+            shared.add(n);
+            break;
+          }
+        }
+      const done = new Set();
+      for (const a of answers) {
+        let n = a;
+        for (let d = 0; d < 12 && n.parentElement && n.parentElement !== document.body; d++) {
+          const p = n.parentElement;
+          const top = shared.has(p) || p.matches("main");
+          for (const c of p.children) {
+            if (c === n || done.has(c) || owner.has(c) || this._set.has(c)) continue;
+            done.add(c);
+            if (c.closest(this.SKIP)) continue;
+            if (top ? (c.textContent || "").trim() && !c.querySelector(this.SKIP) : this._userish(c)) this._users.add(c);
+          }
+          if (top) break;
+          n = p;
+        }
+      }
     },
     _prose(a) {
       if (a.closest("margin-notes") || !(a.matches(PROSE_SEL) || a.querySelector(PROSE_SEL))) return false;
@@ -236,13 +395,17 @@ const __marginMain = () => {
       return linked <= total * 0.5;
     },
     userMessages() {
-      const known = [...document.querySelectorAll(this.USER)];
-      this.assistantMessages(); // finds the bubbles on markup Margin doesn't know
-      if (!this._guessed) return known;
-      return [...new Set([...known, ...[...this._users].filter((u) => u.isConnected)])];
+      try {
+        const known = [...document.querySelectorAll(this.USER)];
+        this.assistantMessages(); // finds the bubbles on markup Margin doesn't know
+        if (!this._guessed) return known;
+        return [...new Set([...known, ...[...this._users].filter((u) => u.isConnected)])];
+      } catch {
+        return [];
+      }
     },
     isStreaming(msg) {
-      if (!msg) return false;
+      if (!msg || !msg.isConnected) return false;
       if (msg.closest('[data-is-streaming="true"]') && !msg.closest('[data-is-streaming="false"]')) return true;
       // ChatGPT marks a finished answer; while it streams the marker is missing.
       const resp = msg.matches('[data-chatgpt-assistant-response]') ? msg : msg.closest('[data-chatgpt-assistant-response]');
@@ -260,17 +423,34 @@ const __marginMain = () => {
           : '#prompt-textarea, div.ProseMirror[contenteditable="true"], rich-textarea .ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea';
       // Claude Code's web UI marks its chat box (a tiptap editor); prefer it over any other editable spot
       const pref = this.name === "claude" ? [...document.querySelectorAll('[data-composer-editor][contenteditable="true"], fieldset[data-cds="ChatComposer"] [contenteditable="true"]')] : [];
-      const all = [...pref, ...document.querySelectorAll(sel)].filter((e) => !e.closest("margin-notes"));
-      return all.find((e) => e.getClientRects().length > 0) || null;
+      // the last resort, if the site renamed its chat box: any editable spot on screen outside the answers
+      const any = '[contenteditable="true"][role="textbox"], textarea, [contenteditable="true"]';
+      try {
+        const all = [...pref, ...document.querySelectorAll(sel), ...document.querySelectorAll(any)].filter((e) => !e.closest("margin-notes, [data-margin-answer]"));
+        return all.find((e) => e.getClientRects().length > 0) || null;
+      } catch {
+        return null;
+      }
     },
     isDark() {
       const h = document.documentElement;
       const mode = (h.dataset.mode || h.dataset.theme || "").toLowerCase();
       if (mode) return mode.includes("dark");
-      if (h.classList.contains("dark")) return true;
+      if (h.classList.contains("dark") || h.classList.contains("dark-theme")) return true;
       const b = document.body && document.body.classList; // Gemini: dark-theme / light-theme on <body>
       if (b && b.contains("dark-theme")) return true;
-      if (b && b.contains("light-theme")) return false;
+      if (b && (b.contains("light-theme") || h.classList.contains("light"))) return false;
+      // no marker Margin knows: go by how bright the page behind the answers is
+      try {
+        const first = this._msgs && this._msgs.find((m) => m.isConnected);
+        for (let n = first || document.body; n && n.nodeType === 1; n = n.parentElement) {
+          const c = getComputedStyle(n).backgroundColor;
+          if (!visibleBg(c)) continue;
+          const [r, g, bl] = (c.match(/[\d.]+/g) || []).map(Number);
+          if (c.startsWith("rgb")) return 0.2126 * r + 0.7152 * g + 0.0722 * bl < 110;
+          break;
+        }
+      } catch {}
       return matchMedia("(prefers-color-scheme: dark)").matches;
     },
   };
@@ -406,6 +586,13 @@ const __marginMain = () => {
     return lines;
   }
   function computeLines(msg) {
+    try {
+      return computeLines0(msg);
+    } catch {
+      return []; // markup Margin can't read: no ✎ on this answer, never an error
+    }
+  }
+  function computeLines0(msg) {
     const all = [...msg.querySelectorAll(LINE_SEL)];
     return all.filter((el) => {
       if (el.parentElement && el.parentElement.closest(ATOMIC_SEL) && msg.contains(el.parentElement.closest(ATOMIC_SEL))) return false;
@@ -448,25 +635,58 @@ const __marginMain = () => {
     ].join("|"),
     "g"
   );
-  function renderMd(src) {
+  // live: the answer is still arriving. Its half-written end (a formula, **bold** or `code`
+  // not closed yet) is held back or closed for now, so raw TeX and stray ** never flash up
+  // and then jump into place.
+  function renderMd(src, live) {
     src = String(src || "").replace(/\u0000/g, ""); // used as a marker below
     const stash = [];
     const keep = (html) => `\u0000${stash.push(html) - 1}\u0000`;
+    const lastLine = (f) => {
+      const at = s.lastIndexOf("\n") + 1;
+      s = s.slice(0, at) + f(s.slice(at));
+    };
     let s = src;
-    s = s.replace(/```[\w+#.-]*[^\S\n]*\n?([\s\S]*?)```/g, (_, c) => keep(`<pre><code>${esc(c.replace(/\n$/, ""))}</code></pre>`));
+    // A code block always gets lines of its own, so it never ends up inside a paragraph;
+    // ```short``` within a line is just code. A fence that hasn't closed (yet): the rest is code.
+    const pre = (c) => `\n${keep(`<pre><code>${esc(c.replace(/\n$/, ""))}</code></pre>`)}\n`;
+    s = s.replace(/```([\w+#.-]*)[^\S\n]*(\n?)([\s\S]*?)```/g, (m, lang, nl, c) => (nl || c.includes("\n") ? pre(c) : keep(`<code>${esc(m.slice(3, -3))}</code>`)));
+    s = s.replace(/(^|\n)[^\S\n]*```[\w+#.-]*[^\S\n]*(?:\n([\s\S]*))?$/, (_, before, c) => before + pre(c || ""));
+    if (live) lastLine((t) => ((t.match(/`/g) || []).length % 2 ? `${t}\`` : t)); // `code being typed
     s = s.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`));
     s = s.replace(MATH_RE, (m, dd, sq, rd, d, env) => keep(texHtml(dd ?? sq ?? rd ?? d ?? env, dd != null || sq != null || env != null, m)));
+    if (live) {
+      // a formula still being written is a quiet placeholder, not raw TeX (closed ones are stashed by now)
+      const open = s.search(/(?<!\\)\$\$|(?<!\\)\\[[(]|\\begin\{/);
+      if (open >= 0) s = s.slice(0, open) + keep('<span class="tex-wait"></span>');
+      else lastLine((t) => t.replace(/(?<![\\$])\$(?=[^\s$\d])(?=[^$\n]*[\\^_{])[^$\n]*$/, () => keep('<span class="tex-wait inline"></span>')));
+      // **bold being typed: bold already (and a lone ** at the very end waits for its word)
+      lastLine((t) => ((t.match(/\*\*/g) || []).length % 2 ? (/\*\*\s*$/.test(t) ? t.replace(/\*\*\s*$/, "") : `${t.trimEnd()}**`) : t));
+    }
     // \$ \* \_ \| \` \# are the characters themselves
     s = s.replace(/\\([$*_|`#\\])/g, (_, c) => keep(esc(c)));
     s = esc(s);
-    s = s.replace(/\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])/g, "$1<em>$2</em>");
+    // **bold** (it may hold *italic*), then *italic* (it may hold a whole bold, never half of one)
+    s = s.replace(/\*\*(?=[^\s*])([^\n]*?[^\s*])\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])/g, (m, a, b) => (/<\/?strong>/.test(b.replace(/<strong>[^<]*?<\/strong>/g, "")) ? m : `${a}<em>${b}</em>`));
     const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
     const out = [];
     let list = null;
     let table = null;
+    let quote = false;
     const lines = s.split("\n");
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trimEnd();
+      // > quoted lines
+      const bq = line.match(/^\s*&gt;\s?(.*)$/);
+      if (quote && !bq) out.push("</blockquote>"), (quote = false);
+      if (bq) {
+        if (list) out.push(`</${list.type}>`), (list = null);
+        if (table) out.push("</table>"), (table = null);
+        if (!quote) out.push("<blockquote>"), (quote = true);
+        if (bq[1].trim()) out.push(`<p>${bq[1]}</p>`);
+        continue;
+      }
       // | a | b | tables (a |---| row under the first one makes it the header)
       if (/^\s*\|.*\|\s*$/.test(line)) {
         if (list) out.push(`</${list.type}>`), (list = null);
@@ -480,6 +700,12 @@ const __marginMain = () => {
         continue;
       }
       if (table) out.push("</table>"), (table = null);
+      // --- (or *** / ___) on its own line: a divider
+      if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+        if (list) out.push(`</${list.type}>`), (list = null);
+        out.push("<hr>");
+        continue;
+      }
       const ul = line.match(/^\s*[-*•]\s+(.*)$/);
       const ol = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
       if (ul || ol) {
@@ -507,6 +733,7 @@ const __marginMain = () => {
     }
     if (list) out.push(`</${list.type}>`);
     if (table) out.push("</table>");
+    if (quote) out.push("</blockquote>");
     // a display formula (or code block) on a line of its own isn't wrapped in a paragraph
     return out
       .join("")
@@ -791,6 +1018,13 @@ const __marginMain = () => {
   let hideTimer = 0;
   let dwellTimer = 0;
   function lineAt(target) {
+    try {
+      return lineAt0(target);
+    } catch {
+      return null;
+    }
+  }
+  function lineAt0(target) {
     if (!(target instanceof Element) || host.contains(target)) return null;
     const msg = site.assistantMessages().find((m) => m.contains(target));
     if (!msg) return null;
@@ -945,6 +1179,7 @@ const __marginMain = () => {
       if (hoverLine !== hit) return;
       hoverMark.classList.add("on");
       hoverMark.classList.toggle("hint", roomForHint);
+      softWarm();
     });
   }
   function dropHover() {
@@ -962,7 +1197,15 @@ const __marginMain = () => {
     dwellTimer = 0;
     pendingHit = null;
     if (!hoverLine || hideTimer) return;
-    hideTimer = setTimeout(dropHover, 110);
+    hideTimer = setTimeout(fadeHover, 110);
+  }
+  // The grace ran out: put the highlight away, but keep a line the mouse has just
+  // reached waiting to light up (a quick move across a gap must not cancel it).
+  function fadeHover() {
+    hideTimer = 0;
+    cancelAnimationFrame(hoverRaf);
+    if (hoverLine) hoverMark.classList.remove("on", "hint");
+    hoverLine = null;
   }
   const hitAt = (e) => {
     if (e.target === host) return null; // the mouse is on one of Margin's own notes
@@ -993,8 +1236,9 @@ const __marginMain = () => {
     "mousemove",
     (e) => {
       const t = e.timeStamp;
-      if (lastMove) speed = speed * 0.4 + (Math.hypot(e.clientX - lastMove.x, e.clientY - lastMove.y) / Math.max(1, t - lastMove.t)) * 0.6;
       const recent = !!lastMove && t - lastMove.t < 60; // (after a pause the speed estimate means nothing)
+      // after a pause, start the estimate afresh: a mouse that rests, then creeps onto a line, is reading
+      speed = recent ? speed * 0.4 + (Math.hypot(e.clientX - lastMove.x, e.clientY - lastMove.y) / Math.max(1, t - lastMove.t)) * 0.6 : 0;
       lastMove = { x: e.clientX, y: e.clientY, t };
       lastButtons = e.buttons;
       if (hoverOff(e.buttons)) {
@@ -1165,6 +1409,7 @@ const __marginMain = () => {
     const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
     if (!hit) return hideChip();
     if (first) selHit = { ...hit, quote: selectionText(sel).slice(0, 600), part: partOf(hit.el, range) };
+    if (first) softWarm();
     const all = range.getBoundingClientRect();
     const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
     const lastR = rects[rects.length - 1] || all;
@@ -1228,7 +1473,12 @@ const __marginMain = () => {
   const nextColor = () => UNSORTED; // every note starts unsorted
   function openComposer(lineEl, msg, quote, part) {
     // claude.ai: fetch what the question will need while you type it
-    if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) API.warm(convKey);
+    // (claude.ai's copy of the chat, the conversation doc, the side chat), so Enter sends at once
+    prepare(msg);
+    if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) {
+      API.getOrgId().catch(() => {});
+      ensureSideConversation().catch(() => {});
+    }
     // ChatGPT, Gemini (and claude.ai when its API is down): load a fresh chat in the helper tab now
     else if (viaHelper({}) && window.MarginHelper && window.MarginHelper.warm) window.MarginHelper.warm(helperProject());
     // already writing a question? keep it: point at it instead of throwing your words away
@@ -1327,15 +1577,21 @@ const __marginMain = () => {
   // Notes explain; anything that needs the repo goes to the session itself (Send to session).
   const inCode = () => site.name === "claude" && /^\/code(\/|$)/.test(location.pathname);
   const SEND_LABEL = "Send to session";
+  // How the answer should read, whatever the site: the answer first, in your language and
+  // the main chat's notation, and a messy "what do you meeaan ??" read as "explain it simpler".
+  const HOW =
+    'Start with the answer itself. Write in the language my question is in (if it has no real words, in the language of our conversation). Keep that conversation\'s notation, names and definitions. A short or messy question ("??", "what do you mean", typos) means: explain this part again in plainer words.';
   const INTRO = () =>
     inCode() ? [
       `I'm working in a Claude Code session (you, as a coding agent with my repo) and have a question about ONE specific part of one of your messages there. Answer it here, beside that line, like a sharp colleague: direct, practical, programming-minded. (Today is ${today()}.)`,
-      "Take that session as given: it really happened. Don't question whether it's real and don't comment on what you can or can't access. Everything you need is below. If something in it is actually wrong, say so in one short sentence, then help.",
+      "Take that session as given: it really happened. Don't question whether it's real, don't comment on what you can or can't access, and never mention being an AI. Everything you need is below. Don't hedge or second-guess it; only if something in it is actually wrong, say so in one short sentence, then help.",
       `You can't run commands or edit files from here, and that's fine: the session can. If I ask you to fix, change, run or check something, never say you can't pick up the work. Say in a few words what to do (a short code snippet is fine), then end with one line: "${SEND_LABEL} to have Claude Code do it."`,
+      HOW,
     ].join("\n") :
     [
       `I'm studying a conversation I had with you and have a question about ONE specific part of one of your answers. Be my tutor: help me understand it. (Today is ${today()}.)`,
-      "Take that conversation as given: it really happened, in another chat. Don't question whether it's real, don't say you can't see that chat, its files or its tools, and don't comment on what you can or can't access. Everything you need is below. If something in it is actually wrong, say so in one short sentence, then help.",
+      "Take that conversation as given: it really happened, in another chat. Don't question whether it's real, don't say you can't see that chat, its files or its tools, don't comment on what you can or can't access, and never mention being an AI. Everything you need is below. Stand by that answer and build on it; don't hedge or second-guess it. Only if something in it is actually wrong, say so in one short sentence, then help.",
+      HOW,
     ].join("\n");
   // Every answer ends with a short title for the note, so the notes list reads like tidy
   // study notes ("How to calculate variance") instead of what was typed in a hurry
@@ -1348,7 +1604,7 @@ const __marginMain = () => {
     "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. Use $...$ for math. No preamble and no recap.",
     "Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what. Use $...$ for math. No preamble and no recap.",
     "Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). Use $...$ for math. No preamble and no recap.",
-  ].map((r) => `${r} If my question depends on something that may have changed after your training (news, prices, versions), say so in a few words. ${TITLE_ASK}`).map((r) =>
+  ].map((r) => `${r} Only if my question depends on something that may have changed after your training (news, prices, versions), say so in a few words. ${TITLE_ASK}`).map((r) =>
     // chatgpt.com doesn't typeset $…$ and its Markdown eats the backslashes in it (\{ \, \\),
     // so ChatGPT writes math in the delimiters it renders; Margin reads back the exact TeX.
     site.name === "chatgpt" ? r.replace("Use $...$ for math.", "Write math as \\(...\\) inline and \\[...\\] for display, never with $.") : r
@@ -1491,63 +1747,156 @@ const __marginMain = () => {
   // Only classic claude.ai chats (/chat/<uuid>) can be read through claude.ai's chat API.
   const isChatId = (k) => !!k && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k);
   const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
-  async function conversationFor(msg) {
+  const useApiCopy = () => site.name === "claude" && API && API.transcript && isChatId(convKey);
+  // The page's messages in a few characters: it changes when a message is added, edited,
+  // regenerated or still streaming, so the copies below know when they're out of date.
+  function domSig() {
+    const a = site.assistantMessages();
+    let n = 0;
+    for (const m of a) n += (m.textContent || "").length;
+    return `${a.length}:${site.userMessages().length}:${n}`;
+  }
+  // claude.ai's own copy of the chat (with the text of files you attached). Fetched again
+  // only when the page shows something new; otherwise the copy from before is reused.
+  let apiSeen = { key: null, sig: null };
+  function apiTranscript() {
+    const sig = domSig();
+    const age = apiSeen.key !== convKey ? 15000 : apiSeen.sig === sig ? 10 * 60e3 : 0;
+    apiSeen = { key: convKey, sig };
+    return API.transcript(convKey, age);
+  }
+  // The conversation, with the answer you asked about marked. waitMs: how long claude.ai's
+  // copy may take before the page's own copy is used instead (0: don't ask claude.ai).
+  async function conversationFor(msg, waitMs = 3000, api = null) {
+    if (!api && waitMs > 0 && useApiCopy()) api = apiTranscript();
     const dom = domTranscript();
     let msgs = dom;
     let mark = dom.findIndex((m) => m.el === msg);
-    if (site.name === "claude" && API && API.transcript && isChatId(convKey)) {
+    if (api) {
       try {
-        const api = await within(API.transcript(convKey), 5000);
-        const apiA = api.filter((m) => m.role === "assistant");
+        const all = await within(api, waitMs);
+        const apiA = all.filter((m) => m.role === "assistant");
         const domA = dom.filter((m) => m.role === "assistant").length;
         const k = site.assistantMessages().indexOf(msg);
         // the page may only show the latest messages; line the two up from the end
         if (apiA.length && apiA.length >= domA && k >= 0) {
           const target = apiA[apiA.length - domA + k];
           if (target && target.text) {
-            msgs = api;
-            mark = api.indexOf(target);
+            msgs = all;
+            mark = all.indexOf(target);
           }
         }
       } catch {
         /* the page's own copy is good enough */
       }
     }
-    return { doc: transcriptMd(msgs, mark, CAP), domCount: dom.length };
+    const doc = transcriptMd(msgs, mark, CAP);
+    // plain copies (the page's messages read their text lazily): kept to shrink the doc later
+    msgs = msgs.map((m) => ({ role: m.role, text: m.text, files: m.files }));
+    return { doc, msgs, mark, domCount: dom.length };
+  }
+  // Started when the question box opens, so pressing Enter sends at once.
+  let prepared = null; // { key, msg, sig, promise }
+  function prepare(msg) {
+    if (!msg) return null;
+    const sig = domSig();
+    if (prepared && prepared.key === convKey && prepared.msg === msg && prepared.sig === sig) return prepared.promise;
+    const api = useApiCopy() ? apiTranscript() : null; // the slow part, started right now
+    if (api) api.catch(() => {});
+    // the page is read a moment later, so the question box appears first
+    const promise = sleep(0).then(() => conversationFor(msg, 8000, api));
+    promise.catch(() => {});
+    prepared = { key: convKey, msg, sig, promise };
+    return promise;
+  }
+  // The conversation for a question you just asked: what was prepared, if it's ready in
+  // time and nothing changed since; otherwise the page's own copy, right away.
+  async function gather(msg) {
+    const p = prepare(msg);
+    try {
+      return await within(p, 3000);
+    } catch {
+      return conversationFor(msg, 0);
+    }
+  }
+
+  // Where the line sits in its answer: the heading or step it's under and the lines just
+  // around it, so a short line ("so $C_1 = 0$") means what it meant there.
+  const trimTo = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  function whereOf(lineEl, msg, quote) {
+    if (!lineEl || !msg || lineEl === msg || !msg.contains(lineEl)) return [];
+    const lines = linesOf(msg);
+    let i = lines.indexOf(lineEl);
+    if (i < 0) i = lines.findIndex((l) => l.contains(lineEl) || lineEl.contains(l));
+    if (i < 0) return [];
+    const isHead = (el) => /^H[1-6]$/.test(el.tagName) || (el.tagName === "P" && el.childElementCount === 1 && /^(STRONG|B)$/.test(el.firstElementChild.tagName) && norm(el.firstElementChild.textContent) === norm(el.textContent));
+    const out = [];
+    const own = lineText(lines[i]);
+    if (quote && own !== quote && own.length > quote.length) out.push(`The whole line it's in: ${trimTo(own, 400)}`);
+    let head = null;
+    for (let j = i - 1; j >= 0 && !head; j--) if (isHead(lines[j])) head = lines[j];
+    if (head && !isHead(lines[i])) out.push(`Under the heading: ${trimTo(lineText(head), 120)}`);
+    const li = lines[i].closest("ol > li");
+    if (li && msg.contains(li)) out.push(`It's step ${li.value || [...li.parentElement.children].indexOf(li) + 1} of a numbered list.`);
+    const before = lines.slice(Math.max(0, i - 2), i).filter((l) => l !== head).map((l) => trimTo(lineText(l), 240));
+    const after = lines.slice(i + 1, i + 2).map((l) => trimTo(lineText(l), 240));
+    if (before.length) out.push(`Just before it:\n${before.join("\n")}`);
+    if (after.length) out.push(`Just after it:\n${after.join("\n")}`);
+    return out;
+  }
+  // The notes you already made in this chat, so the tutor builds on them instead of repeating.
+  function earlierNotes(note) {
+    const done = store.notes.filter((n) => n !== note && n.turns && n.turns[0] && n.turns[0].a && !n.error);
+    return done.slice(-6).map((n) => `- ${noteTitle(n)} (on "${trimTo(n.lineText || n.quote || "", 80)}"; I asked: ${trimTo(n.turns.map((t) => t.q).join(" / "), 160)})`);
   }
 
   // Context lives in memory only (it can be big); after a reload it's rebuilt from the page.
-  const contexts = new Map(); // note id -> { doc, inline, api }
-  function makeContext(note, doc) {
-    // a few words or symbols you selected: those, plus the line they're in for context
-    const inLine = note.lineText && norm(note.quote) !== norm(note.lineText) ? `\n<the_line_it_is_in>\n${note.lineText}\n</the_line_it_is_in>` : "";
-    const part = `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>${inLine}`;
-    const q = `My question about that part: ${note.turns[0].q}`;
-    const c = {
-      doc,
-      inline: [INTRO(), `<conversation>\n${doc}\n</conversation>`, part, q, RULES_MARK].join("\n\n"),
-      api: [INTRO(), "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", part, q, RULES_MARK].join("\n\n"),
-    };
+  const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, extra }
+  function makeContext(note, conv, where = [], earlier = earlierNotes(note)) {
+    const asked = conv.msgs && conv.mark > 0 ? conv.msgs.slice(0, conv.mark).reverse().find((m) => m.role === "user") : null;
+    const about = [...(asked && asked.text ? [`That answer was replying to my message: "${trimTo(norm(asked.text), 300)}"`] : []), ...where];
+    const extra = [
+      `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
+      // a few words or symbols you selected: those, plus the line they're in for context
+      ...(note.lineText && norm(note.quote) !== norm(note.lineText) ? [`<the_line_it_is_in>\n${note.lineText}\n</the_line_it_is_in>`] : []),
+      ...(about.length ? [`<where_it_is>\n${about.join("\n")}\n</where_it_is>`] : []),
+      ...(earlier.length ? [`<my_earlier_notes>\nNotes I already made on this conversation (build on them, don't repeat them):\n${earlier.join("\n")}\n</my_earlier_notes>`] : []),
+      `My question about that part: ${note.turns[0].q}`,
+      RULES_MARK,
+    ];
+    const c = { conv, cap: CAP, extra };
+    setDoc(c, conv.doc);
     contexts.set(note.id, c);
     return c;
+  }
+  function setDoc(c, doc) {
+    c.doc = doc;
+    c.inline = [INTRO(), `<conversation>\n${doc}\n</conversation>`, ...c.extra].join("\n\n");
+    c.api = [INTRO(), "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", ...c.extra].join("\n\n");
+  }
+  // claude.ai said the message is too long: send a shorter conversation (the marked answer
+  // and what's around it stay). False once it can't shrink any more.
+  function shrink(c) {
+    const cap = Math.floor(c.cap / 3);
+    if (cap < 3000 || !c.conv || !c.conv.msgs) return false;
+    c.cap = cap;
+    setDoc(c, transcriptMd(c.conv.msgs, c.conv.mark, cap));
+    return true;
   }
   async function contextOf(note) {
     if (contexts.has(note.id)) return contexts.get(note.id);
     const a = findAnchor(note);
     const msg = a && msgOf(a);
-    if (msg && msg !== a) {
-      const { doc } = await conversationFor(msg);
-      return makeContext(note, doc);
-    }
-    return makeContext(note, `## You${MARK}\n\n${note.quote}`);
+    if (msg && msg !== a) return makeContext(note, await conversationFor(msg), whereOf(a, msg, note.quote));
+    return makeContext(note, { doc: `## You${MARK}\n\n${note.quote}`, msgs: [{ role: "assistant", text: note.quote }], mark: 0 });
   }
-  // What happened in the main chat since this note last looked.
+  // What happened in the main chat since this note last looked. Counted as seen only once
+  // the answer arrives, so Try again still sends it.
   function newSince(note) {
     const dom = domTranscript();
-    if (!note.domCount || dom.length <= note.domCount) return "";
+    if (!note.domCount || dom.length <= note.domCount) return { text: "", count: note.domCount };
     const fresh = dom.slice(note.domCount);
-    note.domCount = dom.length;
-    return `(Our main conversation has continued since I first asked. The new messages:)\n<new_messages>\n${transcriptMd(fresh, -1, 30000)}\n</new_messages>\n\n`;
+    return { text: `(Our main conversation has continued since I first asked. The new messages:)\n<new_messages>\n${transcriptMd(fresh, -1, 30000)}\n</new_messages>\n\n`, count: dom.length };
   }
 
   // One side chat per main chat, even when two questions are asked at once.
@@ -1560,22 +1909,24 @@ const __marginMain = () => {
   // Side chats don't pile up in your history: every note in the same Claude Project (or
   // every note outside any project) shares ONE side chat, "✎ Margin notes", each note
   // its own branch of it. Notes made before keep the side chat they had.
-  const SHARED = "sideChats"; // storage: { [projectUuid or "_"]: conversation uuid }
-  const sharedSlot = (project) => (project && project.uuid) || "_";
-  async function sharedSide(project) {
+  // claude.ai writes one answer at a time per chat, so while that chat is busy with another
+  // note's answer, a new note goes to a spare one ("✎ Margin notes 2"), made once and reused.
+  const SHARED = "sideChats"; // storage: { [projectUuid or "_", plus "~n" for spares]: conversation uuid }
+  const sharedSlot = (project, n) => `${(project && project.uuid) || "_"}${n ? `~${n}` : ""}`;
+  async function sharedSide(project, n) {
     try {
       const r = await chrome.storage.local.get(SHARED);
-      return (r[SHARED] || {})[sharedSlot(project)] || null;
+      return (r[SHARED] || {})[sharedSlot(project, n)] || null;
     } catch {
       return null;
     }
   }
-  async function setSharedSide(project, id) {
+  async function setSharedSide(project, id, n) {
     try {
       const r = await chrome.storage.local.get(SHARED);
       const all = r[SHARED] || {};
-      if (id) all[sharedSlot(project)] = id;
-      else delete all[sharedSlot(project)];
+      if (id) all[sharedSlot(project, n)] = id;
+      else delete all[sharedSlot(project, n)];
       await chrome.storage.local.set({ [SHARED]: all });
     } catch {}
   }
@@ -1608,6 +1959,36 @@ const __marginMain = () => {
     }).catch(() => {});
     return id;
   }
+  // Answers arriving per side chat (from this tab), and side chats claude.ai said were busy.
+  const sending = new Map(); // conv id -> count
+  const busyUntil = new Map(); // conv id -> time
+  const isBusy = (id) => (sending.get(id) || 0) > 0 || (busyUntil.get(id) || 0) > Date.now();
+  const SPARES = 2;
+  const spareMaking = new Map(); // slot -> promise
+  function spareSide(n) {
+    const project = store.sideProject || null;
+    const slot = sharedSlot(project, n);
+    if (!spareMaking.has(slot))
+      spareMaking.set(slot, (async () => {
+        let id = await sharedSide(project, n);
+        if (!id) {
+          id = await API.createConversation(`✎ Margin notes ${n + 1}`, { projectUuid: project && project.uuid });
+          await setSharedSide(project, id, n);
+        }
+        return id;
+      })().finally(() => spareMaking.delete(slot)));
+    return spareMaking.get(slot);
+  }
+  // A side chat that isn't busy answering another note right now.
+  async function freeSide() {
+    const main = await ensureSideConversation();
+    if (!isBusy(main)) return main;
+    for (let n = 1; n <= SPARES; n++) {
+      const id = await spareSide(n).catch(() => null);
+      if (id && !isBusy(id)) return id;
+    }
+    return main; // all busy: claude.ai may still take it; if not, the busy error is retried
+  }
 
   async function ask(at, question, accent, len) {
     const note = {
@@ -1624,6 +2005,8 @@ const __marginMain = () => {
       mode: "dock",
       createdAt: Date.now(),
     };
+    const earlier = earlierNotes(note); // the notes before this one
+    const where = whereOf(at.lineEl, at.msg, at.quote);
     anchorCache.set(note.id, at.lineEl);
     store.notes.push(note);
     focusedId = anchorId = note.id;
@@ -1631,9 +2014,9 @@ const __marginMain = () => {
     renderNote(note);
     // the side chat is set up at the same time as the conversation is gathered
     if (site.name === "claude" && API && !viaHelper(note)) ensureSideConversation().catch(() => {});
-    const { doc, domCount } = await conversationFor(at.msg);
-    note.domCount = domCount;
-    makeContext(note, doc);
+    const conv = await gather(at.msg);
+    note.domCount = conv.domCount;
+    makeContext(note, conv, where, earlier);
     saveSoon();
     await runTurn(note);
   }
@@ -1652,8 +2035,16 @@ const __marginMain = () => {
   let apiBrokenUntil = 0;
   const viaHelper = (note) => site.usesHelper || Date.now() < apiBrokenUntil || note.viaHelper;
   // Worth another try: claude.ai busy (5xx, 529 overloaded), the chat busy with another
-  // answer (409), or the network blinked or went silent. Never a cancel, a login or a limit.
-  const transient = (e) => !!e && !e.cancelled && (e.status >= 500 || e.status === 409 || (!e.status && /failed to fetch|network|timeout|aborted|overloaded|load failed/i.test(String(e.message))));
+  // answer (409), an answer that stopped part way, or the network blinked or went silent.
+  // Never a cancel, a login or a limit.
+  const transient = (e) => !!e && !e.cancelled && !e.challenge && (e.retry || e.status >= 500 || e.status === 409 || (!e.status && /failed to fetch|network|timeout|aborted|overloaded|load failed/i.test(String(e.message))));
+  const saidOf = (e) => `${(e && e.detail) || ""} ${(e && e.body) || ""} ${(e && e.message) || ""}`;
+  // The message (with the conversation) is more than claude.ai takes.
+  const tooBig = (e) => !!e && (e.status === 413 || (e.status >= 400 && e.status < 500 && /too long|too large|too many tokens|exceeds?.{0,40}(context|limit|maximum)|context (window|length)/i.test(saidOf(e))));
+  // The answer a follow-up continues from isn't there any more.
+  const parentGone = (e) => !!e && e.status >= 400 && e.status < 500 && /parent/i.test(saidOf(e));
+  // Any other 4xx: something in the request claude.ai didn't take.
+  const refused = (e) => !!e && e.status >= 400 && e.status < 500 && ![401, 403, 404, 409, 413, 429].includes(e.status) && !e.challenge;
   // Waits between tries: about 1 s, then 3 s (a little random, so two notes don't retry in step).
   const RETRY_WAITS = [1000, 3000];
   const backoff = (i) => RETRY_WAITS[i] * (0.8 + Math.random() * 0.4);
@@ -1667,6 +2058,15 @@ const __marginMain = () => {
   // the first time, say why a tab of the site appears
   let helperExplained = true;
   chrome.storage.local.get("helperExplained").then((r) => (helperExplained = !!r.helperExplained)).catch(() => {});
+  // ChatGPT, Gemini: you point at a line or select words, and you've used Margin's helper
+  // tab before: get a fresh chat ready there now, before you even open the question box.
+  // (Soft: a note's chat that's kept there for its follow-ups is left alone.)
+  let softWarmAt = 0;
+  function softWarm() {
+    if (!helperExplained || !viaHelper({}) || !window.MarginHelper || !window.MarginHelper.warm || Date.now() - softWarmAt < 15000) return;
+    softWarmAt = Date.now();
+    window.MarginHelper.warm(helperProject(), true);
+  }
   function explainHelper() {
     if (helperExplained || !site.usesHelper) return;
     helperExplained = true;
@@ -1685,51 +2085,85 @@ const __marginMain = () => {
     return res;
   }
 
-  // claude.ai with the model you picked in Settings; if claude.ai won't take it, its own default.
+  // claude.ai with the model you picked in Settings; if claude.ai won't take it (not on
+  // your plan, or gone), your usual model, and that model isn't tried again on this page.
+  const refusedModels = new Set();
+  const aboutModel = (e) => /model/i.test(saidOf(e));
   async function apiSend(opts, note) {
     const model = modelFor(note) || null;
-    if (!model) return API.send(opts);
+    if (!model || refusedModels.has(model)) return API.send(opts);
     try {
       return await API.send({ ...opts, model });
     } catch (e) {
-      if (!(e.status >= 400 && e.status < 500) || e.status === 401 || e.status === 403 || e.status === 429) throw e;
-      if (!apiSend.warned) {
-        apiSend.warned = true;
-        toast(`claude.ai didn't take ${modelName(model) || model}; this note uses your usual model.`, 5000);
-      }
-      return API.send(opts);
+      // a 403 or 404 is about your login or the chat, unless claude.ai says it's the model
+      if (e.partial || e.cancelled || tooBig(e) || !(refused(e) || (e.status >= 400 && e.status < 500 && e.status !== 429 && aboutModel(e)))) throw e;
+      const res = await API.send(opts);
+      refusedModels.add(model);
+      toast(`claude.ai didn't take ${modelName(model) || model}; notes use your usual model.`, 5000, null, "model-refused");
+      return res;
+    }
+  }
+  // Sends into one side chat, keeping count of the answers arriving there.
+  async function sendIn(id, opts, note) {
+    sending.set(id, (sending.get(id) || 0) + 1);
+    try {
+      const res = await apiSend({ ...opts, convId: id }, note);
+      busyUntil.delete(id);
+      return res;
+    } catch (e) {
+      if (e.status === 409) busyUntil.set(id, Date.now() + 20000); // busy, maybe from another tab
+      throw e;
+    } finally {
+      const n = (sending.get(id) || 1) - 1;
+      if (n > 0) sending.set(id, n);
+      else sending.delete(id);
     }
   }
   async function askApi(note, follow, onText, signal) {
-    // a note's follow-ups continue in the side chat its first answer came from
-    const convId = (follow != null && note.lastUuid && note.convId) || (await ensureSideConversation());
+    // a follow-up continues the note's own branch: the side chat already has everything
     if (follow != null && note.lastUuid) {
-      try {
-        return await apiSend({ convId, prompt: follow, parentUuid: note.lastUuid, onText, signal }, note);
-      } catch (e) {
-        if (e.status !== 404) throw e;
-        await dropSide(convId); // the side chat was deleted: start over below with everything
-        note.lastUuid = null;
-        note.convId = null;
+      const convId = note.convId || (await ensureSideConversation());
+      if (!isBusy(convId)) {
+        try {
+          return await sendIn(convId, { prompt: follow, parentUuid: note.lastUuid, onText, signal }, note);
+        } catch (e) {
+          // gone (the side chat or that answer was deleted) or busy with another note's
+          // answer: ask afresh below, with everything, so you aren't kept waiting
+          if (!(e.status === 404 || e.status === 409 || parentGone(e)) || e.partial || e.cancelled) throw e;
+        }
       }
+      note.lastUuid = null;
+      note.convId = null;
     }
     const ctx = await contextOf(note);
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
     const tail = follow == null ? "" : `\n\n${past}\n\nNow: ${follow}`;
-    const id = store.sideConvId ? convId : await ensureSideConversation();
-    try {
-      // the conversation goes along as a file, like one you'd drop into claude.ai
-      return await apiSend({ convId: id, prompt: withRules(ctx.api, note) + tail, parentUuid: null, onText, signal, attachments: [{ name: "conversation.md", text: ctx.doc }] }, note);
-    } catch (e) {
-      if (e.status === 404 && store.sideConvId) {
-        await dropSide(id);
-        return apiSend({ convId: await ensureSideConversation(), prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText, signal }, note);
+    let id = await freeSide();
+    let inline = false; // the conversation in the message itself, not as a file
+    const dropped = new Set();
+    for (let tries = 0; ; tries++) {
+      try {
+        const prompt = withRules(inline ? ctx.inline : ctx.api, note) + tail;
+        // the conversation goes along as a file, like one you'd drop into claude.ai
+        const attachments = inline ? [] : [{ name: "conversation.md", text: ctx.doc }];
+        return await sendIn(id, { prompt, parentUuid: null, onText, signal, attachments }, note);
+      } catch (e) {
+        if (tries >= 6 || e.partial || e.cancelled) throw e;
+        if (e.status === 404 && !dropped.has(id)) {
+          // the side chat was deleted in claude.ai: make a new one
+          dropped.add(id);
+          await dropSide(id);
+          id = await freeSide();
+        } else if (e.status === 409) {
+          const other = await freeSide(); // busy: a spare side chat, if one is free
+          if (other === id) throw e;
+          id = other;
+        } else if (tooBig(e)) {
+          if (!shrink(ctx)) throw Object.assign(e, { tooBig: true });
+        } else if (!inline && refused(e)) {
+          inline = true; // claude.ai didn't take the file: put the conversation in the message
+        } else throw e;
       }
-      if (e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 403 && e.status !== 429) {
-        // claude.ai didn't take the file: put the conversation in the message itself
-        return apiSend({ convId: id, prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText, signal }, note);
-      }
-      throw e;
     }
   }
 
@@ -1746,8 +2180,9 @@ const __marginMain = () => {
       takeTitle(note, turn, true);
       renderNote(note, true);
     };
+    const since = first ? null : newSince(note);
     try {
-      const follow = first ? null : `${newSince(note)}${turn.q}\n\n${FOLLOW_BY_LEN[lenOf(note)]}`;
+      const follow = first ? null : `${since.text}${turn.q}\n\n${FOLLOW_BY_LEN[lenOf(note)]}`;
       if (viaHelper(note)) {
         const res = await askHelper(note, follow, onText);
         turn.a = res.text || turn.a;
@@ -1762,7 +2197,9 @@ const __marginMain = () => {
             note.lastUuid = res.assistantUuid || note.lastUuid;
             if (res.model) note.model = res.model;
             if (res.assistantUuid) note.convId = res.convId || note.convId || store.sideConvId;
-            if (!turn.a) throw Object.assign(new Error("empty answer"), { status: 502 });
+            if (!turn.a) throw Object.assign(new Error("empty answer"), { status: 502, emptyAnswer: true });
+            // the stream closed without claude.ai saying the answer was done: it was cut off
+            if (res.cutOff) throw Object.assign(new Error("cut off"), { status: 0, retry: true, partial: turn.a });
           } catch (e) {
             if (e.partial && e.partial.length > best.length) best = e.partial;
             throw e;
@@ -1789,7 +2226,8 @@ const __marginMain = () => {
             turn.a = best;
             throw Object.assign(new Error("cut off"), { status: 0, cutOff: true });
           }
-          if (e.status === 401 || e.status === 403 || e.status === 429 || isDeadContext(e) || transient(e)) throw e;
+          // errors a claude.ai tab wouldn't fix: say what happened
+          if (e.status === 401 || e.status === 403 || e.status === 429 || e.challenge || e.tooBig || tooBig(e) || e.emptyAnswer || isDeadContext(e) || transient(e)) throw e;
           apiBrokenUntil = Date.now() + 5 * 60e3;
           note.viaHelper = true;
           turn.a = "";
@@ -1799,6 +2237,7 @@ const __marginMain = () => {
           if (inflight.get(note.id) === ctl) inflight.delete(note.id);
         }
       }
+      if (since) note.domCount = since.count; // the new main-chat messages reached the note
     } catch (e) {
       takeTitle(note, turn);
       if (e && e.cancelled) {
@@ -1818,7 +2257,7 @@ const __marginMain = () => {
   // the chat it belongs to (and show it, if you've come back to that chat).
   async function finishedElsewhere(note, key) {
     if (!key) return;
-    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, chatUrl: note.chatUrl, viaHelper: note.viaHelper, error: note.error };
+    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, domCount: note.domCount, chatUrl: note.chatUrl, viaHelper: note.viaHelper, error: note.error };
     const here = convKey === key && byId(note.id);
     if (here) {
       Object.assign(here, done);
@@ -1839,17 +2278,21 @@ const __marginMain = () => {
     if (isDeadContext(e)) return "Margin was just updated or reloaded. Reload this tab (F5) and ask again.";
     if (e.cutOff) return "The answer was cut off part way. Try again for the rest.";
     if (site.usesHelper) return e.message || `${site.label} didn't answer.`;
-    if (!e.status && e.message) return e.message;
+    if (e.challenge) return "claude.ai wants to check this browser. Reload the page, then try again.";
+    if (e.tooBig || tooBig(e)) return "This chat is too long to send along with your question. Ask in the main chat instead.";
+    if (e.emptyAnswer) return "Claude didn't write an answer. Try again.";
     if (e.status === 401 || e.status === 403) return "You don't seem to be logged in to claude.ai in this tab.";
     if (e.status === 429) return "You've hit your Claude usage limit for now. Try again later, or ask in the main chat.";
+    if (e.status === 409) return "Claude is still answering another note. Try again in a moment.";
     if (/timeout/i.test(String(e.message))) return "Claude stopped answering. Try again in a moment.";
     if (transient(e)) return "Claude is busy right now. Try again in a moment.";
+    if (!e.status && e.message) return e.message;
     return `Couldn't reach Claude (${e.message}). claude.ai may have changed something; please open an issue.`;
   }
 
   // ---------- notes: one sticky note per question ----------
   const byId = (id) => store.notes.find((n) => n.id === id);
-  const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (site.name === "claude" && !note.viaHelper && store.sideConvId ? `/chat/${store.sideConvId}` : null);
+  const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (site.name === "claude" && !note.viaHelper && (note.convId || store.sideConvId) ? `/chat/${note.convId || store.sideConvId}` : null);
 
   const SKELETON = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
   // One set of line icons for every button on a note: same size, same stroke, no emoji.
@@ -1977,7 +2420,7 @@ const __marginMain = () => {
     return note.turns
       .map((t, i) => {
         const last = i === note.turns.length - 1;
-        const a = t.a ? renderMd(t.a) : last && note.busy ? SKELETON : "";
+        const a = t.a ? renderMd(t.a, last && note.busy) : last && note.busy ? SKELETON : "";
         return `<div class="q">${esc(t.q)}</div><div class="a">${a}</div>`;
       })
       .join("");
@@ -2043,8 +2486,21 @@ const __marginMain = () => {
     live.delete(id);
   }
 
+  // Folding, unfolding, bigger, smaller: the note glides to its new height instead of
+  // snapping. Returns the height to glide from (0: no glide), read before the note changes.
+  function glideFrom(note) {
+    const rec = live.get(note.id);
+    if (!rec) return 0;
+    const shape = `${note.state}|${!!note.expanded}`;
+    const was = rec.shape;
+    rec.shape = shape;
+    if (!was || was === shape || note.state === "min" || matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+    return rec.card.offsetHeight;
+  }
+
   function renderNote(note, streamingOnly) {
     if (!store.notes.includes(note)) return; // deleted (an answer may still be arriving)
+    const h0 = streamingOnly ? 0 : glideFrom(note);
     const rec = recFor(note);
     const { card } = rec;
     card.style.setProperty("--accent", colorOf(note));
@@ -2070,7 +2526,7 @@ const __marginMain = () => {
         if (!body || !lastA || !lastA.classList.contains("a")) return;
         const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
         const t = note.turns[note.turns.length - 1].a;
-        lastA.innerHTML = t ? renderMd(t) : SKELETON;
+        lastA.innerHTML = t ? renderMd(t, true) : SKELETON;
         if (atEnd) body.scrollTop = body.scrollHeight;
         barSoon();
       });
@@ -2143,6 +2599,11 @@ const __marginMain = () => {
       b.scrollTop = b.scrollHeight;
     } else b.scrollTop = rec.bodyScroll || 0;
     applySize(note, rec);
+    if (h0) {
+      const h1 = card.offsetHeight;
+      if (rec.glide) rec.glide.cancel();
+      rec.glide = Math.abs(h1 - h0) > 2 ? card.animate([{ height: `${h0}px` }, { height: `${h1}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)" }) : null;
+    }
     schedule();
     barSoon();
   }
@@ -3026,6 +3487,9 @@ const __marginMain = () => {
     mount();
     root.classList.toggle("dark", site.isDark());
     paintCache = new WeakMap(); // the site may repaint its surfaces (theme, new layout)
+    // the site re-rendered or dropped the line under the mouse (a virtualised list): no
+    // highlight left floating where it was
+    if ((hoverLine && !hoverLine.el.isConnected) || (pendingHit && !pendingHit.el.isConnected)) dropHover();
     updateBarChrome();
     // nothing on the page to place: skip the rest (this runs on every change while a reply streams)
     if (!store.notes.length && !composer && !spacers.size && !(flashEl && flashEl._el)) {
@@ -3274,8 +3738,13 @@ const __marginMain = () => {
     },
     { passive: true }
   );
-  new MutationObserver(() => {
+  new MutationObserver((records) => {
     domGen++;
+    // a change outside the answers found so far may add or remove an answer
+    if (!site._dirty) for (const r of records) if (!site.inAnswer(r.target)) {
+      site._dirty = true;
+      break;
+    }
     schedule();
   }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
   function debugReport() {

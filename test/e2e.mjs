@@ -192,6 +192,15 @@ const sent0 = bodies[0] || {};
 const doc0 = ((sent0.attachments || [])[0] || {}).extracted_content || "";
 ok(((sent0.attachments || [])[0] || {}).file_name === "conversation.md", "the whole conversation goes along as conversation.md");
 ok(/Derive the tip deflection/.test(doc0) && /THE ANSWER MY QUESTION IS ABOUT/.test(doc0) && /Problem 3: cantilever/.test(doc0), "it has your question, the marked answer and the text of files you attached");
+{
+  const p1 = String((bodies[1] || {}).prompt || "");
+  const where = (p1.match(/<where_it_is>([\s\S]*?)<\/where_it_is>/) || [])[1] || "";
+  ok(/Under the heading: 4\. Boundary conditions/.test(where) && /Just before it:[\s\S]*Integrate twice|Just before it:[\s\S]*EI/.test(where) && /Just after it:\n5\. Tip deflection/.test(where), "the note knows where the line sits: its heading and the lines around it");
+  ok(/replying to my message: "Derive the tip deflection/.test(where), "and what you asked that produced the answer");
+  ok(/<my_earlier_notes>[\s\S]*Why the moment is negative[\s\S]*minus sign/.test(p1), "and the notes you already made in this chat (so it builds on them)");
+  ok(/Start with the answer/.test(p1) && /language my question is in/.test(p1) && /never mention being an AI/.test(p1) && /don't hedge or second-guess/.test(p1), "answers first, in your language, without hedging or AI talk");
+  ok(p1.trimEnd().split("\n").slice(-1)[0].includes('"Note title:"') && !/<my_earlier_notes>/.test(String(sent0.prompt)), "the title request stays last; the first note has no earlier notes");
+}
 
 // 3) follow-up on the first note (meanwhile the main chat has moved on)
 if (!record)
@@ -216,6 +225,7 @@ await page.waitForTimeout(150);
 ok((await first.locator(".title").innerText()).trim() === "Sign of the bending moment, simply", "a follow-up updates the title to cover the whole note");
 ok(!/Note title/i.test(await first.locator(".body").innerText()), "no title lines in the note's answers");
 if (!record) ok(/<new_messages>[\s\S]*distributed load/.test((bodies[2] || {}).prompt || ""), "a follow-up also gets what was added to the main chat since");
+ok(/^a-/.test((bodies[2] || {}).parent_message_uuid || "") && !((bodies[2] || {}).attachments || []).length && (bodies[2] || {}).prompt.length < 2000, "a follow-up continues the note's branch (small prompt, no conversation resent)");
 await page.waitForTimeout(900);
 await shot("4-notes");
 

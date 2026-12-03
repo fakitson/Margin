@@ -78,20 +78,20 @@ svg.wires path.w.on { opacity: .7; }
   --card-bg: var(--paper);
   background: var(--card-bg);
   border-radius: 16px; box-shadow: var(--shadow); border: 0;
-  animation: pop .38s var(--spring); transform-origin: 0 0;
+  animation: pop .32s var(--ease); transform-origin: 0 0;
   transition: box-shadow .25s var(--ease);
   box-sizing: border-box; /* sizes are measured with getBoundingClientRect and saved as is */
   contain: layout paint style; will-change: transform; /* each note paints once and then just moves */
 }
 .root.dark .card { --quiet: #8e8e93; }
-@keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
 /* real glass only on the short-lived question box: blur behind notes that move with the page costs frames */
 .card.composer { background: var(--glass); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); }
 .card.pinned { box-shadow: var(--shadow-lift); }
 .card.seen { animation: none; }
 .card.dragging { cursor: grabbing; box-shadow: var(--shadow-lift); animation: none; transition: none; }
 .card.dragging, .card.resizing { user-select: none; }
-.card.settle { animation: settle .32s var(--spring); }
+.card.settle { animation: settle .28s var(--ease); }
 @keyframes settle { from { transform: scale(1.012); } to { transform: none; } }
 .card.flash { animation: flash 1.2s var(--ease); }
 @keyframes flash { 0%, 55% { box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 70%, transparent), var(--shadow); } 100% { box-shadow: var(--shadow); } }
@@ -167,33 +167,50 @@ svg.wires path.w.on { opacity: .7; }
 .card.expanded .a { font-size: 14.5px; }
 /* a follow-up starts a new little section: a hairline, then your question */
 .q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 12px 0 5px; padding-top: 12px; border-top: 1px solid var(--hair); }
-.a { font-size: 13.5px; line-height: 1.55; }
-.a p { margin: 0 0 7px; } .a p:last-child { margin-bottom: 0; }
+/* Long words and links wrap instead of pushing the note wider; anything that really can't
+   (a wide table, a code line, a long formula) scrolls sideways on its own. */
+.a { font-size: 13.5px; line-height: 1.55; overflow-wrap: break-word; font-feature-settings: "kern"; text-rendering: optimizeLegibility; }
+.a p { margin: 0 0 8px; } .a > :last-child, .a li > :last-child { margin-bottom: 0; }
+.a p { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* (only a formula too long to wrap ever scrolls) */
 .a strong, .a b { font-weight: 650; }
-.a ul, .a ol { margin: 2px 0 7px; padding-left: 18px; }
-.a li { margin: 2px 0; }
-.a code { background: var(--chip); padding: 1px 5px; border-radius: 5px; font: 12.5px ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; }
-.a pre { background: var(--chip); padding: 10px; border-radius: 10px; overflow: auto; }
-.a pre code { background: none; padding: 0; }
-.a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.a ul, .a ol { margin: 2px 0 8px; padding-left: 20px; }
+.a li { margin: 3px 0; padding-left: 2px; }
+.a li::marker { color: var(--quiet); }
+.a ol > li::marker { font-variant-numeric: tabular-nums; font-size: .92em; }
+.a code { background: color-mix(in srgb, var(--ink) 6.5%, transparent); padding: 1.5px 5px; border-radius: 5px; font: 12px/1.4 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.a pre { margin: 6px 0 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: inset 0 0 0 .5px var(--line); padding: 10px 12px; border-radius: 10px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; tab-size: 4; }
+.a pre code { background: none; padding: 0; font-size: 12px; line-height: 1.55; white-space: pre; overflow-wrap: normal; }
+.a blockquote { margin: 4px 0 8px; padding: 0 0 0 10px; color: var(--muted); box-shadow: inset 2px 0 0 var(--line); }
+.a hr { border: 0; height: 1px; background: var(--hair); margin: 10px 0; }
+.a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; padding: 3px 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .a .katex { font-size: 1.05em; }
-.a table { border-collapse: collapse; margin: 4px 0 8px; font-size: .95em; display: block; overflow-x: auto; }
-.a th, .a td { border-bottom: 1px solid var(--chip); padding: 3px 10px 3px 0; text-align: left; vertical-align: top; }
-.a th { font-weight: 650; }
+/* tables: hairline rules, numbers in columns, and they scroll sideways instead of overflowing */
+.a table { border-collapse: collapse; margin: 6px 0 10px; font-size: 12.5px; line-height: 1.45; display: block; max-width: 100%; overflow-x: auto; font-variant-numeric: tabular-nums; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.a th, .a td { border-bottom: 1px solid var(--line); padding: 5px 14px 5px 0; text-align: left; vertical-align: top; overflow-wrap: normal; min-width: 2em; }
+.a th:last-child, .a td:last-child { padding-right: 2px; }
+.a th { font-weight: 600; color: var(--ink); border-bottom-color: color-mix(in srgb, var(--ink) 22%, transparent); }
+.a tr:last-child td { border-bottom: 0; }
 .turns > .a:last-child > * { animation: rise .3s var(--ease) both; }
 .card.seen .turns > .a:last-child > *, .card:not(.busy) .turns > .a:last-child > * { animation: none; }
-@keyframes rise { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
-/* while an answer arrives: a breathing dot at its end (not under the "thinking" lines) */
-.card.busy .turns > .a:last-child > :last-child:not(.skel)::after {
-  content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 5px; vertical-align: middle;
-  background: var(--accent); animation: breathe 1.1s ease-in-out infinite;
+@keyframes rise { from { opacity: 0; } to { opacity: 1; } }
+/* while an answer arrives it keeps at least the room the "thinking" lines took, so the note
+   doesn't shrink when the first words replace them and then grow again */
+.card.busy .turns > .a:last-child { min-height: 50px; }
+/* …and a breathing dot at the end of the text (not under the "thinking" lines, not on its own line) */
+.card.busy .turns > .a:last-child > p:last-child::after, .card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child::after {
+  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-left: 5px; vertical-align: .1em;
+  background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
 }
-@keyframes breathe { 50% { opacity: .25; transform: scale(.7); } }
-/* thinking: three soft lines shimmering */
-.skel { display: flex; flex-direction: column; gap: 8px; padding: 5px 0 3px; }
-.skel i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 14%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.3s ease-in-out infinite; }
-.skel i:nth-child(1) { width: 92%; } .skel i:nth-child(2) { width: 78%; animation-delay: .1s; } .skel i:nth-child(3) { width: 54%; animation-delay: .2s; }
+@keyframes breathe { 50% { opacity: .3; } }
+/* thinking: three soft lines, a slow light passing over them */
+.skel { display: flex; flex-direction: column; gap: 9px; padding: 6px 0 4px; }
+.skel i { display: block; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
+.skel i:nth-child(1) { width: 92%; } .skel i:nth-child(2) { width: 78%; animation-delay: .12s; } .skel i:nth-child(3) { width: 54%; animation-delay: .24s; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+/* a formula still being written: a quiet placeholder until it's complete */
+.tex-wait { display: block; height: 22px; margin: 8px auto; width: 40%; border-radius: 6px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
+.tex-wait.inline { display: inline-block; height: .9em; width: 3em; margin: 0 2px; vertical-align: -.05em; }
+.tex-src { font: 12px ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; color: var(--muted); }
 
 /* under the answer: its caption, then one-click follow-ups. While it arrives, the same room is kept (.ghost). */
 .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 5px; min-height: 20px; margin-top: 8px; font-size: 11.5px; line-height: 20px; color: var(--quiet); letter-spacing: 0; white-space: nowrap; }
@@ -399,7 +416,7 @@ svg.wires path.w.on { opacity: .7; }
 .card.tinted .skel i { background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, var(--chip)) 0%, color-mix(in srgb, var(--accent) 24%, var(--chip)) 50%, color-mix(in srgb, var(--accent) 10%, var(--chip)) 100%); }
 
 @media (prefers-reduced-motion: reduce) {
-  .skel i, .card.busy .turns > .a:last-child > :last-child::after, .meta.fresh, .more.fresh { animation: none !important; }
+  .skel i, .tex-wait, .card.busy .turns > .a:last-child *::after, .meta.fresh, .more.fresh { animation: none !important; }
   .more, .card.focus .more { transition: none; }
   .len-thumb, .chips, .grip, .quote, .hb, .hbs, .icon, .go, .len.compact .len-track { transition: none; }
 }
@@ -418,7 +435,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 .palette {
   position: absolute; pointer-events: auto; display: grid; grid-template-columns: repeat(4, 22px); gap: 8px; padding: 10px;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-radius: 16px; box-shadow: var(--shadow-lift); z-index: 2147483000; animation: pop .26s var(--spring); transform-origin: 21px 0;
+  border-radius: 16px; box-shadow: var(--shadow-lift); z-index: 2147483000; animation: pop .22s var(--ease); transform-origin: 21px 0;
 }
 .palette.up { transform-origin: 21px 100%; }
 .root.dark .palette { background: rgba(56,55,52,.96); } /* a step lighter than the note under it */

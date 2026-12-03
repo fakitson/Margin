@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.19.0
+
+**The engine build: smarter notes, faster everywhere, much harder to break.** Nothing new to learn; Margin just answers better and sooner.
+
+**Smarter answers**
+- **Notes know where the line sits:** the heading or step it's under, the lines around it, and the message that answer was replying to. They also see your earlier notes in this chat, so they build on them instead of repeating.
+- **The answer comes first**, in the language you wrote in, with the main chat's own notation and definitions. No hedging, no "as an AI", no "I can't see that chat".
+- **Messy questions just work.** "??", "what do you meeaan" or a typo-filled half-sentence are read as "explain this part again in plainer words".
+
+**Faster**
+- **claude.ai: Enter sends at once.** Margin gets the chat, the conversation file and the side chat ready while you type your question. If claude.ai's copy of the chat is slow, Margin waits at most 3 s and uses the page's own copy.
+- **ChatGPT and Gemini: answers start about twice as fast** in our tests (ChatGPT's first words 4.6 s → 1.7 s). Margin reacts the moment the background tab changes instead of checking on a timer, which browsers slow down in background tabs.
+- **A fresh side chat gets ready as soon as you point at a line**, and the background tab isn't reloaded when it's already on an empty chat.
+- **Long chats stay smooth.** With 200 messages, a mouse move while an answer streams went from about 8 ms to 0.3 ms of work.
+
+**Sturdier**
+- **When a site renames its page parts, Margin keeps working.** On all three sites it finds answers, lines, the chat box, the Send button and the reply by their layout when the known names are gone. Odd markup now means no ✎ on that one message, never a broken Margin.
+- **Two notes at once no longer fail** on claude.ai: while the "✎ Margin notes" chat is busy, the next note uses one spare side chat ("✎ Margin notes 2"), made once and reused.
+- **Recovers by itself** from a chat that's too long (sends a shorter copy), a follow-up whose earlier answer is gone, a model your plan doesn't have, answers that stop half-way or only "think", a ChatGPT/Gemini "Something went wrong" (tried once more in a fresh chat), and Margin's background part being restarted by the browser mid-answer.
+- **Clear messages within seconds** instead of long waits: a login page, a "checking your browser" page, or a background tab that crashed or never opened.
+- Answers read from ChatGPT and Gemini keep code, lists, tables and math, and leave out the site's own buttons and labels (Copy, "ChatGPT said:", thinking sections, source chips).
+
+**Calmer notes**
+- Notes no longer shrink and regrow when the first words arrive, half-written formulas show a quiet placeholder instead of raw TeX, and half-typed **bold** or `code` already looks right.
+- Long words, links and code wrap; wide tables, code and formulas scroll inside the note. Tables and code blocks are easier to read; quotes and dividers show properly.
+- Folding and resizing glide to the new height (off when your system asks for reduced motion); notes appear with a smooth ease instead of a bounce.
+
+**Fixed**
+- **ChatGPT questions go through again.** ChatGPT now sometimes shows a new, plainer chat box whose Send button only wakes up for real typing, so Margin's question sat there unsent. Margin now types into it like you would, waits for Send, and never submits that box in a way that would leave the page.
+- A quick mouse move across the gap between two lines no longer loses the highlight, and the highlight no longer sticks where the site redrew a line.
+
+**Tests**
+- Every suite now runs on every pull request, in parallel (23 runs, about 1,000 checks): new unknown-markup runs for ChatGPT and Gemini, a 200-message speed test, a helper-tab crash/restart test, nasty-Markdown and XSS checks, plus syntax and manifest checks. `npm run test:fast` runs the quick ones in about a minute.
+
 ## v0.18.1
 
 **Select a few words, get a note on just those.** When you drag over part of a line, Margin now asks about exactly what you picked and marks only that, like a highlighter, instead of the whole sentence. Pick a symbol or two inside a formula and the note is about those symbols (with the formula around them for context). Double-click still takes the whole line.

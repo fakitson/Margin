@@ -15,7 +15,7 @@ const ok = (cond, msg, extra) => {
 };
 
 // A fake claude.ai: `reply(url, init)` returns a Response (or throws).
-function load(reply) {
+function load(reply, orgs = [{ uuid: "org-1", capabilities: ["chat"] }]) {
   const calls = [];
   const sandbox = {
     window: {},
@@ -35,13 +35,13 @@ function load(reply) {
   };
   sandbox.window.fetch = async (url, init = {}) => {
     calls.push({ url, init });
-    if (url === "/api/organizations") return Response.json([{ uuid: "org-1", capabilities: ["chat"] }]);
+    if (url === "/api/organizations") return Response.json(orgs);
     return reply(url, init);
   };
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox);
   const api = sandbox.window.MarginClaude;
-  return { api, calls };
+  return { api, calls, sandbox };
 }
 
 const enc = new TextEncoder();
@@ -162,6 +162,81 @@ for (const [type, status] of [["overloaded_error", 529], ["rate_limit_error", 42
   const c = calls.find((x) => x.url.endsWith("/completion"));
   const b = JSON.parse(c.init.body);
   ok(c.url === "/api/organizations/org-1/chat_conversations/c9/completion" && b.parent_message_uuid === "p-1" && b.model === "m-1" && b.attachments[0].file_size === 5 && b.attachments[0].extracted_content === "ünï", "completion request: right address, parent, model and attachment size in bytes");
+}
+
+// 12) a web page instead of a stream: login page -> 401, "checking your browser" -> challenge, never "Unexpected token <"
+{
+  const html = (body, status = 200) => () => new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
+  let { api } = load(html("<!doctype html><html><body>Log in to Claude</body></html>"));
+  let e = await api.send({ convId: "c1", prompt: "hi" }).catch((x) => x);
+  ok(e.status === 401 && !/Unexpected token/.test(e.message), "login page instead of a stream -> logged-out error (401)", `${e.status} ${e.message}`);
+  ({ api } = load(html("<html><head><title>Just a moment...</title></head><body>cf-chl</body></html>", 403)));
+  e = await api.send({ convId: "c1", prompt: "hi" }).catch((x) => x);
+  ok(e.challenge === true && e.status === 403, "Cloudflare check page -> marked as a browser check, not a login problem", `${e.status} ${e.challenge}`);
+  ({ api } = load(() => new Response("<html>oops</html>", { status: 200, headers: { "content-type": "text/html" } })));
+  e = await api.getConversation("c1").catch((x) => x);
+  ok(e && e.message && e.status >= 400 && !/Unexpected token/.test(e.message), "an HTML page where JSON was expected -> a clear error", e && e.message);
+}
+
+// 13) a JSON error with status 200 where the stream should be
+{
+  const { api } = load(() => Response.json({ type: "error", error: { type: "invalid_request_error", message: "model: claude-x is not available" } }));
+  const e = await api.send({ convId: "c1", prompt: "hi" }).catch((x) => x);
+  ok(e.status === 400 && /model/.test(e.detail), "JSON error instead of a stream -> 400 that says it's about the model", `${e.status} ${e.detail}`);
+}
+
+// 14) too long: the stream error says so -> 413 (so the conversation is shrunk, not retried as "busy")
+{
+  const { api } = load(sse([start(), ev({ type: "error", error: { type: "invalid_request_error", message: "prompt is too long: 250000 tokens > 200000 maximum" } })]));
+  const e = await api.send({ convId: "c1", prompt: "hi" }).catch((x) => x);
+  ok(e.status === 413, "'prompt is too long' stream error -> 413", e.status);
+}
+
+// 15) only thinking, no answer text
+{
+  const think = ev({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Hmm, let me think" } });
+  const { api } = load(sse([start(), think, stopEv]));
+  const e = await api.send({ convId: "c1", prompt: "hi" }).catch((x) => x);
+  ok(e.emptyAnswer === true && e.status === 502, "a reply with only thinking -> 'no answer written' error", `${e.status} ${e.message}`);
+  const { api: api2 } = load(sse([start(), think, delta("Answer"), stopEv]));
+  const res = await api2.send({ convId: "c1", prompt: "hi" });
+  ok(res.text === "Answer", "thinking is never shown as the answer", res.text);
+}
+
+// 16) a stream that ends without message_stop is reported as cut off; message_delta with stop_reason counts as finished
+{
+  let { api } = load(sse([start(), delta("Half")]));
+  let res = await api.send({ convId: "c1", prompt: "hi" });
+  ok(res.cutOff === true && res.complete === false && res.text === "Half", "stream closed early -> cutOff", JSON.stringify(res));
+  ({ api } = load(sse([start(), delta("Done"), ev({ type: "message_delta", delta: { stop_reason: "end_turn" } })])));
+  res = await api.send({ convId: "c1", prompt: "hi" });
+  ok(res.complete === true && !res.cutOff, "message_delta stop_reason -> finished");
+}
+
+// 17) switching organization (claude.ai's lastActiveOrg cookie) is noticed without a reload
+{
+  const two = [{ uuid: "org-1", capabilities: ["chat"] }, { uuid: "org-2", capabilities: ["chat"] }];
+  const { api, calls, sandbox } = load(sse([start(), delta("x"), stopEv]), two);
+  sandbox.document.cookie = "lastActiveOrg=org-1";
+  ok((await api.getOrgId()) === "org-1", "uses the active organization");
+  sandbox.document.cookie = "lastActiveOrg=org-2";
+  ok((await api.getOrgId()) === "org-2", "follows a switch to another organization");
+  const lookups = calls.filter((c) => c.url === "/api/organizations").length;
+  ok(lookups === 1, "a known organization needs no new lookup", lookups);
+  sandbox.document.cookie = "lastActiveOrg=org-3";
+  await api.getOrgId();
+  ok(calls.filter((c) => c.url === "/api/organizations").length === 2, "an unknown one is looked up again");
+}
+
+// 18) no message id in the stream: the answer with this text is found (not another note's newer one)
+{
+  const conv = { chat_messages: [
+    { uuid: "mine", sender: "assistant", created_at: "2026-01-01T00:00:01Z", content: [{ type: "text", text: "My answer here" }] },
+    { uuid: "other", sender: "assistant", created_at: "2026-01-01T00:00:02Z", content: [{ type: "text", text: "Another note" }] },
+  ] };
+  const { api } = load((url, init) => (url.includes("/completion") ? new Response(stream([delta("My answer here"), stopEv], init.signal), { status: 200 }) : Response.json(conv)));
+  const res = await api.send({ convId: "c1", prompt: "hi" });
+  ok(res.assistantUuid === "mine", "finds its own answer in a shared side chat", res.assistantUuid);
 }
 
 console.log(process.exitCode ? "some checks FAILED" : "all checks passed");
