@@ -861,6 +861,7 @@ const __marginMain = () => {
       if (hoverLine !== hit) return;
       hoverMark.classList.add("on");
       hoverMark.classList.toggle("hint", roomForHint);
+      softWarm();
     });
   }
   function dropHover() {
@@ -1081,6 +1082,7 @@ const __marginMain = () => {
     const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
     if (!hit) return hideChip();
     if (first) selHit = { ...hit, quote: selectionText(sel).slice(0, 600) };
+    if (first) softWarm();
     const all = range.getBoundingClientRect();
     const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
     const lastR = rects[rects.length - 1] || all;
@@ -1528,6 +1530,15 @@ const __marginMain = () => {
   // the first time, say why a tab of the site appears
   let helperExplained = true;
   chrome.storage.local.get("helperExplained").then((r) => (helperExplained = !!r.helperExplained)).catch(() => {});
+  // ChatGPT, Gemini: you point at a line or select words, and you've used Margin's helper
+  // tab before: get a fresh chat ready there now, before you even open the question box.
+  // (Soft: a note's chat that's kept there for its follow-ups is left alone.)
+  let softWarmAt = 0;
+  function softWarm() {
+    if (!helperExplained || !viaHelper({}) || !window.MarginHelper || !window.MarginHelper.warm || Date.now() - softWarmAt < 15000) return;
+    softWarmAt = Date.now();
+    window.MarginHelper.warm(helperProject(), true);
+  }
   function explainHelper() {
     if (helperExplained || !site.usesHelper) return;
     helperExplained = true;

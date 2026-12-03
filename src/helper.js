@@ -471,7 +471,9 @@
       if (!boxText(box)) return fail(id, "typing your question", `editor: ${typed}`);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
-      // Send it: the Send button, else submitting the form, else Enter. Each gets a few seconds.
+      // Send it: the Send button, else submitting the form, else Enter. A site shows a sent
+      // question at once (the box empties), so a click that did nothing is known in 1.5 s;
+      // the later ways get a few seconds each.
       const sent = () => userMsgs() > usersBefore || replies().length > before || !boxText(box) || !box.isConnected || !!first(SITE.stop);
       const tries = [];
       for (const attempt of [
@@ -486,7 +488,7 @@
         const how = await attempt();
         if (!how) continue;
         tries.push(how);
-        if (await waitFor(sent, 4000)) break;
+        if (await waitFor(sent, tries.length === 1 ? 1500 : 4000)) break;
       }
       if (!sent()) {
         // Last resort on ChatGPT: open the question as a link (chatgpt.com/?q=…),
