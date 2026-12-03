@@ -536,7 +536,7 @@ const __marginMain = () => {
   const wires = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   wires.setAttribute("class", "wires");
   const hoverMark = h("div", "hover-mark");
-  const selChip = h("div", "sel-chip", `<span class="ic">✎</span>Ask in a note`);
+  const selChip = h("div", "sel-chip", `<span class="ic">✎</span>Ask Margin`);
   selChip.setAttribute("role", "button");
   selChip.title = "Ask Margin about the words you selected. The answer appears as a note beside them. (Alt+Q)";
   const barMount = h("div", "bar-mount");
@@ -1036,7 +1036,7 @@ const __marginMain = () => {
     }
   }
 
-  // Select some words: a small orange "✎ Ask in a note" appears beside them.
+  // Select some words: a small orange "✎ Ask Margin" appears beside them.
   // claude.ai ("Reply") and ChatGPT ("Ask ChatGPT") show their own button for a
   // selection too; when there is one, ours sits right next to it, same height, same line.
   let selHit = null;
@@ -1142,6 +1142,8 @@ const __marginMain = () => {
   function openComposer(lineEl, msg, quote) {
     // claude.ai: fetch what the question will need while you type it
     if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) API.warm(convKey);
+    // ChatGPT, Gemini (and claude.ai when its API is down): load a fresh chat in the helper tab now
+    else if (viaHelper({}) && window.MarginHelper && window.MarginHelper.warm) window.MarginHelper.warm(helperProject());
     // already writing a question? keep it: point at it instead of throwing your words away
     if (composerTyped()) return nudgeComposer(), false;
     if (!welcomed) doneWelcome(); // you found it
@@ -3133,5 +3135,6 @@ const __marginMain = () => {
   onRoute();
 };
 // Wait to learn whether this tab is Margin's helper tab (then stay out of it).
-if (window.__marginRole) window.__marginRole.then((isWorker) => !isWorker && __marginMain());
+// In Margin's helper tab Margin stays off, until you take that tab over (helper.js starts it then).
+if (window.__marginRole) window.__marginRole.then((isWorker) => (isWorker ? (window.__marginStartLater = () => ((window.__marginStartLater = null), __marginMain())) : __marginMain()));
 else __marginMain();

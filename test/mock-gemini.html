@@ -2,7 +2,8 @@
 <html>
 <head><meta charset="utf-8"><title>Gemini</title>
 <link rel="stylesheet" href="/__mock/katex.min.css"><script src="/__mock/katex.min.js"></script>
-<style>
+<style nonce="abc">
+.row-flex { display: flex; }
  /* Plain stand-in for gemini.google.com, only used to test Margin offline. It uses
     Gemini's own element names: user-query, model-response > message-content > .markdown,
     rich-textarea > .ql-editor (Quill), button.send-button that turns into "Stop response". */
@@ -24,7 +25,7 @@
  .ql-editor{min-height:24px;outline:none}.ql-editor p{margin:0}
  .ql-editor.ql-blank::before{content:attr(data-placeholder);color:#999;position:absolute;pointer-events:none}
 </style></head>
-<body class="light-theme"><div style="display:flex"><bard-sidenav><p>Recent</p><p>Fourier series of a square wave</p><div>Gems</div></bard-sidenav><main>
+<body class="light-theme"><div class="row-flex"><bard-sidenav><p>Recent</p><p>Fourier series of a square wave</p><div>Gems</div></bard-sidenav><main>
  <infinite-scroller class="chat-history" id="scroller"><div id="chat-history" class="chat-history-scroll-container"></div></infinite-scroller>
  <input-area-v2><div class="text-input-field">
    <rich-textarea class="text-input-field_textarea"><div class="ql-editor ql-blank textarea" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Enter a prompt here" data-placeholder="Ask Gemini"><p><br></p></div></rich-textarea>
@@ -32,6 +33,9 @@
  </div></input-area-v2>
 </main></div>
 <script>
+// Like gemini.google.com, the page can run with Trusted Types enforced (TT=1 in the test):
+// the page's own HTML goes through its own named policy, never a permissive default one.
+const tt = window.trustedTypes && window.trustedTypes.createPolicy ? trustedTypes.createPolicy('mock-gemini', { createHTML: (s) => s }) : { createHTML: (s) => s };
 const hist = document.getElementById('chat-history');
 const box = document.querySelector('.ql-editor');
 const send = document.getElementById('send');
@@ -43,14 +47,14 @@ const inl = (s) => s.replace(/\$([^$]+)\$/g, (_, t) => tex(t, false));
 // one conversation turn = <div class="conversation-container"> with a user-query and a model-response
 function turn(q) {
   const c = document.createElement('div'); c.className = 'conversation-container';
-  c.innerHTML = '<user-query><div class="query-content"><span class="user-query-bubble-with-background"><div class="query-text" dir="ltr"><p class="query-text-line"></p></div></span></div></user-query>';
+  c.innerHTML = tt.createHTML('<user-query><div class="query-content"><span class="user-query-bubble-with-background"><div class="query-text" dir="ltr"><p class="query-text-line"></p></div></span></div></user-query>');
   c.querySelector('.query-text-line').textContent = q;
   hist.appendChild(c); return c;
 }
 function answer(c, html) {
   const r = document.createElement('model-response');
-  r.innerHTML = '<response-container><div class="response-container-content"><message-content class="model-response-text"><div class="markdown markdown-main-panel" aria-live="polite" aria-busy="false"></div></message-content></div></response-container><message-actions><button aria-label="Good response">👍</button> <button aria-label="Copy">⧉</button></message-actions>';
-  r.querySelector('.markdown').innerHTML = html;
+  r.innerHTML = tt.createHTML('<response-container><div class="response-container-content"><message-content class="model-response-text"><div class="markdown markdown-main-panel" aria-live="polite" aria-busy="false"></div></message-content></div></response-container><message-actions><button aria-label="Good response">👍</button> <button aria-label="Copy">⧉</button></message-actions>');
+  r.querySelector('.markdown').innerHTML = tt.createHTML(html);
   c.appendChild(r); return r.querySelector('.markdown');
 }
 if (/^\/app\/[0-9a-f]+/.test(location.pathname)) {
@@ -76,7 +80,7 @@ function trySend() {
   const q = text();
   if (!q || send.getAttribute('aria-disabled') === 'true' || /STUCKSEND/.test(q)) return;
   window.__lastQ = q;
-  box.innerHTML = '<p><br></p>'; sync();
+  box.innerHTML = tt.createHTML('<p><br></p>'); sync();
   const c = turn(q.slice(0, 80));
   // like Gemini: a new chat moves to its own address once it's sent
   if (!/^\/app\/[0-9a-f]+/.test(location.pathname)) history.pushState(null, '', `/app/${[...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('')}`);
@@ -87,8 +91,8 @@ function trySend() {
     : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
   const md = answer(c, ''); md.setAttribute('aria-busy', 'true'); let i = 0; const full = inl(reply);
   const t = setInterval(() => {
-    i += 600; md.innerHTML = full.slice(0, i).replace(/<[^>]*$/, '');
-    if (i >= full.length) { md.innerHTML = full; md.setAttribute('aria-busy', 'false'); clearInterval(t); send.classList.remove('stop'); send.setAttribute('aria-label', 'Send message'); sync(); }
+    i += 600; md.innerHTML = tt.createHTML(full.slice(0, i).replace(/<[^>]*$/, ''));
+    if (i >= full.length) { md.innerHTML = tt.createHTML(full); md.setAttribute('aria-busy', 'false'); clearInterval(t); send.classList.remove('stop'); send.setAttribute('aria-label', 'Send message'); sync(); }
   }, 80);
 }
 </script></body></html>

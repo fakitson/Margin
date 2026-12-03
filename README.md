@@ -46,7 +46,7 @@ Margin works like pen and paper instead:
 - **The notes bar** (bottom right, or **double-tap Ctrl**) lists every note in the chat. Click one to jump to its line, filter by colour, hide or show them all, **Put all back** in one click (everything back in the margin, all folded but the newest), or **copy the whole chat's notes as Markdown** for your own notes app.
 - **The round ✎** (bottom right; drag it anywhere). Point at it for **Turn off** and quick **Settings**. Off means no highlighting and no double-click on that site; your notes always stay where they are. Quickest: **double-tap Shift** to turn it off or on (pick another key in Settings). It fades back when you're not using it.
 - **Everything is saved.** Notes, their positions, colours and sizes come back exactly as you left them when you reopen the chat. Deleted one by accident? *Undo*.
-- **Select a few words** instead of a whole line, and an orange **✎ Ask in a note** chip appears, right next to Claude's own *Reply* (or ChatGPT's *Ask ChatGPT*) so you can tell them apart (`Alt+Q` works here too).
+- **Select a few words** instead of a whole line, and an orange **✎ Ask Margin** chip appears, right next to Claude's own *Reply* (or ChatGPT's *Ask ChatGPT*) so you can tell them apart (`Alt+Q` works here too).
 - **Stays out of your way while you write.** While you type in a note, the page doesn't light up and a stray double-click won't start another note; click away first. A half-written question is never thrown away.
 
 ## Zero setup

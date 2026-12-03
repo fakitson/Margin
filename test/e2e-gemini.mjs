@@ -30,7 +30,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     return res.end(fs.readFileSync(f));
   }
   frames.push("https://gemini.google.com" + req.url);
-  res.writeHead(200, { "content-type": "text/html" });
+  // gemini.google.com enforces Trusted Types and a strict CSP; Margin must work under it
+  res.writeHead(200, { "content-type": "text/html", "content-security-policy": "require-trusted-types-for 'script'; trusted-types mock-gemini; style-src 'self' 'nonce-abc'; script-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'" });
   res.end(fs.readFileSync(path.join(here, "mock-gemini.html")));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -145,5 +146,35 @@ await S('[data-act="peek"]').click();
 await page.waitForTimeout(800);
 const h2 = ctx.pages().find((p) => p !== page && p.url().startsWith("https://gemini.google.com/app"));
 ok(!!h2 && (await h2.evaluate(() => document.visibilityState)) === "visible", "Show me switches to the Gemini tab");
+
+// You switched to the helper tab: it's yours now. Margin turns on there like in any chat
+// (it used to stay off in that tab for good), and the next question opens a new helper.
+await h2.waitForFunction(() => !!document.querySelector("margin-notes"), null, { timeout: 8000 }).catch(() => {});
+ok(await h2.evaluate(() => !!document.querySelector("margin-notes")), "a helper tab you switch to becomes a normal tab: Margin turns on there");
+await h2.evaluate(() => history.pushState(null, "", "/app/0f0f0f0f0f0f0f0f"));
+await h2.waitForTimeout(1500);
+ok(await h2.evaluate(() => !!document.querySelector("margin-notes")), "...and keeps working when you open another chat in it");
+
+// While you type a question, a fresh chat is already loading in the helper tab: pressing
+// Enter doesn't wait for a page load.
+await page.bringToFront();
+await page.waitForTimeout(500);
+const tabsBefore = ctx.pages().length;
+const appLoads = () => frames.filter((u) => /\/app/.test(u)).length;
+const loadsBefore = appLoads();
+await page.mouse.move(b.x + 100, b.y + b.height / 2, { steps: 5 });
+await page.waitForTimeout(300);
+await page.mouse.dblclick(b.x + 100, b.y + b.height / 2);
+await S(".compose textarea").waitFor();
+await page.waitForTimeout(2500); // (you're typing)
+const warmLoads = appLoads() - loadsBefore;
+ok(warmLoads === 1 && ctx.pages().length === tabsBefore + 1, `opening the question box loads one fresh helper chat right away (${warmLoads} load, ${ctx.pages().length - tabsBefore} new tab)`);
+ok(!ctx.pages().includes(h2) || h2.url().includes("0f0f0f0f"), "your own (taken over) tab is left alone");
+const t0 = Date.now();
+await page.keyboard.type("Why do only odd n survive?");
+await page.keyboard.press("Enter");
+await S('.card .a:has-text("for even")').waitFor({ timeout: 30000 });
+ok(appLoads() - loadsBefore === 1, `the question used the chat loaded ahead: no second page load (${appLoads() - loadsBefore})`);
+console.log(`      (answer shown ${Date.now() - t0} ms after typing started)`);
 await ctx.close();
 server.close();
