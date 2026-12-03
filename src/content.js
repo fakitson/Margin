@@ -261,32 +261,62 @@ const __marginMain = () => {
   };
   const uid = () => Math.random().toString(36).slice(2, 10);
 
+  // Math on the page -> its TeX, exactly once: $…$ inline, $$…$$ display. KaTeX keeps the
+  // TeX in a MathML annotation beside an aria-hidden HTML copy, and Gemini also in
+  // data-math. A formula with no TeX kept keeps only its visible copy (never both, so no
+  // "x2x2"); one the site couldn't render (.katex-error) is its own TeX already.
+  const MATH_SEL = "[data-math], .katex-display, .katex, .katex-error";
+  const texDelim = (t, display) => ((t = String(t || "").trim()) ? (display ? ` $$${t}$$ ` : `$${t}$`) : "");
+  function mathToTex(root) {
+    for (const k of root.querySelectorAll(MATH_SEL)) {
+      if (!root.contains(k)) continue; // inside a formula already replaced
+      let t;
+      if (k.hasAttribute("data-math")) t = texDelim(k.getAttribute("data-math"), k.matches(".math-block, div"));
+      else if (k.matches(".katex-error")) t = texDelim(k.textContent, !!k.closest(".katex-display"));
+      else {
+        const a = k.querySelector('annotation[encoding="application/x-tex"]');
+        const vis = k.querySelector(".katex-html");
+        t = a ? texDelim(a.textContent, k.matches(".katex-display") || !!k.closest(".katex-display")) : ` ${(vis || k).textContent} `;
+      }
+      k.replaceWith(document.createTextNode(t));
+    }
+  }
   function lineText(el) {
-    // KaTeX keeps the original TeX in an annotation (Gemini also in data-math); prefer it so the model sees real math.
     const wrap = el.parentElement && el.parentElement.closest("[data-math]");
     if (wrap) return norm(`$$${wrap.getAttribute("data-math")}$$`);
-    if (!el.querySelector(".katex, [data-math]")) return norm(el.textContent); // plain text: no copy needed
+    const row = el.tagName === "TR";
+    if (!row && !el.querySelector(MATH_SEL)) return norm(el.textContent); // plain text: no copy needed
     const clone = el.cloneNode(true);
-    clone.querySelectorAll("[data-math]").forEach((k) => {
-      const t = k.getAttribute("data-math");
-      k.replaceWith(document.createTextNode(k.matches(".math-block, div") ? `$$${t}$$` : `$${t}$`));
-    });
-    clone.querySelectorAll(".katex").forEach((k) => {
-      const tex = k.querySelector('annotation[encoding="application/x-tex"]');
-      if (tex) k.replaceWith(document.createTextNode(k.closest(".katex-display") ? `$$${tex.textContent}$$` : `$${tex.textContent}$`));
-    });
-    clone.querySelectorAll(".katex-display").forEach((k) => k.replaceWith(document.createTextNode(k.textContent)));
-    return norm(clone.textContent);
+    mathToTex(clone);
+    // a table row reads "cell | cell", not the cells run together
+    return row ? [...clone.children].map((c) => norm(c.textContent)).join(" | ") : norm(clone.textContent);
   }
+  // loose form of a line, to find a note's line again when lineText's format changed
+  const looseLine = (t) => String(t || "").replace(/[\s|$]/g, "");
 
   let domGen = 0;
   const linesCache = new WeakMap();
   // Selected text, with math turned back into TeX instead of KaTeX's jumbled letters.
+  // A selection that starts or ends inside a formula takes the whole formula.
   function selectionText(sel) {
     try {
+      const r = sel.getRangeAt(0).cloneRange();
+      const whole = (n) => {
+        let m = (n && (n.nodeType === 1 ? n : n.parentElement)) || null;
+        m = m && m.closest(MATH_SEL);
+        while (m && m.parentElement && m.parentElement.closest(MATH_SEL)) m = m.parentElement.closest(MATH_SEL);
+        return m;
+      };
+      const a = whole(r.startContainer);
+      const b = whole(r.endContainer);
+      if (a) r.setStartBefore(a);
+      if (b) r.setEndAfter(b);
       const div = document.createElement("div");
-      div.appendChild(sel.getRangeAt(0).cloneContents());
-      const t = lineText(div);
+      div.appendChild(r.cloneContents());
+      mathToTex(div);
+      // blocks and table cells keep a space between them ("end.Next" -> "end. Next")
+      div.querySelectorAll("p, li, div, h1, h2, h3, h4, h5, h6, td, th, tr, br, pre, blockquote").forEach((e) => e.after(" "));
+      const t = norm(div.textContent);
       if (t) return t;
     } catch {}
     return norm(sel.toString());
@@ -310,41 +340,86 @@ const __marginMain = () => {
   }
 
   // ---------- markdown + math rendering for notes ----------
+  // One formula -> KaTeX HTML. Never throws: TeX that KaTeX can't read stays as readable TeX.
+  const TEX_DISPLAY_ENV = /\\begin\{(?:align|alignat|gather|equation|multline|eqnarray|flalign)\*?\}/;
+  function texHtml(t, display, src) {
+    t = String(t).trim();
+    // numbered environments without their "(1)": a note has nothing to refer to
+    const x0 = t.replace(/\\(begin|end)\{(align|alignat|equation|gather|multline)\}/g, "\\$1{$2*}");
+    if (!t || !window.katex) return `<span class="tex-src">${esc(src)}</span>`;
+    const tries = [x0, x0.replace(/\\label\{[^{}]*\}|\\(?:nonumber|notag)\b/g, "").replace(display ? /(?!)/ : /\\tag\*?\{[^{}]*\}/g, "")];
+    for (const x of tries) {
+      try {
+        const html = window.katex.renderToString(x, { displayMode: display || TEX_DISPLAY_ENV.test(x), throwOnError: true, output: "html", strict: "ignore" });
+        return html.replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // the TeX, for copying and tests
+      } catch {}
+    }
+    return `<span class="tex-src">${esc(src)}</span>`;
+  }
+  // Math in Markdown: $$…$$ and \[…\] (display), \(…\) and $…$ (inline), and a bare
+  // \begin{aligned}…\end{aligned}-style block. Found in one left-to-right pass, so one
+  // kind can't cut into another. A $…$ follows Pandoc's rule, so prices stay prices:
+  // no space just inside either $, and no digit right after the closing one ("$5 and $10").
+  // It may wrap onto the next line but not across a blank line. An unclosed one (an answer
+  // still coming in) is left as text until it closes.
+  const MATH_RE = new RegExp(
+    [
+      /(?<!\\)\$\$([\s\S]+?)\$\$/.source,
+      /(?<!\\)\\\[([\s\S]+?)\\\]/.source,
+      /(?<!\\)\\\(([\s\S]+?)\\\)/.source,
+      /(?<!\\)\$(?=[^\s$])((?:\\[\s\S]|[^$\\\n]|\n(?![ \t]*\n))+?)(?<=[^\s\\])\$(?!\d)/.source,
+      /(\\begin\{((?:aligned|align|alignat|gather|gathered|equation|cases|split|multline|[pbBvV]?matrix)\*?)\}[\s\S]*?\\end\{\6\})/.source,
+    ].join("|"),
+    "g"
+  );
   function renderMd(src) {
     src = String(src || "").replace(/\u0000/g, ""); // used as a marker below
     const stash = [];
     const keep = (html) => `\u0000${stash.push(html) - 1}\u0000`;
-    const tex = (t, display) => {
-      try {
-        return window.katex.renderToString(t, { displayMode: display, throwOnError: false, output: "html" });
-      } catch {
-        return esc(t);
-      }
-    };
-    let s = String(src);
-    s = s.replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, c) => keep(`<pre><code>${esc(c.replace(/\n$/, ""))}</code></pre>`));
-    s = s.replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => keep(tex(t, true)));
-    s = s.replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => keep(tex(t, true)));
-    s = s.replace(/\\\(([\s\S]+?)\\\)/g, (_, t) => keep(tex(t, false)));
-    s = s.replace(/(^|[^\\$])\$([^\s$](?:[^$\n]*?[^\s$])?)\$(?!\d)/g, (_, pre, t) => pre + keep(tex(t, false)));
+    let s = src;
+    s = s.replace(/```[\w+#.-]*[^\S\n]*\n?([\s\S]*?)```/g, (_, c) => keep(`<pre><code>${esc(c.replace(/\n$/, ""))}</code></pre>`));
     s = s.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`));
+    s = s.replace(MATH_RE, (m, dd, sq, rd, d, env) => keep(texHtml(dd ?? sq ?? rd ?? d ?? env, dd != null || sq != null || env != null, m)));
+    // \$ \* \_ \| \` \# are the characters themselves
+    s = s.replace(/\\([$*_|`#\\])/g, (_, c) => keep(esc(c)));
     s = esc(s);
-    s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+    s = s.replace(/\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])/g, "$1<em>$2</em>");
+    const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
     const out = [];
     let list = null;
-    for (const raw of s.split("\n")) {
-      const line = raw.trimEnd();
+    let table = null;
+    const lines = s.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trimEnd();
+      // | a | b | tables (a |---| row under the first one makes it the header)
+      if (/^\s*\|.*\|\s*$/.test(line)) {
+        if (list) out.push(`</${list.type}>`), (list = null);
+        if (/^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$/.test(line)) {
+          if (table && table.rows === 1) out[out.length - 1] = out[out.length - 1].replace(/<(\/?)td>/g, "<$1th>");
+          continue;
+        }
+        if (!table) out.push("<table>"), (table = { rows: 0 });
+        table.rows++;
+        out.push(`<tr>${cells(line).map((c) => `<td>${c}</td>`).join("")}</tr>`);
+        continue;
+      }
+      if (table) out.push("</table>"), (table = null);
       const ul = line.match(/^\s*[-*•]\s+(.*)$/);
-      const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+      const ol = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
       if (ul || ol) {
         const type = ul ? "ul" : "ol";
         if (!list || list.type !== type) {
           if (list) out.push(`</${list.type}>`);
           list = { type };
-          out.push(`<${type}>`);
+          out.push(ol && ol[1] !== "1" ? `<ol start="${+ol[1]}">` : `<${type}>`);
         }
-        out.push(`<li>${(ul || ol)[1]}</li>`);
+        out.push(`<li>${ul ? ul[1] : ol[2]}</li>`);
         continue;
+      }
+      if (!line.trim()) {
+        // a blank line between two items of one list keeps it one list
+        const next = lines.slice(i + 1).find((l) => l.trim());
+        if (list && next && (list.type === "ul" ? /^\s*[-*•]\s+/ : /^\s*\d+[.)]\s+/).test(next)) continue;
       }
       if (list) {
         out.push(`</${list.type}>`);
@@ -355,10 +430,16 @@ const __marginMain = () => {
       else if (line.trim()) out.push(`<p>${line}</p>`);
     }
     if (list) out.push(`</${list.type}>`);
-    return out.join("").replace(/<p>(\u0000\d+\u0000)<\/p>/g, "$1").replace(/\u0000(\d+)\u0000/g, (_, i) => stash[+i]);
+    if (table) out.push("</table>");
+    // a display formula (or code block) on a line of its own isn't wrapped in a paragraph
+    return out
+      .join("")
+      .replace(/<p>\s*(\u0000\d+\u0000)\s*<\/p>/g, (m, k) => (/^<(?:pre|span class="katex-display")/.test(stash[+k.slice(1, -1)]) ? k : m))
+      .replace(/\u0000(\d+)\u0000/g, (_, i) => stash[+i]);
   }
 
-  const quoteHtml = (q) => renderMd(String(q).replace(/\$\$/g, "$").replace(/\n/g, " ")).replace(/<\/?p>/g, " ");
+  // The line a note is about, in one line: display math is shown inline there.
+  const quoteHtml = (q) => renderMd(String(q).replace(/\$\$/g, "$").replace(/\\\[/g, "\\(").replace(/\\\]/g, "\\)").replace(/\n/g, " ")).replace(/<\/?p>/g, " ");
 
   // ---------- state ----------
   // A note is a sticky note on one line of an answer:
@@ -536,7 +617,7 @@ const __marginMain = () => {
     const tryMsg = (msg) => {
       if (probe.length >= 8 && !norm(msg.textContent).includes(probe)) return null;
       const lines = linesOf(msg);
-      return lines.find((l) => lineText(l) === note.lineText) || lines.find((l) => lineText(l).startsWith(note.lineText.slice(0, 60)));
+      return lines.find((l) => lineText(l) === note.lineText) || lines.find((l) => lineText(l).startsWith(note.lineText.slice(0, 60))) || lines.find((l) => looseLine(lineText(l)) === looseLine(note.lineText));
     };
     let el = msgs[note.msgIndex] && tryMsg(msgs[note.msgIndex]);
     if (!el) for (const m of msgs) if ((el = tryMsg(m))) break;
@@ -931,7 +1012,11 @@ const __marginMain = () => {
     "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. Use $...$ for math. No preamble and no recap.",
     "Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Use $...$ for math. No preamble and no recap.",
     "Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). Use $...$ for math. No preamble and no recap.",
-  ];
+  ].map((r) =>
+    // chatgpt.com doesn't typeset $…$ and its Markdown eats the backslashes in it (\{ \, \\),
+    // so ChatGPT writes math in the delimiters it renders; Margin reads back the exact TeX.
+    site.name === "chatgpt" ? r.replace("Use $...$ for math.", "Write math as \\(...\\) inline and \\[...\\] for display, never with $.") : r
+  );
   const FOLLOW_BY_LEN = ["(Still about the same part. One or two sentences.)", "(Still about the same part. As short as this question allows.)", "(Still about the same part. Explain it thoroughly, step by step.)"];
   const lenOf = (note) => (note && Number.isInteger(note.len) && note.len >= 0 && note.len <= 2 ? note.len : defaultLen);
   const RULES_MARK = "{{MARGIN_RULES}}";
