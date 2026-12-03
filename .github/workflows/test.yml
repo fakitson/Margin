@@ -70,15 +70,14 @@ jobs:
       - run: npm install --no-save playwright@${{ env.PLAYWRIGHT_VERSION }}
       - if: steps.pw-cache.outputs.cache-hit != 'true'
         run: npx playwright install chromium
-      # the system libraries come from apt, which sometimes stalls when ~20 jobs start
-      # at once: give each try 4 minutes and try up to 3 times
-      - name: Chromium's system libraries
+      # GitHub's Ubuntu image already has Chrome, so Chromium's system libraries are
+      # usually there. Only when it can't start do we fetch them from apt (which can
+      # stall when ~20 jobs start at once).
+      - name: Chromium's system libraries (only if missing)
         run: |
-          for i in 1 2 3; do
-            timeout 240 npx playwright install-deps chromium && exit 0
-            echo "apt stalled or failed (try $i), trying again"; sleep 5
-          done
-          exit 1
+          node -e "require('playwright').chromium.launch().then(b => b.close())" && exit 0
+          sudo rm -f /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock || true
+          npx playwright install-deps chromium
       # every check prints PASS/FAIL; a FAIL sets the exit code
       - run: node test/${{ matrix.suite }}
       - if: failure()
