@@ -94,7 +94,6 @@ const wait = (ms) => page.waitForTimeout(ms);
 const shot = (name) => page.screenshot({ path: path.join(out, `canvas-${name}.png`) });
 
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-await sw.evaluate(() => chrome.storage.local.set({ colors: true })); // colour-coding is a setting; this test covers it
 const stored = (k = KEY) => sw.evaluate((key) => chrome.storage.local.get(key).then((r) => r[key] || null), k);
 const putStore = (k, v) => sw.evaluate(([key, val]) => chrome.storage.local.set({ [key]: val }), [k, v]);
 const storedNote = async (id, k = KEY) => ((await stored(k)) || { notes: [] }).notes.find((n) => n.id === id);
@@ -329,15 +328,16 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   const before = await card(id.C).evaluate((c) => c.style.getPropertyValue("--accent"));
   await card(id.C).locator(".dot").click();
   await wait(250);
-  ok(await S(".palette").isVisible(), "4. the colour dot opens the palette");
-  ok((await S(".palette .sw").count()) === 8, "4. eight swatches");
+  ok(await S(".palette.levels").isVisible(), "4. the dot opens the levels menu");
+  ok((await S(".palette.levels [data-lv]").count()) === 3, "4. three levels: Focus, Review, Got it");
   await shot("flow-palette");
-  const want = before === "#b8487a" ? "#3b7bbf" : "#b8487a";
-  await S(`.palette .sw[data-c="${want}"]`).click();
+  const want = before === "#e09a14" ? "#d6443a" : "#e09a14";
+  const lv = want === "#e09a14" ? "review" : "focus";
+  await S(`.palette.levels [data-lv="${lv}"]`).click();
   await wait(400);
-  ok((await card(id.C).evaluate((c) => c.style.getPropertyValue("--accent"))) === want, "4. choosing a swatch recolours the card", want);
-  ok((await S(".palette").count()) === 0, "4. palette closes after choosing");
-  ok((await storedNote(id.C)).color === want, "4. colour saved");
+  ok((await card(id.C).evaluate((c) => c.style.getPropertyValue("--accent"))) === want, "4. choosing a level recolours the card", want);
+  ok((await S(".palette").count()) === 0, "4. menu closes after choosing");
+  ok((await storedNote(id.C)).level === lv, "4. level saved");
   // Escape and an outside click close it
   await card(id.C).locator(".dot").click();
   await wait(150);
@@ -457,7 +457,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await dragFrom(g.x + 5, g.y + 5, 40, 30);
   await card(id.A).locator(".dot").click();
   await wait(150);
-  await S('.palette .sw[data-c="#2f7d6d"]').click();
+  await S('.palette.levels [data-lv="focus"]').click();
   await wait(200);
   await L.bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await wait(200);
@@ -476,13 +476,13 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   // a change right before reloading (within the 250ms autosave delay)
   await card(id.A).locator(".dot").click();
   await wait(100);
-  await S('.palette .sw[data-c="#5b5bd6"]').click();
+  await S('.palette.levels [data-lv="review"]').click();
   await page.reload(); // no wait: pagehide must save it
   await page.waitForSelector(".font-claude-response .katex-display");
   await wait(1500);
   const s = await stored();
   const by = Object.fromEntries(s.notes.map((n) => [n.id, n]));
-  ok(by[id.A] && by[id.A].color === "#5b5bd6", "8. a change made just before reloading is saved (pagehide)", by[id.A] && by[id.A].color);
+  ok(by[id.A] && by[id.A].level === "review", "8. a change made just before reloading is saved (pagehide)", by[id.A] && by[id.A].level);
   ok(by[id.A].mode === "free" && by[id.A].w && by[id.A].h, "8. free mode + size restored in storage");
   ok(by[id.B].mode === "pin" && by[id.B].state === "folded", "8. pinned + folded restored in storage");
   ok(by[id.C].state === "min" && by[id.C].mode === "dock", "8. minimized restored in storage");
@@ -492,7 +492,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   const B = await box(card(id.B));
   ok(Math.abs(A.x - snapBoxes.A.x) <= 2 && Math.abs(A.y - snapBoxes.A.y) <= 2 && Math.abs(A.width - snapBoxes.A.width) <= 2 && Math.abs(A.height - snapBoxes.A.height) <= 2, "8. free note: same place and size after reload", `${JSON.stringify(snapBoxes.A)} vs ${JSON.stringify(A)}`);
   ok(Math.abs(B.x - snapBoxes.B.x) <= 2 && Math.abs(B.y - snapBoxes.B.y) <= 2, "8. pinned note: same screen position after reload");
-  ok((await card(id.A).evaluate((c) => c.style.getPropertyValue("--accent"))) === "#5b5bd6", "8. colour restored on the card");
+  ok((await card(id.A).evaluate((c) => c.style.getPropertyValue("--accent"))) === "#e09a14", "8. level colour restored on the card");
   ok(await card(id.B).evaluate((c) => c.classList.contains("pinned") && c.classList.contains("folded")), "8. pinned + folded classes restored");
   ok(await card(id.C).isHidden(), "8. minimized note stays hidden");
   ok(await card(id.A).evaluate((c) => c.classList.contains("free") && c.classList.contains("sized")), "8. free + sized classes restored");
@@ -520,6 +520,8 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     if (overlap(cb, tr)) info(`WARN 9. the open tray covers the bottom ${Math.round(cb.y + cb.height - tr.y)}px of the note you jumped to`);
   }
   await shot("flow-tray");
+  // (a note that would sit under the tray closes it; open it again for the tools)
+  if (!(await S(".mb-bar").evaluate((b) => b.classList.contains("mb-open")))) await S(".mb-pill").click(), await wait(300);
   // Tidy
   await S(".mb-tool", { hasText: "Put all back" }).click();
   await wait(500);
@@ -575,6 +577,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await S(`.mb-item[data-id="${id.C}"] .mb-main`).click();
   await wait(800);
   await page.keyboard.press("Escape");
+  await page.evaluate(() => (window.__keys = 0)); // (that Esc may reach the page if the tray already got out of the way)
   const input = card(id.C).locator(".foot input");
   await input.click();
   await page.keyboard.type("abc /?k");
@@ -722,10 +725,10 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     ok((await S(".compose textarea").count()) === 1 && (await S(".compose textarea").inputValue()) === "half-typed question", "adv. ...and a half-typed question survives it");
     // a change from another tab of the same chat
     const s = await stored();
-    s.notes.find((n) => n.id === id.C).color = "#c2413b";
+    s.notes.find((n) => n.id === id.C).level = "focus";
     await putStore(KEY, s);
     await wait(1200);
-    ok((await card(id.C).evaluate((c) => c.style.getPropertyValue("--accent"))) === "#c2413b", "adv. a change made in another tab is picked up by a background tab");
+    ok((await card(id.C).evaluate((c) => c.style.getPropertyValue("--accent"))) === "#d6443a", "adv. a change made in another tab is picked up by a background tab");
     await other.close();
     await page.bringToFront();
     await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -808,8 +811,8 @@ async function scene(arranged) {
   const lines = { A: s.notes.find((n) => n.id === id.A), B: s.notes.find((n) => n.id === id.B), C: s.notes.find((n) => n.id === id.C) };
   s.notes = s.notes.filter((n) => n.id !== "extra1");
   Object.assign(lines.A, { mode: "dock", state: "open", w: null, h: null, expanded: false, color: "#c96442" });
-  Object.assign(lines.B, { mode: "dock", state: "open", w: null, h: null, expanded: false, color: "#2f7d6d" });
-  Object.assign(lines.C, { mode: "dock", state: "open", w: null, h: null, expanded: false, color: "#5b5bd6" });
+  Object.assign(lines.B, { mode: "dock", state: "open", w: null, h: null, expanded: false, level: "focus" });
+  Object.assign(lines.C, { mode: "dock", state: "open", w: null, h: null, expanded: false, level: "review" });
   if (arranged) {
     Object.assign(lines.B, { mode: "free", off: { dx: -330, dy: 30 }, w: 300 });
     Object.assign(lines.C, { mode: "pin", scr: { x: 250, y: 150 }, w: 330 });

@@ -5,15 +5,36 @@ const __marginMain = () => {
   window.__marginLoaded = true;
 
   const API = window.MarginClaude;
-  const COLORS = ["#c96442", "#2f7d6d", "#5b5bd6", "#b5832a", "#b8487a", "#3b7bbf", "#c2413b", "#6b7280"];
-  // Colour-coding is optional (Settings); off, every note is drawn in Margin's own colour.
-  let useColors = false;
-  chrome.storage.local.get("colors").then((r) => {
-    useColors = !!r.colors;
+  // How well you understand a note, like ticking it off: red = focus on this, amber = take
+  // another look, green = got it. A note starts unsorted, in Margin's own colour. The names
+  // and colours can be changed in Settings ("levels" in storage).
+  const UNSORTED = "#c96442";
+  const LEVEL_IDS = ["focus", "review", "got"];
+  const LEVEL_DEFAULTS = {
+    focus: { name: "Focus", hint: "Important. Focus on this", color: "#d6443a" },
+    review: { name: "Review", hint: "Take another look", color: "#e09a14" },
+    got: { name: "Got it", hint: "Understood", color: "#2e9c5a" },
+  };
+  const OK_COLOR = /^#[0-9a-f]{6}$/i;
+  let levels = LEVEL_DEFAULTS;
+  function setLevels(custom) {
+    const c = custom && typeof custom === "object" ? custom : {};
+    levels = Object.fromEntries(
+      LEVEL_IDS.map((id) => {
+        const d = LEVEL_DEFAULTS[id];
+        const x = c[id] || {};
+        return [id, { name: String(x.name || "").trim().slice(0, 24) || d.name, hint: d.hint, color: OK_COLOR.test(x.color) ? x.color : d.color }];
+      })
+    );
+  }
+  chrome.storage.local.get("levels").then((r) => {
+    setLevels(r.levels);
     store.notes.forEach((n) => renderNote(n));
   }).catch(() => {});
-  const colorOf = (n) => (useColors && n.color) || COLORS[0];
-  const COLOR_NAMES = ["Clay", "Green", "Indigo", "Gold", "Rose", "Blue", "Red", "Grey"];
+  const levelOf = (n) => (n && LEVEL_IDS.includes(n.level) ? n.level : null);
+  const colorOf = (n) => (levelOf(n) ? levels[n.level].color : UNSORTED);
+  // the colours notes had before levels (v0.17 and older) that mean the same thing
+  const OLD_COLOR_LEVEL = { "#c2413b": "focus", "#b5832a": "review", "#2f7d6d": "got" };
   const LINE_SEL = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, .katex-display, tr";
   const ATOMIC_SEL = "pre, .katex-display, tr, blockquote";
   // blocks of text (never a whole chat turn), and what makes a part of the page an answer
@@ -691,7 +712,9 @@ const __marginMain = () => {
     if (!n.state) n.state = n.collapsed ? "folded" : "open";
     if (!["open", "folded", "min"].includes(n.state)) n.state = "open";
     if (!["dock", "free", "pin"].includes(n.mode)) n.mode = "dock";
-    if (!COLORS.includes(n.color)) n.color = COLORS[0];
+    if (!n.level && OLD_COLOR_LEVEL[n.color]) n.level = OLD_COLOR_LEVEL[n.color];
+    if (!LEVEL_IDS.includes(n.level)) delete n.level;
+    delete n.color;
     if (n.mode === "free" && !n.off) n.mode = "dock";
     if (n.mode === "pin" && !n.scr) n.mode = "dock";
     delete n.collapsed;
@@ -701,11 +724,17 @@ const __marginMain = () => {
     if (!last.a) n.error = "This answer was interrupted. Try again.";
     return n;
   }
+  // Recently deleted: ✕ moves a note here for 30 days (the newest 30), so a slip is never final.
+  const TRASH_DAYS = 30;
+  const TRASH_MAX = 30;
+  const keepTrash = (t) =>
+    (Array.isArray(t) ? t : []).filter((n) => n && n.id && Array.isArray(n.turns) && Date.now() - (n.deletedAt || 0) < TRASH_DAYS * 864e5).slice(0, TRASH_MAX).map(migrate);
   async function load(k) {
     try {
       const got = await chrome.storage.local.get(storageKey(k));
       const s = got[storageKey(k)] || { sideConvId: null, notes: [] };
       s.notes = (s.notes || []).filter((n) => n && n.id).map(migrate);
+      s.trash = keepTrash(s.trash);
       return s;
     } catch {
       return { sideConvId: null, notes: [] };
@@ -719,12 +748,13 @@ const __marginMain = () => {
   const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
   function persist(key, s) {
     const data = { sideConvId: s.sideConvId, sideProject: s.sideProject || null, notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
+    if (s.trash && s.trash.length) data.trash = s.trash.map(({ busy, error, firstPrompt, ...n }) => n);
     // what the chat is called and where it is, for Export (kept from earlier saves when saving another chat)
     if (key === convKey) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
     if (s.chatTitle) Object.assign(data, { chatTitle: s.chatTitle, url: s.url || null, updated: s.updated || 0 });
     try {
       if (key === convKey) lastSaved = stable(data);
-      if (data.notes.length || data.sideConvId)
+      if (data.notes.length || data.sideConvId || data.trash)
         chrome.storage.local.set({ [storageKey(key)]: data }).catch((e) => {
           if (!isDeadContext(e)) toast("Couldn't save your notes. Copy all (in your notes list) keeps a copy.", 8000);
         });
@@ -1387,9 +1417,8 @@ const __marginMain = () => {
     composer = null;
     schedule();
   }
-  // New notes start in Margin's own colour; with colour-coding on (Settings) you pick
-  // a colour per note by clicking its dot. With it off, every note is drawn the same.
-  const nextColor = () => COLORS[0];
+  // New notes start unsorted, in Margin's own colour, until you say how well you get them.
+  const nextColor = () => UNSORTED; // every note starts unsorted
   function openComposer(lineEl, msg, quote) {
     // claude.ai: fetch what the question will need while you type it
     // (claude.ai's copy of the chat, the conversation doc, the side chat), so Enter sends at once
@@ -1458,10 +1487,14 @@ const __marginMain = () => {
   }
 
   function askInMainChat(quote, question) {
+    return putInComposer(`> ${quote}\n\n${question || ""}`);
+  }
+  // Text into the site's own chat box, after anything you'd already typed. Never sent: you check it and press Enter.
+  function putInComposer(body) {
     const box = site.composer();
-    if (!box) return toast("Couldn't find the chat box.");
+    if (!box) return toast("Couldn't find the chat box."), false;
     const typed = norm(box.tagName === "TEXTAREA" ? box.value : box.textContent);
-    const text = `${typed ? "\n\n" : ""}> ${quote}\n\n${question || ""}`; // added after anything you'd already typed
+    const text = `${typed ? "\n\n" : ""}${body}`;
     box.focus();
     if (box.tagName === "TEXTAREA") {
       box.value += text;
@@ -1476,6 +1509,7 @@ const __marginMain = () => {
       document.execCommand("insertText", false, text);
     }
     if (inCode()) toast("In the session's chat box. Press Enter to send.");
+    return true;
   }
 
   // ---------- asking (through your own logged-in tab) ----------
@@ -1511,7 +1545,7 @@ const __marginMain = () => {
   // study notes ("How to calculate variance") instead of what was typed in a hurry
   // ("wait what do you meeaan"). It rides along with the answer: no extra request.
   const TITLE_ASK =
-    'Last, on its own final line, write "Note title:" and a 2 to 6 word title for this note, like a heading in tidy study notes. Name the key thing you explained (for example "How to calculate variance"), in plain words, not my wording or typos, no math markup.';
+    'Last, on its own final line, write "Note title:" and a 2 to 6 word title for this note, like a heading in tidy study notes. Name the specific thing you explained (for example "How to calculate variance" or "Why the log turns a product into a sum"), so it makes sense on its own months later in a list of notes. Never a bare word like "Explain" or "Why". Plain words, not my wording or typos, no math markup.';
   // How long an answer should be: Brief, Normal (as short as the question allows) or Deep.
   const LENGTHS = ["Brief", "Normal", "Deep"];
   const RULES_BY_LEN = [
@@ -1553,6 +1587,7 @@ const __marginMain = () => {
     }
     if (cut) while (lines.length && /^\s*(?:[-*_]\s*)*$/.test(lines[lines.length - 1])) lines.pop(); // blank lines and a --- rule before it
     title = title.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 70);
+    if (!/\s/.test(title)) title = ""; // one bare word says nothing: keep the note's last good title
     if (title) title = title[0].toUpperCase() + title.slice(1);
     return { body: cut ? lines.join("\n") : String(text || ""), title };
   }
@@ -2214,6 +2249,7 @@ const __marginMain = () => {
     pin: svg('<path class="fill" d="M9.6 2.4 13.6 6.4 11.4 7.5 9.9 11 5 6.1 8.5 4.6z"/><path d="M7.2 8.8 3 13"/>'),
     min: svg('<path d="M4 8h8"/>'),
     close: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>'),
+    tick: svg('<path d="M3.5 8.4 6.6 11.3 12.5 4.9"/>'),
     open: svg('<path d="M6.5 3.5h6v6M12.5 3.5 4 12"/>'),
     copy: svg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="2"/><path d="M10.5 3.5A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5"/>'),
     done: svg('<path d="M3.5 8.5l3 3 6-7"/>'),
@@ -2222,6 +2258,44 @@ const __marginMain = () => {
   // A three-step length slider: Brief · Normal · Deep. Small, but you can drag it.
   // under an answer: which model wrote it (click to pick another on Claude) · how detailed
   const family = (m) => (modelName(m).split(" ")[0] || "").toLowerCase();
+  // Under every answer: how well do you get it? One tap. "Got it" ticks the note and folds it away.
+  function levelRowHtml(note, fresh) {
+    const cur = levelOf(note);
+    return (
+      `<div class="lv-row${fresh}${cur ? " sorted" : ""}"><span class="lv-ask">How well do you get this?</span><div class="lv" role="radiogroup" aria-label="How well you understand this">` +
+      LEVEL_IDS.map((id) => {
+        const L = levels[id];
+        const on = cur === id;
+        return `<button data-act="level" data-lv="${id}" role="radio" aria-checked="${on}" class="${on ? "on" : ""}" style="--lv:${L.color}" title="${esc(L.hint)}">${id === "got" ? `<i class="tick">${ICON.tick}</i>` : "<i></i>"}${esc(L.name)}</button>`;
+      }).join("") +
+      `</div></div>`
+    );
+  }
+  // Set (or clear, when it's the one already set) how well you understand a note.
+  function setLevel(note, lv, opts = {}) {
+    const was = levelOf(note);
+    note.level = lv && lv !== was ? lv : undefined;
+    if (!note.level) delete note.level;
+    if (note.level !== "focus") delete note.askedAt; // asked about in the main chat: done with that
+    const rec = live.get(note.id);
+    if (note.level === "got" && !opts.quiet) {
+      // the tick: a little pop, then the note folds down to its (green) title
+      if (rec) rec.card.classList.add("ticked");
+      setTimeout(() => {
+        if (!store.notes.includes(note) || note.level !== "got") return;
+        if (note.state === "open") note.state = "folded";
+        if (rec) rec.card.classList.remove("ticked");
+        renderNote(note);
+        schedule();
+        saveSoon();
+      }, 650);
+    }
+    renderNote(note);
+    if (rec && note.level === "got" && !opts.quiet) rec.card.classList.add("ticked");
+    schedule();
+    barSoon();
+    saveSoon();
+  }
   function metaHtml(note) {
     const len = lenHtml(lenOf(note), true);
     if (!pickedOn(note)) return `<span class="by">${esc(site.label)}</span> · ${len}`;
@@ -2375,7 +2449,8 @@ const __marginMain = () => {
     const rec = recFor(note);
     const { card } = rec;
     card.style.setProperty("--accent", colorOf(note));
-    card.classList.toggle("tinted", useColors); // colour-coded notes are tinted like sticky notes
+    card.classList.toggle("tinted", !!levelOf(note)); // a sorted note is tinted in its level's colour, like a sticky note
+    card.dataset.level = levelOf(note) || "";
     rec.pin.style.setProperty("--accent", colorOf(note)); // (a hidden note shows as a ring, a variable keeps that possible)
     card.classList.toggle("folded", note.state === "folded");
     card.classList.toggle("expanded", !!note.expanded);
@@ -2418,7 +2493,7 @@ const __marginMain = () => {
     const fresh = justDone ? " fresh" : "";
     // Under the answer: its caption (model · length), then one-click follow-ups. While an answer
     // is still arriving the same room is kept empty, so nothing jumps when it finishes.
-    const after = note.busy ? `<div class="ghost" aria-hidden="true"></div>` : last.a || note.error ? `<div class="meta${fresh}">${metaHtml(note)}</div>` : "";
+    const after = note.busy ? `<div class="ghost" aria-hidden="true"></div>` : last.a || note.error ? `<div class="meta${fresh}">${metaHtml(note)}</div>${last.a ? levelRowHtml(note, fresh) : ""}` : "";
     // One-click follow-ups sit under the follow-up field and open up only on the note you're
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
@@ -2426,7 +2501,7 @@ const __marginMain = () => {
     const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${toSession}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
-        <button class="dot${useColors ? "" : " plain"}" data-act="color" title="${useColors ? "Colour" : "Give this note a colour"}" aria-label="Note colour"></button>
+        <button class="dot${levelOf(note) ? "" : " plain"}${levelOf(note) === "got" ? " got" : ""}" data-act="color" title="${levelOf(note) ? `${esc(levels[note.level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
         <div class="title" data-act="fold"><b>${esc(noteTitle(note))}</b></div>
         <div class="hbs">
         ${note.mode !== "dock" ? `<button class="hb" data-act="dock" title="Back beside its line" aria-label="Back beside its line">${ICON.dock}</button>` : ""}
@@ -2526,6 +2601,8 @@ const __marginMain = () => {
         break;
       case "color":
         return openPalette(note, actEl);
+      case "level":
+        return setLevel(note, actEl.dataset.lv);
       case "model":
         return openModelMenu(note, actEl);
       case "expand": {
@@ -2635,7 +2712,7 @@ const __marginMain = () => {
     saveSoon();
   }
 
-  function removeNote(note) {
+  function removeNote(note, opts = {}) {
     const idx = store.notes.indexOf(note);
     if (idx < 0) return;
     store.notes.splice(idx, 1);
@@ -2645,19 +2722,31 @@ const __marginMain = () => {
     if (running) running.abort(); // stop an answer that's still arriving
     if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id);
     if (focusedId === note.id) focusedId = null;
+    note.busy = false;
+    store.trash = [{ ...note, deletedAt: Date.now(), at: idx }, ...(store.trash || []).filter((t) => t.id !== note.id)].slice(0, TRASH_MAX);
     saveSoon();
     schedule();
     barSoon();
+    if (opts.quiet) return;
     const key = convKey;
-    toast("Note deleted", 6000, {
+    toast("Moved to Recently deleted", 6000, {
       label: "Undo",
       run: () => {
         if (convKey !== key || byId(note.id)) return; // you've moved on to another chat
-        store.notes.splice(Math.min(idx, store.notes.length), 0, note);
-        renderNote(note);
-        saveSoon();
+        restoreNote(note.id);
       },
     });
+  }
+  // Bring a note back from Recently deleted, where it was in the list.
+  function restoreNote(id) {
+    const i = (store.trash || []).findIndex((t) => t.id === id);
+    if (i < 0 || byId(id)) return;
+    const [{ deletedAt, at, ...note }] = store.trash.splice(i, 1);
+    store.notes.splice(Math.min(Number.isInteger(at) ? at : store.notes.length, store.notes.length), 0, note);
+    renderNote(note);
+    schedule();
+    barSoon();
+    saveSoon();
   }
 
   // ---------- colour palette ----------
@@ -2669,30 +2758,22 @@ const __marginMain = () => {
   function openPalette(note, dotEl) {
     if (palette && palette.dataset.id === note.id && !palette.classList.contains("menu")) return closePalette();
     closePalette();
-    palette = h("div", "palette");
+    palette = h("div", "palette levels");
     palette.dataset.id = note.id;
-    palette.innerHTML = COLORS.map((c, i) => `<button class="sw${c === note.color ? " on" : ""}" data-c="${c}" title="${COLOR_NAMES[i]}" style="background:${c}"></button>`).join("");
+    const cur = levelOf(note);
+    palette.innerHTML =
+      `<div class="menu-h">How well do you get this?</div>` +
+      LEVEL_IDS.map((id) => `<button class="mi${cur === id ? " on" : ""}" data-lv="${id}" style="--lv:${levels[id].color}"><em></em><b>${esc(levels[id].name)}</b><span>${esc(levels[id].hint)}</span><i>✓</i></button>`).join("") +
+      (cur ? `<button class="mi clear" data-lv=""><em></em><b>Not sorted</b><span></span><i></i></button>` : "");
     palette.onclick = (e) => {
-      const sw = e.target.closest("[data-c]");
-      if (!sw) return;
-      note.color = sw.dataset.c;
+      const it = e.target.closest("[data-lv]");
+      if (!it) return;
       closePalette();
-      if (!useColors) {
-        // picking a colour is how you turn colour-coding on; no need to find the switch first
-        useColors = true;
-        chrome.storage.local.set({ colors: true }).catch(() => {});
-        store.notes.forEach((n) => n !== note && renderNote(n));
-        toast("Colours are on. Turn them off in ✎ Settings.", 3200);
-      }
-      renderNote(note);
-      schedule();
-      barSoon();
-      saveSoon();
+      setLevel(note, it.dataset.lv || cur);
     };
     const r = dotEl.getBoundingClientRect();
     root.appendChild(palette);
-    // the first swatch right under the dot; above it when there's no room at the bottom of the screen
-    placePopover(palette, r, r.left + r.width / 2 - 21);
+    placePopover(palette, r, r.left - 10);
     palette._dot = dotEl;
     palette._top = r.top;
   }
@@ -2843,17 +2924,20 @@ const __marginMain = () => {
       getPrefs: () => ({
         model: modelPref,
         length: defaultLen,
-        colors: useColors,
         toggleKey,
         hint: hotkey && hotkey !== "off" ? `Double-tap ${keyName(hotkey)} for your notes` : "",
       }),
+      getLevels: () => LEVEL_IDS.map((id) => ({ id, ...levels[id] })),
+      getTrash: () => (store.trash || []).map((n) => ({ id: n.id, title: noteTitle(n), quote: n.quote, deletedAt: n.deletedAt })),
       getNotes: () =>
         store.notes.map((n, i) => ({
           id: n.id,
           index: i + 1,
           color: colorOf(n),
-          title: noteTitle(n),
+          level: levelOf(n),
           asked: n.turns[0].q,
+          askedAt: n.askedAt || 0,
+          title: noteTitle(n),
           questions: n.turns.length,
           // what search looks through (read only when you search)
           get text() {
@@ -2902,6 +2986,21 @@ const __marginMain = () => {
         },
         exportMarkdown: () => exportMarkdown(),
         exportAll: () => exportAll(),
+        opened: () => backfillTitles(),
+        setLevel: (id, lv) => {
+          const n = byId(id);
+          if (n) setLevel(n, lv);
+        },
+        askFocus: () => askAboutFocus(),
+        stuckFile: () => stuckFile(),
+        settleFocus: () => settleFocus(),
+        clearGot: () => clearGot(),
+        restore: (id) => restoreNote(id),
+        emptyTrash: () => {
+          store.trash = [];
+          barSoon();
+          saveSoon();
+        },
         setOn: (on) => {
           setEnabled(on);
           onOffToast(on);
@@ -2927,7 +3026,7 @@ const __marginMain = () => {
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== "local") return;
       if (ch.barPos) bar.setPos(ch.barPos.newValue);
-      if (ch.model || ch.length || ch.colors || ch.hotkey || ch.toggleKey) setTimeout(() => bar.refreshPrefs(), 0);
+      if (ch.model || ch.length || ch.hotkey || ch.toggleKey) setTimeout(() => bar.refreshPrefs(), 0);
     });
   }
   let barTimer = 0;
@@ -3013,6 +3112,153 @@ const __marginMain = () => {
     });
   }
 
+  // Notes from before titles (v0.16 and older) get one when you open your notes list: one small
+  // request for all of them in this chat, on claude.ai only (ChatGPT and Gemini would need a
+  // whole background tab; there a note gets its title with its next follow-up).
+  const backfilled = new Set();
+  async function backfillTitles() {
+    const key = convKey;
+    if (!key || backfilled.has(key) || site.name !== "claude" || !API || viaHelper({})) return;
+    const todo = store.notes.filter((n) => !n.title && !n.busy && n.turns.some((t) => t.a));
+    if (!todo.length) return;
+    backfilled.add(key);
+    const prompt = [
+      "Give each of these study notes a title: 2 to 6 words, like a heading in tidy study notes. Name the specific thing it explains, so it makes sense on its own later. Plain words, no math markup, not the student's wording or typos.",
+      "Reply with exactly one line per note, in order, like \"1. How to calculate variance\". Nothing else.",
+      "",
+      ...todo.map((n, i) => `${i + 1}. On: "${clip1(n.quote, 160)}"\n   Asked: ${n.turns.map((t) => clip1(t.q, 120)).join(" / ")}\n   Answer: ${clip1(n.turns.map((t) => t.a).filter(Boolean).join(" "), 320)}`),
+    ].join("\n");
+    try {
+      const res = await apiSend({ convId: await ensureSideConversation(), prompt, parentUuid: null }, {});
+      if (convKey !== key) return;
+      let got = 0;
+      for (const line of String((res && res.text) || "").split("\n")) {
+        const m = line.match(/^\s*\**\s*(\d+)[.)]\**\s+(.+?)\s*$/);
+        const n = m && todo[Number(m[1]) - 1];
+        const t = m && splitTitle(`x\nNote title: ${m[2]}`).title;
+        if (n && t && !n.title && byId(n.id)) {
+          n.title = t;
+          renderNote(n);
+          got++;
+        }
+      }
+      if (got) {
+        barSoon();
+        saveSoon();
+      }
+    } catch {
+      /* no titles this time: the typed questions stay */
+    }
+  }
+
+  // "Ask about these" on your Focus (red) notes: one tidy message for the main chat that goes
+  // through them in reading order, instead of working on each note on its own. It lands in the
+  // chat box for you to check and send; the notes remember they were asked about.
+  const clip1 = (t, n) => {
+    t = String(t || "").replace(/\s+/g, " ").trim();
+    return t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : t;
+  };
+  function focusPrompt(notes) {
+    const out = [
+      notes.length === 1
+        ? "One part of your answers still isn't clear to me. Please clear it up properly."
+        : `${notes.length} parts of your answers still aren't clear to me. Please go through them one at a time, in this order.`,
+      "For each: explain it simply, fix any misunderstanding you can spot in my questions, and show how it connects to the rest of the problem. Keep each one focused.",
+      notes.length === 1 ? "" : "Then, if they're related, say in a sentence or two how they fit together.",
+      "Finish with one quick question per point so I can check I've really got it.",
+      "",
+    ].filter((x, i) => x || i === 4);
+    notes.forEach((n, i) => {
+      const asks = n.turns.map((t) => clip1(t.q, 160)).filter(Boolean);
+      const last = n.turns[n.turns.length - 1];
+      out.push(
+        `${i + 1}. ${noteTitle(n)}`,
+        `   On: "${clip1(n.quote, 220)}"`,
+        `   I asked: ${asks.join(" / ")}`,
+        ...(last && last.a ? [`   What I was told: ${clip1(last.a, 260)}`] : []),
+        ""
+      );
+    });
+    return out.join("\n").trim();
+  }
+  function askAboutFocus() {
+    const list = store.notes.filter((n) => levelOf(n) === "focus");
+    if (!list.length) return toast(`Nothing marked ${levels.focus.name} yet.`);
+    if (!putInComposer(focusPrompt(list))) return;
+    const now = Date.now();
+    list.forEach((n) => (n.askedAt = now));
+    if (bar) bar.close();
+    barSoon();
+    saveSoon();
+    if (!inCode()) toast(`Your ${list.length} ${levels.focus.name} note${list.length === 1 ? " is" : "s are"} in the chat box. Check it, then send.`, 5000);
+  }
+  // The same, as a file: every Focus note in full (the line, your questions, what you were told so
+  // far), ending in a ready-made prompt. Drop it into this chat or any AI to get it all answered.
+  function stuckFile() {
+    const list = store.notes.filter((n) => levelOf(n) === "focus");
+    if (!list.length) return toast(`Nothing marked ${levels.focus.name} yet.`), 0;
+    const md = [
+      `# What I'm stuck on · ${site.title()}`,
+      "",
+      `_${list.length} part${list.length === 1 ? "" : "s"} I marked ${levels.focus.name} in Margin · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}_`,
+      "",
+    ];
+    list.forEach((n, i) => {
+      md.push(`## ${i + 1}. ${noteTitle(n)}`, "", `> ${String(n.quote || "").replace(/\n/g, "\n> ")}`, "");
+      n.turns.forEach((t) => md.push(`**I asked:** ${t.q}`, "", t.a ? `**I was told:** ${t.a}` : "_(no answer yet)_", ""));
+    });
+    md.push(
+      "---",
+      "",
+      "## Please help me with these",
+      "",
+      `I'm studying and the ${list.length === 1 ? "part above is" : `${list.length} parts above are`} where I'm stuck. Go through ${list.length === 1 ? "it" : "them one at a time, in order"}:`,
+      "",
+      "- Explain each one simply and clearly, building on what I was already told rather than repeating it.",
+      "- Point out any misunderstanding you can spot in my questions.",
+      "- Show how each connects to the rest of the problem" + (list.length > 1 ? ", and how they connect to each other." : "."),
+      "- Finish with one short question per point so I can check I've really got it.",
+      ""
+    );
+    download(md.join("\n"), `What I'm stuck on ${new Date().toISOString().slice(0, 10)}.md`);
+    return list.length;
+  }
+  function download(text, name) {
+    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.documentElement.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  }
+  // After the main chat has explained them: tick them all off at once.
+  function settleFocus() {
+    const list = store.notes.filter((n) => levelOf(n) === "focus" && n.askedAt);
+    for (const n of list) setLevel(n, "got", { quiet: true });
+    for (const n of list) if (n.state === "open") n.state = "folded";
+    store.notes.forEach((n) => renderNote(n));
+    if (list.length) toast(`${list.length} note${list.length === 1 ? "" : "s"} ticked off.`, 4000, {
+      label: "Undo",
+      run: () => {
+        for (const n of list) if (byId(n.id)) Object.assign(byId(n.id), { level: "focus", askedAt: Date.now() });
+        store.notes.forEach((n) => renderNote(n));
+        barSoon();
+        saveSoon();
+      },
+    });
+  }
+  // Got-it notes you no longer need on the page: off to Recently deleted together.
+  function clearGot() {
+    const list = store.notes.filter((n) => levelOf(n) === "got");
+    for (const n of list.reverse()) removeNote(n, { quiet: true });
+    if (list.length) toast(`${list.length} note${list.length === 1 ? "" : "s"} moved to Recently deleted.`, 6000, {
+      label: "Undo",
+      run: () => list.forEach((n) => restoreNote(n.id)),
+    });
+  }
+
   // One note as Markdown: its title as a heading, the line it's about, then every question and answer.
   function noteMd(n, level) {
     const md = [`${"#".repeat(level)} ${noteTitle(n)}`, "", `> ${String(n.quote || "").replace(/\n/g, "\n> ")}`, ""];
@@ -3070,14 +3316,7 @@ const __marginMain = () => {
       md.push("---", "", `## ${c.title}`, "", `_${SITE_LABEL[c.site]} · ${c.notes.length} note${c.notes.length === 1 ? "" : "s"}${c.url ? ` · [open chat](${c.url})` : ""}_`, "");
       for (const n of c.notes) md.push(...noteMd(n, 3));
     }
-    const blob = new Blob([md.join("\n")], { type: "text/markdown;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `Margin notes ${date.toISOString().slice(0, 10)}.md`;
-    document.documentElement.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    download(md.join("\n"), `Margin notes ${date.toISOString().slice(0, 10)}.md`);
     return count;
   }
 
@@ -3594,8 +3833,8 @@ const __marginMain = () => {
   // like clicking ✎ Margin in the corner. Only a clean double tap counts: two quick
   // presses of that key alone, so normal shortcuts like Ctrl+C never trigger it.
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area !== "local" || !ch.colors) return;
-    useColors = !!ch.colors.newValue;
+    if (area !== "local" || !ch.levels) return;
+    setLevels(ch.levels.newValue);
     closePalette();
     store.notes.forEach((n) => renderNote(n));
     schedule();

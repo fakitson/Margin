@@ -166,13 +166,10 @@ async function suite(name) {
     await page.bringToFront();
     return (await card.locator(".a").count()) === 2;
   });
-  await step("colour can be changed (after turning colour-coding on in Settings)", async () => {
-    const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-    await sw.evaluate(() => chrome.storage.local.set({ colors: true }));
-    await page.waitForTimeout(300);
+  await step("how well you get it can be set from the note's dot (Review: amber)", async () => {
     await card.locator(".dot").click();
-    await S('.palette .sw[data-c="#5b5bd6"]').click();
-    return (await card.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#5b5bd6";
+    await S('.palette.levels [data-lv="review"]').click();
+    return (await card.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#e09a14";
   });
   await step("dragging the title moves the note and it scrolls with its line", async () => {
     const hb = await card.locator(".title").boundingBox();
@@ -208,7 +205,7 @@ async function suite(name) {
     return Math.abs(y1 - y2) <= 1;
   });
   await step("the line with a note is tinted in the note's colour; clicking it brings the note back", async () => {
-    const tinted = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg.wires rect")].some((r) => +r.getAttribute("width") > 50 && r.getAttribute("fill") === "#5b5bd6"));
+    const tinted = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg.wires rect")].some((r) => +r.getAttribute("width") > 50 && r.getAttribute("fill") === "#e09a14"));
     await card.locator(".title").click(); // fold it
     await page.waitForTimeout(200);
     [x, y] = await center(line);
@@ -273,14 +270,12 @@ async function suite(name) {
     await page.waitForTimeout(300);
     return gone && (await S(".card").count()) === 1;
   });
-  await step("after a reload the note is back, same colour", async () => {
+  await step("after a reload the note is back, same level", async () => {
     await page.waitForTimeout(500);
     await page.reload();
     await page.waitForSelector(`${site.answer} .katex-display`);
     await page.waitForTimeout(1500);
-    const same = (await S(".card").count()) === 1 && (await S(".card").first().evaluate((c) => c.style.getPropertyValue("--accent"))) === "#5b5bd6";
-    const sw = ctx.serviceWorkers()[0];
-    await sw.evaluate(() => chrome.storage.local.set({ colors: false })); // back to the default for the next site
+    const same = (await S(".card").count()) === 1 && (await S(".card").first().evaluate((c) => c.style.getPropertyValue("--accent"))) === "#e09a14";
     return same;
   });
   check(errors.length === 0, `no page errors${errors.length ? ` (${errors[0].slice(0, 80)})` : ""}`);

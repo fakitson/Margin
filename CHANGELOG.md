@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.18.0
+
+**From red to green.** Margin now helps you work out what you actually understand, and clears up the rest.
+
+- **Tick off what you get.** Under every answer: *How well do you get this?* One tap on **Focus** (red: important, focus on this), **Review** (amber: take another look) or **Got it** (green). Got it ticks the note and folds it away. The note's dot changes it too. These replace the 8 colours. Rename or recolour the three in Settings.
+- **Your notes list, sorted by what's left.** Focus first, then Review, then notes you haven't sorted, then Got it, with a bar showing how close you are to all green. Tick a note off right from the list with ✓.
+- **Ask the chat about everything you're stuck on, at once.** One tap on *Ask the chat* puts a single, ordered question about all your Focus notes into the chat box: each part, what you asked, what you were told, and a quick check question at the end. You read it, then send it. When the answer has cleared things up, *All got it ✓* ticks them all off (with Undo).
+- **What I'm stuck on, as a file.** The `.md ↓` next to it downloads every Focus note in full, ending in a ready-made prompt. Drop it into this chat or any AI.
+- **All green?** The list says so and offers Export.
+- **Recently deleted.** ✕ no longer deletes for good: notes go to Recently deleted at the bottom of the list for 30 days, with Restore. Got it notes you're done with can be cleared together.
+- **Titles for older notes.** On claude.ai, notes from before titles get one when you open the list (one small request for the whole chat). On ChatGPT and Gemini they get one with their next follow-up. New titles are asked to make sense on their own, never a bare "Explain".
+
 ## v0.17.0
 
 **Notes you can find again.**

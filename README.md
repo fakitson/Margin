@@ -27,7 +27,7 @@ The AI gives you 40 lines and line 6 makes no sense. In a normal chat you'd past
 - **Double-click any line** (an equation, a sentence, some code) and ask. The answer pops up beside it.
 - **Select a few words** and click **✎ Ask Margin**.
 - **Follow up** inside the note, or tap *Simpler*, *More detail* or *Give an example*.
-- **Keep your notes:** drag them, pin them, colour them. They're still there tomorrow.
+- **Work from red to green:** tick each note Focus, Review or Got it. One tap asks the chat about everything still red. Notes are still there tomorrow.
 
 Every note knows the whole conversation, so it answers in context.
 

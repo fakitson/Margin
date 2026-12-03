@@ -214,7 +214,36 @@ svg.wires path.w.on { opacity: .7; }
 
 /* under the answer: its caption, then one-click follow-ups. While it arrives, the same room is kept (.ghost). */
 .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 5px; min-height: 20px; margin-top: 8px; font-size: 11.5px; line-height: 20px; color: var(--quiet); letter-spacing: 0; white-space: nowrap; }
-.ghost { height: 28px; } /* = .meta (8 + 20) */
+.ghost { height: 60px; } /* = .meta (8 + 20) + .lv-row (8 + 24) */
+/* how well you get it: three pills under the answer. Sorted, only the chosen one keeps its name. */
+.lv-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; min-height: 24px; }
+.lv-row.fresh { animation: fadein .35s var(--ease) both; }
+.lv-ask { font-size: 11.5px; color: var(--quiet); margin-right: auto; }
+.lv-row.sorted .lv-ask { display: none; }
+.lv { display: flex; gap: 4px; margin-left: auto; }
+.lv button {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 8px; border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--chip); color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 550; white-space: nowrap;
+  transition: background-color .15s ease, color .15s ease, transform .25s var(--spring), padding .2s var(--ease);
+}
+.lv button i { width: 8px; height: 8px; border-radius: 50%; background: var(--lv); flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.lv button i svg { width: 9px; height: 9px; stroke: #fff; stroke-width: 2.4; opacity: 0; }
+.lv button:hover { color: color-mix(in srgb, var(--lv) 80%, var(--ink)); background: color-mix(in srgb, var(--lv) 14%, var(--chip)); }
+.lv button:active { transform: scale(.93); }
+.lv button.on { color: #fff; background: var(--lv); }
+.lv button.on i { background: rgba(255,255,255,.95); width: 6px; height: 6px; }
+.lv button.on .tick { width: 12px; height: 12px; background: transparent; }
+.lv button.on .tick svg { opacity: 1; width: 12px; height: 12px; }
+.lv-row.sorted .lv button:not(.on) { font-size: 0; gap: 0; padding: 0 8px; background: transparent; }
+.lv-row.sorted .lv button:not(.on):hover { background: color-mix(in srgb, var(--lv) 14%, var(--chip)); }
+/* the tick: a pop on the pill and the dot, then the note folds down to its title */
+.card.ticked .lv button.on { animation: tickpop .5s var(--spring); }
+.card.ticked .dot { animation: tickpop .5s var(--spring); }
+@keyframes tickpop { 0% { transform: scale(.8); } 45% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.card.folded .lv-row { display: none; }
+/* a got-it note's dot is a little tick */
+.dot.got { width: 13px; height: 13px; margin: 5.5px 8px 0 -1px; }
+.dot.got::before { content: ""; position: absolute; left: 4.4px; top: 2.2px; width: 3px; height: 6px; border: solid #fff; border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); }
 .meta.fresh { animation: fadein .35s var(--ease) both; }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 /* suggestions under the follow-up field: open (smoothly) only on the note you're working with */
@@ -321,6 +350,13 @@ svg.wires path.w.on { opacity: .7; }
 .mi i { font-style: normal; color: var(--focus); opacity: 0; font-weight: 700; }
 .mi.on i { opacity: 1; }
 .mi:hover, .mi:focus-visible { background: color-mix(in srgb, var(--focus) 10%, transparent); outline: none; }
+/* the level menu on a note's dot */
+.palette.levels { display: flex; flex-direction: column; gap: 1px; padding: 6px; min-width: 230px; transform-origin: 20px 0; }
+.palette.levels .mi { align-items: center; }
+.palette.levels .mi em { width: 10px; height: 10px; border-radius: 50%; background: var(--lv, transparent); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--lv, var(--line)) 20%, transparent); }
+.palette.levels .mi.clear em { background: none; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.palette.levels .mi i { color: var(--lv, var(--focus)); }
+.palette.levels .mi:hover { background: color-mix(in srgb, var(--lv, var(--focus)) 11%, transparent); }
 
 /* the question box: the line, then the field (the thing that matters), then quieter extras */
 .card.composer > .quote { margin: 13px 44px 0 14px; }
