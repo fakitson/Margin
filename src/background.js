@@ -42,7 +42,10 @@ const isTemporary = (url) => /temporary-chat=true|incognito=true/.test(url || ""
 let state = Object.fromEntries(Object.keys(URLS).map((site) => [site, { workerTabId: null, heldKey: null, url: null }]));
 const IDLE_MINUTES = 10;
 const ready = new Map(); // tabId -> { promise, resolve }
-let queue = Promise.resolve();
+// One line of questions per helper slot: a slow ChatGPT answer never holds up Gemini or Claude.
+const queues = new Map(); // slot -> promise
+// Questions being answered right now, so a closed helper tab ends them at once.
+const active = new Map(); // reqId -> { workerTabId, originTabId, finish }
 
 const loadState = chrome.storage.session
   .get("helpers")
@@ -131,6 +134,19 @@ async function ask(msg, originTab, site) {
   saveState();
   // The helper tab streams progress back to us; we forward it to the page that asked.
   await new Promise((resolve) => {
+    let ended = false;
+    const finish = (error) => {
+      if (ended) return;
+      ended = true;
+      chrome.runtime.onMessage.removeListener(listener);
+      active.delete(msg.reqId);
+      if (error) {
+        st.heldKey = null;
+        saveState();
+        relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, error });
+      }
+      resolve();
+    };
     const listener = (m, sender) => {
       if (!sender.tab || sender.tab.id !== workerTabId || m.type !== "gpt-progress" || m.reqId !== msg.reqId) return;
       if (m.needUrl) {
@@ -147,19 +163,25 @@ async function ask(msg, originTab, site) {
         return;
       }
       relay(originTab.id, m.done && isTemporary(st.url) ? { ...m, chatUrl: null } : m);
-      if (m.done || m.error) {
-        chrome.runtime.onMessage.removeListener(listener);
-        if (m.error) st.heldKey = null;
-        resolve();
+      if (m.done) finish();
+      else if (m.error) {
+        st.heldKey = null;
+        finish();
       }
     };
     chrome.runtime.onMessage.addListener(listener);
+    active.set(msg.reqId, { workerTabId, originTabId: originTab.id, finish });
     relay(workerTabId, { type: "gpt-do-ask", reqId: msg.reqId, prompt: reuse ? msg.prompt : msg.fullPrompt, wantUrl: !isTemporary(url) });
-    setTimeout(() => {
-      chrome.runtime.onMessage.removeListener(listener);
-      resolve();
-    }, 300000);
+    setTimeout(() => finish(`${NAMES[site]} took too long.`), 300000);
   });
+}
+
+// While a question waits or is answered, tell the page every few seconds that Margin is
+// still on it. The page gives up only when these stop (the background part was shut down),
+// instead of waiting minutes. Calling an extension API also keeps this worker awake.
+function heartbeat(originTabId, reqId) {
+  const t = setInterval(() => relay(originTabId, { type: "gpt-progress", reqId, alive: true }), 5000);
+  return () => clearInterval(t);
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -174,9 +196,15 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "gpt-ask" && sender.tab) {
     const origin = sender.tab;
-    queue = queue
-      .then(() => ask(msg, origin, siteOf(sender)))
-      .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }));
+    const site = siteOf(sender);
+    const slot = slotKey(site, cleanProject(site, msg.project));
+    const stopBeat = heartbeat(origin.id, msg.reqId);
+    const next = (queues.get(slot) || Promise.resolve())
+      .then(() => ask(msg, origin, site))
+      .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
+      .finally(stopBeat);
+    queues.set(slot, next);
+    next.then(() => queues.get(slot) === next && queues.delete(slot));
     reply({ queued: true });
     return;
   }
@@ -206,6 +234,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 chrome.tabs.onRemoved.addListener((id) => {
+  for (const a of [...active.values()]) {
+    if (a.workerTabId === id) a.finish(`The helper tab was closed before the answer came. Try again.`);
+    else if (a.originTabId === id) a.finish(); // the page that asked is gone: nobody to answer
+  }
   for (const st of Object.values(state)) {
     if (st.workerTabId === id) {
       st.workerTabId = null;

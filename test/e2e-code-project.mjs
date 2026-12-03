@@ -222,7 +222,7 @@ ok(new URL(page.url()).searchParams.get("thread") === T2, "switched thread in pl
 ok((await S(".card").count()) === 0, "the other thread doesn't show the first thread's notes");
 await askAbout(page.locator(".k13 p", { hasText: "Only the odd terms survive" }), "Why only odd?", "half-wave");
 const saved2 = await stored(key2);
-ok(saved2 && saved2.notes && saved2.notes.length === 1 && saved2.sideConvId !== saved1.sideConvId, "its note is saved under its own thread, with its own side chat");
+ok(saved2 && saved2.notes && saved2.notes.length === 1 && saved2.sideConvId === saved1.sideConvId, "its note is saved under its own thread, and shares the one side chat (no clutter in your history)");
 ok((await stored(key1)).notes.length === 1, "the first thread's notes are untouched");
 
 // 5) back (popstate): the first thread's note shows again

@@ -1215,14 +1215,22 @@ const __marginMain = () => {
   // (on claude.ai straight from claude.ai, including the text of files you
   // attached), with the answer you're asking about marked. Follow-ups also get
   // whatever was added to the main chat since.
-  const INTRO = "I'm studying our conversation and have a question about ONE specific part of one of your answers.";
+  // How every note starts. Written so the model answers like a tutor about the part you
+  // picked, and never audits it: a side chat can't see the main chat, its files or tools,
+  // and without this it tends to say "I can't verify that" instead of explaining.
+  const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const INTRO = () =>
+    [
+      `I'm studying a conversation I had with you and have a question about ONE specific part of one of your answers. Be my tutor: help me understand it. (Today is ${today()}.)`,
+      "Take that conversation as given: it really happened, in another chat. Don't question whether it's real, don't say you can't see that chat, its files or its tools, and don't comment on what you can or can't access. Everything you need is below. If something in it is actually wrong, say so in one short sentence, then help.",
+    ].join("\n");
   // How long an answer should be: Brief, Normal (as short as the question allows) or Deep.
   const LENGTHS = ["Brief", "Normal", "Deep"];
   const RULES_BY_LEN = [
     "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. Use $...$ for math. No preamble and no recap.",
-    "Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Use $...$ for math. No preamble and no recap.",
+    "Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what. Use $...$ for math. No preamble and no recap.",
     "Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). Use $...$ for math. No preamble and no recap.",
-  ].map((r) =>
+  ].map((r) => `${r} If my question depends on something that may have changed after your training (news, prices, versions), say so in a few words.`).map((r) =>
     // chatgpt.com doesn't typeset $…$ and its Markdown eats the backslashes in it (\{ \, \\),
     // so ChatGPT writes math in the delimiters it renders; Margin reads back the exact TeX.
     site.name === "chatgpt" ? r.replace("Use $...$ for math.", "Write math as \\(...\\) inline and \\[...\\] for display, never with $.") : r
@@ -1354,8 +1362,8 @@ const __marginMain = () => {
     const q = `My question about that part: ${note.turns[0].q}`;
     const c = {
       doc,
-      inline: [INTRO, `<conversation>\n${doc}\n</conversation>`, part, q, RULES_MARK].join("\n\n"),
-      api: [INTRO, "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", part, q, RULES_MARK].join("\n\n"),
+      inline: [INTRO(), `<conversation>\n${doc}\n</conversation>`, part, q, RULES_MARK].join("\n\n"),
+      api: [INTRO(), "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", part, q, RULES_MARK].join("\n\n"),
     };
     contexts.set(note.id, c);
     return c;
@@ -1386,12 +1394,48 @@ const __marginMain = () => {
     if (!st.sidePromise) st.sidePromise = createSideConversation(st).finally(() => (st.sidePromise = null));
     return st.sidePromise;
   }
+  // Side chats don't pile up in your history: every note in the same Claude Project (or
+  // every note outside any project) shares ONE side chat, "✎ Margin notes", each note
+  // its own branch of it. Notes made before keep the side chat they had.
+  const SHARED = "sideChats"; // storage: { [projectUuid or "_"]: conversation uuid }
+  const sharedSlot = (project) => (project && project.uuid) || "_";
+  async function sharedSide(project) {
+    try {
+      const r = await chrome.storage.local.get(SHARED);
+      return (r[SHARED] || {})[sharedSlot(project)] || null;
+    } catch {
+      return null;
+    }
+  }
+  async function setSharedSide(project, id) {
+    try {
+      const r = await chrome.storage.local.get(SHARED);
+      const all = r[SHARED] || {};
+      if (id) all[sharedSlot(project)] = id;
+      else delete all[sharedSlot(project)];
+      await chrome.storage.local.set({ [SHARED]: all });
+    } catch {}
+  }
+  // The side chat was deleted in claude.ai: forget it everywhere, so the next note makes a new one.
+  async function dropSide(id) {
+    if (!id) return;
+    if (store.sideConvId === id) store.sideConvId = null;
+    try {
+      const r = await chrome.storage.local.get(SHARED);
+      const all = r[SHARED] || {};
+      for (const k of Object.keys(all)) if (all[k] === id) delete all[k];
+      await chrome.storage.local.set({ [SHARED]: all });
+    } catch {}
+  }
   async function createSideConversation(st) {
     const key = convKey;
-    const title = site.title();
     // the side chat goes into the same Project as the chat you're studying [margin:projects]
     const project = isChatId(key) ? await API.projectOf(key).catch(() => null) : null;
-    const id = await API.createConversation(`✎ Margin notes · ${title}`.slice(0, 120), { projectUuid: project && project.uuid });
+    let id = await sharedSide(project);
+    if (!id) {
+      id = await API.createConversation("✎ Margin notes", { projectUuid: project && project.uuid });
+      await setSharedSide(project, id);
+    }
     st.sideConvId = id;
     st.sideProject = project;
     if (st === store) saveSoon();
@@ -1443,7 +1487,14 @@ const __marginMain = () => {
   // through a claude.ai tab for a few minutes; then the API is tried again.
   let apiBrokenUntil = 0;
   const viaHelper = (note) => site.usesHelper || Date.now() < apiBrokenUntil || note.viaHelper;
-  const transient = (e) => e && (e.status >= 500 || (!e.status && /failed to fetch|network|timeout|aborted|overloaded/i.test(String(e.message))));
+  // Worth another try: claude.ai busy (5xx, 529 overloaded), the chat busy with another
+  // answer (409), or the network blinked or went silent. Never a cancel, a login or a limit.
+  const transient = (e) => !!e && !e.cancelled && (e.status >= 500 || e.status === 409 || (!e.status && /failed to fetch|network|timeout|aborted|overloaded|load failed/i.test(String(e.message))));
+  // Waits between tries: about 1 s, then 3 s (a little random, so two notes don't retry in step).
+  const RETRY_WAITS = [1000, 3000];
+  const backoff = (i) => RETRY_WAITS[i] * (0.8 + Math.random() * 0.4);
+  // An answer still arriving, per note, so deleting the note stops it.
+  const inflight = new Map(); // note id -> AbortController
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ChatGPT: the "g-p-…" project in the address; claude.ai: the main chat's project; Gemini: none
@@ -1485,15 +1536,15 @@ const __marginMain = () => {
       return API.send(opts);
     }
   }
-  async function askApi(note, follow, onText) {
+  async function askApi(note, follow, onText, signal) {
     // a note's follow-ups continue in the side chat its first answer came from
     const convId = (follow != null && note.lastUuid && note.convId) || (await ensureSideConversation());
     if (follow != null && note.lastUuid) {
       try {
-        return await apiSend({ convId, prompt: follow, parentUuid: note.lastUuid, onText }, note);
+        return await apiSend({ convId, prompt: follow, parentUuid: note.lastUuid, onText, signal }, note);
       } catch (e) {
         if (e.status !== 404) throw e;
-        if (store.sideConvId === convId) store.sideConvId = null; // the side chat was deleted: start over below with everything
+        await dropSide(convId); // the side chat was deleted: start over below with everything
         note.lastUuid = null;
         note.convId = null;
       }
@@ -1504,15 +1555,15 @@ const __marginMain = () => {
     const id = store.sideConvId ? convId : await ensureSideConversation();
     try {
       // the conversation goes along as a file, like one you'd drop into claude.ai
-      return await apiSend({ convId: id, prompt: withRules(ctx.api, note) + tail, parentUuid: null, onText, attachments: [{ name: "conversation.md", text: ctx.doc }] }, note);
+      return await apiSend({ convId: id, prompt: withRules(ctx.api, note) + tail, parentUuid: null, onText, signal, attachments: [{ name: "conversation.md", text: ctx.doc }] }, note);
     } catch (e) {
       if (e.status === 404 && store.sideConvId) {
-        store.sideConvId = null;
-        return apiSend({ convId: await ensureSideConversation(), prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText }, note);
+        await dropSide(id);
+        return apiSend({ convId: await ensureSideConversation(), prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText, signal }, note);
       }
       if (e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 403 && e.status !== 429) {
         // claude.ai didn't take the file: put the conversation in the message itself
-        return apiSend({ convId: id, prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText }, note);
+        return apiSend({ convId: id, prompt: withRules(ctx.inline, note) + tail, parentUuid: null, onText, signal }, note);
       }
       throw e;
     }
@@ -1536,35 +1587,59 @@ const __marginMain = () => {
         const res = await askHelper(note, follow, onText);
         turn.a = res.text || turn.a;
       } else {
+        const ctl = new AbortController();
+        inflight.set(note.id, ctl);
+        let best = ""; // the longest answer any try got, kept if every try fails half-way
         const viaApi = async () => {
-          const res = await askApi(note, follow, onText);
-          turn.a = res.text || turn.a;
-          note.lastUuid = res.assistantUuid || note.lastUuid;
-          if (res.model) note.model = res.model;
-          if (res.assistantUuid) note.convId = res.convId || note.convId || store.sideConvId;
-          if (!turn.a) throw Object.assign(new Error("empty answer"), { status: 0 });
+          try {
+            const res = await askApi(note, follow, onText, ctl.signal);
+            turn.a = res.text || turn.a;
+            note.lastUuid = res.assistantUuid || note.lastUuid;
+            if (res.model) note.model = res.model;
+            if (res.assistantUuid) note.convId = res.convId || note.convId || store.sideConvId;
+            if (!turn.a) throw Object.assign(new Error("empty answer"), { status: 502 });
+          } catch (e) {
+            if (e.partial && e.partial.length > best.length) best = e.partial;
+            throw e;
+          }
         };
         try {
-          try {
-            await viaApi();
-          } catch (e) {
-            if (!transient(e)) throw e;
-            // claude.ai is busy or the network blinked: wait a moment and try once more
-            turn.a = "";
-            renderNote(note, true);
-            await sleep(1500);
-            await viaApi();
+          for (let i = 0; ; i++) {
+            try {
+              await viaApi();
+              break;
+            } catch (e) {
+              if (!transient(e) || i >= RETRY_WAITS.length) throw e;
+              // claude.ai is busy or the network blinked: wait a moment and try again
+              turn.a = "";
+              renderNote(note, true);
+              await sleep(backoff(i));
+              if (ctl.signal.aborted) throw Object.assign(new Error("cancelled"), { status: 0, cancelled: true });
+            }
           }
         } catch (e) {
+          if (e.cancelled) throw e;
+          if (best && transient(e)) {
+            // every try was cut off: keep the most we got, and say it's unfinished
+            turn.a = best;
+            throw Object.assign(new Error("cut off"), { status: 0, cutOff: true });
+          }
           if (e.status === 401 || e.status === 403 || e.status === 429 || isDeadContext(e) || transient(e)) throw e;
           apiBrokenUntil = Date.now() + 5 * 60e3;
           note.viaHelper = true;
           turn.a = "";
           const res = await askHelper(note, follow, onText);
           turn.a = res.text || turn.a;
+        } finally {
+          if (inflight.get(note.id) === ctl) inflight.delete(note.id);
         }
       }
     } catch (e) {
+      if (e && e.cancelled) {
+        note.busy = false; // the note was deleted (Undo brings it back ready for Try again)
+        if (!turn.a) note.error = "Stopped.";
+        return;
+      }
       note.error = explain(e);
     }
     note.busy = false;
@@ -1595,10 +1670,12 @@ const __marginMain = () => {
 
   function explain(e) {
     if (isDeadContext(e)) return "Margin was just updated or reloaded. Reload this tab (F5) and ask again.";
+    if (e.cutOff) return "The answer was cut off part way. Try again for the rest.";
     if (site.usesHelper) return e.message || `${site.label} didn't answer.`;
     if (!e.status && e.message) return e.message;
     if (e.status === 401 || e.status === 403) return "You don't seem to be logged in to claude.ai in this tab.";
     if (e.status === 429) return "You've hit your Claude usage limit for now. Try again later, or ask in the main chat.";
+    if (/timeout/i.test(String(e.message))) return "Claude stopped answering. Try again in a moment.";
     if (transient(e)) return "Claude is busy right now. Try again in a moment.";
     return `Couldn't reach Claude (${e.message}). claude.ai may have changed something; please open an issue.`;
   }
@@ -2025,6 +2102,8 @@ const __marginMain = () => {
     store.notes.splice(idx, 1);
     destroyRec(note.id);
     contexts.delete(note.id);
+    const running = inflight.get(note.id);
+    if (running) running.abort(); // stop an answer that's still arriving
     if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id);
     if (focusedId === note.id) focusedId = null;
     saveSoon();

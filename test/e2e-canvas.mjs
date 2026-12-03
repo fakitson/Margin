@@ -645,7 +645,8 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await page.evaluate((c) => history.pushState(null, "", `/chat/${c}`), CONV2);
   await wait(1100);
   ok((await S(".card:not(.composer)").count()) === 0, "adv. another chat shows none of this chat's notes");
-  ok((await S(".mb-pill").innerText()).trim() === "Margin", "adv. the bar empties for the other chat");
+  const pillTxt = (await S(".mb-pill-text").innerText()).trim(); // (an "update" badge may sit beside it)
+  ok(pillTxt === "Margin", `adv. the bar empties for the other chat (${JSON.stringify(pillTxt)})`);
   await page.evaluate((c) => history.pushState(null, "", `/chat/${c}`), CONV);
   await wait(1100);
   ok((await S(".card:not(.composer)").count()) === countBefore, "adv. coming back restores the notes, no duplicates");
