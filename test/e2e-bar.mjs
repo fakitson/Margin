@@ -50,7 +50,7 @@ const setNotes = (list) => page.evaluate((l) => window.setNotes(l), list);
 const isOpen = () => page.evaluate(() => window.bar.isOpen());
 
 // ---- empty state ----
-ok((await pill.innerText()).includes("double-click a line to ask"), "empty: pill invites a double-click");
+ok((await pill.innerText()).trim() === "Margin", "empty: the pill just says Margin (the welcome card and the line hint teach the double-click)");
 await pill.click();
 ok(await tray.isVisible(), "empty: tray opens on click");
 ok(await page.locator(".mb-empty").isVisible(), "empty: empty state shown");

@@ -118,6 +118,9 @@ svg.wires path.w.on { opacity: .7; }
 }
 .card:hover .hbs, .card:focus-within .hbs { opacity: 1; }
 .hbs .hb { pointer-events: auto; } /* (the fade itself lets clicks through to the title) */
+/* a pinned note shows its lit pin at rest, and nothing else */
+.card.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; }
+.card.pinned:not(:hover):not(:focus-within) .hbs .hb:not(.on) { display: none; }
 .hb {
   flex: none; border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
   font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center;
@@ -399,15 +402,15 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 
 /* the first time: one short card, next to ✎ */
 .welcome {
-  position: absolute; right: 16px; bottom: 58px; width: 284px; box-sizing: border-box; pointer-events: auto;
+  position: absolute; right: 16px; bottom: 58px; width: max-content; max-width: min(360px, calc(100vw - 32px)); box-sizing: border-box; pointer-events: auto;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
   border-radius: 18px; box-shadow: var(--shadow-lift); padding: 14px 16px 12px; font-size: 13px; animation: up .45s var(--spring); transform-origin: 90% 100%;
 }
 @keyframes up { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
 .welcome > b { display: block; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
-.welcome p { margin: 5px 0 12px; color: var(--muted); line-height: 1.5; }
+.welcome p { margin: 2px 0 0; color: var(--muted); line-height: 1.45; }
 .welcome p b { color: var(--ink); font-weight: 600; }
-.welcome .row { gap: 10px; align-items: flex-end; }
+.welcome .row { gap: 14px; align-items: center; }
 .welcome .hint { line-height: 1.4; }
 .welcome .send { flex: none; white-space: nowrap; }
 

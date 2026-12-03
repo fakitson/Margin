@@ -829,7 +829,7 @@
       if (n) {
         pillText.append("Margin ", el("span", "mb-sep", "·"), " ", el("b", null, String(n)), ` note${n === 1 ? "" : "s"}`);
       } else {
-        pillText.append("Margin ", el("span", "mb-sep", "·"), " double-click a line to ask");
+        pillText.append("Margin"); // (how to start is said once, by the welcome card and the hint beside a line)
       }
       caret.style.display = n ? "" : "none";
       bar.classList.toggle("mb-busy", notes.some((x) => x.busy));

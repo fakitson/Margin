@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.13.1
+
+- **Claude Projects:** ✎ now shows on a Project's own page (and on a new chat) too, so you can see Margin is on. Its notes list tells you to open or start a chat, and Margin switches on the moment you're in one. Chats inside a Project keep putting their notes' side chat in the same Project.
+- **A lighter first run.** The welcome is one short line with *Got it*, placed beside the answer instead of over it, and the hover hint waits until you've dismissed it.
+- **Small things:** a pinned note shows its pin at rest, the shortcut that turns Margin on or off works on any page of the site, and with no notes the pill simply says "Margin".
+
 ## v0.13.0
 
 A polish build after real use: calmer, clearer, and working in more places.

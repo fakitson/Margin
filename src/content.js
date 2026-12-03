@@ -849,7 +849,7 @@ const __marginMain = () => {
       hoverMark.classList.remove("on");
       void hoverMark.offsetWidth;
     }
-    const roomForHint = hintUses < 3 && r.right + 150 < innerWidth;
+    const roomForHint = hintUses < 3 && !welcomeEl && r.right + 150 < innerWidth; // (the welcome card already says it)
     cancelAnimationFrame(hoverRaf);
     hoverRaf = requestAnimationFrame(() => {
       hoverMark.classList.remove("snap");
@@ -2811,13 +2811,11 @@ const __marginMain = () => {
   let welcomeEl = null;
   function maybeWelcome(found) {
     if (welcomed || hidden || !convKey || !found || welcomeEl || store.notes.length) return;
-    const off = toggleKey && toggleKey !== "off" ? ` Double-tap ${esc(keyName(toggleKey))} to turn Margin off and on.` : "";
+    // one idea, one button: everything else is found when you need it (✎ shows the rest)
     welcomeEl = h(
       "div",
       "welcome",
-      `<b>Stuck on a line? Double-click it.</b>
-      <p>Ask about just that line and the answer appears beside it as a note. Or <b>select a few words</b> to ask about those.</p>
-         <div class="row"><span class="hint">Point at ✎ for settings.${off}</span><button class="send" data-act="ok">Got it</button></div>`
+      `<div class="row"><div><b>Stuck on a line? Double-click it.</b><p>The answer appears right beside it.</p></div><button class="send" data-act="ok">Got it</button></div>`
     );
     welcomeEl.querySelector('[data-act="ok"]').onclick = doneWelcome;
     root.appendChild(welcomeEl);
@@ -2832,8 +2830,13 @@ const __marginMain = () => {
     const hh = el.offsetHeight;
     const right = p.left + p.width / 2 > innerWidth / 2;
     const below = p.top + p.height / 2 < innerHeight / 2;
-    const left = right ? p.right - w : p.left;
+    let left = right ? p.right - w : p.left;
     let top = below ? p.bottom + 10 : p.top - 10 - hh;
+    // keep it off the answer you're reading: into the empty margin beside it when there is one
+    const ms = site.assistantMessages();
+    const m = ms[ms.length - 1];
+    const col = m && m.getBoundingClientRect();
+    if (col && col.width && left < col.right && left + w > col.left && innerWidth - col.right - 16 >= w + 8) left = Math.max(left, col.right + 16);
     // and never over the site's own message box
     const box = site.composer();
     const b = box && box.getBoundingClientRect();
@@ -2855,13 +2858,16 @@ const __marginMain = () => {
 
   function updateBarChrome() {
     if (!bar) return;
-    bar.setVisible(!!convKey);
+    // ✎ shows on every page of the site, so you can see Margin is there (and turn it
+    // on or off) even before a chat is open, e.g. on a Project's page or a new chat
+    bar.setVisible(true);
     const found = site.assistantMessages().length;
     maybeWelcome(found);
     if (welcomeEl && hidden) doneWelcome();
     let notice = null;
     bar.setOff(hidden);
     if (hidden) notice = null; // the round ✎ button shows it's off
+    else if (!convKey) notice = { text: `Open a chat${site.name === "claude" && /^\/project\//.test(location.pathname) ? " in this project" : ""} (or start one) and double-click any line of an answer.` };
     else if (!store.notes.length && !found && convKey)
       notice = {
         text: `Can't find ${site.label}'s answers on this page`,
@@ -2934,11 +2940,10 @@ const __marginMain = () => {
         lastTap = 0;
         if (tapKey === toggleKey) {
           // the one people use most: on/off, whatever the notes are doing
-          if (!convKey) return;
           setEnabled(hidden);
           if (bar) bar.setOff(!hidden);
           onOffToast(hidden);
-        } else if (bar && convKey) bar.isOpen() ? bar.close() : bar.open();
+        } else if (bar) bar.isOpen() ? bar.close() : bar.open();
       } else lastTap = now;
     },
     true
