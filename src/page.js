@@ -411,7 +411,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       }`;
     const input = card.querySelector(".field input");
     input.value = keep;
-    if (asking || focused) requestAnimationFrame(() => input.focus({ preventScroll: true }));
+    if (asking || focused) input.focus({ preventScroll: true });
     const body = card.querySelector(".body");
     body.scrollTop = body.scrollHeight;
     layoutSoon();

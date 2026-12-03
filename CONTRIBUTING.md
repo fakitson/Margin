@@ -14,7 +14,9 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 | `src/content.js` | Everything on the page: finding answer lines, hover, double-click, notes, layout |
 | `src/claude-api.js` | The only code that calls claude.ai's private web API |
 | `src/helper.js` | The "helper tab" that asks ChatGPT and Gemini (always) or Claude (fallback) by typing like a person |
-| `src/background.js` | Opens/reuses helper tabs, update check |
+| `src/background.js` | Opens/reuses helper tabs, update check, Ask Margin on websites (permission, right-click menu, routing questions) |
+| `src/page.js` | Ask Margin on any other website: the button, notes beside the text, saved per page |
+| `src/claude-proxy.js` | Runs in a claude.ai tab and answers website questions through `claude-api.js` |
 | `src/popup.*` | Toolbar popup |
 | `src/ui-css.js` | Styles (inside a shadow root) |
 
@@ -30,6 +32,7 @@ node test/e2e-chatgpt.mjs         # ChatGPT, with a stand-in chatgpt.com
 node test/e2e-gemini.mjs          # Gemini, with a stand-in gemini.google.com
 node test/e2e-claude-fallback.mjs # Claude's API "breaks": answers must still arrive
 node test/e2e-projects.mjs        # side chats go into the same Claude/ChatGPT project
+node test/e2e-web.mjs             # Ask Margin on a stand-in news site, Simple mode, welcome page
 ```
 
 They run automatically on every pull request. No accounts are needed: everything runs against local stand-in pages.

@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.20.0
+
+**Ask Margin on any website.** Highlight something on a news site, a recipe, a contract, a Wikipedia rabbit hole, and tap **Ask Margin**. A short answer from your own Claude appears right beside it, as a note. Follow up inside it, tap *Simpler* or *Example*. Come back tomorrow and the note is still there, its text softly highlighted.
+- **No API key, no account, no screen sharing.** Claude answers from a claude.ai tab you're logged into (yours, or a background one Margin opens and closes by itself). If claude.ai's web API ever changes, Margin types the question into that tab instead. Prefer ChatGPT or Gemini? Pick it in Settings → Any website.
+- **Only what you highlight leaves the page**: that text, the paragraph around it, and the page's title and address (without anything after `?` or `#`), and only when you tap Ask. Website notes go into your one "✎ Margin notes" chat on Claude, not a new chat each time.
+- **Never offered on banking, payment, password-manager, sign-in or checkout pages.** The ✕ on the button turns it off for that site; the toolbar button turns it back on.
+- **Off until you say yes.** The browser has to ask before an extension can see highlights on every site. Say no and right-click → *Ask Margin* still works anywhere, one page at a time.
+
+**Simple or Study.** Installing now asks one thing: how do you want Margin?
+- **Simple:** short, plain answers (2 to 4 sentences, no jargon). No colours, no length slider, no progress bar. For anyone who uses AI like a search box and is tired of scrolling.
+- **Study:** everything from v0.18, red to green.
+Switch any time at the top of Settings.
+
 ## v0.18.1
 
 **Select a few words, get a note on just those.** When you drag over part of a line, Margin now asks about exactly what you picked and marks only that, like a highlighter, instead of the whole sentence. Pick a symbol or two inside a formula and the note is about those symbols (with the formula around them for context). Double-click still takes the whole line.

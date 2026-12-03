@@ -21,3 +21,4 @@ jobs:
       - run: node test/e2e.mjs --markup=unknown
       - run: node test/e2e-chatgpt.mjs
       - run: node test/e2e-claude-fallback.mjs
+      - run: node test/e2e-web.mjs

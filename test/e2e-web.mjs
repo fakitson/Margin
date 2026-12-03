@@ -30,6 +30,7 @@ const sse = (text) => {
   return s + `event: message_stop\ndata: {"type":"message_stop"}\n\n`;
 };
 const bodies = [];
+let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = req.headers.host || "";
@@ -51,6 +52,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         return json(200, { uuid: b.uuid, name: b.name });
       }
       if (p.endsWith("/completion")) {
+        if (apiBroken) return json(400, { error: { message: "unknown field" } });
         const b = JSON.parse(raw);
         bodies.push(b);
         const simple = /under 70 words/.test(b.prompt);
@@ -205,6 +207,44 @@ for (const url of ["https://news.example/account/login", "https://www.mybank.exa
   await dragSelect("widely expected", "article p:nth-of-type(3)");
   ok((await M(".pill").count()) === 0, `not offered on ${url}`);
 }
+
+// claude.ai's API breaks: the question is typed into the background claude.ai tab instead
+apiBroken = true;
+await page.goto("https://news.example/2026/12/rates");
+await page.waitForTimeout(700);
+await dragSelect("widely expected", "article p:nth-of-type(3)");
+await M(".pill .ask").click();
+await M('.more button:has-text("Explain simply")').click();
+await M('.card .a:has-text("Via the helper tab")').waitFor({ timeout: 40000 }).catch(async (e) => {
+  console.log("DIAG card:", await M(".card").last().innerText().catch(() => "?"));
+  for (const p of ctx.pages()) console.log("DIAG tab:", p.url());
+  throw e;
+});
+ok((await M(".card .err").count()) === 0, "if claude.ai's API breaks, the answer still arrives (typed in the background tab)");
+apiBroken = false;
+
+// Simple mode on claude.ai itself: a plain, short answer and no study extras on the note
+await sw.evaluate(() => chrome.storage.local.set({ mode: "simple", welcomed: true }));
+const chat = await ctx.newPage();
+await chat.goto("https://claude.ai/chat/11111111-2222-4333-8444-555555555555");
+await chat.waitForSelector(".font-claude-response .katex-display");
+await chat.waitForTimeout(1200);
+const C = (sel) => chat.locator("margin-notes").locator(sel);
+const line = chat.locator(".font-claude-response p").first();
+const lb = await line.boundingBox();
+await chat.mouse.dblclick(lb.x + 60, lb.y + lb.height / 2);
+await C(".compose textarea").waitFor();
+ok(!(await C(".compose .len").isVisible().catch(() => false)), "Simple mode: no length slider in the question box");
+const before = bodies.length;
+await chat.keyboard.type("what does this mean");
+await chat.keyboard.press("Enter");
+await C(".card .a").first().waitFor({ timeout: 20000 });
+await chat.waitForTimeout(800);
+ok(bodies.length > before && /under 70 words/.test(bodies[bodies.length - 1].prompt), "Simple mode: chat notes ask for a short, plain answer too");
+ok((await C(".card .lv-row").count()) === 0 || !(await C(".card .lv-row").first().isVisible()), "Simple mode: no red/amber/green row under the answer");
+await shot(chat, "7-chat-simple");
+await chat.close();
+await sw.evaluate(() => chrome.storage.local.set({ mode: "study" }));
 
 // the welcome page: one tap for the mode
 const welcome = await ctx.newPage();

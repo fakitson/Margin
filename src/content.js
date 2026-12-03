@@ -1399,10 +1399,20 @@ const __marginMain = () => {
     const q = String((note.turns[0] && note.turns[0].q) || "").replace(/\s+/g, " ").trim();
     return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
   }
-  const withRules = (s, note) => s.replace(RULES_MARK, RULES_BY_LEN[lenOf(note)]);
+  // Simple mode (Settings): short, plain answers, whatever the note's length slider says.
+  let simple = false;
+  const SIMPLE_RULES = `Answer in plain, everyday words, the way you'd explain it to a friend: 2 to 4 short sentences, under 70 words. No jargon (or explain it in passing), no headings, no lists, no preamble. ${TITLE_ASK}`;
+  const SIMPLE_FOLLOW = '(Still about the same part. Plain words, 2 to 4 short sentences. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)';
+  const followRule = (note) => (simple ? SIMPLE_FOLLOW : FOLLOW_BY_LEN[lenOf(note)]);
+  const withRules = (s, note) => s.replace(RULES_MARK, simple ? SIMPLE_RULES : RULES_BY_LEN[lenOf(note)]);
   let defaultLen = 1;
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
-  chrome.storage.local.get(["length", "model"]).then((r) => {
+  const setSimple = (m) => {
+    simple = m === "simple";
+    root.classList.toggle("simple", simple);
+  };
+  chrome.storage.local.get(["length", "model", "mode"]).then((r) => {
+    setSimple(r.mode);
     if (Number.isInteger(r.length)) defaultLen = r.length;
     modelPref = r.model || "";
   }).catch(() => {});
@@ -1410,6 +1420,7 @@ const __marginMain = () => {
     if (area !== "local") return;
     if (ch.length && Number.isInteger(ch.length.newValue)) defaultLen = ch.length.newValue;
     if (ch.model) modelPref = ch.model.newValue || "";
+    if (ch.mode) setSimple(ch.mode.newValue);
   });
   // The models you can pick for notes on claude.ai ("" = whatever claude.ai uses for you).
   const MODELS = [
@@ -1747,7 +1758,7 @@ const __marginMain = () => {
       renderNote(note, true);
     };
     try {
-      const follow = first ? null : `${newSince(note)}${turn.q}\n\n${FOLLOW_BY_LEN[lenOf(note)]}`;
+      const follow = first ? null : `${newSince(note)}${turn.q}\n\n${followRule(note)}`;
       if (viaHelper(note)) {
         const res = await askHelper(note, follow, onText);
         turn.a = res.text || turn.a;
@@ -1909,13 +1920,13 @@ const __marginMain = () => {
     saveSoon();
   }
   function metaHtml(note) {
-    const len = lenHtml(lenOf(note), true);
-    if (!pickedOn(note)) return `<span class="by">${esc(site.label)}</span> · ${len}`;
+    const len = simple ? "" : lenHtml(lenOf(note), true); // Simple mode: no slider, so no " · " before it
+    if (!pickedOn(note)) return `<span class="by">${esc(site.label)}</span>${len ? ` · ${len}` : ""}`;
     const was = modelName(note.model) || "Claude";
     const next = typeof note.modelPick === "string" ? note.modelPick : ""; // only a choice made on this note
     const change = next && family(next) !== family(note.model) ? MODELS.find((m) => m.id === next) : null;
     const tip = change ? `This answer: ${was}. Next answers: ${change.name}. Click to change.` : `Answered by ${was}. Click to pick the model for this note's next answers.`;
-    return `<button class="model" data-act="model" title="${esc(tip)}">${esc(was)}${change ? ` <span class="arrow">→</span> ${esc(change.name)}` : ""}<span class="caret">▾</span></button> · ${len}`;
+    return `<button class="model" data-act="model" title="${esc(tip)}">${esc(was)}${change ? ` <span class="arrow">→</span> ${esc(change.name)}` : ""}<span class="caret">▾</span></button>${len ? ` · ${len}` : ""}`;
   }
   const lenHtml = (v, compact) =>
     `<div class="len${compact ? " compact" : ""}" data-len="${v}" role="slider" tabindex="0" aria-label="Answer length" aria-valuemin="0" aria-valuemax="2" aria-valuenow="${v}" aria-valuetext="${LENGTHS[v]}" title="Answer length: ${LENGTHS[v]}">` +
