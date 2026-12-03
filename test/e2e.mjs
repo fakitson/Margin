@@ -24,9 +24,9 @@ const rewrite = (html) => {
 const CONV = "11111111-2222-4333-8444-555555555555";
 
 const ANSWERS = [
-  [/come from|minus|negative|sign/i, "It's the **sign convention**: sagging-positive moment. The piece right of the cut is pulled down by $P$, which bends the beam so its top is in tension (hogging), so the moment is negative.\n\nThe lever arm is $(L - x)$ because that's how far the cut is from the load."],
+  [/come from|minus|negative|sign/i, "It's the **sign convention**: sagging-positive moment. The piece right of the cut is pulled down by $P$, which bends the beam so its top is in tension (hogging), so the moment is negative.\n\nThe lever arm is $(L - x)$ because that's how far the cut is from the load.\n\n**Note title:** Why the moment is negative"],
   [/why.*zero|C_?1|constants|why\?/i, "Because the wall clamps the beam. At $x = 0$ it can't move ($v(0)=0$) and can't rotate ($v'(0)=0$).\n\nPlug $x=0$ into the slope equation: every term with $x$ vanishes, leaving $C_1 = 0$. Same trick on $v$ gives $C_2 = 0$."],
-  [/simpl|intuit/i, "Think of it as: **bending stiffness resists curvature**. $EI$ large → the beam barely curves. The moment $M(x)$ is how hard the load is trying to bend the beam at each point, biggest at the wall."],
+  [/simpl|intuit/i, "Think of it as: **bending stiffness resists curvature**. $EI$ large → the beam barely curves. The moment $M(x)$ is how hard the load is trying to bend the beam at each point, biggest at the wall.\n\nNote title: Sign of the bending moment, simply"],
   [/8|eight|double/i, "Since $\\delta \\propto L^3$: $(2L)^3 = 8L^3$. Length enters three times: once in the lever arm, twice through integrating curvature into deflection."],
 ];
 const answerFor = (prompt) => {
@@ -168,6 +168,10 @@ await page.keyboard.press("Enter");
 await page.waitForTimeout(300);
 await shot("3-thinking");
 await S('.card .a:has-text("sign convention")').waitFor();
+await page.waitForTimeout(150);
+ok((await S(".card .title").first().innerText()).trim() === "Why the moment is negative", "the note is titled with what it answers, not what was typed");
+ok(!/Note title/i.test(await S(".card .a").first().innerText()), "the title line is not shown in the answer");
+ok(/"Note title:"/.test((bodies[0] || {}).prompt || ""), "the title is asked for with the answer (no extra request)");
 await page.waitForTimeout(600);
 ok(true, "answer streamed into a margin note");
 
@@ -207,6 +211,9 @@ await first.locator(".foot input").click();
 await page.keyboard.type("Explain more simply", { delay: record ? 40 : 0 });
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("bending stiffness")').waitFor();
+await page.waitForTimeout(150);
+ok((await first.locator(".title").innerText()).trim() === "Sign of the bending moment, simply", "a follow-up updates the title to cover the whole note");
+ok(!/Note title/i.test(await first.locator(".body").innerText()), "no title lines in the note's answers");
 if (!record) ok(/<new_messages>[\s\S]*distributed load/.test((bodies[2] || {}).prompt || ""), "a follow-up also gets what was added to the main chat since");
 await page.waitForTimeout(900);
 await shot("4-notes");
@@ -252,6 +259,13 @@ await S(".mb-pill").click();
 await page.waitForTimeout(1200);
 ok((await S(".mb-item").count()) === 2, "the notes bar lists both notes");
 await shot("4b-arranged");
+if (!record) {
+  ok((await S(".mb-item .mb-q").first().innerText()).startsWith("Sign of the bending moment"), "the notes list shows the clean title");
+  const [dl] = await Promise.all([page.waitForEvent("download"), S(".mb-export").click()]);
+  const md = fs.readFileSync(await dl.path(), "utf8");
+  ok(/^Margin notes \d{4}-\d\d-\d\d\.md$/.test(dl.suggestedFilename()), `Export downloads one .md file (${dl.suggestedFilename()})`);
+  ok(/^# Margin notes/.test(md) && /## .+\n\n_Claude · 2 notes · \[open chat\]/.test(md) && /### Sign of the bending moment, simply/.test(md) && !/Note title/.test(md), "it's organised by chat, with the clean note titles");
+}
 await S(".mb-pill").click();
 await page.mouse.move(1000, 820, { steps: 20 });
 await page.waitForTimeout(800);
