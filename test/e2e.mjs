@@ -276,6 +276,11 @@ if (!record) {
   await page.locator(".ProseMirror").evaluate((e) => (e.textContent = ""));
   await S(".mb-pill").click();
   await page.waitForTimeout(400);
+  {
+    const [dl] = await Promise.all([page.waitForEvent("download"), S(".mb-sec-act.mb-stuck").click()]);
+    const md = fs.readFileSync(await dl.path(), "utf8");
+    ok(/^What I'm stuck on/.test(dl.suggestedFilename()) && /^# What I'm stuck on/.test(md) && /\*\*I asked:\*\*/.test(md) && /## Please help me with these/.test(md), "What I'm stuck on: one .md with every Focus note and a ready-made prompt");
+  }
   await S(".mb-sec-act.mb-settle").click();
   await page.waitForTimeout(800);
   ok((await second.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2e9c5a" && (await second.evaluate((c) => c.classList.contains("folded"))), "then one tap ticks them off: green, folded");
