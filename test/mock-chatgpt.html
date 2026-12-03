@@ -111,15 +111,14 @@ function doSend(q) {
   }
   const stop = document.createElement('button'); stop.type = 'button'; stop.setAttribute('aria-label', 'Stop'); stop.textContent = 'Stop';
   document.querySelector('form').appendChild(stop);
-  const reply = /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
-    ? '<p>Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$. For odd $n$ it is $2$, giving <strong>$b_n = 4/(n\\pi)$</strong>.</p>'
-    : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
   // RICH: an answer with code, a list, a table, and the site's own UI around and inside it
   const rich = /RICH/.test(q.split('My question about that part:').pop());
-  const html = rich ? RICH : reply;
+  const reply = rich ? RICH : /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
+    ? '<p>Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$. For odd $n$ it is $2$, giving <strong>$b_n = 4/(n\\pi)$</strong>.</p>'
+    : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
   const { turn, body } = addTurn();
   if (rich) turn.insertBefore(Object.assign(document.createElement('div'), { className: 'thinking-block', innerHTML: '<button>Thought for 3s</button><div>Secret reasoning about the question</div>' }), body);
-  let i = 0; const full = inl(html);
+  let i = 0; const full = inl(reply);
   // SLOWLY: a long, slow answer; PAUSE: stops writing for 2.5 s half-way (Stop button still up)
   const step = /SLOWLY/.test(q) ? 40 : 600;
   let pausedUntil = 0;

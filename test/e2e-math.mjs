@@ -39,7 +39,8 @@ const UNIT_SRC = [
   slice(content, "  // Math on the page -> its TeX", "  let domGen = 0;"),
   slice(content, "  function selectionText(sel)", "  function linesOf(msg)"),
   slice(content, "  // ---------- markdown + math rendering for notes", "  // ---------- state ----------"),
-  slice(helper, "    const TEX = ", "    async function waitFor("),
+  'const SITE = { body: "div[data-response-body], .markdown, message-content" };', // toMd's stand-in for the site's answer bodies
+  slice(helper, "    const TEX = ", "    // The answer's text: every body"),
   slice(bar, "  const GREEK = ", "  const IS_MAC = "),
   "return { renderMd, quoteHtml, lineText, selectionText, mathToTex, toMd, plain };",
 ].join("\n");

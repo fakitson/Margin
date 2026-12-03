@@ -248,6 +248,7 @@
     const thoughtsName = (n) => THOUGHTS.test(n.tagName.toLowerCase().replace(/-/g, " ")) || THOUGHTS.test(n.getAttribute("class") || "") || THOUGHTS.test(n.getAttribute("data-testid") || "");
     const isThoughts = (n) => thoughtsName(n) && !n.querySelector(SITE.body);
     const hiddenEl = (n) => {
+      if (!n.isConnected) return false; // (not on a page: nothing to measure)
       const rects = n.getClientRects();
       if (!rects.length) return getComputedStyle(n).display !== "contents";
       return [...rects].every((r) => r.width <= 1 && r.height <= 1); // screen-reader-only text
