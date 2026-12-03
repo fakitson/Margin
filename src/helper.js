@@ -21,8 +21,10 @@
     // answer lives in a data-response-body inside an assistant turn that is marked
     // final once it is done. Older selectors stay as fallbacks.
     chatgpt: {
-      composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, div.ProseMirror[contenteditable="true"]',
-      send: 'button[data-testid="send-button"], #composer-submit-button, button[aria-label="Send"], button[aria-label*="Send" i]',
+      // Late 2026 ChatGPT also ships a plain <textarea name="prompt"> composer whose Send
+      // button (data-composer-submit) stays hidden until the text arrives as real typing.
+      composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, div.ProseMirror[contenteditable="true"], textarea[name="prompt"], textarea[data-mobile-composer-prompt]',
+      send: 'button[data-testid="send-button"], #composer-submit-button, button[data-composer-submit][aria-label*="Send" i], button[aria-label="Send"], button[aria-label*="Send" i]',
       stop: 'button[data-testid="stop-button"], button[aria-label="Stop"], button[aria-label*="Stop" i]',
       busy: "div[data-chatgpt-assistant-response]:not([data-final-response])",
       final: "[data-final-response]",
@@ -402,10 +404,17 @@
     async function typeInto(box, text) {
       box.focus();
       if (box.tagName === "TEXTAREA") {
+        // Typing for real first (frameworks that ignore a quietly set value still see this),
+        // then setting the value the way React expects. Either counts once Send turns on.
+        const on = () => waitFor(() => (box.value && (enabledSend() || !sendBtn()) ? "yes" : null), 1500, 100);
+        box.select();
+        document.execCommand("insertText", false, text);
+        if (box.value === text && (await on())) return "typed";
         const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
         set.call(box, text);
-        box.dispatchEvent(new Event("input", { bubbles: true }));
-        return "set";
+        box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+        box.dispatchEvent(new Event("change", { bubbles: true }));
+        return (await on()) ? "set" : box.value ? "text-but-no-send-button" : "nothing";
       }
       // The editor has really taken the text once the site enables its Send button. With no
       // Send button Margin can recognise, text that stays in the box a moment is enough; an
@@ -481,7 +490,8 @@
         () => enabledSend() && (enabledSend().click(), "button"),
         () => {
           const f = box.closest("form");
-          return f && f.requestSubmit && (f.requestSubmit(), "form");
+          // a form that posts to a real address would leave the page (and Margin with it)
+          return f && f.requestSubmit && !f.getAttribute("action") && (f.requestSubmit(), "form");
         },
         () => (pressEnter(box), "enter"),
         async () => (await clearBlockers()) && enabledSend() && (enabledSend().click(), "button after closing a pop-up"),

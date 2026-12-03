@@ -28,6 +28,7 @@
 - Folding and resizing glide to the new height (off when your system asks for reduced motion); notes appear with a smooth ease instead of a bounce.
 
 **Fixed**
+- **ChatGPT questions go through again.** ChatGPT now sometimes shows a new, plainer chat box whose Send button only wakes up for real typing, so Margin's question sat there unsent. Margin now types into it like you would, waits for Send, and never submits that box in a way that would leave the page.
 - A quick mouse move across the gap between two lines no longer loses the highlight, and the highlight no longer sticks where the site redrew a line.
 
 **Tests**
