@@ -742,6 +742,8 @@ async function pageAsk(msg, originTab) {
         return await askViaProxy(msg, originTab, tabId);
       } catch (e) {
         if (e.status === 429) throw new Error("You've hit your Claude usage limit for now. Try again later.");
+        if (e.status === 409) throw e; // every side chat is busy answering: not a broken API
+        if (e.status === 413) throw new Error("That's too much text to ask about at once. Highlight a shorter part.");
         if (e.noProxy) {
           skip = e.tabId; // a claude.ai tab opened before Margin was installed: try another
           continue;

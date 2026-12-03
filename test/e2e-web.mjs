@@ -32,6 +32,7 @@ const sse = (text) => {
 const bodies = [];
 let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
+const inflight = new Set(); // chats answering right now
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = req.headers.host || "";
   const p = new URL(req.url, "https://x").pathname;
@@ -53,7 +54,13 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       }
       if (p.endsWith("/completion")) {
         if (apiBroken) return json(400, { error: { message: "unknown field" } });
+        // like claude.ai: one answer at a time per chat; a second one meanwhile gets 409
+        const conv = p.split("/").slice(-2)[0];
+        if (inflight.has(conv)) return json(409, { error: { type: "conflict", message: "A response is already being generated" } });
+        inflight.add(conv);
+        res.on("finish", () => inflight.delete(conv));
         const b = JSON.parse(raw);
+        b.conv = conv;
         bodies.push(b);
         const simple = /under 70 words/.test(b.prompt);
         if (b.prompt.includes("<page>")) {
@@ -71,7 +78,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         setTimeout(() => {
           res.writeHead(200, { "content-type": "text/event-stream" });
           res.end(sse(text));
-        }, 400);
+        }, /SLOWLY/.test(b.prompt) ? 2500 : 400);
         return;
       }
       if (p.startsWith("/api/")) return json(200, {});
@@ -289,6 +296,33 @@ ok((await C(".card .lv-row").count()) === 0 || !(await C(".card .lv-row").first(
 await shot(chat, "7-chat-simple");
 await chat.close();
 await sw.evaluate(() => chrome.storage.local.set({ mode: "study" }));
+
+// Two website questions at once on Claude: claude.ai writes one answer at a time per chat,
+// so the second goes to a spare side chat ("✎ Margin notes 2") instead of failing, and
+// Margin keeps using claude.ai's API (it doesn't take "busy" for "broken").
+await sw.evaluate(() => (pageApiBrokenUntil = 0)); // the "API breaks" check above switched to typing for 5 min
+await page.goto("https://news.example/2026/12/rates");
+await page.waitForTimeout(700);
+const twoBefore = await M(".card").count();
+const bodiesBefore = bodies.length;
+await dragSelect("labour market", "article p:nth-of-type(1)");
+await M(".pill .ask").click();
+await M(".card .field input").last().waitFor();
+await page.keyboard.type("SLOWLY what is that?");
+await page.keyboard.press("Enter");
+await page.waitForTimeout(300);
+await dragSelect("one economist said", "article p:nth-of-type(3)");
+await M(".pill .ask").click();
+await M(".card .field input").last().waitFor();
+await page.keyboard.type("who is that?");
+await page.keyboard.press("Enter");
+const both = [M(".card").nth(twoBefore), M(".card").nth(twoBefore + 1)];
+for (const c of both) await c.locator(".a:has-text('inverted yield curve')").waitFor({ timeout: 40000 }).catch(async () => console.log("DIAG two:", await c.innerText().catch(() => "?")));
+const twoTexts = await Promise.all(both.map((c) => c.locator(".a").innerText().catch(() => "")));
+ok(twoTexts.every((t) => t.includes("inverted yield curve")) && (await M(".card .err").count()) === 0, "two website questions at once on Claude: both answered");
+const twoBodies = bodies.slice(bodiesBefore);
+ok(twoBodies.length === 2 && new Set(twoBodies.map((b) => b.conv)).size === 2, "...in two side chats at once, through claude.ai's API (not typed)");
+ok(creates.includes("✎ Margin notes 2"), `...the second in a spare side chat, "✎ Margin notes 2" (${JSON.stringify(creates)})`);
 
 // ChatGPT answers on websites: a website note and a ChatGPT chat note asked at the same
 // time are answered side by side in their own background tabs (the same lanes, at most 3),

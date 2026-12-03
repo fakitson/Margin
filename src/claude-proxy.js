@@ -11,20 +11,63 @@
 
   // Every question goes into ONE side chat ("✎ Margin notes"), shared with the notes you
   // make on claude.ai outside a project, each question its own branch: no history clutter.
+  // claude.ai writes one answer at a time per chat (it says 409 while busy), so while that
+  // chat is busy a question goes to a spare one ("✎ Margin notes 2", "3"), the same spares
+  // notes on claude.ai use: storage "sideChats" { "_": main, "_~1", "_~2": spares }.
   const SHARED = "sideChats";
-  let making = null;
-  async function sideChat(fresh) {
+  const SPARES = 2;
+  const slotOf = (n) => (n ? `_~${n}` : "_");
+  const making = new Map(); // slot -> promise
+  async function sideChat(n, fresh) {
+    const slot = slotOf(n);
     const r = await chrome.storage.local.get(SHARED).catch(() => ({}));
     const all = r[SHARED] || {};
-    if (!fresh && all._) return all._;
-    if (!making)
-      making = (async () => {
-        const id = await API.createConversation("✎ Margin notes");
+    if (!fresh && all[slot]) return all[slot];
+    if (!making.has(slot))
+      making.set(slot, (async () => {
+        const id = await API.createConversation(n ? `✎ Margin notes ${n + 1}` : "✎ Margin notes");
         const now = (await chrome.storage.local.get(SHARED).catch(() => ({})))[SHARED] || {};
-        await chrome.storage.local.set({ [SHARED]: { ...now, _: id } }).catch(() => {});
+        await chrome.storage.local.set({ [SHARED]: { ...now, [slot]: id } }).catch(() => {});
         return id;
-      })().finally(() => (making = null));
-    return making;
+      })().finally(() => making.delete(slot)));
+    return making.get(slot);
+  }
+  const sending = new Map(); // conv id -> answers arriving from this tab
+  const busyUntil = new Map(); // conv id -> time claude.ai last said it was busy (+20 s)
+  const isBusy = (id) => (sending.get(id) || 0) > 0 || (busyUntil.get(id) || 0) > Date.now();
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Asks in one chat, keeping count of what's arriving there.
+  async function askIn(convId, opts) {
+    sending.set(convId, (sending.get(convId) || 0) + 1);
+    try {
+      return await withModel({ ...opts, convId });
+    } catch (e) {
+      if (e.status === 409) busyUntil.set(convId, Date.now() + 20000);
+      throw e;
+    } finally {
+      sending.set(convId, sending.get(convId) - 1);
+    }
+  }
+  // A new question: the first side chat that isn't busy; if all are, wait a little for one.
+  async function askFresh(opts) {
+    for (let round = 0; round < 6; round++) {
+      for (let n = 0; n <= SPARES; n++) {
+        let id = await sideChat(n, false);
+        if (isBusy(id)) continue;
+        try {
+          return await askIn(id, opts);
+        } catch (e) {
+          if (e.status === 404 && !e.partial) {
+            // that side chat was deleted on claude.ai: make a new one there and ask again
+            id = await sideChat(n, true);
+            return await askIn(id, opts);
+          }
+          if (e.status !== 409) throw e; // busy (from another tab, say): try the next one
+        }
+      }
+      await sleep(1500 * (round + 1));
+    }
+    throw Object.assign(new Error("Claude is still answering other notes. Try again in a moment."), { status: 409 });
   }
 
   async function withModel(opts) {
@@ -51,16 +94,27 @@
     };
     try {
       let res;
-      const follow = m.convId && m.parentUuid;
-      try {
-        res = follow
-          ? await withModel({ convId: m.convId, prompt: m.prompt, parentUuid: m.parentUuid, onText })
-          : await withModel({ convId: await sideChat(false), prompt: m.fullPrompt, parentUuid: null, onText });
-      } catch (e) {
-        if (e.status !== 404) throw e;
-        // the side chat was deleted on claude.ai: make a new one and ask with everything
-        res = await withModel({ convId: await sideChat(true), prompt: m.fullPrompt, parentUuid: null, onText });
-      }
+      const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText });
+      if (m.convId && m.parentUuid) {
+        // a follow-up continues the note's own branch; if that chat is busy, wait for it a little
+        for (let i = 0; ; i++) {
+          try {
+            res = await askIn(m.convId, { prompt: m.prompt, parentUuid: m.parentUuid, onText });
+            break;
+          } catch (e) {
+            if (e.partial) throw e;
+            if (e.status === 409 && i < 4) {
+              await sleep(2000 * (i + 1));
+              continue;
+            }
+            if (e.status === 404) {
+              res = await fresh(); // that chat or answer is gone: ask again with everything
+              break;
+            }
+            throw e;
+          }
+        }
+      } else res = await fresh();
       if (!res.text) throw Object.assign(new Error("empty answer"), { status: 502 });
       post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null });
     } catch (e) {
