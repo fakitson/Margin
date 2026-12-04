@@ -31,10 +31,8 @@ const ANSWERS = [
 ];
 const answerFor = (prompt) => {
   if (/^Give each of these study notes a title/.test(prompt)) return "1. Why both integration constants vanish";
-  // Examples: three worked examples, easy to exam-level
-  if (/three worked examples/.test(prompt)) return "**Easy**\n\nA 1 m beam, $P = 1$ N, $EI = 1$: $\\delta = 1/3$ m.\n\n**Medium**\n\nA 2 m steel beam...\n\n**Exam-level**\n\nA cantilever with a point load and its own weight...\n\nNote title: Cantilever deflection examples";
-  // Test me: a question, then a check of your answer
-  if (/Test me on this part/.test(prompt)) return "If the beam were **half** as long, what would happen to the tip deflection?";
+  // Test me: a multiple-choice question (answer and why on the last lines), or a check of a typed answer
+  if (/Test me on this part/.test(prompt)) return "If the beam were **half** as long, what would happen to the tip deflection?\n\nA) It halves\nB) It drops to an eighth\nC) It stays the same\nD) It doubles\n\nAnswer: B\nWhy: $\\delta \\propto L^3$, so half the length gives $(1/2)^3 = 1/8$.";
   const mine = prompt.match(/My answer: (.*)/);
   if (mine) return /eighth|1\/8/i.test(mine[1]) ? "✓ Right. Since $\\delta \\propto L^3$, halving $L$ gives $(1/2)^3 = 1/8$ of the deflection." : "✗ Not quite. It drops to an **eighth**, not a half: $\\delta \\propto L^3$, so $(1/2)^3 = 1/8$.";
   const q = (prompt.match(/My question about that part: (.*)/) || [null, prompt])[1];
@@ -265,16 +263,15 @@ await shot("4-notes");
 
 // 4) arrange the notes like a notebook: colour one, drag one, open the notes bar
 const second = S(".card").nth(1);
-// Study tools are off until you turn them on: then the colours and Test me appear at once
+// Study tools are off until you turn them on: then the colours appear at once.
+// Test me is always offered under an answer (never started by itself), except on a detail.
 {
   const swS = ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url()));
-  ok(!(await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 0 && (await S('.card [data-act="examples"]').count()) === 0, "Study tools off at first: no colours, no Test me, just the notes");
+  ok(!(await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 2 && (await S('.card [data-act="examples"]').count()) === 0, "Study tools off at first: no colours, just the notes, each with a Test me to tap");
   await swS.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true } }));
   await second.locator(".lv-ask").waitFor({ timeout: 3000 }).catch(() => {});
-  ok((await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 0, "Study tools → Colours on: the colours appear at once, and no Test me");
+  ok(await second.locator(".lv-ask").isVisible(), "Study tools → Colours on: the colours appear at once");
   await swS.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true, quiz: true, cards: true } }));
-  await S('.card [data-act="quiz"]').first().waitFor({ timeout: 3000 }).catch(() => {});
-  ok((await S('.card [data-act="quiz"]').count()) > 0, "...Test me and Revise on: Test me appears on the open notes, no reload");
 }
 ok((await S(".card .dot.plain").count()) === 2 && (await S(".card.tinted").count()) === 0, "notes start unsorted: plain, in Margin's colour");
 ok(await second.locator(".lv-ask").isVisible(), "under the answer: How well do you get this?");
@@ -691,30 +688,41 @@ if (!record) {
   ok(bodies[bodies.length - 1].model === "claude-opus-5-5", `the follow-up goes to Opus (${bodies[bodies.length - 1].model})`);
   ok((await newCard.locator(".meta").textContent()).includes("Opus 5.5"), "and the note now says Opus 5.5");
 
-  // Test me: one question about the note, your answer checked, the note's colour follows
+  // Test me: one multiple-choice question about the note; tap an answer, the note's colour follows at once
   {
     await newCard.locator(".foot input").click();
     await newCard.locator('[data-act="quiz"]').click();
-    await newCard.locator('.a.quiz:has-text("half")').waitFor({ timeout: 8000 });
+    await newCard.locator(".mc-opt").first().waitFor({ timeout: 8000 });
     await newCard.locator('.foot input:not([disabled])').waitFor({ timeout: 8000 });
     const qp = bodies[bodies.length - 1].prompt;
-    ok(/Test me on this part/.test(qp) && !/fresh "Note title:"/.test(qp) && (await newCard.locator(".a.quiz").innerText()).includes("half"), "Test me: the note asks you one question about this part");
+    const qText = await newCard.locator(".a.quiz").innerText();
+    ok(/Test me on this part/.test(qp) && /multiple-choice/.test(qp) && !/fresh "Note title:"/.test(qp) && qText.includes("half"), "Test me: the note asks you one multiple-choice question about this part");
+    ok((await newCard.locator(".mc-opt").count()) === 4 && !/Answer:|Why:|propto/.test(qText), "...with four answers to tap, and the right one isn't given away", qText);
     const field = newCard.locator(".foot input");
-    ok((await field.getAttribute("placeholder")) === "Your answer…" && (await newCard.locator('[data-act="quiz"]').count()) === 0, "...and the box under it takes your answer");
-    await field.fill("it halves too");
-    await page.keyboard.press("Enter");
-    await newCard.locator(".a.check.no").waitFor({ timeout: 8000 }).catch(() => {});
-    ok(/My answer: it halves too/.test(bodies[bodies.length - 1].prompt) && (await newCard.locator(".a.check.no").count()) === 1, "Test me: a wrong answer is marked Not quite, with the right one");
+    ok((await field.getAttribute("placeholder")) === "Tap an answer, or type your own…" && (await newCard.locator('[data-act="quiz"]').count()) === 0, "...and the box under it takes a typed answer too");
+    const sent = bodies.length;
+    await newCard.locator('.mc-opt[data-pick="A"]').click();
+    await newCard.locator(".a.check.no").waitFor({ timeout: 3000 }).catch(() => {});
+    ok(bodies.length === sent && (await newCard.locator(".a.check.no").count()) === 1 && /eighth/.test(await newCard.locator(".a.check.no").innerText()), "Test me: a wrong tap is marked Not quite at once (no waiting), with the right one and why");
+    ok((await newCard.locator(".mc-opt.wrong").count()) === 1 && (await newCard.locator(".mc-opt.right").count()) === 1 && (await newCard.locator(".mc-opt[data-pick]").count()) === 0, "...the options show your pick and the right one, and can't be tapped again");
     ok((await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#d6443a", "...and the note turns red (Focus)");
     ok((await field.getAttribute("placeholder")) === "Follow up…", "...then the box is for follow-ups again");
     await newCard.locator('[data-act="quiz"]').click();
-    await newCard.locator('.foot input[placeholder="Your answer…"]').waitFor({ timeout: 8000 });
+    await newCard.locator('.mc-opt[data-pick="B"]').waitFor({ timeout: 8000 });
     ok((await newCard.locator(".a.quiz").count()) === 1 && (await newCard.locator(".tested").innerText().catch(() => "")) === "Tested 1× · 0 right", "Test me again: the last round folds into one line (Tested 1× · 0 right)");
-    await field.fill("an eighth of it");
+    await shot("9-test-me-question");
+    await field.fill("b");
     await page.keyboard.press("Enter");
-    await newCard.locator(".a.check.ok").waitFor({ timeout: 8000 }).catch(() => {});
-    ok((await newCard.locator(".a.check.ok").count()) === 1 && (await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2e9c5a" && !(await newCard.evaluate((c) => c.classList.contains("folded"))), "Test me: a right answer turns it green (Got it) and leaves the answer open to read");
+    await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
+    ok((await newCard.locator(".a.check.ok").count()) === 1 && (await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2e9c5a" && !(await newCard.evaluate((c) => c.classList.contains("folded"))), "Test me: the right answer (typing the letter works too) turns it green (Got it) and leaves it open to read");
     await shot("9-test-me");
+    // saying it works too: "quiz me" in the box starts a question
+    await field.fill("quiz me");
+    await page.keyboard.press("Enter");
+    await newCard.locator('.mc-opt[data-pick="B"]').waitFor({ timeout: 8000 }).catch(() => {});
+    ok((await newCard.locator(".mc-opt[data-pick]").count()) === 4 && /Test me on this part/.test(bodies[bodies.length - 1].prompt) && /I picked B: right\./.test(bodies[bodies.length - 1].prompt) && !/A: wrong/.test(bodies[bodies.length - 1].prompt), "typing \"quiz me\" starts Test me (and the AI hears which answers you tapped)", bodies[bodies.length - 1].prompt.slice(0, 300));
+    await newCard.locator('.mc-opt[data-pick="B"]').click();
+    await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
   }
 
   // Revise: one tap in the notes list tests you on every note that's due, one after another
@@ -728,11 +736,10 @@ if (!record) {
     await rev.click();
     let right = 0;
     for (let i = 0; i < n; i++) {
-      const asking = S('.card:has(.foot input[placeholder="Your answer…"])');
+      const asking = S('.card:has(.mc-opt[data-pick])');
       await asking.waitFor({ timeout: 10000 });
       const card = S(`.card[data-id="${await asking.getAttribute("data-id")}"]`);
-      await card.locator(".foot input").fill("an eighth");
-      await page.keyboard.press("Enter");
+      await card.locator('.mc-opt[data-pick="B"]').click();
       await card.locator(".a.check.ok").last().waitFor({ timeout: 10000 });
       right++;
       const next = card.locator('[data-act="rev-next"]');
@@ -770,9 +777,9 @@ if (!record) {
     const quizzes = await S(".a.quiz").count();
     await pop.locator("#revise button.row").first().click();
     await page.bringToFront();
-    await newCard.locator('.foot input[placeholder="Your answer…"]').waitFor({ state: "attached", timeout: 10000 }).catch(() => {});
+    await newCard.locator('.foot input[placeholder="Tap an answer, or type your own…"]').waitFor({ state: "attached", timeout: 10000 }).catch(() => {});
     void quizzes;
-    ok((await newCard.locator(".foot input").getAttribute("placeholder")) === "Your answer…", "popup: one tap opens that chat and starts revising it");
+    ok((await newCard.locator(".foot input").getAttribute("placeholder")) === "Tap an answer, or type your own…", "popup: one tap opens that chat and starts revising it");
     await pop.close().catch(() => {});
     await newCard.locator(".foot input").fill("an eighth");
     await page.keyboard.press("Enter");
@@ -802,6 +809,28 @@ if (!record) {
   await page.waitForTimeout(2000);
   const after = await S(".mb-power").boundingBox();
   ok(after && Math.abs(after.x - moved.x) < 3 && Math.abs(after.y - moved.y) < 3, "✎ stays where you put it after a reload");
+  // split screen (a half-width window): ✎ dropped over the answer stays there, even after a reload
+  await page.setViewportSize({ width: 720, height: 800 });
+  await page.waitForTimeout(600);
+  const pb2 = await S(".mb-power").boundingBox();
+  await page.mouse.move(pb2.x + pb2.width / 2, pb2.y + pb2.height / 2, { steps: 6 });
+  await page.mouse.down();
+  await page.mouse.move(360, 420, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(1200);
+  const half = await S(".mb-power").boundingBox();
+  ok(half && Math.abs(half.x + half.width / 2 - 360) < 30 && Math.abs(half.y + half.height / 2 - 420) < 30, `split screen: ✎ stays where you drop it, even over the answer (${Math.round(half.x)},${Math.round(half.y)})`);
+  await page.reload();
+  await page.waitForTimeout(2000);
+  const half2 = await S(".mb-power").boundingBox();
+  ok(half2 && Math.abs(half2.x - half.x) < 3 && Math.abs(half2.y - half.y) < 3, "split screen: ...and after a reload");
+  // in its own corner, ✎ waits just above the message box (its model menu and Send are there)
+  await page.evaluate(() => {}); // (storage is reset from the background below)
+  await ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())).evaluate(() => chrome.storage.local.remove("barPos"));
+  await page.waitForTimeout(1500);
+  const corner = await S(".mb-power").boundingBox();
+  const boxTop = await page.evaluate(() => document.querySelector(".composer div[contenteditable]").getBoundingClientRect().top);
+  ok(corner && corner.y + corner.height <= boxTop && corner.x > 360, `split screen: in its corner, ✎ sits just above the message box, not on it (✎ at x ${Math.round(corner.x)}, ends at ${Math.round(corner.y + corner.height)}, box starts at ${Math.round(boxTop)})`);
 }
 
 const video = page.video();

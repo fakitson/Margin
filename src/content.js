@@ -1742,17 +1742,74 @@ const __marginMain = () => {
     return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
   }
   // (One answer style for every note: the length slider says how long.)
-  let quizOn = false; // Study tools → "Test me and Revise" is on (it isn't, unless you turn it on)
+  let quizOn = false; // Study tools → "Revise" is on: reminders when notes are due (Test me itself is always there)
   const followRule = (note) => FOLLOW_BY_LEN[lenOf(note)];
   // "Test me" (Study tools): active recall in the note itself. One tap and the AI asks you one
-  // question about this part; your next line is your answer, which it checks, and the note
-  // turns green (Got it) or red (Focus) by itself.
+  // multiple-choice question about this part; tap an answer and the note turns green (Got it)
+  // or red (Focus) at once, with a line on why. (Typing an answer works too: the AI checks it.)
   const QUIZ_ASK = () =>
-    `(Test me on this part. Ask me ONE short question that checks whether I really understood it: make me apply it, predict something, or explain why, never just repeat a sentence from your explanation. Only the question, under 40 words: no answer, no hints, no preamble. ${mathRule()} No "Note title:" line.)`;
+    `(Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and the letter, and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble. ${mathRule()} No "Note title:" line.)`;
+  // A multiple-choice question in a "Test me" answer: the question, its options, which one is
+  // right and why (those two lines are never shown until you pick). null if it isn't one.
+  function mcOf(text) {
+    const stem = [];
+    const opts = [];
+    let key = null;
+    let why = "";
+    for (const line of String(text || "").split("\n")) {
+      const t = line.replace(/^[\s>*_]+|^[-•]\s+/g, "").replace(/^[*_]+/, "");
+      let m;
+      if ((m = t.match(/^(?:correct\s+)?answer[*_]*\s*[:：][*_\s]*\(?([A-D])\b/i))) key = m[1].toUpperCase();
+      else if ((m = t.match(/^why[*_]*\s*[:：][*_\s]*(.*)$/i))) why = m[1].replace(/[*_]+$/, "").trim();
+      else if ((m = t.match(/^\(?([A-D])[).:][*_]*\s+(.+)$/)) && m[1] === "ABCD"[opts.length]) opts.push({ k: m[1], text: m[2].trim() });
+      else if (why && t.trim()) why += ` ${t.trim()}`;
+      else if (!opts.length) stem.push(line);
+    }
+    if (opts.length < 2 || !key || !opts.some((o) => o.k === key)) return null;
+    return { stem: stem.join("\n").trim(), opts, key, why };
+  }
+  // What a "Test me" question shows: never its Answer:/Why: lines (nor one still arriving)
+  const quizShown = (text, live) => {
+    const lines = String(text || "").split("\n");
+    const cut = lines.findIndex((l) => /^[\s*_]*(correct\s+)?(answer|why)[*_]*\s*[:：]/i.test(l));
+    let out = cut >= 0 ? lines.slice(0, cut) : lines;
+    const tail = norm(out[out.length - 1] || "").replace(/^[*_]+/, "").toLowerCase();
+    if (live && tail && ("answer:".startsWith(tail) || "why:".startsWith(tail) || "correct answer:".startsWith(tail))) out = out.slice(0, -1);
+    return out.join("\n");
+  };
   const CHECK_ASK = (answer) =>
     `My answer: ${answer}\n\n(Check my answer to your test question. Start with exactly "✓ Right." or "✗ Not quite." Then in 1 to 3 short sentences: what I got right, what's missing or wrong, and the right answer if I missed it. If what I wrote is a question rather than an answer, start with "?" and just answer it. ${mathRule()} No "Note title:" line.)`;
   const lastTurn = (n) => n.turns[n.turns.length - 1];
+  // Test me is offered under an answer worth testing: not on a note Margin rated a detail
+  // (notation, a name, a one-off fact). It never starts by itself.
+  const worthTest = (n) => n.importance !== "detail" || quizOn || (n.tests || []).length > 0;
   const awaitingAnswer = (n) => !!n && !n.busy && !n.error && lastTurn(n) && lastTurn(n).kind === "quiz" && !!lastTurn(n).a;
+  // Your test result: the note's colour follows, and it's remembered for revision and the study sheet
+  function scoreTest(note, ok) {
+    note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok }];
+    if (revisingNote(note)) {
+      revising.tested++;
+      if (ok) revising.right++;
+    }
+    note.level = ok ? "got" : "focus";
+    if (ok) note.gotAt = Date.now();
+    if (note.level !== "focus") delete note.askedAt;
+    barSoon();
+  }
+  // You tapped an option: marked right away, no waiting on the AI
+  function pickAnswer(note, k) {
+    const quiz = lastTurn(note);
+    const mc = awaitingAnswer(note) && mcOf(quiz.a);
+    const o = mc && mc.opts.find((x) => x.k === k);
+    if (!o) return;
+    const ok = k === mc.key;
+    const right = mc.opts.find((x) => x.k === mc.key);
+    const why = mc.why ? ` ${mc.why}` : "";
+    note.turns.push({ q: `${k}) ${o.text}`, a: ok ? `✓ Right.${why}` : `✗ Not quite: it's ${right.k}) ${right.text}.${why}`, kind: "check", ok, pick: k, local: true });
+    scoreTest(note, ok);
+    renderNote(note);
+    saveSoon();
+  }
   // How the check went: true (right), false (not quite), null (it answered a question instead)
   const verdict = (a) => {
     const first = String(a || "").replace(/^[\s>*_#]+/, "").slice(0, 40);
@@ -2267,9 +2324,17 @@ const __marginMain = () => {
   }
   const revisingNote = (n) => !!revising && revising.ids[revising.i] === n.id;
 
+  // Typing "test me" (or "quiz me") is the same as tapping Test me
+  const ASK_TEST = /^(please\s+)?(test|quiz|check)\s+(me|my understanding)(\s+on\s+(this|it|that))?(\s+please)?[.!?]*$/i;
   // What you type under a "Test me" question is your answer; anywhere else, a follow-up.
   function answerOrAsk(note, text) {
-    if (awaitingAnswer(note)) return followUp(note, text, { kind: "check", ask: CHECK_ASK(text) });
+    if (awaitingAnswer(note)) {
+      const mc = mcOf(lastTurn(note).a);
+      const k = mc && (norm(text).match(/^\(?([a-d])\)?[.)]?$/i) || [])[1];
+      if (k) return pickAnswer(note, k.toUpperCase());
+      return followUp(note, text, { kind: "check", ask: CHECK_ASK(text) });
+    }
+    if (ASK_TEST.test(norm(text))) return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK() });
     return followUp(note, text);
   }
   async function followUp(note, question, extra) {
@@ -2441,7 +2506,10 @@ const __marginMain = () => {
     };
     const since = first ? null : newSince(note);
     try {
-      const follow = first ? null : turn.ask ? `${since.text}${turn.ask}` : `${since.text}${turn.q}
+      // answers you tapped (marked here, never sent): the AI hears of them with your next question
+      const tapped = note.turns.filter((t) => t.local && !t.told && t !== turn);
+      const told = tapped.length ? `(To your test question I picked ${tapped.map((t) => `${t.pick}: ${t.ok ? "right" : "wrong"}`).join(", then ")}.)\n\n` : "";
+      const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${turn.q}
 
 ${followRule(note)}`;
       if (viaHelper(note)) {
@@ -2499,6 +2567,7 @@ ${followRule(note)}`;
         }
       }
       if (since) note.domCount = since.count; // the new main-chat messages reached the note
+      for (const t of note.turns) if (t.local) t.told = true;
     } catch (e) {
       takeTitle(note, turn);
       if (e && e.cancelled) {
@@ -2513,17 +2582,7 @@ ${followRule(note)}`;
     if (turn.kind === "check" && !note.error) {
       // your answer to "Test me" was checked: the note's colour follows
       turn.ok = verdict(turn.a);
-      if (turn.ok != null) {
-        note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok: turn.ok }];
-        if (revisingNote(note)) {
-          revising.tested++;
-          if (turn.ok) revising.right++;
-        }
-        note.level = turn.ok ? "got" : "focus";
-        if (turn.ok) note.gotAt = Date.now();
-        if (note.level !== "focus") delete note.askedAt;
-        barSoon();
-      }
+      if (turn.ok != null) scoreTest(note, turn.ok);
     }
     if (store !== home) return finishedElsewhere(note, homeKey);
     renderNote(note);
@@ -2719,7 +2778,22 @@ ${followRule(note)}`;
           return `<div class="tested">Tested ${tests.length}× · ${right} right</div>`;
         }
         const last = i === note.turns.length - 1;
-        const a = t.a ? renderMd(t.a, last && note.busy) : last && note.busy ? SKELETON : "";
+        const mc = t.kind === "quiz" && !(last && note.busy) && mcOf(t.a);
+        if (mc) {
+          // the options are buttons; once you've picked, they show what was right
+          const next = note.turns[i + 1];
+          const pick = next && next.kind === "check" ? next.pick || "?" : null;
+          const btns = mc.opts
+            .map((o) => {
+              const st = pick ? (o.k === mc.key ? " right" : o.k === pick ? " wrong" : " dim") : "";
+              return `<button class="mc-opt${st}" ${pick ? "disabled" : `data-act="pick" data-pick="${o.k}"`}><span class="mc-k">${o.k}</span><span class="mc-t">${renderMd(o.text)}</span></button>`;
+            })
+            .join("");
+          return `<div class="q quiz">${esc(t.q)}</div><div class="a quiz">${renderMd(mc.stem)}<div class="mc">${btns}</div></div>`;
+        }
+        if (t.kind === "check" && t.pick) return `<div class="a check${t.ok ? " ok" : " no"}">${renderMd(t.a)}</div>`;
+        const shown = t.kind === "quiz" ? quizShown(t.a, last && note.busy) : t.a;
+        const a = shown ? renderMd(shown, last && note.busy) : last && note.busy ? SKELETON : "";
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
         return `<div class="q${tag}">${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
       })
@@ -2853,7 +2927,7 @@ ${followRule(note)}`;
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
     const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
-    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${quizOn && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${toSession}</div></div></div>` : "";
+    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${worthTest(note) && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${toSession}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${levelOf(note) ? "" : " plain"}${levelOf(note) === "got" ? " got" : ""}" data-act="color" title="${levelOf(note) ? `${esc(levels[note.level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -2873,7 +2947,7 @@ ${followRule(note)}`;
         ${after}
       </div>
       <div class="foot">
-        <div class="field"><input placeholder="${note.busy ? "Answering…" : awaitingAnswer(note) ? "Your answer…" : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Follow-up question"}" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><input placeholder="${note.busy ? "Answering…" : awaitingAnswer(note) ? (mcOf(lastTurn(note).a) ? "Tap an answer, or type your own…" : "Your answer…") : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Follow-up question"}" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
         ${link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}" aria-label="Open this note's chat">${ICON.open}</a>` : ""}
         <button class="icon" data-act="copy" title="Copy this note" aria-label="Copy this note">${ICON.copy}</button>
       </div>
@@ -3024,6 +3098,9 @@ ${followRule(note)}`;
         if (!revisingNote(note)) return;
         revising.i++;
         return reviseNext();
+      case "pick":
+        rec.refocus = true;
+        return pickAnswer(note, actEl.dataset.pick);
       case "quiz":
         if (note.busy) return;
         rec.refocus = true; // the answer box is ready as soon as the question is
@@ -3291,6 +3368,19 @@ ${followRule(note)}`;
         if (!m) return null;
         const r = m.getBoundingClientRect();
         return { left: r.left, right: r.right, top: 0, bottom: innerHeight };
+      },
+      // the site's whole message box (with its model menu and Send), which ✎ waits above
+      box: () => {
+        let el = site.composer();
+        if (!el) return null;
+        const w0 = el.getBoundingClientRect().width;
+        // up to the box around it (not the page's full-width bottom strip)
+        for (let i = 0, p = el.parentElement; i < 8 && p && p !== document.body; i++, p = p.parentElement) {
+          const r = p.getBoundingClientRect();
+          if (r.height > 320 || r.width > w0 + 160) break;
+          el = p;
+        }
+        return el.getBoundingClientRect();
       },
       models: site.name === "claude" ? MODELS : null,
       getPrefs: () => ({

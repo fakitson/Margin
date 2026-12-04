@@ -66,8 +66,8 @@ const MARK_SRC = (content.match(/const MARK = ("[^"]*");/) || [])[1];
 const MARK = MARK_SRC && JSON.parse(MARK_SRC);
 ok(!!MARK, "content.js still has its answer MARK");
 const cs = vm.createContext({ URLSearchParams });
-vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("transcriptMd")}\n${cut("claudeKey")}`, cs);
-const { transcriptMd, claudeKey } = vm.runInContext("({ transcriptMd, claudeKey })", cs);
+vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcOf")}`, cs);
+const { transcriptMd, claudeKey, mcOf } = vm.runInContext("({ transcriptMd, claudeKey, mcOf })", cs);
 
 {
   const msgs = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `text of message ${i} `.repeat(40) }));
@@ -100,4 +100,13 @@ const { transcriptMd, claudeKey } = vm.runInContext("({ transcriptMd, claudeKey 
   ok(k("https://claude.ai/code/projects/browse") === null, "claudeKey: the projects list is not a project");
   ok(k("https://claude.ai/new") === null && k("https://claude.ai/settings") === null, "claudeKey: pages that aren't chats");
   ok(!/[^A-Za-z0-9_-]/.test(k("https://claude.ai/code/project/a%22b<c>?thread=x'y") || ""), "claudeKey: odd characters never get into the key");
+}
+{
+  const q = "If the beam were **half** as long, what happens to the tip deflection?\n\nA) It halves\nB) It drops to an eighth\nC) It stays the same\nD) It doubles\n\nAnswer: B\nWhy: Deflection goes with $L^3$, so half the length gives $1/8$.";
+  const mc = mcOf(q);
+  ok(mc && mc.opts.length === 4 && mc.key === "B" && /half/.test(mc.stem) && !/Answer/.test(mc.stem) && /L\^3/.test(mc.why), "mcOf: a question, four options, the answer and why", mc);
+  const bold = mcOf("Which is right?\n- **A)** one\n- **B)** two\n- **C)** three\n**Answer:** C\n**Why:** because.");
+  ok(bold && bold.key === "C" && bold.opts[2].text === "three" && bold.why === "because.", "mcOf: bold letters and bullets", bold);
+  ok(mcOf("What would happen if the load doubled?") === null, "mcOf: a plain question isn't multiple choice");
+  ok(mcOf("Q?\nA) x\nB) y\nAnswer: E") === null, "mcOf: an answer that isn't one of the options doesn't count");
 }

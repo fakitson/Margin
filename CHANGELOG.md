@@ -15,6 +15,10 @@
 
 **Ask Margin shows up by your mouse.** Highlight in any direction, even bottom-right to top-left, and the button appears just right of where you let go, not at the far end of the text.
 
+**Test me: tap your answer.** Test me now asks one multiple-choice question about what you asked. The wrong options are the mistakes people really make with that idea. Tap an answer and the note turns green or red at once, with one line on why. Typing your own answer still works, and so does typing "test me" or "quiz me". Test me sits under every answer worth testing (not under a detail like a symbol's name). It never starts by itself, and you don't need to turn anything on. The Study tools switch is now just *Revise*: reminders when notes are due, and the count on Margin's icon.
+
+**Split screen.** In a half-width window, Margin's ✎ button no longer jumps back to its corner after you drag it. In its corner it waits just above the message box, off the model menu and Send.
+
 **Examples is gone** from the question box and from under answers. It made the row of quick questions run off the edge, out of reach.
 
 ## v0.29.1

@@ -304,7 +304,7 @@ if (IS_MAC) for (const k of document.querySelectorAll("kbd")) if (k.textContent 
 // ---------- Study tools: each one its own switch, all off until you turn it on ----------
 chrome.storage.local.get("studyPick").then(({ studyPick }) => {
   let pick = studyPick && typeof studyPick === "object" ? { ...studyPick } : {};
-  const NAMES = { colors: "Colours", quiz: "Test me and Revise", cards: "Flashcards" };
+  const NAMES = { colors: "Colours", quiz: "Revise", cards: "Flashcards" };
   const show = () => {
     document.body.classList.toggle("nocolors", pick.colors !== true);
     document.body.classList.toggle("noquiz", pick.quiz !== true);

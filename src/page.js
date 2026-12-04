@@ -19,7 +19,7 @@
   const sensitive = () => SENSITIVE_HOST.test(location.hostname) || SENSITIVE_PATH.test(location.pathname) || [...document.querySelectorAll('input[type="password"]')].some((i) => i.getClientRects().length); // a sign-in form on screen
 
   // ---------- settings ----------
-  let study = false; // Study tools → "Test me and Revise" on: Test me under a note
+  let study = false; // Study tools → "Revise" on (Test me itself is always under a note)
   let defaultLen = 1;
   let offHere = false; // you said "not on this site"
   let auto = false; // "Ask Margin on every website" is on
@@ -30,7 +30,7 @@
     chrome.storage.local
       .get(["studyPick", "length", "pageOff", "everywhereActive", "summaryChip", "web"])
       .then((r) => {
-        study = !!r.studyPick && r.studyPick.quiz === true; // Study tools → Test me and Revise
+        study = !!r.studyPick && r.studyPick.quiz === true; // Study tools → Revise
         if (Number.isInteger(r.length)) defaultLen = r.length;
         offHere = !!(r.pageOff || {})[location.hostname];
         auto = !!r.everywhereActive;
@@ -180,11 +180,22 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .more { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
 .more button { height: 26px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 9%, var(--chip)); font-size: 12px; font-weight: 550; color: var(--ink); }
 .more button:hover { background: color-mix(in srgb, var(--focus) 16%, var(--chip)); }
-.nostudy .more .quiz { display: none; }
 .more button.quiz { color: var(--focus); font-weight: 650; }
 .a.quiz { border-left: 2.5px solid var(--focus); padding-left: 9px; font-weight: 500; }
 .a.check.ok { border-left: 2.5px solid #2e9c5a; padding-left: 9px; }
 .a.check.no { border-left: 2.5px solid #d6443a; padding-left: 9px; }
+.mc { display: flex; flex-direction: column; gap: 5px; margin: 8px 0 2px; font-weight: 400; }
+.mc-opt { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; font: inherit; font-size: 12.5px; line-height: 1.4; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.mc-opt:not([disabled]):hover { border-color: color-mix(in srgb, var(--focus) 55%, transparent); background: color-mix(in srgb, var(--focus) 6%, var(--paper)); }
+.mc-opt[disabled] { cursor: default; }
+.mc-k { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 650; color: var(--muted); background: var(--chip); margin-top: 1px; }
+.mc-t { flex: 1; min-width: 0; }
+.mc-t p { margin: 0; }
+.mc-opt.right { border-color: #2e9c5a; background: color-mix(in srgb, #2e9c5a 10%, var(--paper)); }
+.mc-opt.right .mc-k { background: #2e9c5a; color: #fff; }
+.mc-opt.wrong { border-color: #d6443a; background: color-mix(in srgb, #d6443a 9%, var(--paper)); }
+.mc-opt.wrong .mc-k { background: #d6443a; color: #fff; }
+.mc-opt.dim { opacity: .55; }
 
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
@@ -391,8 +402,36 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   let engineName = "Claude";
   chrome.runtime.sendMessage({ type: "page-engine" }).then((r) => r && r.name && (engineName = r.name)).catch(() => {});
 
-  // "Test me" (Study tools): one question about this part (or page); your next line is the answer, checked
-  const QUIZ_ASK = (what) => `(Test me on ${what}. Ask me ONE short question that checks whether I really understood it: make me apply it, predict something, or explain why, never just repeat a sentence. Only the question, under 40 words: no answer, no hints, no preamble. No "Note title:" line.)`;
+  // "Test me" (Study tools): one multiple-choice question about this part (or page); tap an
+  // answer and it's marked at once (or type one, and the AI checks it)
+  const QUIZ_ASK = (what) => `(Test me on ${what} with ONE multiple-choice question that checks whether I really understood it: make me apply it, predict what happens, or pick the right reason, never just recall a sentence. Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and the letter, and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble. No "Note title:" line.)`;
+  function mcOf(text) {
+    const stem = [];
+    const opts = [];
+    let key = null;
+    let why = "";
+    for (const line of String(text || "").split("\n")) {
+      const t = line.replace(/^[\s>*_]+|^[-•]\s+/g, "").replace(/^[*_]+/, "");
+      let m;
+      if ((m = t.match(/^(?:correct\s+)?answer[*_]*\s*[:：][*_\s]*\(?([A-D])\b/i))) key = m[1].toUpperCase();
+      else if ((m = t.match(/^why[*_]*\s*[:：][*_\s]*(.*)$/i))) why = m[1].replace(/[*_]+$/, "").trim();
+      else if ((m = t.match(/^\(?([A-D])[).:][*_]*\s+(.+)$/)) && m[1] === "ABCD"[opts.length]) opts.push({ k: m[1], text: m[2].trim() });
+      else if (why && t.trim()) why += ` ${t.trim()}`;
+      else if (!opts.length) stem.push(line);
+    }
+    if (opts.length < 2 || !key || !opts.some((o) => o.k === key)) return null;
+    return { stem: stem.join("\n").trim(), opts, key, why };
+  }
+  // What a "Test me" question shows: never its Answer:/Why: lines (nor one still arriving)
+  const quizShown = (text, live) => {
+    const lines = String(text || "").split("\n");
+    const cut = lines.findIndex((l) => /^[\s*_]*(correct\s+)?(answer|why)[*_]*\s*[:：]/i.test(l));
+    let out = cut >= 0 ? lines.slice(0, cut) : lines;
+    const tail = norm(out[out.length - 1] || "").replace(/^[*_]+/, "").toLowerCase();
+    if (live && tail && ("answer:".startsWith(tail) || "why:".startsWith(tail) || "correct answer:".startsWith(tail))) out = out.slice(0, -1);
+    return out.join("\n");
+  };
+
   const CHECK_ASK = (answer) => `My answer: ${answer}\n\n(Check my answer to your test question. Start with exactly "✓ Right." or "✗ Not quite." Then in 1 to 3 short sentences: what I got right, what's missing or wrong, and the right answer if I missed it. If what I wrote is a question rather than an answer, start with "?" and just answer it. No "Note title:" line.)`;
   const lastTurn = (n) => n.turns[n.turns.length - 1];
   const awaitingAnswer = (n) => !n.busy && !n.error && !!lastTurn(n) && lastTurn(n).kind === "quiz" && !!lastTurn(n).a;
@@ -410,6 +449,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     note.busy = true;
     note.error = null;
     render(note);
+    // answers you tapped (marked here, never sent): the AI hears of them with your next question
+    const tapped = note.turns.filter((t) => t.local && !t.told && t !== turn);
+    const told = tapped.length ? `(To your test question I picked ${tapped.map((t) => `${t.pick}: ${t.ok ? "right" : "wrong"}`).join(", then ")}.)\n\n` : "";
     const full = first
       ? firstPrompt(note)
       : `${firstPrompt({ ...note, turns: note.turns.slice(0, 1) })}\n\n${note.turns
@@ -418,7 +460,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
           .join("\n\n")}\n\nNow: ${turn.ask || `${q}\n\n${followRule()}`}`;
     try {
       const res = await send(
-        { key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule()}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid },
+        { key: note.id, prompt: first ? full : `${told}${turn.ask || `${q}\n\n${followRule()}`}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid },
         (t) => {
           turn.a = splitTitle(t, true).body;
           render(note, true);
@@ -438,6 +480,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       } else note.lastUuid = null; // typed in a tab: the next question goes with everything
       note.model = res.model || null;
       note.engine = ({ claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" })[res.engine] || res.engine || engineName;
+      for (const t of note.turns) if (t.local) t.told = true;
     } catch (e) {
       note.error = String(e.message || e);
     }
@@ -484,6 +527,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         ${note.kind === "summary" ? "" : `<div class="quote">${esc(note.quote)}</div>`}
         <div class="turns">${note.turns
           .map((t, i) => {
+            const live = note.busy && i === note.turns.length - 1;
+            const mc = t.kind === "quiz" && !live && mcOf(t.a);
+            if (mc) {
+              // the options are buttons; once you've picked, they show what was right
+              const next = note.turns[i + 1];
+              const pick = next && next.kind === "check" ? next.pick || "?" : null;
+              const btns = mc.opts
+                .map((o) => `<button class="mc-opt${pick ? (o.k === mc.key ? " right" : o.k === pick ? " wrong" : " dim") : ""}" ${pick ? "disabled" : `data-act="pick" data-pick="${o.k}"`}><span class="mc-k">${o.k}</span><span class="mc-t">${renderMd(o.text)}</span></button>`)
+                .join("");
+              return `<div class="q">${esc(t.q)}</div><div class="a quiz">${renderMd(mc.stem)}<div class="mc">${btns}</div></div>`;
+            }
+            if (t.kind === "check" && t.pick) return `<div class="a check${t.ok ? " ok" : " no"}">${renderMd(t.a)}</div>`;
+            if (t.kind === "quiz") return `<div class="q">${esc(t.q)}</div><div class="a quiz">${t.a ? renderMd(quizShown(t.a, live)) : live ? SKELETON : ""}</div>`;
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
             return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? SKELETON : ""}</div>`;
           })
@@ -491,7 +547,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
         ${!asking && !note.busy && !note.error && last.a ? `<div class="meta">${esc(note.engine || engineName)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}</div>` : ""}
       </div>
-      <div class="foot"><div class="field"><input placeholder="${asking ? "Ask about this, or press Enter" : note.busy ? "Answering…" : awaitingAnswer(note) ? "Your answer…" : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Your question"}" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="field"><input placeholder="${asking ? "Ask about this, or press Enter" : note.busy ? "Answering…" : awaitingAnswer(note) ? (mcOf(lastTurn(note).a) ? "Tap an answer, or type your own…" : "Your answer…") : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Your question"}" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
           ? `<div class="more"><button data-q="Explain this simply.">Explain simply</button><button data-q="Why does this matter?">Why does it matter?</button></div>`
@@ -515,6 +571,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 
   function wire(note, rec) {
     const { card } = rec;
+    // you tapped an option: marked right away, no waiting on the AI
+    const pick = (k) => {
+      const mc = awaitingAnswer(note) && mcOf(lastTurn(note).a);
+      const o = mc && mc.opts.find((x) => x.k === k);
+      if (!o) return;
+      const ok = k === mc.key;
+      const right = mc.opts.find((x) => x.k === mc.key);
+      const why = mc.why ? ` ${mc.why}` : "";
+      note.turns.push({ q: `${k}) ${o.text}`, a: ok ? `✓ Right.${why}` : `✗ Not quite: it's ${right.k}) ${right.text}.${why}`, kind: "check", ok, pick: k, local: true });
+      note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok }];
+      render(note);
+      save();
+    };
     const ask = (q) => {
       q = norm(q);
       if (note.busy) return;
@@ -524,7 +593,16 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         run(note, q || "Explain this.");
         return;
       }
-      if (q && awaitingAnswer(note)) return run(note, q, { kind: "check", ask: CHECK_ASK(q) });
+      if (q && awaitingAnswer(note)) {
+        const mc = mcOf(lastTurn(note).a);
+        const k = mc && (q.match(/^\(?([a-d])\)?[.)]?$/i) || [])[1];
+        if (k) return pick(k.toUpperCase());
+        return run(note, q, { kind: "check", ask: CHECK_ASK(q) });
+      }
+      if (/^(please\s+)?(test|quiz|check)\s+(me|my understanding)(\s+on\s+(this|it|that))?(\s+please)?[.!?]*$/i.test(q)) {
+        rec.focusNext = true;
+        return run(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note.kind === "summary" ? "this page" : "this part") });
+      }
       if (q) run(note, q);
     };
     card.addEventListener("click", (e) => {
@@ -533,6 +611,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (b.dataset.q) return ask(b.dataset.q);
       const act = b.dataset.act;
       if (act === "send") return ask(card.querySelector(".field input").value);
+      if (act === "pick") return pick(b.dataset.pick);
       if (act === "quiz" && !note.busy) {
         rec.focusNext = true; // the answer box is ready as soon as the question is
         run(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note.kind === "summary" ? "this page" : "this part") });

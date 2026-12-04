@@ -86,10 +86,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
           return;
         }
         const mine = b.prompt.match(/My answer: (.*)/);
-        const text = /three worked examples/.test(b.prompt)
-          ? "**Easy**\n\nA 2-year bond pays 5%, a 10-year one 4%.\n\n**Medium**\n\n...\n\n**Exam-level**\n\nExplain what the curve says about expected rates.\n\nNote title: Yield curve examples"
-          : /Test me on this part/.test(b.prompt)
-          ? "Why might an inverted yield curve make people expect the central bank to **cut** rates?"
+        const text = /Test me on this part/.test(b.prompt)
+          ? "Why might an inverted yield curve make people expect the central bank to **cut** rates?\nA) Long rates are high\nB) Markets expect a slowdown\nC) Banks lend more\nAnswer: B\nWhy: An inverted curve means markets see slower growth ahead."
           : mine
             ? /slow|recession|fall/i.test(mine[1]) ? "✓ Right. Markets expect a slowdown, so rates are expected to fall." : "✗ Not quite. It's about expecting a slowdown: rates are expected to fall."
             : b.parent_message_uuid.startsWith("00000000")
@@ -266,7 +264,7 @@ await M('.card .a:has-text("short-term rates are above")').waitFor({ timeout: 20
 await page.waitForTimeout(500);
 await shot(page, "4-simple");
 ok(/My question about that part: Explain this simply/.test(bodies[bodies.length - 1].prompt), "Explain simply: one tap asks it");
-ok(!(await M('.card [data-act="quiz"]').first().isVisible().catch(() => false)), "Study tools off: no Test me under website notes");
+ok(await M('.card [data-act="quiz"]').first().isVisible().catch(() => false), "Test me is there under website notes, to tap when you want it");
 
 // "not on this site"
 await dragSelect("labour market", "article p:nth-of-type(1)");
@@ -380,7 +378,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   await card.locator('.a.quiz:has-text("cut")').waitFor({ timeout: 10000 }).catch(() => {});
   const field = card.locator(".field input");
   await card.locator(".field input:not([disabled])").waitFor({ timeout: 5000 }).catch(() => {});
-  ok((await card.locator(".a.quiz").count()) === 1 && (await field.getAttribute("placeholder")) === "Your answer…" && (await page.evaluate(() => document.querySelector("margin-page").shadowRoot.activeElement?.matches(".field input"))), "Test me on a website: a question, and the answer box is ready");
+  ok((await card.locator(".a.quiz").count()) === 1 && (await card.locator(".mc-opt").count()) === 3 && !/Answer:/.test(await card.locator(".a.quiz").innerText()) && (await field.getAttribute("placeholder")) === "Tap an answer, or type your own…" && (await page.evaluate(() => document.querySelector("margin-page").shadowRoot.activeElement?.matches(".field input"))), "Test me on a website: a question, and the answer box is ready");
   await field.fill("they expect a slowdown");
   await page.keyboard.press("Enter");
   await card.locator(".a.check.ok").waitFor({ timeout: 10000 }).catch(() => {});
@@ -658,7 +656,7 @@ await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
   ok(closed && (await st.locator("#pickQuiz").isVisible()) && !picks.colors && !picks.quiz && !picks.cards && !(await st.locator("#dueBadge").isVisible()), `Settings: open Study tools, each tool its own switch, all off (${JSON.stringify(picks)})`);
   await st.locator("#pickQuiz").check();
   await st.waitForTimeout(200);
-  ok((await st.locator("#dueBadge").isVisible()) && (await sw.evaluate(() => chrome.storage.local.get("studyPick"))).studyPick.quiz === true && /On: Test me and Revise/.test(await st.locator("#toolsSum").innerText()), "...turn on Test me and Revise: saved, shown as on, and the count on Margin's icon can be turned on");
+  ok((await st.locator("#dueBadge").isVisible()) && (await sw.evaluate(() => chrome.storage.local.get("studyPick"))).studyPick.quiz === true && /On: Revise/.test(await st.locator("#toolsSum").innerText()), "...turn on Revise: saved, shown as on, and the count on Margin's icon can be turned on");
   await sw.evaluate(() => chrome.storage.local.remove("studyPick"));
   await st.close();
 }

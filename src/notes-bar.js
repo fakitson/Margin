@@ -724,13 +724,14 @@
     // ---- drag ✎ anywhere; it remembers where ----
     let drag = null;
     let justDragged = false;
-    let pos = null; // { h: "l"|"r", x, v: "t"|"b", y }
+    let pos = null; // { h: "l"|"r", x, v: "t"|"b", y, vw: the window's width when you put it there }
     function applyPos() {
       const s = bar.style;
       if (!pos) {
         s.left = s.top = s.right = s.bottom = "";
         bar.classList.remove("mb-left", "mb-top");
         bar.classList.add("mb-right");
+        offTheBox();
         return;
       }
       const x = Math.max(4, Math.min(pos.x, innerWidth - 44));
@@ -747,6 +748,8 @@
     // move it into the nearest side gutter, or back to its corner (the saved spot is kept).
     function keepOffText() {
       if (!pos || !opts.avoid) return;
+      // you put it there in a window this size (split screen too): it stays exactly there
+      if (pos.vw && Math.abs(innerWidth - pos.vw) < 40) return;
       let a = null;
       try {
         a = opts.avoid();
@@ -765,6 +768,19 @@
       bar.classList.toggle("mb-left", s.left === "12px");
       bar.classList.toggle("mb-right", s.right === "12px");
     }
+    // In its own corner, ✎ mustn't sit on the site's message box (its model menu and Send
+    // live there, and in a half-width window the box reaches the corner): it waits just above it.
+    function offTheBox() {
+      if (pos || drag || !opts.box) return;
+      let b = null;
+      try {
+        b = opts.box();
+      } catch (_) {}
+      const s = bar.style;
+      const want = b && b.width && innerWidth - 16 - 32 < b.right && innerWidth - 16 > b.left && b.bottom > innerHeight - 16 - 32 && b.top < innerHeight - 16 ? `${Math.round(Math.max(16, innerHeight - b.top + 10))}px` : "";
+      if (s.bottom !== want) s.bottom = want;
+    }
+    setInterval(offTheBox, 1000); // the box grows as you type, and moves when the page changes
     applyPos();
     power.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
@@ -804,7 +820,7 @@
       // stick to the nearest corner, so it stays put when the window changes size
       const right = l + d.w / 2 > innerWidth / 2;
       const bottom = t + d.h / 2 > innerHeight / 2;
-      pos = { h: right ? "r" : "l", x: Math.round(right ? innerWidth - l - d.w : l), v: bottom ? "b" : "t", y: Math.round(bottom ? innerHeight - t - d.h : t) };
+      pos = { h: right ? "r" : "l", x: Math.round(right ? innerWidth - l - d.w : l), v: bottom ? "b" : "t", y: Math.round(bottom ? innerHeight - t - d.h : t), vw: innerWidth };
       applyPos();
       call("savePos", pos);
       wake();
@@ -814,6 +830,7 @@
     window.addEventListener("pointercancel", onDragEnd, true);
     let resizeT = 0;
     const onResize = () => {
+      if (!pos) offTheBox();
       if (pos) {
         applyPos();
         clearTimeout(resizeT);
