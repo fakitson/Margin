@@ -272,6 +272,23 @@ svg.wires path.w.on { opacity: .7; }
 .a.quiz { border-left: 2.5px solid var(--accent); padding-left: 9px; font-weight: 500; }
 .a.check.ok { border-left: 2.5px solid #2e9c5a; padding-left: 9px; }
 .a.check.no { border-left: 2.5px solid #d6443a; padding-left: 9px; }
+.mc { display: flex; flex-direction: column; gap: 5px; margin: 8px 0 2px; font-weight: 400; }
+.mc-opt {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; font: inherit; font-size: 12.5px; line-height: 1.4; color: var(--ink);
+  background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, transform .15s var(--spring);
+}
+.mc-opt:not([disabled]):hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 6%, var(--paper)); }
+.mc-opt:not([disabled]):active { transform: scale(.985); }
+.mc-opt[disabled] { cursor: default; }
+.mc-k { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 650; color: var(--muted); background: var(--chip); margin-top: 1px; }
+.mc-t { flex: 1; min-width: 0; }
+.mc-t p { margin: 0; }
+.mc-opt.right { border-color: #2e9c5a; background: color-mix(in srgb, #2e9c5a 10%, var(--paper)); }
+.mc-opt.right .mc-k { background: #2e9c5a; color: #fff; }
+.mc-opt.wrong { border-color: #d6443a; background: color-mix(in srgb, #d6443a 9%, var(--paper)); }
+.mc-opt.wrong .mc-k { background: #d6443a; color: #fff; }
+.mc-opt.dim { opacity: .55; }
 .more button:hover, .chips button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 .meta .model, .meta .by {
   font: inherit; color: inherit; background: none; border: 0; padding: 0 6px; margin: 0 -6px 0 -6px; height: 20px; border-radius: 999px;
@@ -501,10 +518,11 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 }
 `;
 
-// Study tools off (the default): the understanding colours, Test me, Revise and flashcards stay
-// out of sight. Key ideas and the study sheet are always there: Margin does those by itself. The notes and their answers are the whole thing.
+// Study tools off (the default), or some of them not ticked: the understanding colours, Test me,
+// Revise and flashcards stay out of sight. Key ideas and the study sheet are always there: Margin does those by itself. The notes and their answers are the whole thing.
 window.MarginCSS += `
-.root.nostudy .lv-row, .root.nostudy .head .dot { display: none !important; }
-.root.nostudy .ghost { height: 28px; }
-.root.nostudy .mb-prog, .root.nostudy .mb-sec-h, .root.nostudy .mb-tick, .root.nostudy .mb-sec-acts, .root.nostudy .mb-cards, .root.nostudy .mb-revise { display: none !important; }
+.root.nocolors .lv-row, .root.nocolors .head .dot { display: none !important; }
+.root.nocolors .ghost { height: 28px; }
+.root.nocolors .mb-prog, .root.nocolors .mb-sec-h, .root.nocolors .mb-tick, .root.nocolors .mb-sec-acts { display: none !important; }
+.root.noquiz .mb-revise, .root.nocards .mb-cards { display: none !important; }
 `;

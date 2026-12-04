@@ -66,8 +66,8 @@ const MARK_SRC = (content.match(/const MARK = ("[^"]*");/) || [])[1];
 const MARK = MARK_SRC && JSON.parse(MARK_SRC);
 ok(!!MARK, "content.js still has its answer MARK");
 const cs = vm.createContext({ URLSearchParams });
-vm.runInContext(`const MARK = ${MARK_SRC};\n${cut("transcriptMd")}\n${cut("claudeKey")}`, cs);
-const { transcriptMd, claudeKey } = vm.runInContext("({ transcriptMd, claudeKey })", cs);
+vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("quoteAt")}\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcOf")}\n${cut("quizShown")}`, cs);
+const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("({ transcriptMd, claudeKey, mcOf, quoteAt, quizShown })", cs);
 
 {
   const msgs = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `text of message ${i} `.repeat(40) }));
@@ -79,9 +79,14 @@ const { transcriptMd, claudeKey } = vm.runInContext("({ transcriptMd, claudeKey 
   ok(t.includes(MARK) && t.includes("text of message 21"), "transcriptMd: the marked answer is always kept");
   ok(t.includes("text of message 0"), "transcriptMd: the start of the chat is kept");
   ok(t.includes("text of message 20") && t.includes("text of message 22"), "transcriptMd: and the messages right around the marked one");
-  ok(/\[… \d+ messages left out …\]/.test(t) && !t.includes("text of message 10 "), "transcriptMd: what's left out is said, not silently dropped");
+  ok(/\[… \d+ messages left out/.test(t) && !t.includes("text of message 10 ".repeat(40)), "transcriptMd: what's left out is said, not silently dropped");
+  ok(/- Me: text of message \d+ /.test(t) && /- You: text of message \d+ /.test(t), "transcriptMd: ...and outlined in a line each (what you asked, how each answer began)", t.slice(-700));
   const order = [...t.matchAll(/text of message (\d+)/g)].map((m) => +m[1]).filter((n, i, a) => a.indexOf(n) === i);
   ok(order.every((n, i) => i === 0 || n > order[i - 1]), "transcriptMd: kept messages stay in order", order);
+  // a huge answer, your line near its end: its start and the part around your line are kept
+  const long = `Intro line.\n${"filler words here. ".repeat(1500)}\nTHE LINE YOU ASKED ABOUT is here.\n${"more after. ".repeat(50)}`;
+  const kept = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: long }], 1, 8000, "THE LINE YOU ASKED ABOUT is here.");
+  ok(kept.includes("Intro line.") && kept.includes("THE LINE YOU ASKED ABOUT") && kept.length <= 8200, "transcriptMd: a huge answer keeps its start and the part around your line", kept.length);
   const big = transcriptMd([{ role: "assistant", text: "y".repeat(20000) }], 0, 4000);
   ok(big.length <= 4000 && big.includes("[…]"), "transcriptMd: one huge answer is cut too", big.length);
   const files = transcriptMd([{ role: "user", text: "see file", files: [{ name: "hw.pdf", text: "Problem 3" }] }], -1, 1e6);
@@ -95,4 +100,36 @@ const { transcriptMd, claudeKey } = vm.runInContext("({ transcriptMd, claudeKey 
   ok(k("https://claude.ai/code/projects/browse") === null, "claudeKey: the projects list is not a project");
   ok(k("https://claude.ai/new") === null && k("https://claude.ai/settings") === null, "claudeKey: pages that aren't chats");
   ok(!/[^A-Za-z0-9_-]/.test(k("https://claude.ai/code/project/a%22b<c>?thread=x'y") || ""), "claudeKey: odd characters never get into the key");
+}
+{
+  const q = "If the beam were **half** as long, what happens to the tip deflection?\n\nA) It halves\nB) It drops to an eighth\nC) It stays the same\nD) It doubles\n\nAnswer: B\nWhy: Deflection goes with $L^3$, so half the length gives $1/8$.";
+  const mc = mcOf(q);
+  ok(mc && mc.opts.length === 4 && mc.key === "B" && /half/.test(mc.stem) && !/Answer/.test(mc.stem) && /L\^3/.test(mc.why), "mcOf: a question, four options, the answer and why", mc);
+  const bold = mcOf("Which is right?\n- **A)** one\n- **B)** two\n- **C)** three\n**Answer:** C\n**Why:** because.");
+  ok(bold && bold.key === "C" && bold.opts[2].text === "three" && bold.why === "because.", "mcOf: bold letters and bullets", bold);
+  ok(mcOf("What would happen if the load doubled?") === null, "mcOf: a plain question isn't multiple choice");
+  ok(mcOf("Q?\nA) x\nB) y\nAnswer: E") === null, "mcOf: an answer that isn't one of the options doesn't count");
+}
+{
+  const md = "Intro.\n\nThe **key step** is that the  *boundary* terms vanish, so $C_1 = 0$.";
+  ok(quoteAt(md, "The key step is that the boundary terms vanish") === md.indexOf("The **key"), "quoteAt: finds your line in the site's Markdown (bold, italics, spacing)");
+  ok(quoteAt(md, "something that isn't there at all") === -1, "quoteAt: and says so when it isn't there");
+  const long = `Intro.\n${"filler words here. ".repeat(1500)}\nThe **line you asked** about is here.\n${"more after. ".repeat(50)}`;
+  const kept = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: long }], 1, 8000, "The line you asked about is here.");
+  ok(kept.includes("line you asked"), "transcriptMd: a huge answer keeps the part around your line, even when it's bold in the Markdown");
+  const msgs = Array.from({ length: 60 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `message ${i} `.repeat(30) }));
+  for (const cap of [3000, 6000, 12000]) {
+    const t = transcriptMd(msgs, 31, cap);
+    ok(t.length <= cap, `transcriptMd: never longer than the cap (${t.length} of ${cap})`);
+  }
+}
+{
+  const full = "Which is right?\nA) one\nB) two\nAnswer: B\nWhy: because.";
+  // every moment of it arriving, letter by letter: the answer and why never show
+  let leaked = "";
+  for (let n = 1; n <= full.length; n++) {
+    const shown = quizShown(full.slice(0, n), n < full.length);
+    if (/\bAns|\bWhy|: B/.test(shown)) leaked = shown;
+  }
+  ok(!leaked && quizShown(full, false) === "Which is right?\nA) one\nB) two", "quizShown: while a question streams in, its answer and why never show", leaked);
 }

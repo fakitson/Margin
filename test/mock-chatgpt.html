@@ -47,7 +47,11 @@ function addTurn() {
   t.appendChild(h); t.appendChild(body); col.appendChild(t); return { turn: t, body };
 }
 if (/\/c\//.test(location.pathname)) {
-  addUser('What is the Fourier series of a square wave?');
+  const u = addUser('What is the Fourier series of a square wave?');
+  // a picture you attached (ChatGPT shows it in your message)
+  const pic = document.createElement('img'); pic.width = 200; pic.height = 120; pic.alt = '';
+  pic.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="#ddd"/></svg>');
+  u.prepend(pic);
   const { body } = addTurn();
   body.innerHTML = [
     '<p>Take the odd square wave $f(x) = 1$ on $(0, \\pi)$ and $-1$ on $(-\\pi, 0)$.</p>',

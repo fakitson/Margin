@@ -103,7 +103,7 @@ const ok = (cond, msg) => {
 // a fresh install opens a welcome tab; check it, then close it so the test page is in front
 {
   const sw0 = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-  await sw0.evaluate(() => chrome.storage.local.set({ studyTools: true })); // this review is about the colours
+  await sw0.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true } })); // this review is about the colours
   await new Promise((r) => setTimeout(r, 800));
 }
 const welcomeTab = ctx.pages().find((p) => p.url().includes("popup.html#welcome"));

@@ -36,7 +36,7 @@ Every note knows the whole conversation, so it answers in context.
 
 ### More, if you want it (Settings)
 
-- **Study tools:** *Test me* under an answer (the AI asks you one question and marks your answer), *Revise* spaced out over days like flashcards, notes you colour from red to green, and an Anki deck in one tap. Off until you turn it on.
+- **Study tools,** each one its own switch, all off until you turn it on: notes you colour from red to green; *Test me* under an answer (the AI asks you one question and marks your answer) with *Revise*, spaced out over days; and an Anki deck in one tap.
 - **Any website:** highlight text on any page and ask Margin, or summarise an article in one tap. Off until you turn it on.
 
 ## Who it's for

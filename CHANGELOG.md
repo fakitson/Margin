@@ -1,5 +1,28 @@
 # Changelog
 
+## Next release (v1.0)
+
+**Study tools, your way.** Settings → *Study tools* opens to a switch for each one: *Colours*, *Test me and Revise*, and *Flashcards*. All off until you turn one on; the rest stay out of sight. Nothing quizzes you unless you asked for it. (If you had Study tools on, Colours and Flashcards stay on; Test me is yours to turn on.)
+
+**Notes see more of your chat.**
+- **Claude's artifacts** (code or a document Claude wrote in the side panel) now go along with every note, as they stood after the last edit. Before, a note only saw the chat text and could miss the very thing you were asking about.
+- **Pictures and PDFs you uploaded** on claude.ai now go along with a note's first question, so it can look at your diagram or your lecture slides too. If claude.ai won't take them along, the note still answers from the chat and knows what it can't see.
+- **ChatGPT and Gemini:** a picture in your message is marked where it was, so the AI doesn't guess what was in it; if your question depends on it, it asks you to describe it.
+- Web searches Claude did are marked in the chat Margin reads.
+- **Long chats:** when a chat is too long to send whole, the messages left out are no longer dropped silently. Each gets one line (what you asked, how the answer began), so the note still knows the thread. In a very long answer, the part around your line is kept.
+
+**Sharper answers.** Notes start with the answer itself, don't repeat your question back, and, for a step in a derivation or proof, show how it follows from the step before.
+
+**Ask Margin shows up by your mouse.** Highlight in any direction, even bottom-right to top-left, and the button appears just right of where you let go, not at the far end of the text.
+
+**Test me: tap your answer.** Test me now asks one multiple-choice question about what you asked. The wrong options are the mistakes people really make with that idea. Tap an answer and the note turns green or red at once, with one line on why. Typing your own answer still works, and so does typing "test me" or "quiz me". Test me sits under every answer worth testing (not under a detail like a symbol's name). It never starts by itself, and you don't need to turn anything on. The Study tools switch is now just *Revise*: reminders when notes are due, and the count on Margin's icon.
+
+**Websites get their own buttons.** Reading a page isn't studying a chat, so website notes drop Test me. Instead: *Explain simply*, *Why does it matter?* and *Is that true?* while you ask; *Simpler*, *Background* (who's involved, what led up to it, why it's in the news) and *Is that true?* under an answer. *Is that true?* now also asks whether anything is one-sided or missing.
+
+**Split screen.** In a half-width window, Margin's ✎ button no longer jumps back to its corner after you drag it. In its corner it waits just above the message box, off the model menu and Send.
+
+**Examples is gone** from the question box and from under answers. It made the row of quick questions run off the edge, out of reach.
+
 ## v0.29.1
 
 - **"Where you got stuck" reads you better.** Tapping *Simpler*, *More detail* or *Examples* no longer counts as struggling: people tap Simpler to get it shorter, not because they're lost. What counts: saying you don't get it ("I still don't get it", "what do you mean", "??"), asking several questions of your own about the same thing, or getting a *Test me* wrong.

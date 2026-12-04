@@ -86,10 +86,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
           return;
         }
         const mine = b.prompt.match(/My answer: (.*)/);
-        const text = /three worked examples/.test(b.prompt)
-          ? "**Easy**\n\nA 2-year bond pays 5%, a 10-year one 4%.\n\n**Medium**\n\n...\n\n**Exam-level**\n\nExplain what the curve says about expected rates.\n\nNote title: Yield curve examples"
-          : /Test me on this part/.test(b.prompt)
-          ? "Why might an inverted yield curve make people expect the central bank to **cut** rates?"
+        const text = /Test me on this part/.test(b.prompt)
+          ? "Why might an inverted yield curve make people expect the central bank to **cut** rates?\nA) Long rates are high\nB) Markets expect a slowdown\nC) Banks lend more\nAnswer: B\nWhy: An inverted curve means markets see slower growth ahead."
           : mine
             ? /slow|recession|fall/i.test(mine[1]) ? "✓ Right. Markets expect a slowdown, so rates are expected to fall." : "✗ Not quite. It's about expecting a slowdown: rates are expected to fall."
             : b.parent_message_uuid.startsWith("00000000")
@@ -165,7 +163,7 @@ await page.waitForFunction(() => !!document.querySelector("margin-page"), null, 
 ok((await page.locator("margin-page").count()) === 1, "Margin is on the news site (every website is on)");
 
 // highlight "yield curve inversion" by dragging over it
-async function dragSelect(text, inSel = "#p2") {
+async function dragSelect(text, inSel = "#p2", back = false) {
   const box = await page.evaluate(
     ([t, s]) => {
       const p = document.querySelector(s);
@@ -182,11 +180,31 @@ async function dragSelect(text, inSel = "#p2") {
     },
     [text, inSel]
   );
-  await page.mouse.move(box.x1, box.y1);
+  const [from, to] = back ? [{ x: box.x2, y: box.y2 }, { x: box.x1, y: box.y1 }] : [{ x: box.x1, y: box.y1 }, { x: box.x2, y: box.y2 }];
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(box.x2, box.y2, { steps: 8 });
+  await page.mouse.move(to.x, to.y, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(250);
+  return to;
+}
+// how far the Ask Margin button is from a point (0 = touching it)
+const gapTo = async (loc, pt) => {
+  const b = await loc.boundingBox();
+  return b ? Math.hypot(Math.max(b.x - pt.x, pt.x - (b.x + b.width), 0), Math.max(b.y - pt.y, pt.y - (b.y + b.height), 0)) : 1e9;
+};
+{
+  // dragged backwards, bottom-right to top-left over several lines: the button is by the mouse, not at the far end
+  await page.setViewportSize({ width: 700, height: 800 });
+  const end = await dragSelect("Officials pointed to a narrowing of the yield curve inversion as a sign that markets expect rate cuts next year. Core inflation", "#p2", true);
+  const lines = await page.evaluate(() => getSelection().getRangeAt(0).getClientRects().length);
+  const gap = await gapTo(M(".pill"), end);
+  ok(lines >= 2 && gap < 40, "dragging backwards over several lines: Ask Margin shows up right by your mouse", { lines, gap });
+  await page.evaluate(() => getSelection().removeAllRanges());
+  const fwd = await dragSelect("Officials pointed to a narrowing of the yield curve inversion as a sign that markets expect rate cuts next year. Core inflation");
+  ok((await gapTo(M(".pill"), fwd)) < 40, "and dragging forwards too");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => getSelection().removeAllRanges());
 }
 await dragSelect("yield curve inversion");
 ok(await M(".pill .ask").isVisible(), "highlighting text shows a small Ask Margin button");
@@ -246,7 +264,10 @@ await M('.card .a:has-text("short-term rates are above")').waitFor({ timeout: 20
 await page.waitForTimeout(500);
 await shot(page, "4-simple");
 ok(/My question about that part: Explain this simply/.test(bodies[bodies.length - 1].prompt), "Explain simply: one tap asks it");
-ok(!(await M('.card [data-act="quiz"]').first().isVisible().catch(() => false)), "Study tools off: no Test me under website notes");
+{
+  const labels = await M(".card").first().locator(".more button").allInnerTexts();
+  ok(labels.join("|") === "Simpler|Background|Is that true?" && (await M('[data-act="quiz"]').count()) === 0, `website notes get reading buttons, no Test me (${labels.join(", ")})`);
+}
 
 // "not on this site"
 await dragSelect("labour market", "article p:nth-of-type(1)");
@@ -349,29 +370,17 @@ ok((await M(".sumchip").count()) === 0, "summary chip: never on a sign-in page")
 const cmds = await sw.evaluate(() => chrome.commands.getAll());
 ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")), `a keyboard shortcut summarises the page (${(cmds.find((c) => c.name === "summarise-page") || {}).shortcut})`);
 
-// Test me on a website note (Study mode): one question, your answer checked
+// Background: one tap asks what's behind the part you read
 {
-  await sw.evaluate(() => chrome.storage.local.set({ studyTools: true }));
   await page.goto("https://news.example/2026/12/rates");
   const card = M(".card").first();
   await card.waitFor({ timeout: 5000 });
   if (await card.evaluate((c) => c.classList.contains("folded"))) await card.locator('[data-act="fold"]').click();
-  await card.locator('[data-act="quiz"]').click();
-  await card.locator('.a.quiz:has-text("cut")').waitFor({ timeout: 10000 }).catch(() => {});
-  const field = card.locator(".field input");
-  await card.locator(".field input:not([disabled])").waitFor({ timeout: 5000 }).catch(() => {});
-  ok((await card.locator(".a.quiz").count()) === 1 && (await field.getAttribute("placeholder")) === "Your answer…" && (await page.evaluate(() => document.querySelector("margin-page").shadowRoot.activeElement?.matches(".field input"))), "Test me on a website: a question, and the answer box is ready");
-  await field.fill("they expect a slowdown");
-  await page.keyboard.press("Enter");
-  await card.locator(".a.check.ok").waitFor({ timeout: 10000 }).catch(() => {});
-  ok((await card.locator(".a.check.ok").count()) === 1 && /My answer: they expect a slowdown/.test(bodies[bodies.length - 1].prompt) && (await field.getAttribute("placeholder")) === "Follow up…", "...your answer is checked: ✓ Right");
-  const saved = (await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates")))["margin-web:https://news.example/2026/12/rates"];
-  ok(saved && saved.notes.some((n) => (n.tests || []).some((t) => t.ok)), "...and remembered with the note");
-  await card.locator('[data-act="examples"]').click();
-  await card.locator('.a:has-text("Exam-level")').waitFor({ timeout: 10000 }).catch(() => {});
-  const ep = bodies[bodies.length - 1].prompt;
-  ok(/three worked examples/.test(ep) && (await card.locator('.a:has-text("Exam-level")').count()) === 1, "Examples on a website: easy, medium and exam-level");
-  await card.locator(".field input:not([disabled])").waitFor({ timeout: 8000 }).catch(() => {});
+  const sent = bodies.length;
+  await card.locator('.more button:has-text("Background")').click();
+  await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(() => {});
+  ok(bodies.length === sent + 1 && /what led up to it/.test(bodies[bodies.length - 1].prompt), "Background: one tap asks what's behind it");
+  ok((await page.locator("margin-page").locator('[data-act="examples"], [data-act="quiz"]').count()) === 0, "no Examples or Test me on website notes");
   // The popup on this page offers its study sheet; the sheet sorts the notes, tested ones by their last result
   const news = await sw.evaluate(async () => (await chrome.tabs.query({ url: "https://news.example/*" }))[0]);
   const pp = await ctx.newPage();
@@ -394,11 +403,11 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
     const heads = await sheetPage.locator("h2").allInnerTexts();
     const title = await sheetPage.locator("#title").innerText();
     const titles = await sheetPage.locator(".note .t").allInnerTexts();
-    ok(heads.some((h) => /^Got it/i.test(h)) && /Study sheet · .+/.test(title) && !/your chat/.test(title), `website study sheet: the page's title, tested notes sorted by their last result (${heads.map((h) => h.split(" ")[0]).join(", ")})`);
-    ok(!titles.some((t) => /examples/i.test(t)), `...and Examples or Test me never rename a note (${titles.join(" | ")})`);
+    ok(heads.length > 0 && /Study sheet · .+/.test(title) && !/your chat/.test(title), `website study sheet: the page's title, the notes sorted (${heads.map((h) => h.split(" ")[0]).join(", ")})`);
+    ok(titles.length > 0 && !titles.some((t) => /background|examples/i.test(t)), `...and a one-tap question never renames a note (${titles.join(" | ")})`);
     await sheetPage.close();
   }
-  await sw.evaluate(() => chrome.storage.local.remove("studyTools"));
+  await sw.evaluate(() => chrome.storage.local.remove("studyPick"));
 }
 
 // "Margin on websites": one switch in Settings turns all of it off, and back on
@@ -658,6 +667,23 @@ await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
   ok(Buffer.isBuffer(pdf) && pdf.subarray(0, 4).toString() === "%PDF", "study sheet: prints to a PDF");
   await sp.close();
   await sw.evaluate(() => chrome.storage.local.remove("margin:claude:sheet-test"));
+}
+
+// Settings → Study tools: open it, and each tool has its own switch, all off to start
+{
+  const st = await ctx.newPage();
+  await st.goto(`chrome-extension://${extId}/src/popup.html`);
+  await st.locator("#tools summary").waitFor();
+  const closed = !(await st.locator("#pickQuiz").isVisible());
+  await st.locator("#tools summary").click();
+  await st.waitForTimeout(200);
+  const picks = { colors: await st.locator("#pickColors").isChecked(), quiz: await st.locator("#pickQuiz").isChecked(), cards: await st.locator("#pickCards").isChecked() };
+  ok(closed && (await st.locator("#pickQuiz").isVisible()) && !picks.colors && !picks.quiz && !picks.cards && !(await st.locator("#dueBadge").isVisible()), `Settings: open Study tools, each tool its own switch, all off (${JSON.stringify(picks)})`);
+  await st.locator("#pickQuiz").check();
+  await st.waitForTimeout(200);
+  ok((await st.locator("#dueBadge").isVisible()) && (await sw.evaluate(() => chrome.storage.local.get("studyPick"))).studyPick.quiz === true && /On: Revise/.test(await st.locator("#toolsSum").innerText()), "...turn on Revise: saved, shown as on, and the count on Margin's icon can be turned on");
+  await sw.evaluate(() => chrome.storage.local.remove("studyPick"));
+  await st.close();
 }
 
 // the welcome page: one screen, nothing to choose

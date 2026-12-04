@@ -12,7 +12,7 @@ const KEYS = ["Control", "Alt", "Shift", "Meta", "off"];
 if (window.innerWidth > 500) document.body.classList.add("page");
 // opened right after installing: say what Margin does and where to start
 if (location.hash === "#welcome") document.body.classList.add("welcome");
-document.body.classList.add("nostudy"); // until the setting is read: no flash of Study tools
+document.body.classList.add("nocolors", "noquiz"); // until the setting is read: no flash of Study tools
 
 // A segmented control (same look as quick settings on the page). set(value) moves the thumb.
 function seg(box, items, onPick) {
@@ -301,15 +301,26 @@ chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {
 // Mac keyboards call Alt "Option" (⌥)
 if (IS_MAC) for (const k of document.querySelectorAll("kbd")) if (k.textContent === "Alt") k.textContent = "⌥ Option";
 
-// ---------- Study tools: off unless you turn them on ----------
-chrome.storage.local.get("studyTools").then(({ studyTools }) => {
-  const on = studyTools === true;
-  document.body.classList.toggle("nostudy", !on);
-  $("studyTools").checked = on;
-  $("studyTools").onchange = () => {
-    document.body.classList.toggle("nostudy", !$("studyTools").checked);
-    chrome.storage.local.set({ studyTools: $("studyTools").checked });
+// ---------- Study tools: each one its own switch, all off until you turn it on ----------
+chrome.storage.local.get("studyPick").then(({ studyPick }) => {
+  let pick = studyPick && typeof studyPick === "object" ? { ...studyPick } : {};
+  const NAMES = { colors: "Colours", quiz: "Revise", cards: "Flashcards" };
+  const show = () => {
+    document.body.classList.toggle("nocolors", pick.colors !== true);
+    document.body.classList.toggle("noquiz", pick.quiz !== true);
+    const on = Object.keys(NAMES).filter((k) => pick[k] === true).map((k) => NAMES[k]);
+    $("toolsSum").textContent = on.length ? `On: ${on.join(", ")}` : "Extras for studying, each one yours to turn on.";
   };
+  const boxes = { colors: $("pickColors"), quiz: $("pickQuiz"), cards: $("pickCards") };
+  for (const [k, box] of Object.entries(boxes)) {
+    box.checked = pick[k] === true;
+    box.onchange = () => {
+      pick = { ...pick, [k]: box.checked };
+      chrome.storage.local.set({ studyPick: pick });
+      show();
+    };
+  }
+  show();
 });
 
 // ---------- Any website ----------

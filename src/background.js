@@ -641,17 +641,20 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "update") settingsFromModes().catch(() => {});
 });
 // Margin used to have two modes, Simple and Study, with Study's extras on unless you chose
-// Simple. Now the notes are the whole thing and Study tools are one switch, off by default.
-// Picked Study yourself? Your tools stay on. Picked Simple? Your answers stay short. Gave
+// Simple. Now the notes are the whole thing and Study tools are one switch, off for everyone
+// until they turn it on. Picked Simple? Your answers stay short. Gave
 // Margin access to websites? It stays on there.
 async function settingsFromModes() {
-  const r = await chrome.storage.local.get(["mode", "studyTools", "length", "web"]);
+  const r = await chrome.storage.local.get(["mode", "studyTools", "studyPick", "length", "web"]);
   const set = {};
-  if (r.mode !== undefined && r.studyTools === undefined) set.studyTools = r.mode === "study";
+  // v0.29 had one Study tools switch; now each tool has its own. Had it on? Colours and
+  // flashcards stay on; Test me is yours to turn on.
+  if (r.studyTools === true && r.studyPick === undefined) set.studyPick = { colors: true, quiz: false, cards: true };
   if (r.mode === "simple" && r.length === undefined) set.length = 0;
   if (r.web === undefined && (await chrome.permissions.contains({ origins: EVERYWHERE }).catch(() => false))) set.web = true;
   await chrome.storage.local.set(set);
   if (r.mode !== undefined) await chrome.storage.local.remove("mode");
+  if (r.studyTools !== undefined) await chrome.storage.local.remove("studyTools");
   if (set.web) syncEverywhere(false);
 }
 
@@ -944,8 +947,8 @@ async function dueChats() {
 }
 async function updateBadge() {
   if (!chrome.action || !chrome.action.setBadgeText) return;
-  const { dueBadge, studyTools } = await chrome.storage.local.get(["dueBadge", "studyTools"]).catch(() => ({}));
-  const total = dueBadge === false || studyTools !== true ? 0 : (await dueChats()).reduce((a, c) => a + c.due, 0);
+  const { dueBadge, studyPick } = await chrome.storage.local.get(["dueBadge", "studyPick"]).catch(() => ({}));
+  const total = dueBadge === false || !studyPick || studyPick.quiz !== true ? 0 : (await dueChats()).reduce((a, c) => a + c.due, 0);
   chrome.action.setBadgeText({ text: total ? (total > 99 ? "99+" : String(total)) : "" }).catch(() => {});
   chrome.action.setBadgeBackgroundColor({ color: "#c96442" }).catch(() => {});
   if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: "#ffffff" }).catch(() => {});
@@ -957,7 +960,7 @@ const badgeSoon = () => {
   badgeTimer = setTimeout(updateBadge, 1500);
 };
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area === "local" && Object.keys(ch).some((k) => k.startsWith("margin:") || k === "dueBadge" || k === "studyTools")) badgeSoon();
+  if (area === "local" && Object.keys(ch).some((k) => k.startsWith("margin:") || k === "dueBadge" || k === "studyPick")) badgeSoon();
 });
 chrome.alarms.create("due-check", { periodInMinutes: 60 }); // green notes fall due as time passes
 chrome.alarms.onAlarm.addListener((a) => a.name === "due-check" && updateBadge());

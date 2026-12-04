@@ -83,7 +83,7 @@ const said = (n) => (n.turns || []).filter((t) => t && t.a && t.kind !== "quiz" 
 // kept asking your own questions about it, answered a Test me wrong, or marked it red. The
 // one-tap buttons (Simpler, More detail, Examples, Why?) don't count: people tap Simpler to get
 // it shorter, not because they're lost.
-const CHIPS = /^(simpler|more detail|examples?|why\??|where'?s this from\??|explain (it |this |that )?(more )?simply\.?|give (me )?an example\.?|why does (this|it) matter\??|is that true\? what'?s the evidence\??|summarise this page\.?|test me)$/i;
+const CHIPS = /^(simpler|more detail|examples?|why\??|where'?s this from\??|explain (it |this |that )?(more )?simply\.?|give (me )?an example\.?|why does (this|it) matter\??|is that true\? what'?s the evidence(, and is anything one-sided or missing)?\??|give me the background i need to follow this.*|summarise this page\.?|test me)$/i;
 const CONFUSED = /don'?t (get|understand|see (why|how))|didn'?t (get|understand)|confus|what do you mean|lost me|i'?m lost|makes? no sense|still (don'?t|not|confused)|explain (it |that |this )?again|not following|\?\?|^huh\b|^what\??$/i;
 function struggle(n) {
   const turns = said(n);
