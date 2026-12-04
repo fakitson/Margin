@@ -114,7 +114,7 @@ const ok = (cond, msg) => {
   await new Promise((r) => setTimeout(r, 800));
 }
 const welcomeTab = ctx.pages().find((p) => p.url().includes("popup.html#welcome"));
-ok(!!welcomeTab && (await welcomeTab.locator("#step1").isVisible()), "installing opens a short welcome: one tap to pick Simple or Study");
+ok(!!welcomeTab && (await welcomeTab.locator("#step3").isVisible()) && (await welcomeTab.locator(".choice").count()) === 0, "installing opens a one-screen welcome: no choices to make, just where to start");
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
 await page.bringToFront();
@@ -238,6 +238,14 @@ await shot("4-notes");
 
 // 4) arrange the notes like a notebook: colour one, drag one, open the notes bar
 const second = S(".card").nth(1);
+// Study tools are off until you turn them on: then the colours and Test me appear at once
+{
+  const swS = ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url()));
+  ok(!(await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 0 && (await S('.card [data-act="examples"]').count()) > 0, "Study tools off at first: no colours, no Test me, just the notes (Examples stays)");
+  await swS.evaluate(() => chrome.storage.local.set({ studyTools: true }));
+  await second.locator(".lv-ask").waitFor({ timeout: 3000 }).catch(() => {});
+  ok((await S('.card [data-act="quiz"]').count()) > 0, "Study tools on in Settings: Test me appears on the open notes, no reload");
+}
 ok((await S(".card .dot.plain").count()) === 2 && (await S(".card.tinted").count()) === 0, "notes start unsorted: plain, in Margin's colour");
 ok(await second.locator(".lv-ask").isVisible(), "under the answer: How well do you get this?");
 if (!record) await bc.evaluate((e) => e.scrollIntoView({ block: "start" }));
@@ -299,7 +307,9 @@ if (!record) {
     await sheet.setViewportSize({ width: 1000, height: 1100 });
     await sheet.screenshot({ path: path.join(out, "11-study-sheet.png") });
     ok(/sheet\.html#margin%3Aclaude%3A/.test(sheet.url()) && /^Study sheet · /.test(await sheet.locator("h1").innerText()), "Study sheet: opens next to the chat");
-    ok(/^Key ideas/i.test(heads[0] || "") && /★ Why both integration constants vanish/.test(firstNote) && (await sheet.locator(".note").count()) === 2, `Study sheet: key ideas first, then the rest (${heads.join(" | ").replace(/\n/g, " ")})`);
+    const why = await sheet.locator(".why").allInnerTexts();
+    ok(/^Where you got stuck/i.test(heads[0] || "") && (await sheet.locator(".note").count()) === 2 && /★ Why both integration constants vanish/.test(await sheet.locator(".note .t").allInnerTexts().then((t) => t.join("|"))), `Study sheet: where you got stuck comes first (${heads.join(" | ").replace(/\n/g, " ")})`);
+    ok(why.some((w) => /you asked for it simpler/.test(w)) && why.some((w) => /you marked it red/.test(w)), `Study sheet: Margin noticed where you struggled by itself, and says why ("${why.join(" / ")}")`);
     ok((await sheet.locator(".a .katex").count()) > 0 && !/\$/.test(await sheet.locator(".a").first().innerText()) && (await sheet.locator(".q .katex").count()) > 0, "Study sheet: formulas typeset, not raw $…$ (the quoted lines too)");
     await sheet.close();
     await page.bringToFront();
@@ -337,7 +347,7 @@ ok(calls.filter((c) => c === "titles").length === 1 && (await S(".card").nth(1).
 ok(completions.length === 3, `3 questions sent through claude.ai (${completions.join(", ")})`);
 {
   const keyCard = S(".card").filter({ hasText: "Why both integration constants vanish" });
-  ok(/Importance:/.test(bodies[0].prompt) && /"key" \(foundational/.test(bodies[0].prompt), "importance: the AI is asked how important the idea is, from the conversation");
+  ok(/Importance:/.test(bodies[0].prompt) && /"key" \(foundational/.test(bodies[0].prompt), "importance: the AI is asked how important the idea is, from the conversation (always: the study sheet uses it)");
   ok(/★ Key idea/.test(await keyCard.locator(".meta").innerText().catch(() => "")) && !/Importance/.test(await keyCard.locator(".a").first().innerText().catch(() => "?")), "importance: the note says ★ Key idea (and the answer doesn't show the Importance line)");
   ok((await S(".mb-item .mb-key").count()) === 1, "importance: a star in the notes list");
 }

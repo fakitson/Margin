@@ -19,29 +19,29 @@
   const sensitive = () => SENSITIVE_HOST.test(location.hostname) || SENSITIVE_PATH.test(location.pathname) || [...document.querySelectorAll('input[type="password"]')].some((i) => i.getClientRects().length); // a sign-in form on screen
 
   // ---------- settings ----------
-  let mode = "study"; // "simple": short, plain answers and nothing extra · "study": the full thing
+  let study = false; // Study tools (Settings): Test me under a note
   let defaultLen = 1;
   let offHere = false; // you said "not on this site"
   let auto = false; // "Ask Margin on every website" is on
   let chipOn = true; // the "Summarise" button beside an article's headline
-  let webOn = true; // "Margin on websites" (Settings): off = nothing of Margin on websites at all
+  let webOn = false; // "Margin on websites" (Settings): off = nothing of Margin on websites at all
   const pageKey = () => `margin-web:${location.origin}${location.pathname}`;
   const readSettings = () =>
     chrome.storage.local
-      .get(["mode", "length", "pageOff", "everywhereActive", "summaryChip", "web"])
+      .get(["studyTools", "length", "pageOff", "everywhereActive", "summaryChip", "web"])
       .then((r) => {
-        mode = r.mode === "simple" ? "simple" : "study";
+        study = r.studyTools === true;
         if (Number.isInteger(r.length)) defaultLen = r.length;
         offHere = !!(r.pageOff || {})[location.hostname];
         auto = !!r.everywhereActive;
         chipOn = r.summaryChip !== false;
-        webOn = r.web !== false;
-        root.classList.toggle("simple", mode === "simple");
+        webOn = r.web === true;
+        root.classList.toggle("nostudy", !study);
       })
       .catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
-    if (ch.mode || ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
+    if (ch.studyTools || ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
     if (ch.web) readSettings().then(applyWeb);
   });
   // Off: everything of Margin's leaves this page (your notes stay saved). On again: they come back.
@@ -63,7 +63,7 @@
   host.style.cssText = "all:initial;position:absolute;top:0;left:0;width:0;height:0;z-index:2147483646;";
   const shadow = host.attachShadow({ mode: "open" });
   const root = document.createElement("div");
-  root.className = "root";
+  root.className = "root nostudy";
   shadow.append(root);
   // Constructed style sheets: allowed even on pages whose security policy blocks <style>.
   const sheet = new CSSStyleSheet();
@@ -180,7 +180,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .more { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
 .more button { height: 26px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 9%, var(--chip)); font-size: 12px; font-weight: 550; color: var(--ink); }
 .more button:hover { background: color-mix(in srgb, var(--focus) 16%, var(--chip)); }
-.simple .meta, .simple .more .study { display: none; }
+.nostudy .more .quiz { display: none; }
 .more button.quiz { color: var(--focus); font-weight: 650; }
 .a.quiz { border-left: 2.5px solid var(--focus); padding-left: 9px; font-weight: 500; }
 .a.check.ok { border-left: 2.5px solid #2e9c5a; padding-left: 9px; }
@@ -307,19 +307,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const known = subjects.filter((x) => typeof x === "string").slice(0, 40).map((x) => x.replace(/["\n]/g, "").slice(0, 40));
     return `${last ? "Last, on its own final line" : "Just before that title line, on its own line"}, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Economics", "Biology", "Cooking").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
   };
-  // "Examples" (Study mode): easy, medium and exam-level, worked out, in the page's own setting
+  // "Examples" (under every note): easy, medium and exam-level, worked out, in the page's own setting
   const EXAMPLES_BODY = (what) =>
     `give me three worked examples of ${what}, in the same setting and terms as the page: first **Easy** (the idea on its own, simple numbers), then **Medium** (the way it's normally used), then **Exam-level** (a realistic exam or homework question that combines it with something else). For each: its level as a bold heading, the problem in one or two lines, then the solution step by step, saying why each step is taken. Keep each one tight. No preamble and no recap.`;
   const RULES = {
-    simple:
-      "Answer in plain, everyday words, the way you'd explain it to a friend: 2 to 4 short sentences, under 70 words. No jargon (or explain it in passing), no headings, no lists, no preamble.",
     study: [
       "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. No preamble.",
       "Answer like a note in the margin: as short as the question allows. Explain the why, not just the what. No preamble and no recap.",
       "Explain it thoroughly, step by step, with a small example if it helps (up to about 300 words). No preamble and no recap.",
     ],
   };
-  const rules = () => (mode === "simple" ? RULES.simple : RULES.study[Math.max(0, Math.min(2, defaultLen))]);
+  const rules = () => RULES.study[Math.max(0, Math.min(2, defaultLen))];
   // The whole page, as text: the article if there is one, else the main part, else everything.
   function pageText() {
     const pick = [...document.querySelectorAll("article, main, [role=main]")].sort((a, b) => (b.innerText || "").length - (a.innerText || "").length)[0];
@@ -328,7 +326,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     return t.length > 24000 ? `${t.slice(0, 24000)}\n[… the rest of the page is left out …]` : t;
   }
   const SUMMARY_RULES = {
-    simple: "Summarise it in 3 short bullet points, in plain everyday words, then one line starting \"Why it matters:\". Under 90 words in all. No jargon, no preamble.",
     study: "Summarise it in 3 to 5 bullet points with the key points (numbers and names where they matter), then one line starting \"Worth knowing:\" with the one idea or caveat that helps most to understand it. Under 160 words. No preamble.",
   };
   function firstPrompt(note) {
@@ -338,7 +335,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         "Everything you need is below; don't comment on whether you can open the page. Ignore menus, ads and cookie notices. If it's one-sided or the facts may have changed since your training (news, prices, versions), say so in a few words.",
         `The page: "${note.pageTitle}" (${note.url})`,
         `<page>\n${note.context || pageText()}\n</page>`,
-        `${SUMMARY_RULES[mode === "simple" ? "simple" : "study"]} ${subjectAsk(true)}`,
+        `${SUMMARY_RULES.study} ${subjectAsk(true)}`,
       ].join("\n\n");
     return [
       `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
@@ -350,7 +347,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       `${note.examples ? `Don't explain it again: ${EXAMPLES_BODY("exactly this")}` : rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
-  const followRule = () => `(Still about the same part. ${mode === "simple" ? "Plain words, 2 to 4 short sentences." : "As short as this question allows."} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
+  const followRule = () => `(Still about the same part. As short as this question allows. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
 
   // ---------- asking (through Margin's background part) ----------
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
@@ -397,7 +394,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   let engineName = "Claude";
   chrome.runtime.sendMessage({ type: "page-engine" }).then((r) => r && r.name && (engineName = r.name)).catch(() => {});
 
-  // "Test me" (Study mode): one question about this part (or page); your next line is the answer, checked
+  // "Test me" (Study tools): one question about this part (or page); your next line is the answer, checked
   const QUIZ_ASK = (what) => `(Test me on ${what}. Ask me ONE short question that checks whether I really understood it: make me apply it, predict something, or explain why, never just repeat a sentence. Only the question, under 40 words: no answer, no hints, no preamble. No "Note title:" line.)`;
   const CHECK_ASK = (answer) => `My answer: ${answer}\n\n(Check my answer to your test question. Start with exactly "✓ Right." or "✗ Not quite." Then in 1 to 3 short sentences: what I got right, what's missing or wrong, and the right answer if I missed it. If what I wrote is a question rather than an answer, start with "?" and just answer it. No "Note title:" line.)`;
   const lastTurn = (n) => n.turns[n.turns.length - 1];
@@ -500,9 +497,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       <div class="foot"><div class="field"><input placeholder="${asking ? "Ask about this, or press Enter" : note.busy ? "Answering…" : awaitingAnswer(note) ? "Your answer…" : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Your question"}" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
-          ? `<div class="more"><button data-q="Explain this simply.">Explain simply</button><button data-q="Why does this matter?">Why does it matter?</button><button class="study" data-act="examples" title="Easy, medium and exam-level, worked out">Examples</button></div>`
+          ? `<div class="more"><button data-q="Explain this simply.">Explain simply</button><button data-q="Why does this matter?">Why does it matter?</button><button data-act="examples" title="Easy, medium and exam-level, worked out">Examples</button></div>`
           : !note.busy && !note.error && last.a && !awaitingAnswer(note)
-            ? `<div class="more"><button class="study quiz" data-act="quiz" title="Check yourself: one question, and Margin marks your answer">✓ Test me</button><button data-q="Explain that more simply.">Simpler</button>${mode === "simple" ? `<button data-q="Give me an example.">Example</button>` : `<button data-act="examples" title="Easy, medium and exam-level, worked out">Examples</button>`}<button class="study" data-q="Is that true? What's the evidence?">Is that true?</button></div>`
+            ? `<div class="more"><button class="quiz" data-act="quiz" title="Check yourself: one question, and Margin marks your answer">✓ Test me</button><button data-q="Explain that more simply.">Simpler</button><button data-act="examples" title="Easy, medium and exam-level, worked out">Examples</button><button data-q="Is that true? What's the evidence?">Is that true?</button></div>`
             : ""
       }`;
     const input = card.querySelector(".field input");

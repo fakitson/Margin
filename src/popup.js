@@ -12,6 +12,7 @@ const KEYS = ["Control", "Alt", "Shift", "Meta", "off"];
 if (window.innerWidth > 500) document.body.classList.add("page");
 // opened right after installing: say what Margin does and where to start
 if (location.hash === "#welcome") document.body.classList.add("welcome");
+document.body.classList.add("nostudy"); // until the setting is read: no flash of Study tools
 
 // A segmented control (same look as quick settings on the page). set(value) moves the thumb.
 function seg(box, items, onPick) {
@@ -300,30 +301,15 @@ chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {
 // Mac keyboards call Alt "Option" (⌥)
 if (IS_MAC) for (const k of document.querySelectorAll("kbd")) if (k.textContent === "Alt") k.textContent = "⌥ Option";
 
-// ---------- Mode: Simple (short, plain answers, nothing extra) or Study (red → green) ----------
-const MODE_HINTS = {
-  simple: "Short, plain answers. No colours, no extras, no scrolling.",
-  study: "Test me and Revise, notes you colour from red to green, a detail slider, and flashcards.",
-};
-chrome.storage.local.get("mode").then(({ mode }) => {
-  const cur = mode === "simple" ? "simple" : "study";
-  const show = (v) => {
-    document.body.classList.toggle("simple", v === "simple");
-    $("modeHint").textContent = MODE_HINTS[v];
+// ---------- Study tools: off unless you turn them on ----------
+chrome.storage.local.get("studyTools").then(({ studyTools }) => {
+  const on = studyTools === true;
+  document.body.classList.toggle("nostudy", !on);
+  $("studyTools").checked = on;
+  $("studyTools").onchange = () => {
+    document.body.classList.toggle("nostudy", !$("studyTools").checked);
+    chrome.storage.local.set({ studyTools: $("studyTools").checked });
   };
-  const setMode = seg(
-    $("mode"),
-    [
-      { id: "simple", name: "Simple", hint: MODE_HINTS.simple },
-      { id: "study", name: "Study", hint: MODE_HINTS.study },
-    ],
-    (v) => {
-      show(v);
-      chrome.storage.local.set({ mode: v });
-    }
-  );
-  setMode(cur);
-  show(cur);
 });
 
 // ---------- Any website ----------
@@ -349,8 +335,8 @@ const showWeb = (on) => {
   document.body.classList.toggle("weboff", !on);
 };
 Promise.all([hasEverywhere(), chrome.storage.local.get(["everywhere", "pageEngine", "summaryChip", "web"])]).then(([has, { everywhere, pageEngine, summaryChip, web }]) => {
-  $("web").checked = web !== false;
-  showWeb(web !== false);
+  $("web").checked = web === true;
+  showWeb(web === true);
   $("web").onchange = () => {
     showWeb($("web").checked);
     chrome.storage.local.set({ web: $("web").checked });
@@ -474,25 +460,8 @@ if ($("tidyCheck")) {
   };
 }
 
-// ---------- First run: pick a mode, say yes or no to websites, done ----------
+// ---------- First run: one screen, and you're set ----------
 if (document.body.classList.contains("welcome")) {
-  const step = (n) => document.querySelectorAll(".step").forEach((s) => s.classList.toggle("on", s.id === `step${n}`));
-  for (const b of document.querySelectorAll(".choice"))
-    b.onclick = () => {
-      chrome.storage.local.set({ mode: b.dataset.mode });
-      step(2);
-    };
-  $("allow").onclick = async () => {
-    chrome.storage.local.set({ web: true });
-    const ok = await turnOnEverywhere();
-    if (!ok) $("doneWeb").textContent = "or right-click text on any website → Ask Margin";
-    step(3);
-  };
-  $("skip").onclick = () => {
-    chrome.storage.local.set({ everywhere: false });
-    $("doneWeb").textContent = "or right-click text on any website → Ask Margin";
-    step(3);
-  };
   $("showSettings").onclick = (e) => {
     e.preventDefault();
     document.body.classList.add("ready");

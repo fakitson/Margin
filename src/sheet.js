@@ -1,6 +1,7 @@
-// Margin study sheet: one chat's notes on one printable page. Key ideas first, then what you're
-// still stuck on, then what to look at again, then what you've got (shorter). Opened from the
-// notes list; the chat is named in the address (#margin:<site>:<chat>).
+// Margin study sheet: one chat's notes on one printable page. First where you got stuck (Margin
+// sees it by itself, from how you asked), then the key ideas, then the rest; what you've got
+// and the details come last, kept short. Opened from the notes list; the chat is named in the
+// address (#margin:<site>:<chat>).
 const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const LEVEL_DEFAULTS = { focus: { name: "Focus", color: "#d6443a" }, review: { name: "Review", color: "#e09a14" }, got: { name: "Got it", color: "#2e9c5a" } };
 
@@ -77,13 +78,30 @@ function md(src) {
 }
 
 const said = (n) => (n.turns || []).filter((t) => t && t.a && t.kind !== "quiz" && t.kind !== "check");
+// Where you struggled, read from what you did, with nothing to tick: you kept asking about it,
+// asked for it simpler or said you didn't get it, answered a Test me wrong, or marked it red.
+const CONFUSED = /simpl|don'?t (get|understand|see)|didn'?t (get|understand)|confus|what do you mean|lost me|i'?m lost|makes? no sense|still (don'?t|not)|explain (it |that |this )?again|\?\?|^huh\b|^what\??$/i;
+function struggle(n) {
+  const turns = said(n);
+  const follow = Math.max(0, turns.length - 1);
+  const confused = turns.filter((t) => CONFUSED.test(String(t.q || "").trim())).length;
+  const wrong = (n.tests || []).filter((x) => x && x.ok === false).length;
+  const red = n.level === "focus";
+  const why = [];
+  if (red) why.push("you marked it red");
+  if (confused) why.push(confused === 1 ? "you asked for it simpler" : `you asked for it simpler ${confused} times`);
+  if (follow >= 2) why.push(`you asked ${follow} follow-ups`);
+  if (wrong) why.push(wrong === 1 ? "one Test me answer wasn't right" : `${wrong} Test me answers weren't right`);
+  const score = follow + 2 * confused + 2 * wrong + (red ? 3 : 0);
+  return { score, why, stuck: red || score >= 3 };
+}
 const titleOf = (n) => n.title || String((n.turns && n.turns[0] && n.turns[0].q) || "Untitled note");
-function noteHtml(n, color, brief) {
+function noteHtml(n, color, brief, why) {
   const turns = said(n);
   if (!turns.length) return "";
   const body = (brief ? turns.slice(0, 1) : turns).map((t, i) => `${i ? `<div class="fu">${esc(t.q)}</div>` : ""}<div class="a">${md(t.a)}</div>`).join("");
   const quote = n.quote ? `<div class="q" style="--c:${color}">${n.quote.length > 260 ? `${esc(n.quote.slice(0, 259))}…` : inline(n.quote)}</div>` : "";
-  return `<div class="note${brief ? " brief" : ""}"><div class="t">${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${quote}${body}</div>`;
+  return `<div class="note${brief ? " brief" : ""}"><div class="t">${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${why && why.length ? `<div class="why">Margin noticed: ${esc(why.join(", "))}</div>` : ""}${quote}${body}</div>`;
 }
 
 (async () => {
@@ -106,18 +124,22 @@ function noteHtml(n, color, brief) {
   if (!notes.length) return (out.innerHTML = '<div class="empty">No notes with answers here yet.</div>');
   const colorOf = (n) => (L[n.level] ? L[n.level].color : "#c96442");
   const taken = new Set();
-  const section = (name, color, hint, list, brief) => {
+  const section = (name, color, hint, list, brief, why) => {
     list = list.filter((n) => !taken.has(n));
     if (!list.length) return "";
     list.forEach((n) => taken.add(n));
-    return `<h2 style="--c:${color}">${esc(name)} <small>${list.length}${hint ? ` · ${esc(hint)}` : ""}</small></h2>${list.map((n) => noteHtml(n, colorOf(n), brief)).join("")}`;
+    return `<h2 style="--c:${color}">${esc(name)} <small>${list.length}${hint ? ` · ${esc(hint)}` : ""}</small></h2>${list.map((n) => noteHtml(n, colorOf(n), brief, why && struggle(n).why)).join("")}`;
   };
+  // Where you got stuck: worst first. Then key ideas; then what you haven't sorted (all of it, if
+  // you don't use the colours); what you've got and the details last, kept short.
+  const stuck = notes.filter((n) => n.level !== "got" && struggle(n).stuck).sort((a, b) => struggle(b).score - struggle(a).score);
+  const sorted = notes.some((n) => L[n.level]);
   out.innerHTML = [
     section("Summary", "#c96442", "", notes.filter((n) => n.kind === "summary")),
+    section("Where you got stuck", L.focus.color, "Margin noticed these from how you asked", stuck, false, true),
     section("Key ideas", "#b7791f", "the foundations: other parts build on these", notes.filter((n) => n.importance === "key")),
-    section(`${L.focus.name}: still stuck`, L.focus.color, "", notes.filter((n) => n.level === "focus")),
     section(L.review.name, L.review.color, "take another look", notes.filter((n) => n.level === "review")),
-    section("Not sorted yet", "#8a857e", "", notes.filter((n) => !L[n.level] && n.importance !== "detail")),
+    section(sorted ? "Not sorted yet" : "Your notes", "#8a857e", "", notes.filter((n) => !L[n.level] && n.importance !== "detail")),
     section(L.got.name, L.got.color, "in short", notes.filter((n) => n.level === "got"), true),
     section("Details", "#8a857e", "notation and one-off facts", notes, true),
   ].join("");

@@ -1,7 +1,7 @@
 // Ask Margin on any website (mocked, offline): highlight text on a stand-in news site,
 // tap Ask Margin, and the answer comes from a stand-in claude.ai, asked from a
 // background claude.ai tab. Also: what is (and isn't) sent, notes coming back after a
-// reload, follow-ups, Simple mode, sensitive pages, "not on this site", and the welcome page.
+// reload, follow-ups, Explain simply, sensitive pages, "not on this site", and the welcome page.
 // Run: node test/e2e-web.mjs
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -77,7 +77,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         const b = JSON.parse(raw);
         b.conv = conv;
         bodies.push(b);
-        const simple = /under 70 words/.test(b.prompt);
+        const simple = /My question about that part: Explain this simply/.test(b.prompt);
         if (b.prompt.includes("<page>")) {
           setTimeout(() => {
             res.writeHead(200, { "content-type": "text/event-stream" });
@@ -146,6 +146,15 @@ let sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 const extId = sw.url().split("/")[2];
 await new Promise((r) => setTimeout(r, 1200));
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
+// Margin's home is the AI chats: on other websites it's off until you turn it on in Settings
+{
+  const reg = () => sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map((x) => x.id));
+  const menu = () => sw.evaluate(() => new Promise((r) => chrome.contextMenus.update("summarise", {}, () => r(!chrome.runtime.lastError))));
+  ok(!(await reg()).includes("margin-page") && !(await menu()), "websites: off by default (nothing runs there, no right-click item)");
+  await sw.evaluate(() => chrome.storage.local.set({ web: true }));
+  for (let i = 0; i < 30 && !(await reg()).includes("margin-page"); i++) await new Promise((r) => setTimeout(r, 100));
+  ok((await reg()).includes("margin-page"), "websites: one switch in Settings turns it on");
+}
 const page = ctx.pages()[0] || (await ctx.newPage());
 await page.bringToFront();
 page.on("console", (m) => /error/i.test(m.type()) && console.log("CONSOLE", m.text()));
@@ -229,17 +238,15 @@ ok(await page.evaluate(() => CSS.highlights.get("margin-note")?.size === 1), "..
 await M(".card .title").click();
 ok(await M('.card .a:has-text("Picture borrowing")').isVisible(), "click its title to open it");
 
-// Simple mode: short, plain answers
-await sw.evaluate(() => chrome.storage.local.set({ mode: "simple" }));
-await page.waitForTimeout(200);
+// "Explain simply", one tap
 await dragSelect("Core inflation");
 await M(".pill .ask").click();
 await M('.more button:has-text("Explain simply")').click();
 await M('.card .a:has-text("short-term rates are above")').waitFor({ timeout: 20000 });
 await page.waitForTimeout(500);
 await shot(page, "4-simple");
-ok(/under 70 words/.test(bodies[bodies.length - 1].prompt), "Simple mode asks for a short, plain answer");
-ok((await M(".card .meta").count()) === 0 || !(await M(".card .meta").first().isVisible()), "Simple mode shows no extras under the answer");
+ok(/My question about that part: Explain this simply/.test(bodies[bodies.length - 1].prompt), "Explain simply: one tap asks it");
+ok(!(await M('.card [data-act="quiz"]').first().isVisible().catch(() => false)), "Study tools off: no Test me under website notes");
 
 // "not on this site"
 await dragSelect("labour market", "article p:nth-of-type(1)");
@@ -344,8 +351,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
 
 // Test me on a website note (Study mode): one question, your answer checked
 {
-  const modeWas = (await sw.evaluate(() => chrome.storage.local.get("mode"))).mode;
-  await sw.evaluate(() => chrome.storage.local.set({ mode: "study" }));
+  await sw.evaluate(() => chrome.storage.local.set({ studyTools: true }));
   await page.goto("https://news.example/2026/12/rates");
   const card = M(".card").first();
   await card.waitFor({ timeout: 5000 });
@@ -392,7 +398,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
     ok(!titles.some((t) => /examples/i.test(t)), `...and Examples or Test me never rename a note (${titles.join(" | ")})`);
     await sheetPage.close();
   }
-  await sw.evaluate((m) => (m ? chrome.storage.local.set({ mode: m }) : chrome.storage.local.remove("mode")), modeWas);
+  await sw.evaluate(() => chrome.storage.local.remove("studyTools"));
 }
 
 // "Margin on websites": one switch in Settings turns all of it off, and back on
@@ -512,8 +518,8 @@ await M('.card .a:has-text("Via the helper tab")').waitFor({ timeout: 40000 }).c
 ok((await M(".card .err").count()) === 0, "if claude.ai's API breaks, the answer still arrives (typed in the background tab)");
 apiBroken = false;
 
-// Simple mode on claude.ai itself: a plain, short answer and no study extras on the note
-await sw.evaluate(() => chrome.storage.local.set({ mode: "simple", welcomed: true }));
+// A note on claude.ai itself, Study tools off (the default): the note and nothing to manage
+await sw.evaluate(() => chrome.storage.local.set({ welcomed: true }));
 const chat = await ctx.newPage();
 await chat.goto("https://claude.ai/chat/11111111-2222-4333-8444-555555555555");
 await chat.waitForSelector(".font-claude-response .katex-display");
@@ -523,17 +529,16 @@ const line = chat.locator(".font-claude-response p").first();
 const lb = await line.boundingBox();
 await chat.mouse.dblclick(lb.x + 60, lb.y + lb.height / 2);
 await C(".compose textarea").waitFor();
-ok(!(await C(".compose .len").isVisible().catch(() => false)), "Simple mode: no length slider in the question box");
+ok(await C(".compose .len").isVisible().catch(() => false), "the question box has the detail slider");
 const before = bodies.length;
 await chat.keyboard.type("what does this mean");
 await chat.keyboard.press("Enter");
 await C(".card .a").first().waitFor({ timeout: 20000 });
 await chat.waitForTimeout(800);
-ok(bodies.length > before && /under 70 words/.test(bodies[bodies.length - 1].prompt), "Simple mode: chat notes ask for a short, plain answer too");
-ok((await C(".card .lv-row").count()) === 0 || !(await C(".card .lv-row").first().isVisible()), "Simple mode: no red/amber/green row under the answer");
-await shot(chat, "7-chat-simple");
+ok(bodies.length > before && /as short as the question allows/.test(bodies[bodies.length - 1].prompt), "chat notes: the normal answer rules");
+ok((await C(".card .lv-row").count()) === 0 || !(await C(".card .lv-row").first().isVisible()), "Study tools off: no red/amber/green row under the answer");
+await shot(chat, "7-chat-plain");
 await chat.close();
-await sw.evaluate(() => chrome.storage.local.set({ mode: "study" }));
 
 // Two website questions at once on Claude: claude.ai writes one answer at a time per chat,
 // so the second goes to a spare side chat ("✎ Margin notes 2") instead of failing, and
@@ -598,16 +603,36 @@ ok(gptHelpers.length === 2, `...each in its own background tab, side by side (${
 await gpt.close();
 await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
 
-// the welcome page: one tap for the mode
+// the welcome page: one screen, nothing to choose
 const welcome = await ctx.newPage();
 await welcome.goto(`chrome-extension://${extId}/src/popup.html#welcome`);
 await shot(welcome, "5-welcome");
-await welcome.locator('.choice[data-mode="study"]').click();
-await shot(welcome, "6-welcome-web");
-ok(await welcome.locator("#step2").isVisible(), "welcome: picking a mode goes straight to the next question");
-ok((await sw.evaluate(() => chrome.storage.local.get("mode"))).mode === "study", "welcome: the mode is saved");
-await welcome.locator("#skip").click();
-ok(await welcome.locator("#step3").isVisible(), "welcome: Not now → done");
+ok((await welcome.locator("#step3").isVisible()) && (await welcome.locator(".choice").count()) === 0 && /double-click any line/.test(await welcome.locator("#step3").innerText()), "welcome: one screen, no choices, just where to start");
+await welcome.close();
+
+// Margin is updated while claude.ai tabs are open: their Margin is the old one, which can't
+// hear the new one, so the tab gets the current one put in. (A real update can't be run in
+// this test browser: it switches the reloaded extension off.) Putting it in must be allowed
+// on claude.ai, and must not make a tab with Margin already in it do things twice.
+{
+  const cl = await ctx.newPage();
+  await cl.goto("https://claude.ai/new");
+  await cl.waitForTimeout(1500);
+  chatList = [
+    { uuid: "keep-remembered", name: "✎ Margin notes", updated_at: "2026-12-01T10:00:00Z", project_uuid: null },
+    { uuid: "stale-1", name: "✎ Margin notes · old topic", updated_at: "2026-08-01T10:00:00Z", project_uuid: null },
+  ];
+  deletes.length = 0;
+  const r = await sw.evaluate(async () => {
+    const [t] = await chrome.tabs.query({ url: "https://claude.ai/new" });
+    const put = await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["src/claude-api.js", "src/claude-proxy.js"] }).then(() => "ok", (e) => String(e.message || e));
+    const res = await chrome.tabs.sendMessage(t.id, { type: "proxy-tidy", dry: false }).catch((e) => ({ error: String(e.message || e) }));
+    return { put, res };
+  });
+  ok(r.put === "ok" && r.res && r.res.deleted === 1 && deletes.length === 1, `an updated Margin can put itself into a claude.ai tab, without doing anything twice (${JSON.stringify(r)}, ${deletes.length} delete)`);
+  await cl.close();
+  chatList = [];
+}
 
 await ctx.close();
 server.close();
