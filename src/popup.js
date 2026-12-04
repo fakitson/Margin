@@ -343,7 +343,18 @@ if (chrome.commands)
     $("sumKey").textContent = key || "a shortcut you set";
     if (key) $("summ").title = `Summarise this page (${key})`;
   }).catch(() => {});
-Promise.all([hasEverywhere(), chrome.storage.local.get(["everywhere", "pageEngine", "summaryChip"])]).then(([has, { everywhere, pageEngine, summaryChip }]) => {
+// "Margin on websites": the one switch for all of it (off hides the rest of this card too)
+const showWeb = (on) => {
+  $("webCard").classList.toggle("weboff", !on);
+  document.body.classList.toggle("weboff", !on);
+};
+Promise.all([hasEverywhere(), chrome.storage.local.get(["everywhere", "pageEngine", "summaryChip", "web"])]).then(([has, { everywhere, pageEngine, summaryChip, web }]) => {
+  $("web").checked = web !== false;
+  showWeb(web !== false);
+  $("web").onchange = () => {
+    showWeb($("web").checked);
+    chrome.storage.local.set({ web: $("web").checked });
+  };
   $("everywhere").checked = has && everywhere !== false;
   $("everywhere").onchange = async () => {
     if ($("everywhere").checked) $("everywhere").checked = await turnOnEverywhere();
@@ -387,6 +398,7 @@ if (document.body.classList.contains("welcome")) {
       step(2);
     };
   $("allow").onclick = async () => {
+    chrome.storage.local.set({ web: true });
     const ok = await turnOnEverywhere();
     if (!ok) $("doneWeb").textContent = "or right-click text on any website → Ask Margin";
     step(3);

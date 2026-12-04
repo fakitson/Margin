@@ -55,7 +55,7 @@ You pick one with a single tap when you install, and can switch any time.
 | **claude.ai**, including Projects and Claude Code on the web | The Claude, ChatGPT and Gemini **desktop and phone apps** |
 | **chatgpt.com** | Safari |
 | **gemini.google.com** | |
-| **Any website**, if you allow it (right-click works everywhere anyway) | Banking, payment and sign-in pages, on purpose |
+| **Any website**, if you allow it (right-click works everywhere anyway). One switch in Settings turns Margin off on websites altogether. | Banking, payment and sign-in pages, on purpose |
 | Chrome, Edge, Brave, Arc. Firefox is experimental. | |
 
 It works in any chat, on any subject. You use your own login and subscription, with no API key, no account and no server.

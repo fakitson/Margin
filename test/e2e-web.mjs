@@ -322,6 +322,51 @@ ok((await M(".sumchip").count()) === 0, "summary chip: never on a sign-in page")
 const cmds = await sw.evaluate(() => chrome.commands.getAll());
 ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")), `a keyboard shortcut summarises the page (${(cmds.find((c) => c.name === "summarise-page") || {}).shortcut})`);
 
+// "Margin on websites": one switch in Settings turns all of it off, and back on
+{
+  await page.goto("https://news.example/2026/12/rates");
+  await M(".card").first().waitFor({ timeout: 5000 }).catch(() => {});
+  const notesBefore = await M(".card").count();
+  const shown = () => page.evaluate(() => { const h = document.querySelector("margin-page"); return !!h && getComputedStyle(h).display !== "none"; });
+  const menuThere = () => sw.evaluate(() => new Promise((r) => chrome.contextMenus.update("summarise", {}, () => r(!chrome.runtime.lastError))));
+  ok(notesBefore > 0 && (await menuThere()), `switch: on by default (${notesBefore} notes [${(await M(".card .title").allInnerTexts()).join(" | ")}] on the page, right-click items there)`);
+  const set = await ctx.newPage();
+  await set.goto(`chrome-extension://${extId}/src/popup.html`);
+  ok(await set.locator("#web").isChecked(), "switch: Settings shows Margin on websites, on");
+  await set.locator("label:has(#web)").click();
+  await set.waitForTimeout(400);
+  ok((await sw.evaluate(() => chrome.storage.local.get("web"))).web === false, "switch: turning it off is saved");
+  ok(!(await set.locator("#everywhere").isVisible()) && !(await set.locator("#sumChip").isVisible()) && !(await set.locator("#engine").isVisible()), "switch: the other website settings fold away");
+  await page.bringToFront();
+  await page.waitForTimeout(600);
+  ok(!(await shown()) && !(await page.evaluate(() => CSS.highlights.has("margin-note"))), "switch off: notes and highlights leave the page");
+  ok(!(await menuThere()), "switch off: no right-click items");
+  await dragSelect("yield curve inversion");
+  await page.waitForTimeout(300);
+  ok((await M(".pill").count()) === 0, "switch off: highlighting text offers nothing");
+  const asks = bodies.length;
+  const tid = await sw.evaluate(async () => (await chrome.tabs.query({ url: "https://news.example/*" }))[0].id);
+  await set.evaluate((id) => chrome.runtime.sendMessage({ type: "summarise-tab", tabId: id }), tid);
+  await page.waitForTimeout(1500);
+  ok(bodies.length === asks, "switch off: Summarise (toolbar or shortcut) does nothing");
+  await page.reload();
+  await page.waitForTimeout(1500);
+  ok(!(await shown()) && (await M(".card").count()) === 0, "switch off: still nothing after a reload");
+  ok(!!(await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates")))["margin-web:https://news.example/2026/12/rates"], "switch off: your website notes stay saved");
+  await set.bringToFront();
+  await set.locator("label:has(#web)").click();
+  await set.waitForTimeout(400);
+  ok(await set.locator("#everywhere").isVisible(), "switch on: the website settings are back");
+  await set.close();
+  await page.bringToFront();
+  await page.waitForTimeout(1200);
+  ok((await shown()) && (await page.evaluate(() => CSS.highlights.has("margin-note"))), "switch on: Margin is back on the page");
+  ok((await M(".card").count()) === notesBefore && (await menuThere()), `switch on: notes and right-click items come back (${await M(".card").count()} notes [${(await M(".card .title").allInnerTexts()).join(" | ")}])`);
+  await dragSelect("yield curve inversion");
+  ok(await M(".pill .ask").isVisible(), "switch on: highlighting offers Ask Margin again");
+  await page.mouse.click(5, 5);
+}
+
 // Margin installed again (or on your other computer): it has forgotten its side chat, but
 // claude.ai still has "✎ Margin notes": that one is used, not a new one
 {

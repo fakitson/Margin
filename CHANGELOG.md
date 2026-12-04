@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.24.0
+
+**Margin on websites: one switch.** Settings → Any website → *Margin on websites*. Turn it off and Margin does nothing at all on websites: no Ask Margin button, no Summarise button, no right-click items, no Alt+Shift+S, no highlights, and it isn't even loaded on the page. Your website notes stay saved and come back when you switch it on again. Margin on Claude, ChatGPT and Gemini isn't affected.
+
 ## v0.23.1
 
 **ChatGPT, properly fixed.** Found by testing in a real browser window, where Margin's ChatGPT tab is a real hidden background tab:

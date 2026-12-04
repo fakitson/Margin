@@ -24,23 +24,39 @@
   let offHere = false; // you said "not on this site"
   let auto = false; // "Ask Margin on every website" is on
   let chipOn = true; // the "Summarise" button beside an article's headline
+  let webOn = true; // "Margin on websites" (Settings): off = nothing of Margin on websites at all
   const pageKey = () => `margin-web:${location.origin}${location.pathname}`;
   const readSettings = () =>
     chrome.storage.local
-      .get(["mode", "length", "pageOff", "everywhereActive", "summaryChip"])
+      .get(["mode", "length", "pageOff", "everywhereActive", "summaryChip", "web"])
       .then((r) => {
         mode = r.mode === "simple" ? "simple" : "study";
         if (Number.isInteger(r.length)) defaultLen = r.length;
         offHere = !!(r.pageOff || {})[location.hostname];
         auto = !!r.everywhereActive;
         chipOn = r.summaryChip !== false;
+        webOn = r.web !== false;
         root.classList.toggle("simple", mode === "simple");
       })
       .catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
     if (ch.mode || ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
+    if (ch.web) readSettings().then(applyWeb);
   });
+  // Off: everything of Margin's leaves this page (your notes stay saved). On again: they come back.
+  async function applyWeb() {
+    host.style.display = webOn ? "" : "none";
+    if (marks) webOn ? CSS.highlights.set("margin-note", marks) : CSS.highlights.delete("margin-note");
+    if (!webOn) {
+      hidePill();
+      hideChip();
+      return;
+    }
+    if (!CHAT_HOST.test(location.hostname)) await loadNotes();
+    placeChip();
+    layout();
+  }
 
   // ---------- the overlay (a shadow root, so the page's styles can't touch it) ----------
   const host = document.createElement("margin-page");
@@ -333,6 +349,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
   chrome.runtime.onMessage.addListener((m) => {
     if (!m) return;
+    if ((m.type === "page-open" || m.type === "page-summary") && !webOn) return;
     if (m.type === "page-open") return openFromMenu(m.text);
     if (m.type === "page-summary") return summarise();
     if (m.type !== "gpt-progress") return;
@@ -833,7 +850,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     (e) => {
       if (e.button !== 0 || e.composedPath().includes(host)) return;
       setTimeout(() => {
-        if (!auto || offHere || sensitive()) return;
+        if (!webOn || !auto || offHere || sensitive()) return;
         const info = selectionInfo();
         if (info) showPill(info);
         else hidePill();
@@ -950,7 +967,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     return isArticle;
   }
   function placeChip() {
-    const h = chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary") && !sensitive() && articleLike() && headline();
+    const h = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary") && !sensitive() && articleLike() && headline();
     const el = h && h.commonAncestorContainer;
     const lines = el && norm(el.innerText).length >= 12 ? h.getClientRects() : [];
     if (!lines.length) return hideChip();
@@ -985,6 +1002,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 
   readSettings().then(async () => {
     paint();
+    if (!webOn) return applyWeb();
     if (!CHAT_HOST.test(location.hostname)) await loadNotes();
     setTimeout(placeChip, 600);
   });
