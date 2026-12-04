@@ -49,6 +49,10 @@ const ctx = await chromium.launchPersistentContext(userDir, {
   deviceScaleFactor: 1,
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
 });
+{ // these tests use the colours: Study tools on
+  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+  await sw.evaluate(() => chrome.storage.local.set({ studyTools: true }));
+}
 await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://claude.ai" });
 
 await ctx.route("https://claude.ai/**", async (route) => {

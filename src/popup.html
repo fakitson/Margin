@@ -143,7 +143,7 @@
   .step .go a { height: 30px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 999px; background: #c96442; color: #fff; font-weight: 600; font-size: 13px; }
   .step .go a:hover { text-decoration: none; filter: brightness(1.06); }
   .step small { display: block; margin: 0 4px; color: var(--muted); font-size: 12px; }
-  body.simple .study-only { display: none; }
+  body.nostudy .study-only { display: none; }
   .hide { display: none !important; }
 
   .how { margin: 0; padding: 10px 12px 10px 28px; color: var(--muted); font-size: 12px; }
@@ -176,55 +176,27 @@
   <header><img src="../icons/32.png" srcset="../icons/32.png 1x, ../icons/128.png 2x" alt=""><b>Margin</b><span id="ver"></span></header>
   <div class="note upd" id="upd"></div>
   <div class="first" id="first">
-    <section class="step on" id="step1">
-      <h1>How do you want Margin?</h1>
-      <p>One tap. You can change it any time in Settings.</p>
-      <div class="pick">
-        <button class="choice" data-mode="simple"><b><i>☕</i>Simple</b><span>Short, plain answers right where you're reading. Nothing to learn, no endless scrolling.</span></button>
-        <button class="choice" data-mode="study"><b><i>📚</i>Study</b><span>Notes you colour from red to green until you understand it all. Export them when you're done.</span></button>
-      </div>
-    </section>
-    <section class="step" id="step2">
-      <h1>Ask Margin on any website?</h1>
-      <p>Highlight something on a news site, a recipe, a contract, and tap <b>Ask Margin</b>. Your own Claude (or ChatGPT, or Gemini) answers right beside it.</p>
-      <div class="acts"><button class="big" id="allow">Turn it on</button><button class="quiet" id="skip">Not now</button></div>
-      <ul class="promise">
-        <li>Your browser will ask to let Margin "read and change data on websites". That's how it sees what you highlight.</li>
-        <li>Margin only reads what you highlight and the paragraph around it, and only when you tap Ask.</li>
-        <li>It goes to your own assistant, nowhere else. No account, no server, no tracking.</li>
-        <li>Never offered on banking, payment or sign-in pages. One tap turns it off for any site.</li>
-      </ul>
-    </section>
-    <section class="step" id="step3">
-      <h1>Done. That's it.</h1>
-      <p>Open a chat and <b>double-click any line</b> of an answer, <span id="doneWeb">or highlight text on any website</span>.</p>
+    <section class="step on" id="step3">
+      <h1>You're set.</h1>
+      <p>Open a chat and <b>double-click any line</b> of an answer. Your question and its answer stay right beside that line.</p>
       <p class="go"><a href="https://claude.ai/new" target="_blank">Claude</a><a href="https://chatgpt.com/" target="_blank">ChatGPT</a><a href="https://gemini.google.com/app" target="_blank">Gemini</a></p>
       <small>Already had a chat open? Reload that tab once. <a href="#" id="showSettings">Settings</a></small>
     </section>
   </div>
   <main>
     <button class="summ hide" id="summ">✎ Summarise this page</button>
-    <button class="sheet-here study-only hide" id="sheetHere" title="This page's notes on one printable page">Study sheet for this page</button>
+    <button class="sheet-here hide" id="sheetHere" title="This page's notes on one printable page">Study sheet for this page</button>
 
     <section class="group study-only hide" id="revise">
       <h2 id="reviseHead">To revise</h2>
       <div class="card" id="reviseList"></div>
     </section>
 
-    <section class="group">
-      <h2>Mode</h2>
-      <div class="card">
-        <div class="block">
-          <div class="seg" id="mode" role="radiogroup" aria-label="Mode"></div>
-          <small class="hint" id="modeHint"></small>
-        </div>
-      </div>
-    </section>
 
     <section class="group">
       <h2>Any website</h2>
       <div class="card" id="webCard">
-        <label class="row"><span>Margin on websites<small class="hint">Off: nothing of Margin on websites at all. Your notes there stay saved. Claude, ChatGPT and Gemini aren't affected.</small></span><input type="checkbox" id="web"></label>
+        <label class="row"><span>Margin on websites<small class="hint">Ask Margin about text on any website too, not just in Claude, ChatGPT and Gemini. Off: your notes there stay saved.</small></span><input type="checkbox" id="web"></label>
         <label class="row webdep"><span>Ask Margin on every website<small class="hint">Highlight text, tap Ask Margin. Never on banking or sign-in pages. Right-click → Ask Margin works anyway.</small></span><input type="checkbox" id="everywhere"></label>
         <label class="row webdep"><span>Summarise button on articles<small class="hint">A small ✎ Summarise beside the headline. Or press <span id="sumKey">Alt+Shift+S</span> on any page.</small></span><input type="checkbox" id="sumChip"></label>
         <label class="row webdep hide" id="hereRow"><span id="hereName">On this site</span><input type="checkbox" id="here"></label>
@@ -261,7 +233,7 @@
           <div class="seg" id="model" role="radiogroup" aria-label="Claude model"></div>
           <small class="hint">Auto uses claude.ai's own choice. Each note shows which model answered.</small>
         </div>
-        <div class="block study-only">
+        <div class="block">
           <div class="t">Detail <small>answer length</small></div>
           <div class="seg" id="length" role="radiogroup" aria-label="Detail"></div>
           <small class="hint">Where a new note starts. Each note has its own slider too.</small>
@@ -269,15 +241,16 @@
       </div>
     </section>
 
-    <section class="group study-only">
-      <h2>Notes</h2>
+    <section class="group">
+      <h2>Study tools</h2>
       <div class="card">
-        <div class="block">
+        <label class="row"><span>Study tools<small class="hint">Test me under an answer, Revise, notes you colour from red to green, and flashcards.</small></span><input type="checkbox" id="studyTools"></label>
+        <div class="block study-only">
           <div class="t">How well you get it <small>under every answer</small></div>
           <div id="levels"></div>
           <small class="hint">Tick each note as you go. Work from red to green; your notes list shows what's left. <a href="#" id="levelsReset">Reset</a></small>
         </div>
-        <label class="row"><span>Count to revise on Margin's icon<small class="hint">How many notes are due for Revise, across your chats.</small></span><input type="checkbox" id="dueBadge"></label>
+        <label class="row study-only"><span>Count to revise on Margin's icon<small class="hint">How many notes are due for Revise, across your chats.</small></span><input type="checkbox" id="dueBadge"></label>
       </div>
     </section>
 
@@ -335,11 +308,9 @@
         <ul class="how">
           <li><b>Double-click</b> any line of an answer to ask about it</li>
           <li>Or select some words, or press <kbd>Alt</kbd> <kbd>Q</kbd></li>
-          <li>On any website: <b>highlight</b> text, tap <b>Ask Margin</b> (or right-click it)</li>
-          <li>On an article: tap <b>✎ Summarise</b> by the headline, or press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>S</kbd></li>
-          <li><b>Examples</b>: easy, medium and exam-level, worked out. <b>★</b> marks the key ideas</li>
-          <li><b>Study sheet</b> in your notes list: one printable page, key ideas first</li>
-          <li><b>Test me</b> under an answer checks you on it. <b>Revise</b> in your notes list goes through all that's due</li>
+          <li><b>Examples</b> under an answer: easy, medium and exam-level, worked out</li>
+          <li><b>Study sheet</b> in your notes list: one printable page, starting with where you got stuck</li>
+          <li class="study-only"><b>Test me</b> under an answer checks you on it. <b>Revise</b> in your notes list goes through all that's due</li>
           <li><b>Drag</b> a note by its title. <b>📌</b> pins it to the screen</li>
           <li>All your notes are in <b>Margin</b>, bottom right</li>
           <li>Point at the round <b>✎</b> for <b>Turn off</b> and <b>Settings</b>. Drag it anywhere</li>

@@ -1523,7 +1523,7 @@ const __marginMain = () => {
       <button class="x" data-act="cancel" title="Close (or just click anywhere else)" aria-label="Close">${ICON.close}</button>
       <div class="compose">
         <div class="field"><textarea rows="1" placeholder="Ask about this line…" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
-        <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${esc(simple && q === "Examples" ? "Example" : q)}</button>`).join("")}</div>
+        <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
         <div class="row">${lenHtml(len)}${inCode() ? `<button class="link" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${SEND_LABEL}</button>` : site.name === "claude" ? "" : `<button class="link" data-act="main" title="Put this line and your question into ${esc(site.label)}'s own chat box">Ask in the main chat</button>`}</div>
       </div>`;
     const ta = card.querySelector("textarea");
@@ -1540,7 +1540,7 @@ const __marginMain = () => {
       ask(at, q, accent, len);
     };
     card.querySelector(".go").onclick = () => go(ta.value);
-    card.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => go(b.textContent === "Example" ? "Give me an example." : b.textContent)));
+    card.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => go(b.textContent)));
     card.querySelector('[data-act="cancel"]').onclick = closeComposer;
     const mainBtn = card.querySelector('[data-act="main"]');
     if (mainBtn)
@@ -1719,12 +1719,10 @@ const __marginMain = () => {
     const q = String((note.turns[0] && note.turns[0].q) || "").replace(/\s+/g, " ").trim();
     return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
   }
-  // Simple mode (Settings): short, plain answers, whatever the note's length slider says.
-  let simple = false;
-  const SIMPLE_RULES = `Answer in plain, everyday words, the way you'd explain it to a friend: 2 to 4 short sentences, under 70 words. No jargon (or explain it in passing), no headings, no lists, no preamble. If a formula is needed: ${mathRule()} ${FRESH} ${TITLE_ASK}`;
-  const SIMPLE_FOLLOW = '(Still about the same part. Plain words, 2 to 4 short sentences. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)';
-  const followRule = (note) => (simple ? SIMPLE_FOLLOW : FOLLOW_BY_LEN[lenOf(note)]);
-  // "Test me" (Study mode): active recall in the note itself. One tap and the AI asks you one
+  // (One answer style for every note: the length slider says how long.)
+  let study = false;
+  const followRule = (note) => FOLLOW_BY_LEN[lenOf(note)];
+  // "Test me" (Study tools): active recall in the note itself. One tap and the AI asks you one
   // question about this part; your next line is your answer, which it checks, and the note
   // turns green (Got it) or red (Focus) by itself.
   const QUIZ_ASK = () =>
@@ -1750,7 +1748,7 @@ const __marginMain = () => {
     const known = subjects.filter((x) => typeof x === "string").slice(0, 40).map((x) => x.replace(/["\n]/g, "").slice(0, 40));
     return ` Just before that title line, on its own line, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Statistics", "Organic chemistry", "Contract law").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
   };
-  // How important the idea is (Study mode), judged from the whole conversation: a "Key idea"
+  // How important the idea is (always: the study sheet uses it), judged from the whole conversation: a "Key idea"
   // tag on the note, a star in your notes list, and key ideas first when you Revise. It's
   // separate from red/amber/green, which only you can know: how well you get it.
   const IMPORTANCE_ASK =
@@ -1761,15 +1759,17 @@ const __marginMain = () => {
   const EXAMPLES_RULES = () => `Don't explain it again: ${EXAMPLES_BODY()} ${TITLE_ASK}`;
   const EXAMPLES_FOLLOW = () => `(Now ${EXAMPLES_BODY()} No "Note title:" line.)`;
   const withRules = (s, note) =>
-    s.replace(RULES_MARK, (note && note.examples ? EXAMPLES_RULES() : simple ? SIMPLE_RULES : RULES_BY_LEN[lenOf(note)]) + (simple ? "" : IMPORTANCE_ASK) + subjectAsk());
+    s.replace(RULES_MARK, (note && note.examples ? EXAMPLES_RULES() : RULES_BY_LEN[lenOf(note)]) + IMPORTANCE_ASK + subjectAsk());
   let defaultLen = 1;
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
-  const setSimple = (m) => {
-    simple = m === "simple";
-    root.classList.toggle("simple", simple);
+  // Study tools (a switch in Settings, off unless you turn it on): Test me, colours, Revise, key ideas
+  const setStudy = (on) => {
+    study = on === true;
+    root.classList.toggle("nostudy", !study);
   };
-  chrome.storage.local.get(["length", "model", "mode"]).then((r) => {
-    setSimple(r.mode);
+  setStudy(false); // until the setting is read: never a flash of tools you didn't turn on
+  chrome.storage.local.get(["length", "model", "studyTools"]).then((r) => {
+    setStudy(r.studyTools);
     if (Number.isInteger(r.length)) defaultLen = r.length;
     modelPref = r.model || "";
   }).catch(() => {});
@@ -1777,7 +1777,11 @@ const __marginMain = () => {
     if (area !== "local") return;
     if (ch.length && Number.isInteger(ch.length.newValue)) defaultLen = ch.length.newValue;
     if (ch.model) modelPref = ch.model.newValue || "";
-    if (ch.mode) setSimple(ch.mode.newValue);
+    if (ch.studyTools) {
+      setStudy(ch.studyTools.newValue);
+      store.notes.forEach((n) => renderNote(n)); // Test me and ★ appear (or go) at once
+      barSoon();
+    }
   });
   // The models you can pick for notes on claude.ai ("" = whatever claude.ai uses for you).
   const MODELS = [
@@ -2124,7 +2128,7 @@ const __marginMain = () => {
       ...(at.part ? { part: at.part } : {}),
       color: accent,
       turns: [{ q: question, a: "" }],
-      ...(question === "Examples" && !simple ? { examples: true } : {}),
+      ...(question === "Examples" ? { examples: true } : {}),
       lastUuid: null,
       state: "open",
       mode: "dock",
@@ -2554,12 +2558,12 @@ ${followRule(note)}`;
     useful: "Useful: a real part of the method, not central. (Margin's guess: tap to change.)",
     detail: "Detail: notation or a one-off fact. Revise puts these last. (Margin's guess: tap to change.)",
   };
-  const impHtml = (note) => (!simple && IMPORTANCE[note.importance] ? `<button class="imp ${note.importance}" data-act="imp" title="${esc(IMPORTANCE_TIP[note.importance])}">${note.importance === "key" ? "★ " : ""}${IMPORTANCE[note.importance]}</button> · ` : "");
+  const impHtml = (note) => (IMPORTANCE[note.importance] ? `<button class="imp ${note.importance}" data-act="imp" title="${esc(IMPORTANCE_TIP[note.importance])}">${note.importance === "key" ? "★ " : ""}${IMPORTANCE[note.importance]}</button> · ` : "");
   function metaHtml(note) {
     return impHtml(note) + metaRest(note);
   }
   function metaRest(note) {
-    const len = simple ? "" : lenHtml(lenOf(note), true); // Simple mode: no slider, so no " · " before it
+    const len = lenHtml(lenOf(note), true);
     if (!pickedOn(note)) return `<span class="by">${esc(site.label)}</span>${len ? ` · ${len}` : ""}`;
     const was = modelName(note.model) || "Claude";
     const next = typeof note.modelPick === "string" ? note.modelPick : ""; // only a choice made on this note
@@ -2772,7 +2776,7 @@ ${followRule(note)}`;
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
     const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
-    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${!simple && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${simple ? `<button data-more="Give an example">Example</button>` : `<button data-act="examples" title="Three worked examples: easy, medium and exam-level, in this conversation's own setting">Examples</button>`}${toSession}</div></div></div>` : "";
+    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${study && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}<button data-act="examples" title="Three worked examples: easy, medium and exam-level, in this conversation's own setting">Examples</button>${toSession}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${levelOf(note) ? "" : " plain"}${levelOf(note) === "got" ? " got" : ""}" data-act="color" title="${levelOf(note) ? `${esc(levels[note.level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -3243,8 +3247,8 @@ ${followRule(note)}`;
           pinned: n.mode === "pin",
           hidden: n.state === "min",
           focused: n.id === focusedId,
-          due: !simple && isDue(n),
-          key: !simple && n.importance === "key",
+          due: study && isDue(n),
+          key: n.importance === "key",
         })),
       actions: {
         jump: (id) => jump(id),

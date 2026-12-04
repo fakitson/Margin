@@ -501,10 +501,10 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 }
 `;
 
-// Simple mode: short, plain answers and nothing to learn. The understanding colours,
-// the length slider and the red-to-green progress stay out of sight.
+// Study tools off (the default): the understanding colours, Test me, Revise and flashcards stay
+// out of sight. Key ideas and the study sheet are always there: Margin does those by itself. The notes and their answers are the whole thing.
 window.MarginCSS += `
-.root.simple .lv-row, .root.simple .head .dot, .root.simple .len { display: none !important; }
-.root.simple .ghost { height: 28px; }
-.root.simple .mb-prog, .root.simple .mb-sec-h, .root.simple .mb-tick, .root.simple .mb-sec-acts { display: none !important; }
+.root.nostudy .lv-row, .root.nostudy .head .dot { display: none !important; }
+.root.nostudy .ghost { height: 28px; }
+.root.nostudy .mb-prog, .root.nostudy .mb-sec-h, .root.nostudy .mb-tick, .root.nostudy .mb-sec-acts, .root.nostudy .mb-cards, .root.nostudy .mb-revise { display: none !important; }
 `;

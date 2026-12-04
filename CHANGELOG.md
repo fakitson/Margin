@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.29.0
+
+**Margin does one thing, and does it well:** ask about any line of a Claude, ChatGPT or Gemini answer, and the answer sits right beside it. Everything else now stays out of the way until you want it.
+
+- **Nothing to set up.** Installing Margin no longer asks you to pick a mode or decide about websites. One screen says where to start.
+- **Study tools are one switch in Settings, off by default:** *Test me*, *Revise* and its count on Margin's icon, the red/amber/green colours, and flashcards. Turn it on and they appear at once, no reload. If you had picked Study before, your tools stay on.
+- **Every note gets the same, best answer.** The old Simple mode (plain words, under 70 words) is gone. Its short, plain style is one tap away under every answer: *Simpler*. The Detail setting (short, normal, thorough) is still in Settings and on every note. If you used Simple, your notes now start short.
+- **Examples** (easy, medium and exam-level) are under every answer for everyone.
+- **The study sheet now sees where you got stuck, by itself.** Notes where you kept asking follow-ups, asked for it simpler, said you didn't get it or got a *Test me* wrong come first, under *Where you got stuck*, each saying what Margin noticed. Key ideas come next. No colouring needed, though the colours still count if you use them.
+- **Margin on other websites is off by default.** Turn it on in Settings under *Any website*. If you already gave Margin access to websites, it stays on.
+- **Fixed: "Tidy your chat list" said it couldn't reach claude.ai** when a claude.ai tab was open from before Margin was updated. That tab now gets the current Margin, so Tidy and asking from websites work without reloading it.
+
 ## v0.28.0
 
 **A study sheet for the night before.** *Study sheet* in your notes list puts a chat's notes on one clean, printable page: **★ key ideas** first, then what you're still stuck on, then what to look at again. What you've already got comes last, kept short. Formulas are properly typeset. Print it, or save it as a PDF.

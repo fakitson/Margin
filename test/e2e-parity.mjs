@@ -70,6 +70,10 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     "--ignore-certificate-errors",
   ],
 });
+{ // these tests use the colours: Study tools on
+  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+  await sw.evaluate(() => chrome.storage.local.set({ studyTools: true }));
+}
 
 const SITES = {
   claude: { url: "https://claude.ai/chat/11111111-2222-4333-8444-555555555555", answer: ".font-claude-response", line: "no deflection and no slope", line2: "Put the fixed support" },

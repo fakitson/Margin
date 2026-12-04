@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Margin: highlight anything, ask Claude, ChatGPT or Gemini",
   "short_name": "Margin",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "description": "Ask about any line of a Claude, ChatGPT or Gemini answer, or anything you highlight on the web. A short answer pops up beside it.",
   "icons": {
     "16": "icons/16.png",

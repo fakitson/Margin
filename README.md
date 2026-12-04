@@ -25,31 +25,24 @@ The AI gives you 40 lines and line 6 makes no sense. In a normal chat you'd past
 
 ## What you can do
 
-- **Double-click any line** (an equation, a sentence, some code) and ask. The answer pops up beside it.
+- **Double-click any line** of an answer (an equation, a sentence, some code) and ask. The answer appears right beside that line, and your place in the chat stays put.
 - **Select a few words** and click **✎ Ask Margin**.
-- **Highlight anything on any website** (a news article, a recipe, the terms and conditions you were never going to read) and tap **Ask Margin**. Your own Claude answers right beside it. Or right-click → *Ask Margin*.
-- **Summarise any article in one tap:** the little **✎ Summarise** beside the headline, or press **Alt+Shift+S**. Three bullets beside the headline, instead of 2,000 words and four cookie banners.
-- **Follow up** inside the note, or tap *Simpler*, *More detail* or *Give an example*. Tap 📌 to keep a note on screen as you scroll.
-- **Examples at three levels:** tap **Examples** for an easy, a medium and an exam-level worked example, in your chat's own notation. Margin also marks the **★ key ideas**, judged from the whole conversation, so you know what to revise first.
-- **Test yourself:** tap **Test me** under an answer and the AI asks you one question about it, then marks your answer and colours the note. **Revise** in your notes list goes through everything that's due, spaced out over days like flashcards. Or take your notes to Anki: **Flashcards ↓** makes a deck in one tap. Before an exam, **Study sheet** puts a chat's notes on one printable page, key ideas first.
-- **Work from red to green:** tick each note Focus, Review or Got it. One tap asks the chat about everything still red. Notes are still there tomorrow, and on your other computers.
+- **Follow up** inside the note, or tap *Simpler*, *More detail* or **Examples**: an easy, a medium and an exam-level worked example, in your chat's own notation. Tap 📌 to keep a note on screen as you scroll.
+- **Study sheet:** one tap in your notes list puts a chat's notes on one printable page. Margin works out by itself **where you got stuck** (you kept asking, asked for it simpler, said you didn't get it) and puts that first, then the **★ key ideas**, judged from the whole conversation. Print it, or save it as a PDF.
 - **No clutter:** Margin asks in a few side chats, not a new chat each time. Settings → Claude tidies away leftovers from older versions in one tap.
-- **Keep a backup folder** of your notes as plain text files, sorted by colour and subject. Drag one into your AI to get quizzed or make flashcards.
+- **Your notes stay:** still there tomorrow and on your other computers, and in a backup folder as plain text if you like.
 
-Every note knows the whole conversation (or, on a website, the paragraph you're in), so it answers in context.
+Every note knows the whole conversation, so it answers in context.
 
-## Two modes
+### More, if you want it (Settings)
 
-- **Simple:** short, plain answers. No colours, no sliders, nothing to learn. Three sentences, then it stops talking. Like a friend who read the article.
-- **Study:** the full notebook. Notes you colour from red to green, a detail slider, Export.
-
-You pick one with a single tap when you install, and can switch any time.
+- **Study tools:** *Test me* under an answer (the AI asks you one question and marks your answer), *Revise* spaced out over days like flashcards, notes you colour from red to green, and an Anki deck in one tap. Off until you turn it on.
+- **Any website:** highlight text on any page and ask Margin, or summarise an article in one tap. Off until you turn it on.
 
 ## Who it's for
 
-- **Students** working through derivations, proofs and problem sets.
-- **Anyone with a quick question** about one line of a long answer, in any subject, from code to contracts.
-- **Anyone who uses AI like a search box** and is tired of scrolling through slop. Simple mode is for you (and your parents).
+- **Students** working through derivations, proofs and problem sets with an AI.
+- **Anyone with a question** about one line of a long answer, in any subject, from code to contracts.
 
 ## Where it works
 
@@ -58,7 +51,7 @@ You pick one with a single tap when you install, and can switch any time.
 | **claude.ai**, including Projects and Claude Code on the web | The Claude, ChatGPT and Gemini **desktop and phone apps** |
 | **chatgpt.com** | Safari |
 | **gemini.google.com** | |
-| **Any website**, if you allow it (right-click works everywhere anyway). One switch in Settings turns Margin off on websites altogether. | Banking, payment and sign-in pages, on purpose |
+| **Any website**, if you turn it on in Settings | Banking, payment and sign-in pages, on purpose |
 | Chrome, Edge, Brave, Arc. Firefox is experimental. | |
 
 It works in any chat, on any subject. You use your own login and subscription, with no API key, no account and no server.
@@ -67,7 +60,7 @@ It works in any chat, on any subject. You use your own login and subscription, w
 
 1. [**Download margin.zip**](https://github.com/fakitson/margin/releases/latest/download/margin.zip) and unzip it.
 2. Open `chrome://extensions`, switch on **Developer mode**, click **Load unpacked** and pick the folder.
-3. Margin asks you two things (Simple or Study? Any website?). Tap, tap. That's the whole setup.
+3. Open a chat and double-click any line of an answer. That's the whole setup.
 
 Margin tells you when there's an update. To update, unzip the new version over the old folder and click ↻ on the extensions page. It isn't in the Chrome Web Store yet.
 

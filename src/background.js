@@ -638,7 +638,22 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
 // First install: open a one-screen welcome (the settings page with a short "how to start").
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("src/popup.html#welcome") }).catch(() => {});
+  if (reason === "update") settingsFromModes().catch(() => {});
 });
+// Margin used to have two modes, Simple and Study, with Study's extras on unless you chose
+// Simple. Now the notes are the whole thing and Study tools are one switch, off by default.
+// Picked Study yourself? Your tools stay on. Picked Simple? Your answers stay short. Gave
+// Margin access to websites? It stays on there.
+async function settingsFromModes() {
+  const r = await chrome.storage.local.get(["mode", "studyTools", "length", "web"]);
+  const set = {};
+  if (r.mode !== undefined && r.studyTools === undefined) set.studyTools = r.mode === "study";
+  if (r.mode === "simple" && r.length === undefined) set.length = 0;
+  if (r.web === undefined && (await chrome.permissions.contains({ origins: EVERYWHERE }).catch(() => false))) set.web = true;
+  await chrome.storage.local.set(set);
+  if (r.mode !== undefined) await chrome.storage.local.remove("mode");
+  if (set.web) syncEverywhere(false);
+}
 
 // ---------- Ask Margin on any website ----------
 // Highlight text on any page (or right-click it) and ask Margin. The page sends only what
@@ -678,7 +693,7 @@ async function syncEverywhere(injectOpenTabs) {
   try {
     const has = await chrome.permissions.contains({ origins: EVERYWHERE });
     const { everywhere, web } = await chrome.storage.local.get(["everywhere", "web"]);
-    const on = has && everywhere !== false && web !== false;
+    const on = has && everywhere !== false && web === true;
     chrome.storage.local.set({ everywhereActive: on }).catch(() => {});
     const reg = await chrome.scripting.getRegisteredContentScripts({ ids: [PAGE_SCRIPT.id] });
     if (on && !reg.length) await chrome.scripting.registerContentScripts([PAGE_SCRIPT]);
@@ -710,7 +725,7 @@ chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.everyw
 // "Margin on websites" (Settings): off means nothing at all on websites. No highlight button,
 // no Summarise, no right-click items, no shortcut. Notes on claude.ai, ChatGPT and Gemini
 // are not affected, and website notes stay saved for when it's on again.
-const webOn = () => chrome.storage.local.get("web").then((r) => r.web !== false, () => true);
+const webOn = () => chrome.storage.local.get("web").then((r) => r.web === true, () => false);
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== "local" || !ch.web) return;
   makeMenu();
@@ -783,6 +798,14 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 
 // A claude.ai tab to ask from: Margin's own background tab if it's open, else one of
 // yours, else Margin opens its background tab (next to the page you're reading).
+// A message for Margin's part inside a claude.ai tab. A tab opened before Margin was last
+// updated still runs the old one, which can't hear the new Margin: it gets the current one.
+async function toClaudeTab(tabId, msg) {
+  const r = await chrome.tabs.sendMessage(tabId, msg).catch(() => null);
+  if (r) return r;
+  const ok = await chrome.scripting.executeScript({ target: { tabId }, files: ["src/claude-api.js", "src/claude-proxy.js"] }).then(() => true, () => false);
+  return ok ? chrome.tabs.sendMessage(tabId, msg).catch(() => null) : null;
+}
 async function claudeTab(originTab, skip) {
   await loadState;
   const st = (state.claude = state.claude || { workerTabId: null, heldKey: null, url: null });
@@ -814,9 +837,9 @@ function askViaProxy(msg, originTab, tabId) {
     const timer = setTimeout(() => end(reject, Object.assign(new Error("timeout"), { status: 0 })), 180000);
     chrome.runtime.onMessage.addListener(listener);
     chrome.tabs.onRemoved.addListener(gone);
-    chrome.tabs
-      .sendMessage(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null })
-      .catch(() => end(reject, Object.assign(new Error("no Margin in that claude.ai tab"), { status: 0, noProxy: true, tabId })));
+    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null }).then(
+      (r) => r || end(reject, Object.assign(new Error("no Margin in that claude.ai tab"), { status: 0, noProxy: true, tabId }))
+    );
   });
 }
 
@@ -830,11 +853,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     let skip = null;
     for (let i = 0; i < 2; i++) {
       const tabId = await claudeTab(origin || { windowId: undefined, index: 0 }, skip);
-      const r = await chrome.tabs.sendMessage(tabId, { type: "proxy-tidy", dry: !!msg.dry }).catch(() => null);
+      const r = await toClaudeTab(tabId, { type: "proxy-tidy", dry: !!msg.dry });
       if (r) return r;
       skip = tabId; // a claude.ai tab opened before Margin was installed: another one
     }
-    return { error: "Margin couldn't reach claude.ai. Open claude.ai in this browser, then try again." };
+    return { error: "Margin couldn't reach claude.ai. Reload your claude.ai tab (or open claude.ai and sign in), then try again." };
   })()
     .catch((e) => ({ error: e.message || String(e) }))
     .then(reply);
@@ -921,8 +944,8 @@ async function dueChats() {
 }
 async function updateBadge() {
   if (!chrome.action || !chrome.action.setBadgeText) return;
-  const { dueBadge, mode } = await chrome.storage.local.get(["dueBadge", "mode"]).catch(() => ({}));
-  const total = dueBadge === false || mode === "simple" ? 0 : (await dueChats()).reduce((a, c) => a + c.due, 0);
+  const { dueBadge, studyTools } = await chrome.storage.local.get(["dueBadge", "studyTools"]).catch(() => ({}));
+  const total = dueBadge === false || studyTools !== true ? 0 : (await dueChats()).reduce((a, c) => a + c.due, 0);
   chrome.action.setBadgeText({ text: total ? (total > 99 ? "99+" : String(total)) : "" }).catch(() => {});
   chrome.action.setBadgeBackgroundColor({ color: "#c96442" }).catch(() => {});
   if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: "#ffffff" }).catch(() => {});
@@ -934,7 +957,7 @@ const badgeSoon = () => {
   badgeTimer = setTimeout(updateBadge, 1500);
 };
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area === "local" && Object.keys(ch).some((k) => k.startsWith("margin:") || k === "dueBadge" || k === "mode")) badgeSoon();
+  if (area === "local" && Object.keys(ch).some((k) => k.startsWith("margin:") || k === "dueBadge" || k === "studyTools")) badgeSoon();
 });
 chrome.alarms.create("due-check", { periodInMinutes: 60 }); // green notes fall due as time passes
 chrome.alarms.onAlarm.addListener((a) => a.name === "due-check" && updateBadge());
