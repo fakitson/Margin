@@ -389,6 +389,47 @@ if (!document.body.classList.contains("page") && chrome.tabs)
     };
   }).catch(() => {});
 
+// ---------- Claude: delete the extra "✎ Margin notes" chats (it counts first, you confirm) ----------
+if ($("tidyCheck")) {
+  const hint = $("tidyHint");
+  const first = hint.textContent;
+  const buttons = (check, go) => {
+    $("tidyCheck").hidden = !check;
+    $("tidyGo").hidden = $("tidyNo").hidden = !go;
+  };
+  const tidy = (dry) => chrome.runtime.sendMessage({ type: "tidy-claude", dry }).catch((e) => ({ error: e.message || String(e) }));
+  $("tidyCheck").onclick = async () => {
+    $("tidyCheck").disabled = true;
+    hint.textContent = "Looking through your chats on claude.ai…";
+    const r = (await tidy(true)) || { error: "No answer from Margin." };
+    $("tidyCheck").disabled = false;
+    if (r.error) return (hint.textContent = r.error);
+    if (!r.extra) return (hint.textContent = `All tidy: ${r.found ? `just the ${r.found} Margin uses` : "no Margin chats"} on claude.ai.`);
+    hint.textContent = `${r.extra} extra Margin chat${r.extra === 1 ? "" : "s"} on claude.ai (of ${r.found}). Delete ${r.extra === 1 ? "it" : "them"}? Your notes keep their answers.`;
+    buttons(false, true);
+  };
+  $("tidyNo").onclick = () => {
+    hint.textContent = first;
+    buttons(true, false);
+  };
+  $("tidyGo").onclick = async () => {
+    $("tidyGo").disabled = true;
+    hint.textContent = "Deleting…";
+    const r = (await tidy(false)) || { error: "No answer from Margin." };
+    $("tidyGo").disabled = false;
+    buttons(true, false);
+    if (r.error) return (hint.textContent = r.error);
+    const did = r.deleted === r.extra ? `Done: deleted ${r.deleted} chat${r.deleted === 1 ? "" : "s"}.` : `Deleted ${r.deleted} of ${r.extra}.`;
+    hint.textContent = did;
+    // (claude.ai may list only your newest chats at a time: look again for older ones)
+    const more = await tidy(true);
+    if (more && more.extra) {
+      hint.textContent = `${did} ${more.extra} more found. Delete ${more.extra === 1 ? "it" : "them"} too?`;
+      buttons(false, true);
+    }
+  };
+}
+
 // ---------- First run: pick a mode, say yes or no to websites, done ----------
 if (document.body.classList.contains("welcome")) {
   const step = (n) => document.querySelectorAll(".step").forEach((s) => s.classList.toggle("on", s.id === `step${n}`));

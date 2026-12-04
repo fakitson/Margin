@@ -123,7 +123,41 @@
     }
   }
 
+  // Settings → "Clean up Margin's chats on Claude": every "✎ Margin notes…" chat Margin made
+  // over time (older versions made one per chat, "✎ Margin notes · topic", and each new
+  // install made its own), except the ones Margin still uses: those this browser remembers,
+  // and the newest of each ("✎ Margin notes", "2", "3") in each Project, the ones Margin on
+  // your other computers picks up. Your notes keep their answers; nothing else is touched.
+  const OURS = /^✎ Margin notes(\s|$)/;
+  const IN_USE = /^✎ Margin notes( [23])?$/;
+  const projectOfChat = (c) => c.project_uuid || (c.project && c.project.uuid) || "";
+  async function tidy(dry) {
+    const ours = (await API.listConversations())
+      .filter((c) => OURS.test(String(c.name || "")))
+      .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
+    const r = await chrome.storage.local.get(SHARED).catch(() => ({}));
+    const keep = new Set(Object.values(r[SHARED] || {}));
+    const newest = new Set();
+    for (const c of ours) {
+      const k = `${c.name}|${projectOfChat(c)}`;
+      if (IN_USE.test(c.name) && !newest.has(k)) {
+        newest.add(k);
+        keep.add(c.uuid);
+      }
+    }
+    const extra = ours.filter((c) => !keep.has(c.uuid));
+    if (dry) return { found: ours.length, extra: extra.length };
+    let deleted = 0;
+    for (let i = 0; i < extra.length; i += 4)
+      deleted += (await Promise.all(extra.slice(i, i + 4).map((c) => API.deleteConversation(c.uuid).then(() => 1, () => 0)))).reduce((a, b) => a + b, 0);
+    return { found: ours.length, extra: extra.length, deleted };
+  }
+
   chrome.runtime.onMessage.addListener((m, _s, reply) => {
+    if (m && m.type === "proxy-tidy") {
+      tidy(!!m.dry).then(reply, (e) => reply({ error: String((e && e.message) || e), status: (e && e.status) || 0 }));
+      return true;
+    }
     if (!m || m.type !== "proxy-ask") return;
     run(m);
     reply({ ok: true });
