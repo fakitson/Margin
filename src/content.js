@@ -1748,33 +1748,234 @@ const __marginMain = () => {
   // multiple-choice question about this part; tap an answer and the note turns green (Got it)
   // or red (Focus) at once, with a line on why. (Typing an answer works too: the AI checks it.)
   const QUIZ_ASK = () =>
-    `(Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and the letter, and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble. ${mathRule()} No "Note title:" line.)`;
+    `(Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and just the letter (like "Answer: B"), and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble. ${mathRule()} No "Note title:" line.)`;
+  // A "Test me" answer, line by line, read the ways Claude, ChatGPT and Gemini really write a
+  // multiple-choice question, not only the asked format: options as "A)", "A.", "(A)", "A:",
+  // "**A)**", "- a)", or all on one line; the answer as "Answer: B", "**Correct answer:** (B) …",
+  // "The answer is B"; the reason as "Why:", "Explanation:" or just a sentence after the answer.
+  // Each line comes back with its kind: opt (k, text), answer (key, rest), why (text), meta (a
+  // "Note title:" or "Importance:" line the AI added anyway), more (an option's indented second
+  // line), blank or text. t is the line's bare words, raw the line as written.
+  function mcLines(text) {
+    const LETTERS = "ABCDE";
+    // the bare words of a line: no quote marks, bullet, heading #s, emoji or bold at its start
+    const bare = (s) => s.replace(/^[\s>]*(?:[-•+*]\s+)?(?:#{1,6}\s+)?(?:\p{Extended_Pictographic}\uFE0F?\s*)?[*_~]*\s*/u, "");
+    // bold or italics left open at the end ("**A) text**" lost its first "**" with the letter)
+    const tidy = (s) => {
+      s = s.trim();
+      for (const mk of ["**", "__", "*", "_"]) if (s.endsWith(mk) && s.split(mk).length % 2 === 0) s = s.slice(0, -mk.length).trim();
+      return s.replace(/^[*_]+(?=\s)/, "").trim();
+    };
+    const OPT = /^[(\[]?([A-Ea-e])(?:[)\]]|[.:](?=[*_]*\s))[*_]*\s*(\S.*)$/;
+    // "Answer: B", "Correct answer: (B)", "The answer is **B**", "Correct option - B"
+    const ANS = /^(?:the\s+)?(?:(?:correct|right|best)\s+(?:answer|option|choice)|answer)(?:\s+key)?[*_]*\s*(?:([:：=]|[-–—])|(is)\b)[*_]*\s*(.*)$/i;
+    // "Why:", "**Explanation:**", "Why B is right:"
+    const WHY = /^(?:why|explanation|explained|reason(?:ing)?|rationale)\b[^:：?\n]{0,25}?[*_]*\s*[:：][*_]*\s*(.*)$/i;
+    const META = /^(?:note\s*title|title|importance|subject|topic|tags?|difficulty)[*_]*\s*[:：]/i;
+    // the letter at the start of what follows "Answer:": "B", "(B)", "**B)** …", "option B". sep is
+    // what came right after it: after ")" the words are the option's, after "." or "—" the reason
+    const letterOf = (rest) => {
+      const s = rest.replace(/^[*_\s"'“(\[]*(?:(?:option|choice|letter)\s+)?[*_(\[]*/i, "");
+      const m = s.match(/^([A-Ea-e])(?=\s*$|[)\].:,;*_]|\s+[-–—(])/);
+      if (!m) return null;
+      const sep = s.slice(1).match(/^[)\].:,;*_\s—–-]*/)[0];
+      return { key: m[1].toUpperCase(), sep, after: s.slice(1 + sep.length) };
+    };
+    // a right answer marked on the option itself ("C) It doubles ✅")
+    const MARKED = /\s*(?:✅|✔️?|☑️?|\(correct(?: answer)?\)|←\s*correct)(?=[\s*_]*$)/i;
+    const rows = [];
+    let lastKind = "";
+    const push = (raw) => {
+      const t = bare(raw);
+      let m;
+      let row;
+      if (!t.trim()) row = { kind: "blank" };
+      else if (/^\s{2,}\S/.test(raw) && (lastKind === "opt" || lastKind === "more") && !OPT.test(t)) row = { kind: "more", text: tidy(t) };
+      else if (META.test(t)) row = { kind: "meta" };
+      else if ((m = t.match(WHY))) row = { kind: "why", text: tidy(m[1]) };
+      else if ((m = t.match(ANS)) && (m[1] || letterOf(m[3]))) {
+        const l = letterOf(m[3]);
+        row = { kind: "answer", key: l ? l.key : null, sep: l ? l.sep : "", rest: tidy(l ? l.after : m[3]) };
+      } else if ((m = t.match(OPT))) {
+        const right = MARKED.test(m[2]);
+        row = { kind: "opt", k: m[1].toUpperCase(), low: m[1] !== m[1].toUpperCase(), text: tidy(m[2].replace(MARKED, "")).replace(/\s+[—–-]$/, ""), right };
+        if (right) raw = raw.replace(MARKED, "");
+      } else row = { kind: "text" };
+      row.raw = raw;
+      row.t = t;
+      rows.push(row);
+      if (row.kind !== "blank") lastKind = row.kind;
+    };
+    const lines = String(text || "").split("\n");
+    // options already one per line: never split a line of them again ("A) Both (A) and (B)")
+    const ownLines = lines.some((l) => /^[bB]$/.test((bare(l).match(OPT) || [])[1] || ""));
+    for (const line of lines) {
+      // options all on one line ("A) x  B) y  C) z"), maybe after the question: one per line.
+      // Only as A, B, C… in order, so a stray "a." in a sentence never splits it.
+      const at = [];
+      if (!ownLines)
+        for (const m of line.matchAll(/(^|\s)[*_]*[(\[]?([A-Ea-e])[)\].][*_]*\s+/g)) {
+          const k = m[2];
+          const up = k === k.toUpperCase();
+          if (k.toUpperCase() !== LETTERS[at.length] || (at.length && up !== at[0].up) || (!up && !m[0].includes(")"))) continue;
+          at.push({ i: m.index + m[1].length, up });
+        }
+      let parts = [line];
+      if (at.length >= 2) {
+        parts = at.map((p, j) => line.slice(p.i, j + 1 < at.length ? at[j + 1].i : undefined));
+        if (line.slice(0, at[0].i).trim()) parts.unshift(line.slice(0, at[0].i));
+      }
+      for (const p of parts) {
+        // "D) It doubles   **Answer: B**": the answer on its own line
+        const cut = OPT.test(bare(p)) ? p.search(/\s[*_]*(?:the\s+)?(?:correct\s+)?answer[*_]*\s*(?:[:：]|is\s+[*_(]*[A-Ea-e]\b)/i) : -1;
+        if (cut > 0) {
+          push(p.slice(0, cut));
+          push(p.slice(cut + 1));
+        } else push(p);
+      }
+    }
+    return rows;
+  }
   // A multiple-choice question in a "Test me" answer: the question, its options, which one is
   // right and why (those two lines are never shown until you pick). null if it isn't one.
   function mcOf(text) {
-    const stem = [];
-    const opts = [];
+    const rows = mcLines(text);
+    // the options: the first run of A, B, C… (blank lines between are fine). An "A." that no
+    // "B" follows was part of the question ("A. Smith said…").
+    let run = null;
+    let best = null;
+    rows.forEach((r, i) => {
+      if (best) return;
+      if (r.kind === "opt" && r.k === "A") {
+        if (run && run.opts.length >= 2) return (best = run);
+        run = { from: i, to: i, low: r.low, opts: [r] };
+      } else if (run && r.kind === "opt" && r.k === "ABCDE"[run.opts.length] && r.low === run.low) {
+        run.opts.push(r);
+        run.to = i;
+      } else if (run && r.kind === "more" && run.to === i - 1) {
+        run.opts[run.opts.length - 1].text += ` ${r.text}`;
+        run.to = i;
+      } else if (r.kind !== "blank") {
+        if (run && run.opts.length >= 2) best = run;
+        run = null;
+      }
+    });
+    if (!best && run && run.opts.length >= 2) best = run;
+    if (!best) return null;
+    const opts = best.opts.map((o) => ({ k: o.k, text: o.text }));
+    const plain = (s) => norm(String(s || "").replace(/[*_`]/g, "")).toLowerCase();
+    const bareLetter = (s) => String(s || "").replace(/[*_\s]/g, "").match(/^\(?([A-Ea-e])\)?[.)]?$/);
+    // which one is right: the answer line's letter, a letter on the line after a bare "Answer:",
+    // the option the answer line names in words, or else the one option marked ✅
     let key = null;
-    let why = "";
-    for (const line of String(text || "").split("\n")) {
-      const t = line.replace(/^[\s>*_]+|^[-•]\s+/g, "").replace(/^[*_]+/, "");
-      let m;
-      if ((m = t.match(/^(?:correct\s+)?answer[*_]*\s*[:：][*_\s]*\(?([A-D])\b/i))) key = m[1].toUpperCase();
-      else if ((m = t.match(/^why[*_]*\s*[:：][*_\s]*(.*)$/i))) why = m[1].replace(/[*_]+$/, "").trim();
-      else if ((m = t.match(/^\(?([A-D])[).:][*_]*\s+(.+)$/)) && m[1] === "ABCD"[opts.length]) opts.push({ k: m[1], text: m[2].trim() });
-      else if (why && t.trim()) why += ` ${t.trim()}`;
-      else if (!opts.length) stem.push(line);
+    let at = -1;
+    let inline = "";
+    for (let i = 0; i < rows.length && !key; i++) {
+      const r = rows[i];
+      if (r.kind !== "answer") continue;
+      at = i;
+      key = r.key;
+      let rest = r.rest;
+      if (!key && !rest) {
+        const next = rows.slice(i + 1).find((x) => x.kind !== "blank");
+        const m = next && (next.kind === "opt" ? [next.raw, next.k] : bareLetter(next.raw));
+        if (m) key = m[1].toUpperCase();
+      } else if (!key) {
+        const o = opts.find((x) => plain(rest).startsWith(plain(x.text).replace(/[.!]+$/, "")));
+        key = o ? o.k : (rest.match(/\(([A-E])\)/) || [])[1] || null;
+        rest = "";
+      } else if (rest && /[)\]]/.test(r.sep)) {
+        // "Answer: B) It drops to an eighth, because…": the option's own words aren't the reason
+        const o = opts.find((x) => x.k === key);
+        const p = rest.replace(/[*_`]/g, "");
+        if (o && p.toLowerCase().startsWith(plain(o.text))) rest = p.slice(plain(o.text).length);
+        else rest = (rest.match(/\s[—–-]\s(.*)$|[.;]\s+(\S.*)$|,\s*((?:because|since|as)\b.*)$/i) || []).slice(1).find(Boolean) || "";
+      }
+      rest = rest.replace(/^[\s).,;:*_—–-]+/, "").replace(/^(?:why|explanation|reason)[*_]*\s*[:：][*_\s]*/i, "");
+      inline = rest && rest[0].toUpperCase() + rest.slice(1);
     }
-    if (opts.length < 2 || !key || !opts.some((o) => o.k === key)) return null;
+    if (!key) {
+      const marked = best.opts.filter((o) => o.right);
+      if (marked.length === 1) key = marked[0].k;
+    }
+    if (!key || !opts.some((o) => o.k === key)) return null;
+    // why: the "Why:" line and what follows it, else what the answer line said after the
+    // letter, else the sentences after the answer and the options; never a "Note title:" line
+    const tail = (from) => {
+      const out = [];
+      for (const r of rows.slice(from)) {
+        if (r.kind === "meta") break;
+        if (r.kind === "text" || r.kind === "more" || r.kind === "opt") out.push(norm(r.t));
+      }
+      return out;
+    };
+    let why = "";
+    const w = rows.findIndex((r) => r.kind === "why");
+    if (w >= 0) why = [rows[w].text, ...tail(w + 1)].filter(Boolean).join(" ");
+    else if (inline) why = inline;
+    else if (at >= 0) why = tail(Math.max(at, best.to) + 1).join(" ");
+    for (const mk of ["**", "__", "*", "_"]) if (why.endsWith(mk) && why.split(mk).length % 2 === 0) why = why.slice(0, -mk.length);
+    why = why.trim();
+    // the question: what came before the options, without a "Question:" label, a heading's #s,
+    // a "Quick check" heading or a "Here's a question…" preamble
+    const stem = rows
+      .slice(0, best.from)
+      .filter((r) => ["text", "opt", "more", "blank"].includes(r.kind))
+      .map((r) => r.raw.replace(/^\s*#{1,6}\s+/, "").replace(/^\s*1[.)]\s+(?=\S)/, "").replace(/^([*_]*)(?:question|q)\s*\d*\s*[:.]\s*(?:\1)?\s*(.*)$/i, (all, mk, rest) => (mk && rest.endsWith(mk) ? mk + rest : rest)))
+      .filter((l) => !/^[\s#*_>]*(?:(?:quick|knowledge|understanding)\s+check|check\s+yourself|quiz(?:\s+time)?|test(?:\s+question)?|question(?:\s*\d+)?|multiple[- ]choice(?:\s+question)?|-{3,}|\*{3,}|_{3,})[\s*_:.!]*$/i.test(l))
+      .filter((l) => !/^\s*(?:here'?s|here\s+is|ok(?:ay)?|sure|great|let'?s)\b.{0,80}\b(?:question|quiz|test)\b[^?]*[:.!]\s*$/i.test(l));
     return { stem: stem.join("\n").trim(), opts, key, why };
   }
-  // What a "Test me" question shows: never its Answer:/Why: lines (nor one still arriving)
+  // What a "Test me" question shows while it streams (or when it isn't multiple choice): the
+  // question and its options, never the answer or why, nor a line still on its way to becoming
+  // one ("Ans", "**Correct ans", "Explan"). Whatever comes after the options is held back too.
   function quizShown(text, live) {
-    const lines = String(text || "").split("\n");
-    const cut = lines.findIndex((l) => /^[\s*_]*(correct\s+)?(answer|why)[*_]*\s*[:：]/i.test(l));
-    let out = cut >= 0 ? lines.slice(0, cut) : lines;
-    const tail = norm(out[out.length - 1] || "").replace(/^[*_]+/, "").toLowerCase();
-    if (live && tail && ("answer:".startsWith(tail) || "why:".startsWith(tail) || "correct answer:".startsWith(tail))) out = out.slice(0, -1);
+    const rows = mcLines(text);
+    const out = [];
+    let run = 0; // options so far in this run
+    let shown = 0; // options shown
+    let hide = false; // past the answer, the why, or the end of the options
+    let early = false; // the answer came first, before any option
+    let why = false;
+    // words an answer or why line starts with
+    const LABELS = ["the correct answer is", "the right answer is", "the answer is", "correct answer", "correct option", "correct choice", "right answer", "best answer", "answer", "why", "explanation", "reason", "rationale", "because", "note title", "importance", "subject"];
+    rows.forEach((r, i) => {
+      if (r.kind === "answer" || r.kind === "why") {
+        if (!hide) early = !shown;
+        hide = true;
+        why = why || r.kind === "why";
+        return;
+      }
+      if (r.kind === "meta") return;
+      if (r.kind === "opt") {
+        run = r.k === "A" ? 1 : run + 1;
+        // the answer came first and the options after it: those are still the question
+        if (!hide || (early && !why)) {
+          // while it streams, the start of an answer on the option's own line ("C) x   **Ans") waits
+          const m = live && i === rows.length - 1 && r.raw.match(/(?:\s{2,}|\s+[*_]+|\s+[—–-]\s*)[*_]*([A-Za-z ]*)$/);
+          if (m && LABELS.some((w) => w.startsWith(m[1].trim().toLowerCase()))) {
+            out.push(r.raw.slice(0, m.index));
+            shown++;
+            return;
+          }
+          out.push(r.raw);
+          shown++;
+        }
+        return;
+      }
+      if (r.kind === "more" && run && !hide) return out.push(r.raw);
+      if (r.kind === "blank") return hide || out.push("");
+      if (run >= 2) hide = true;
+      run = 0;
+      if (hide) return;
+      // the last line while it streams: held back while it could still become an answer line
+      if (live && i === rows.length - 1) {
+        const tail = norm(r.t.replace(/[*_~]/g, "")).replace(/[\s(:]+$/, "").toLowerCase();
+        if (!tail || LABELS.some((w) => w.startsWith(tail))) return;
+      }
+      out.push(r.raw);
+    });
+    while (out.length && !out[out.length - 1].trim()) out.pop();
     return out.join("\n");
   }
   const CHECK_ASK = (answer) =>
@@ -2417,7 +2618,7 @@ const __marginMain = () => {
   function answerOrAsk(note, text) {
     if (awaitingAnswer(note)) {
       const mc = mcOf(lastTurn(note).a);
-      const k = mc && ((norm(text).match(/^\(?([a-d])\)?[.)]?$/i) || [])[1] || "").toUpperCase();
+      const k = mc && ((norm(text).match(/^\(?([a-e])\)?[.)]?$/i) || [])[1] || "").toUpperCase();
       if (k && mc.opts.some((o) => o.k === k)) return pickAnswer(note, k);
       return followUp(note, text, { kind: "check", ask: CHECK_ASK(text) });
     }
