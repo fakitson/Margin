@@ -19,7 +19,7 @@
   const sensitive = () => SENSITIVE_HOST.test(location.hostname) || SENSITIVE_PATH.test(location.pathname) || [...document.querySelectorAll('input[type="password"]')].some((i) => i.getClientRects().length); // a sign-in form on screen
 
   // ---------- settings ----------
-  let study = false; // Study tools (Settings): Test me under a note
+  let study = false; // Study tools → "Test me and Revise" on: Test me under a note
   let defaultLen = 1;
   let offHere = false; // you said "not on this site"
   let auto = false; // "Ask Margin on every website" is on
@@ -28,9 +28,9 @@
   const pageKey = () => `margin-web:${location.origin}${location.pathname}`;
   const readSettings = () =>
     chrome.storage.local
-      .get(["studyTools", "length", "pageOff", "everywhereActive", "summaryChip", "web"])
+      .get(["studyPick", "length", "pageOff", "everywhereActive", "summaryChip", "web"])
       .then((r) => {
-        study = r.studyTools === true;
+        study = !!r.studyPick && r.studyPick.quiz === true; // Study tools → Test me and Revise
         if (Number.isInteger(r.length)) defaultLen = r.length;
         offHere = !!(r.pageOff || {})[location.hostname];
         auto = !!r.everywhereActive;
@@ -41,7 +41,7 @@
       .catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
-    if (ch.studyTools || ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
+    if (ch.studyPick || ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
     if (ch.web) readSettings().then(applyWeb);
   });
   // Off: everything of Margin's leaves this page (your notes stay saved). On again: they come back.

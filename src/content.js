@@ -1720,7 +1720,7 @@ const __marginMain = () => {
     return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
   }
   // (One answer style for every note: the length slider says how long.)
-  let study = false;
+  let quizOn = false; // Study tools → "Test me and Revise" is on (it isn't, unless you turn it on)
   const followRule = (note) => FOLLOW_BY_LEN[lenOf(note)];
   // "Test me" (Study tools): active recall in the note itself. One tap and the AI asks you one
   // question about this part; your next line is your answer, which it checks, and the note
@@ -1762,14 +1762,17 @@ const __marginMain = () => {
     s.replace(RULES_MARK, (note && note.examples ? EXAMPLES_RULES() : RULES_BY_LEN[lenOf(note)]) + IMPORTANCE_ASK + subjectAsk());
   let defaultLen = 1;
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
-  // Study tools (a switch in Settings, off unless you turn it on): Test me, colours, Revise, key ideas
-  const setStudy = (on) => {
-    study = on === true;
-    root.classList.toggle("nostudy", !study);
+  // Study tools (Settings → Study tools): each one its own switch, all off until you turn it on.
+  const setStudy = (pick) => {
+    const p = pick && typeof pick === "object" ? pick : {};
+    quizOn = p.quiz === true;
+    root.classList.toggle("nocolors", p.colors !== true);
+    root.classList.toggle("noquiz", !quizOn);
+    root.classList.toggle("nocards", p.cards !== true);
   };
-  setStudy(false); // until the setting is read: never a flash of tools you didn't turn on
-  chrome.storage.local.get(["length", "model", "studyTools"]).then((r) => {
-    setStudy(r.studyTools);
+  setStudy(null); // until the setting is read: never a flash of tools you didn't turn on
+  chrome.storage.local.get(["length", "model", "studyPick"]).then((r) => {
+    setStudy(r.studyPick);
     if (Number.isInteger(r.length)) defaultLen = r.length;
     modelPref = r.model || "";
   }).catch(() => {});
@@ -1777,9 +1780,9 @@ const __marginMain = () => {
     if (area !== "local") return;
     if (ch.length && Number.isInteger(ch.length.newValue)) defaultLen = ch.length.newValue;
     if (ch.model) modelPref = ch.model.newValue || "";
-    if (ch.studyTools) {
-      setStudy(ch.studyTools.newValue);
-      store.notes.forEach((n) => renderNote(n)); // Test me and ★ appear (or go) at once
+    if (ch.studyPick) {
+      setStudy(ch.studyPick.newValue);
+      store.notes.forEach((n) => renderNote(n)); // Test me appears (or goes) at once
       barSoon();
     }
   });
@@ -2797,7 +2800,7 @@ ${followRule(note)}`;
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
     const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
-    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${study && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}<button data-act="examples" title="Three worked examples: easy, medium and exam-level, in this conversation's own setting">Examples</button>${toSession}</div></div></div>` : "";
+    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${quizOn && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}<button data-act="examples" title="Three worked examples: easy, medium and exam-level, in this conversation's own setting">Examples</button>${toSession}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${levelOf(note) ? "" : " plain"}${levelOf(note) === "got" ? " got" : ""}" data-act="color" title="${levelOf(note) ? `${esc(levels[note.level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -3268,7 +3271,7 @@ ${followRule(note)}`;
           pinned: n.mode === "pin",
           hidden: n.state === "min",
           focused: n.id === focusedId,
-          due: study && isDue(n),
+          due: quizOn && isDue(n),
           key: n.importance === "key",
         })),
       actions: {

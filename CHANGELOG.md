@@ -2,6 +2,8 @@
 
 ## v0.29.1
 
+**Study tools, your way.** Settings → *Study tools* opens to a switch for each one: *Colours*, *Test me and Revise*, and *Flashcards*. All off until you turn one on; the rest stay out of sight. Nothing quizzes you unless you asked for it. (If you had Study tools on, Colours and Flashcards stay on; Test me is yours to turn on.)
+
 **Notes see more of your chat.**
 - **Claude's artifacts** (code or a document Claude wrote in the side panel) now go along with every note, as they stood after the last edit. Before, a note only saw the chat text and could miss the very thing you were asking about.
 - **Pictures and PDFs you uploaded** on claude.ai now go along with a note's first question, so it can look at your diagram or your lecture slides too. If claude.ai won't take them along, the note still answers from the chat and knows what it can't see.

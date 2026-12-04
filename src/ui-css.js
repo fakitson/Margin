@@ -501,10 +501,11 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 }
 `;
 
-// Study tools off (the default): the understanding colours, Test me, Revise and flashcards stay
-// out of sight. Key ideas and the study sheet are always there: Margin does those by itself. The notes and their answers are the whole thing.
+// Study tools off (the default), or some of them not ticked: the understanding colours, Test me,
+// Revise and flashcards stay out of sight. Key ideas and the study sheet are always there: Margin does those by itself. The notes and their answers are the whole thing.
 window.MarginCSS += `
-.root.nostudy .lv-row, .root.nostudy .head .dot { display: none !important; }
-.root.nostudy .ghost { height: 28px; }
-.root.nostudy .mb-prog, .root.nostudy .mb-sec-h, .root.nostudy .mb-tick, .root.nostudy .mb-sec-acts, .root.nostudy .mb-cards, .root.nostudy .mb-revise { display: none !important; }
+.root.nocolors .lv-row, .root.nocolors .head .dot { display: none !important; }
+.root.nocolors .ghost { height: 28px; }
+.root.nocolors .mb-prog, .root.nocolors .mb-sec-h, .root.nocolors .mb-tick, .root.nocolors .mb-sec-acts { display: none !important; }
+.root.noquiz .mb-revise, .root.nocards .mb-cards { display: none !important; }
 `;

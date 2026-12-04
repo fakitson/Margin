@@ -88,7 +88,7 @@ await ctx.route("https://api.github.com/**", (route) => route.fulfill({ status: 
 
 let [sw] = ctx.serviceWorkers();
 if (!sw) sw = await ctx.waitForEvent("serviceworker");
-await sw.evaluate(() => chrome.storage.local.set({ studyTools: true, welcomed: true, pageEngine: "claude", helperExplained: true }));
+await sw.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true, quiz: true, cards: true }, welcomed: true, pageEngine: "claude", helperExplained: true }));
 await new Promise((r) => setTimeout(r, 1200));
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());

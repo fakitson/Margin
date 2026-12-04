@@ -351,7 +351,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
 
 // Test me on a website note (Study mode): one question, your answer checked
 {
-  await sw.evaluate(() => chrome.storage.local.set({ studyTools: true }));
+  await sw.evaluate(() => chrome.storage.local.set({ studyPick: { quiz: true } }));
   await page.goto("https://news.example/2026/12/rates");
   const card = M(".card").first();
   await card.waitFor({ timeout: 5000 });
@@ -398,7 +398,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
     ok(!titles.some((t) => /examples/i.test(t)), `...and Examples or Test me never rename a note (${titles.join(" | ")})`);
     await sheetPage.close();
   }
-  await sw.evaluate(() => chrome.storage.local.remove("studyTools"));
+  await sw.evaluate(() => chrome.storage.local.remove("studyPick"));
 }
 
 // "Margin on websites": one switch in Settings turns all of it off, and back on
@@ -628,6 +628,23 @@ await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
   ok(!stuck.some((x) => /shorter|Fine/.test(x)), "study sheet: tapping Simpler, More detail or Examples isn't struggling");
   await sp.close();
   await sw.evaluate(() => chrome.storage.local.remove("margin:claude:sheet-test"));
+}
+
+// Settings → Study tools: open it, and each tool has its own switch, all off to start
+{
+  const st = await ctx.newPage();
+  await st.goto(`chrome-extension://${extId}/src/popup.html`);
+  await st.locator("#tools summary").waitFor();
+  const closed = !(await st.locator("#pickQuiz").isVisible());
+  await st.locator("#tools summary").click();
+  await st.waitForTimeout(200);
+  const picks = { colors: await st.locator("#pickColors").isChecked(), quiz: await st.locator("#pickQuiz").isChecked(), cards: await st.locator("#pickCards").isChecked() };
+  ok(closed && (await st.locator("#pickQuiz").isVisible()) && !picks.colors && !picks.quiz && !picks.cards && !(await st.locator("#dueBadge").isVisible()), `Settings: open Study tools, each tool its own switch, all off (${JSON.stringify(picks)})`);
+  await st.locator("#pickQuiz").check();
+  await st.waitForTimeout(200);
+  ok((await st.locator("#dueBadge").isVisible()) && (await sw.evaluate(() => chrome.storage.local.get("studyPick"))).studyPick.quiz === true && /On: Test me and Revise/.test(await st.locator("#toolsSum").innerText()), "...turn on Test me and Revise: saved, shown as on, and the count on Margin's icon can be turned on");
+  await sw.evaluate(() => chrome.storage.local.remove("studyPick"));
+  await st.close();
 }
 
 // the welcome page: one screen, nothing to choose

@@ -261,9 +261,12 @@ const second = S(".card").nth(1);
 {
   const swS = ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url()));
   ok(!(await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 0 && (await S('.card [data-act="examples"]').count()) > 0, "Study tools off at first: no colours, no Test me, just the notes (Examples stays)");
-  await swS.evaluate(() => chrome.storage.local.set({ studyTools: true }));
+  await swS.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true } }));
   await second.locator(".lv-ask").waitFor({ timeout: 3000 }).catch(() => {});
-  ok((await S('.card [data-act="quiz"]').count()) > 0, "Study tools on in Settings: Test me appears on the open notes, no reload");
+  ok((await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 0, "Study tools → Colours on: the colours appear at once, and no Test me");
+  await swS.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true, quiz: true, cards: true } }));
+  await S('.card [data-act="quiz"]').first().waitFor({ timeout: 3000 }).catch(() => {});
+  ok((await S('.card [data-act="quiz"]').count()) > 0, "...Test me and Revise on: Test me appears on the open notes, no reload");
 }
 ok((await S(".card .dot.plain").count()) === 2 && (await S(".card.tinted").count()) === 0, "notes start unsorted: plain, in Margin's colour");
 ok(await second.locator(".lv-ask").isVisible(), "under the answer: How well do you get this?");
