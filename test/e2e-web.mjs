@@ -366,6 +366,32 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   const ep = bodies[bodies.length - 1].prompt;
   ok(/three worked examples/.test(ep) && (await card.locator('.a:has-text("Exam-level")').count()) === 1, "Examples on a website: easy, medium and exam-level");
   await card.locator(".field input:not([disabled])").waitFor({ timeout: 8000 }).catch(() => {});
+  // The popup on this page offers its study sheet; the sheet sorts the notes, tested ones by their last result
+  const news = await sw.evaluate(async () => (await chrome.tabs.query({ url: "https://news.example/*" }))[0]);
+  const pp = await ctx.newPage();
+  await pp.setViewportSize({ width: 380, height: 700 }); // the size of the toolbar popup
+  await pp.addInitScript((t) => {
+    const q = chrome.tabs.query.bind(chrome.tabs);
+    chrome.tabs.query = (o) => (o && o.active ? Promise.resolve([t]) : q(o));
+  }, news);
+  await pp.goto(`chrome-extension://${extId}/src/popup.html`);
+  const sh = pp.locator("#sheetHere");
+  await sh.waitFor({ timeout: 5000 }).catch(() => {});
+  const shText = (await sh.isVisible().catch(() => false)) ? await sh.innerText() : "";
+  const opened = ctx.waitForEvent("page", { timeout: 5000 }).catch(() => null);
+  if (shText) await sh.click();
+  const sheetPage = await opened;
+  await pp.close().catch(() => {});
+  ok(/Study sheet for this page · \d+ note/.test(shText) && sheetPage && /sheet\.html#margin-web/.test(sheetPage.url()), `popup on a website: Study sheet for this page (${shText})`);
+  if (sheetPage) {
+    await sheetPage.locator("h2").first().waitFor({ timeout: 5000 }).catch(() => {});
+    const heads = await sheetPage.locator("h2").allInnerTexts();
+    const title = await sheetPage.locator("#title").innerText();
+    const titles = await sheetPage.locator(".note .t").allInnerTexts();
+    ok(heads.some((h) => /^Got it/i.test(h)) && /Study sheet · .+/.test(title) && !/your chat/.test(title), `website study sheet: the page's title, tested notes sorted by their last result (${heads.map((h) => h.split(" ")[0]).join(", ")})`);
+    ok(!titles.some((t) => /examples/i.test(t)), `...and Examples or Test me never rename a note (${titles.join(" | ")})`);
+    await sheetPage.close();
+  }
   await sw.evaluate((m) => (m ? chrome.storage.local.set({ mode: m }) : chrome.storage.local.remove("mode")), modeWas);
 }
 

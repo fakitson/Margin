@@ -404,8 +404,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   const awaitingAnswer = (n) => !n.busy && !n.error && !!lastTurn(n) && lastTurn(n).kind === "quiz" && !!lastTurn(n).a;
   const verdict = (a) => {
     const first = String(a || "").replace(/^[\s>*_#]+/, "").slice(0, 40);
-    if (/^(✓|✔|right\b|correct\b|yes\b)/i.test(first)) return true;
-    if (/^(✗|✘|❌|not quite|not right|incorrect|wrong|no\b)/i.test(first)) return false;
+    if (/^(✓|✔|✅|right\b|correct\b|yes\b|exactly\b)/i.test(first)) return true;
+    if (/^(✗|✘|❌|not quite|not right|not yet|incorrect|wrong|no\b|partly|partially|almost|close\b|nearly)/i.test(first)) return false;
     return null;
   };
 
@@ -432,7 +432,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       );
       const { body, title, subject } = splitTitle(res.text || turn.a);
       turn.a = body;
-      if (title && note.kind !== "summary" && !turn.kind) note.title = title;
+      if (title && note.kind !== "summary" && !turn.kind && !turn.ask) note.title = title; // a quiz or examples never renames the note
       if (turn.kind === "check") {
         turn.ok = verdict(turn.a);
         if (turn.ok != null) note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok: turn.ok }];

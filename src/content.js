@@ -1708,7 +1708,7 @@ const __marginMain = () => {
   function takeTitle(note, turn, streaming) {
     const { body, title, subject, importance } = splitTitle(turn.a, streaming);
     turn.a = body;
-    if (title) note.title = title;
+    if (title && !turn.kind && !turn.ask) note.title = title; // a quiz or examples never renames the note
     if (subject && !streaming) note.subject = subject;
     if (importance && !streaming && !note.importanceSet) note.importance = importance;
   }
@@ -1736,8 +1736,8 @@ const __marginMain = () => {
   // How the check went: true (right), false (not quite), null (it answered a question instead)
   const verdict = (a) => {
     const first = String(a || "").replace(/^[\s>*_#]+/, "").slice(0, 40);
-    if (/^(✓|✔|right\b|correct\b|yes\b)/i.test(first)) return true;
-    if (/^(✗|✘|❌|not quite|not right|incorrect|wrong|no\b)/i.test(first)) return false;
+    if (/^(✓|✔|✅|right\b|correct\b|yes\b|exactly\b)/i.test(first)) return true;
+    if (/^(✗|✘|❌|not quite|not right|not yet|incorrect|wrong|no\b|partly|partially|almost|close\b|nearly)/i.test(first)) return false;
     return null;
   };
   // A note's subject ("Statistics", "Organic chemistry") sorts it in your backup folder. It rides

@@ -92,14 +92,18 @@ function noteHtml(n, color, brief) {
   const chat = all[key] || {};
   const L = { ...LEVEL_DEFAULTS };
   for (const id of Object.keys(L)) if (all.levels && all.levels[id] && all.levels[id].name) L[id] = { ...L[id], name: all.levels[id].name, color: all.levels[id].color || L[id].color };
-  const notes = (chat.notes || []).filter((n) => n && said(n).length);
-  const chatTitle = chat.chatTitle || "your chat";
+  // Website notes have no colours: there, the last Test me says whether you've got it.
+  const lastTest = (n) => (Array.isArray(n.tests) && n.tests.length ? n.tests[n.tests.length - 1] : null);
+  const notes = (chat.notes || [])
+    .filter((n) => n && said(n).length)
+    .map((n) => (n.level || !lastTest(n) ? n : { ...n, level: lastTest(n).ok ? "got" : "focus" }));
+  const chatTitle = chat.chatTitle || chat.title || "your chat";
   document.title = `Study sheet · ${chatTitle}`;
   document.getElementById("title").textContent = `Study sheet · ${chatTitle}`;
   document.getElementById("sub").textContent = `${notes.length} note${notes.length === 1 ? "" : "s"} · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}`;
   document.getElementById("print").onclick = () => print();
   const out = document.getElementById("out");
-  if (!notes.length) return (out.innerHTML = '<div class="empty">No notes with answers in this chat yet.</div>');
+  if (!notes.length) return (out.innerHTML = '<div class="empty">No notes with answers here yet.</div>');
   const colorOf = (n) => (L[n.level] ? L[n.level].color : "#c96442");
   const taken = new Set();
   const section = (name, color, hint, list, brief) => {
@@ -109,6 +113,7 @@ function noteHtml(n, color, brief) {
     return `<h2 style="--c:${color}">${esc(name)} <small>${list.length}${hint ? ` · ${esc(hint)}` : ""}</small></h2>${list.map((n) => noteHtml(n, colorOf(n), brief)).join("")}`;
   };
   out.innerHTML = [
+    section("Summary", "#c96442", "", notes.filter((n) => n.kind === "summary")),
     section("Key ideas", "#b7791f", "the foundations: other parts build on these", notes.filter((n) => n.importance === "key")),
     section(`${L.focus.name}: still stuck`, L.focus.color, "", notes.filter((n) => n.level === "focus")),
     section(L.review.name, L.review.color, "take another look", notes.filter((n) => n.level === "review")),

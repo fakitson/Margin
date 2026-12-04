@@ -4,8 +4,11 @@
 
 **A study sheet for the night before.** *Study sheet* in your notes list puts a chat's notes on one clean, printable page: **★ key ideas** first, then what you're still stuck on, then what to look at again. What you've already got comes last, kept short. Formulas are properly typeset. Print it, or save it as a PDF.
 
+- **A study sheet for any website too:** open Margin's popup on a page you've made notes on and tap *Study sheet for this page*. Notes you've tested sort themselves by how your last answer went.
 - **Examples on websites too:** easy, medium and exam-level worked examples under any website note (lecture notes, articles, Wikipedia), or as your first question.
 - **Simple mode stays simple:** there, *Example* gives one plain example, not three worked ones.
+- **Fairer marking:** answers the AI calls *partly right* or *almost* count as not yet, so they come back in Revise.
+- **Your notes keep their names:** asking for examples or a test no longer renames a note.
 - **Tidier after weeks of revising:** each *Test me* used to add another question and answer to the note. Now only the latest round shows, with one line above it such as *Tested 4× · 3 right*.
 
 ## v0.27.0
