@@ -11,6 +11,8 @@
 - Web searches Claude did are marked in the chat Margin reads.
 - **Long chats:** when a chat is too long to send whole, the messages left out are no longer dropped silently. Each gets one line (what you asked, how the answer began), so the note still knows the thread. In a very long answer, the part around your line is kept.
 
+**Answers start sooner on claude.ai.** Pointing at a line already fetches what a note needs (your organization and claude.ai's copy of the chat; fetched again only after the chat changes, never while an answer is still arriving), so a quick question, like one click on *Why?*, waits only for Claude. Your very first note looks for an old "✎ Margin notes" chat at the same time as the chat's Project, not after it. Against a slowed-down stand-in for claude.ai: first words 870 → 445 ms after Enter (Claude itself took 400 ms), and 1,330 → 875 ms for the first note ever.
+
 **Sharper answers.** Notes start with the answer itself, don't repeat your question back, and, for a step in a derivation or proof, show how it follows from the step before.
 
 **Ask Margin shows up by your mouse.** Highlight in any direction, even bottom-right to top-left, and the button appears just right of where you let go, not at the far end of the text.

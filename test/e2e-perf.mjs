@@ -209,3 +209,104 @@ for (const mode of modes) {
   ok((await page.locator("margin-notes").locator(".hover-mark.on").count()) === 1, `${tag} and the line under the mouse lights up`);
   await ctx.close();
 }
+
+// How soon a note starts answering on claude.ai: the time from Enter to the first words, with
+// claude.ai's requests slowed down like a real network. The mouse rests on the line a moment
+// (as it does before a double-click), then the question goes out at once (like one click on
+// "Why?"): your organization and claude.ai's copy of the chat are fetched while you point, so
+// only the answer itself is waited for. The first note ever also makes the side chat; then
+// looking for an old one runs alongside the other lookups instead of after them.
+if (!only || only === "known") {
+  const LAT = { orgs: 150, conv: 300, list: 250, create: 200, answer: 400 };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sse = (text) => {
+    let s = `data: ${JSON.stringify({ type: "message_start", message: { uuid: `a-${Date.now()}` } })}\n\n`;
+    for (const p of text.match(/.{1,18}/gs)) s += `data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: p } })}\n\n`;
+    return s + `data: {"type":"message_stop"}\n\n`;
+  };
+  const firstWords = async (stored) => {
+    const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-ttft-")), {
+      channel: "chromium",
+      headless: true,
+      viewport: { width: 1440, height: 860 },
+      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+    });
+    const seen = []; // [time, what]
+    await ctx.route("https://claude.ai/**", async (route) => {
+      const req = route.request();
+      const p = new URL(req.url()).pathname;
+      if (p.startsWith("/__mock/")) return route.fulfill({ path: path.join(ext, "vendor/katex", path.basename(p)) });
+      if (p === "/api/organizations") return wait(LAT.orgs).then(() => route.fulfill({ json: [{ uuid: "org-1", capabilities: ["chat"] }] }));
+      if (/\/chat_conversations$/.test(p) && req.method() === "POST") {
+        const b = req.postDataJSON();
+        return wait(LAT.create).then(() => route.fulfill({ json: { uuid: b.uuid, name: b.name } }));
+      }
+      if (/\/chat_conversations$/.test(p)) return wait(LAT.list).then(() => route.fulfill({ json: [] }));
+      if (p.endsWith(`/chat_conversations/${CONV}`)) {
+        seen.push([Date.now(), "conversation"]);
+        await wait(LAT.conv);
+        return route.fulfill({
+          json: {
+            uuid: CONV,
+            project_uuid: null,
+            current_leaf_message_uuid: "m2",
+            chat_messages: [
+              { uuid: "m1", parent_message_uuid: "00000000-0000-4000-8000-000000000000", sender: "human", content: [{ type: "text", text: "Derive the tip deflection." }] },
+              { uuid: "m2", parent_message_uuid: "m1", sender: "assistant", content: [{ type: "text", text: "Setup: ... v(L) = -PL^3/(3EI)" }] },
+            ],
+          },
+        });
+      }
+      if (/\/completion$/.test(p)) {
+        seen.push([Date.now(), "completion"]);
+        await wait(LAT.answer);
+        return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse("Because the wall clamps the beam.\n\nNote title: Why the moment is negative") });
+      }
+      if (p.startsWith("/api/")) return route.fulfill({ json: {} });
+      return route.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(here, "mock-claude.html"), "utf8") });
+    });
+    const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+    await wait(800);
+    for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
+    await sw.evaluate((v) => chrome.storage.local.set(v), { welcomed: true, ...(stored ? { sideChats: { _: "side-1" } } : {}) });
+    const page = ctx.pages()[0] || (await ctx.newPage());
+    await page.goto(`https://claude.ai/chat/${CONV}`);
+    await page.waitForSelector(".font-claude-response .katex-display");
+    await page.waitForTimeout(1200);
+    const eq = page.locator(".font-claude-response .katex-display").first();
+    await eq.scrollIntoViewIfNeeded();
+    const b = await eq.boundingBox();
+    const pointAt = Date.now();
+    await page.mouse.move(b.x + 120, b.y + b.height / 2, { steps: 5 });
+    await page.waitForTimeout(1000);
+    const clickAt = Date.now();
+    await page.mouse.dblclick(b.x + 120, b.y + b.height / 2);
+    await page.locator("margin-notes").locator(".compose textarea").waitFor();
+    await page.keyboard.type("Why?");
+    await page.evaluate(() => {
+      window.__first = new Promise((res) => {
+        const t0 = Date.now();
+        const root = document.querySelector("margin-notes").shadowRoot;
+        const check = () => {
+          const a = root.querySelector(".card .turns .a");
+          if (a && a.textContent.trim() && !a.querySelector(".skel")) return res(Date.now() - t0);
+          requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      });
+    });
+    await page.keyboard.press("Enter");
+    const ms = await page.evaluate(() => window.__first);
+    await ctx.close();
+    const conv = seen.find(([, w]) => w === "conversation");
+    return { ms, early: !!conv && conv[0] >= pointAt && conv[0] < clickAt };
+  };
+  const stored = await firstWords(true);
+  console.log(`      first words ${stored.ms} ms after Enter (claude.ai itself takes ${LAT.answer} ms to answer)`);
+  ok(stored.early, "[claude.ai] the chat is fetched while you point at a line, before you double-click");
+  ok(stored.ms < LAT.answer + 250, `[claude.ai] a quick question waits only for the answer itself (${stored.ms} ms < ${LAT.answer + 250})`);
+  const fresh = await firstWords(false);
+  const floor = LAT.answer + LAT.list + LAT.create;
+  console.log(`      first note ever (side chat made first): ${fresh.ms} ms after Enter`);
+  ok(fresh.ms < floor + 250, `[claude.ai] the first note ever looks for an old side chat alongside the other lookups (${fresh.ms} ms < ${floor + 250})`);
+}
