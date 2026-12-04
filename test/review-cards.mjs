@@ -61,7 +61,7 @@ async function run({ width, height, dark, name }) {
   await new Promise((r) => setTimeout(r, 800));
   for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
   const page = ctx.pages()[0] || (await ctx.newPage());
-  await sw.evaluate(() => chrome.storage.local.set({ welcomed: true }));
+  await sw.evaluate(() => chrome.storage.local.set({ welcomed: true, studyTools: true }));
   const wait = (ms) => page.waitForTimeout(ms);
   const S = (sel) => page.locator("margin-notes").locator(sel);
   const setDark = (on) =>

@@ -308,8 +308,8 @@ if (!record) {
     await sheet.screenshot({ path: path.join(out, "11-study-sheet.png") });
     ok(/sheet\.html#margin%3Aclaude%3A/.test(sheet.url()) && /^Study sheet · /.test(await sheet.locator("h1").innerText()), "Study sheet: opens next to the chat");
     const why = await sheet.locator(".why").allInnerTexts();
-    ok(/^Where you got stuck/i.test(heads[0] || "") && (await sheet.locator(".note").count()) === 2 && /★ Why both integration constants vanish/.test(await sheet.locator(".note .t").allInnerTexts().then((t) => t.join("|"))), `Study sheet: where you got stuck comes first (${heads.join(" | ").replace(/\n/g, " ")})`);
-    ok(why.some((w) => /you asked for it simpler/.test(w)) && why.some((w) => /you marked it red/.test(w)), `Study sheet: Margin noticed where you struggled by itself, and says why ("${why.join(" / ")}")`);
+    ok(/^Where you got stuck/i.test(heads[0] || "") && /\b1\b/.test(heads[0]) && (await sheet.locator(".note").count()) === 2, `Study sheet: where you got stuck comes first (${heads.join(" | ").replace(/\n/g, " ")})`);
+    ok(why.length === 1 && /you marked it red/.test(why[0]), `Study sheet: a note you marked red is "stuck"; tapping Explain more simply alone isn't ("${why.join(" / ")}")`);
     ok((await sheet.locator(".a .katex").count()) > 0 && !/\$/.test(await sheet.locator(".a").first().innerText()) && (await sheet.locator(".q .katex").count()) > 0, "Study sheet: formulas typeset, not raw $…$ (the quoted lines too)");
     await sheet.close();
     await page.bringToFront();
