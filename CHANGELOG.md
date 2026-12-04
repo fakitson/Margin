@@ -6,6 +6,7 @@
 
 - **Examples on websites too:** easy, medium and exam-level worked examples under any website note (lecture notes, articles, Wikipedia), or as your first question.
 - **Simple mode stays simple:** there, *Example* gives one plain example, not three worked ones.
+- **Tidier after weeks of revising:** each *Test me* used to add another question and answer to the note. Now only the latest round shows, with one line above it such as *Tested 4× · 3 right*.
 
 ## v0.27.0
 

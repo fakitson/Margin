@@ -268,6 +268,7 @@ svg.wires path.w.on { opacity: .7; }
 /* Test me: active recall in the note */
 .more button.quiz { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
 .more button.quiz svg { width: 12px; height: 12px; flex: none; }
+.tested { color: var(--muted); font-size: 11.5px; font-weight: 600; margin: 8px 0 2px; }
 .a.quiz { border-left: 2.5px solid var(--accent); padding-left: 9px; font-weight: 500; }
 .a.check.ok { border-left: 2.5px solid #2e9c5a; padding-left: 9px; }
 .a.check.no { border-left: 2.5px solid #d6443a; padding-left: 9px; }

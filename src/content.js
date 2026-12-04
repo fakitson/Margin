@@ -2623,9 +2623,20 @@ ${followRule(note)}`;
     return sync;
   }
 
+  // Past "Test me" rounds fold into one line ("Tested 4× · 3 right"): only the latest one shows.
   function turnsHtml(note) {
+    let lastQuiz = -1;
+    note.turns.forEach((t, i) => t.kind === "quiz" && (lastQuiz = i));
+    const tests = note.tests || [];
+    let shownRecord = false;
     return note.turns
       .map((t, i) => {
+        if ((t.kind === "quiz" || t.kind === "check") && i < lastQuiz) {
+          if (shownRecord || !tests.length) return "";
+          shownRecord = true;
+          const right = tests.filter((x) => x.ok).length;
+          return `<div class="tested">Tested ${tests.length}× · ${right} right</div>`;
+        }
         const last = i === note.turns.length - 1;
         const a = t.a ? renderMd(t.a, last && note.busy) : last && note.busy ? SKELETON : "";
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";

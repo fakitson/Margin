@@ -651,8 +651,8 @@ if (!record) {
     ok((await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#d6443a", "...and the note turns red (Focus)");
     ok((await field.getAttribute("placeholder")) === "Follow up…", "...then the box is for follow-ups again");
     await newCard.locator('[data-act="quiz"]').click();
-    await newCard.locator('.a.quiz:has-text("half")').nth(1).waitFor({ timeout: 8000 });
-    await newCard.locator('.foot input:not([disabled])').waitFor({ timeout: 8000 });
+    await newCard.locator('.foot input[placeholder="Your answer…"]').waitFor({ timeout: 8000 });
+    ok((await newCard.locator(".a.quiz").count()) === 1 && (await newCard.locator(".tested").innerText().catch(() => "")) === "Tested 1× · 0 right", "Test me again: the last round folds into one line (Tested 1× · 0 right)");
     await field.fill("an eighth of it");
     await page.keyboard.press("Enter");
     await newCard.locator(".a.check.ok").waitFor({ timeout: 8000 }).catch(() => {});
@@ -724,7 +724,8 @@ if (!record) {
     await pop.locator("#revise button.row").first().click();
     await page.bringToFront();
     await newCard.locator('.foot input[placeholder="Your answer…"]').waitFor({ state: "attached", timeout: 10000 }).catch(() => {});
-    ok((await S(".a.quiz").count()) === quizzes + 1 && (await newCard.locator(".foot input").getAttribute("placeholder")) === "Your answer…", "popup: one tap opens that chat and starts revising it");
+    void quizzes;
+    ok((await newCard.locator(".foot input").getAttribute("placeholder")) === "Your answer…", "popup: one tap opens that chat and starts revising it");
     await pop.close().catch(() => {});
     await newCard.locator(".foot input").fill("an eighth");
     await page.keyboard.press("Enter");
