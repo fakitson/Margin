@@ -66,8 +66,8 @@ const MARK_SRC = (content.match(/const MARK = ("[^"]*");/) || [])[1];
 const MARK = MARK_SRC && JSON.parse(MARK_SRC);
 ok(!!MARK, "content.js still has its answer MARK");
 const cs = vm.createContext({ URLSearchParams });
-vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcOf")}`, cs);
-const { transcriptMd, claudeKey, mcOf } = vm.runInContext("({ transcriptMd, claudeKey, mcOf })", cs);
+vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("quoteAt")}\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcOf")}\n${cut("quizShown")}`, cs);
+const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("({ transcriptMd, claudeKey, mcOf, quoteAt, quizShown })", cs);
 
 {
   const msgs = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `text of message ${i} `.repeat(40) }));
@@ -109,4 +109,27 @@ const { transcriptMd, claudeKey, mcOf } = vm.runInContext("({ transcriptMd, clau
   ok(bold && bold.key === "C" && bold.opts[2].text === "three" && bold.why === "because.", "mcOf: bold letters and bullets", bold);
   ok(mcOf("What would happen if the load doubled?") === null, "mcOf: a plain question isn't multiple choice");
   ok(mcOf("Q?\nA) x\nB) y\nAnswer: E") === null, "mcOf: an answer that isn't one of the options doesn't count");
+}
+{
+  const md = "Intro.\n\nThe **key step** is that the  *boundary* terms vanish, so $C_1 = 0$.";
+  ok(quoteAt(md, "The key step is that the boundary terms vanish") === md.indexOf("The **key"), "quoteAt: finds your line in the site's Markdown (bold, italics, spacing)");
+  ok(quoteAt(md, "something that isn't there at all") === -1, "quoteAt: and says so when it isn't there");
+  const long = `Intro.\n${"filler words here. ".repeat(1500)}\nThe **line you asked** about is here.\n${"more after. ".repeat(50)}`;
+  const kept = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: long }], 1, 8000, "The line you asked about is here.");
+  ok(kept.includes("line you asked"), "transcriptMd: a huge answer keeps the part around your line, even when it's bold in the Markdown");
+  const msgs = Array.from({ length: 60 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `message ${i} `.repeat(30) }));
+  for (const cap of [3000, 6000, 12000]) {
+    const t = transcriptMd(msgs, 31, cap);
+    ok(t.length <= cap, `transcriptMd: never longer than the cap (${t.length} of ${cap})`);
+  }
+}
+{
+  const full = "Which is right?\nA) one\nB) two\nAnswer: B\nWhy: because.";
+  // every moment of it arriving, letter by letter: the answer and why never show
+  let leaked = "";
+  for (let n = 1; n <= full.length; n++) {
+    const shown = quizShown(full.slice(0, n), n < full.length);
+    if (/\bAns|\bWhy|: B/.test(shown)) leaked = shown;
+  }
+  ok(!leaked && quizShown(full, false) === "Which is right?\nA) one\nB) two", "quizShown: while a question streams in, its answer and why never show", leaked);
 }

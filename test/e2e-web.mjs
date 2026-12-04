@@ -264,7 +264,10 @@ await M('.card .a:has-text("short-term rates are above")').waitFor({ timeout: 20
 await page.waitForTimeout(500);
 await shot(page, "4-simple");
 ok(/My question about that part: Explain this simply/.test(bodies[bodies.length - 1].prompt), "Explain simply: one tap asks it");
-ok(await M('.card [data-act="quiz"]').first().isVisible().catch(() => false), "Test me is there under website notes, to tap when you want it");
+{
+  const labels = await M(".card").first().locator(".more button").allInnerTexts();
+  ok(labels.join("|") === "Simpler|Background|Is that true?" && (await M('[data-act="quiz"]').count()) === 0, `website notes get reading buttons, no Test me (${labels.join(", ")})`);
+}
 
 // "not on this site"
 await dragSelect("labour market", "article p:nth-of-type(1)");
@@ -367,25 +370,17 @@ ok((await M(".sumchip").count()) === 0, "summary chip: never on a sign-in page")
 const cmds = await sw.evaluate(() => chrome.commands.getAll());
 ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")), `a keyboard shortcut summarises the page (${(cmds.find((c) => c.name === "summarise-page") || {}).shortcut})`);
 
-// Test me on a website note (Study mode): one question, your answer checked
+// Background: one tap asks what's behind the part you read
 {
-  await sw.evaluate(() => chrome.storage.local.set({ studyPick: { quiz: true } }));
   await page.goto("https://news.example/2026/12/rates");
   const card = M(".card").first();
   await card.waitFor({ timeout: 5000 });
   if (await card.evaluate((c) => c.classList.contains("folded"))) await card.locator('[data-act="fold"]').click();
-  await card.locator('[data-act="quiz"]').click();
-  await card.locator('.a.quiz:has-text("cut")').waitFor({ timeout: 10000 }).catch(() => {});
-  const field = card.locator(".field input");
-  await card.locator(".field input:not([disabled])").waitFor({ timeout: 5000 }).catch(() => {});
-  ok((await card.locator(".a.quiz").count()) === 1 && (await card.locator(".mc-opt").count()) === 3 && !/Answer:/.test(await card.locator(".a.quiz").innerText()) && (await field.getAttribute("placeholder")) === "Tap an answer, or type your own…" && (await page.evaluate(() => document.querySelector("margin-page").shadowRoot.activeElement?.matches(".field input"))), "Test me on a website: a question, and the answer box is ready");
-  await field.fill("they expect a slowdown");
-  await page.keyboard.press("Enter");
-  await card.locator(".a.check.ok").waitFor({ timeout: 10000 }).catch(() => {});
-  ok((await card.locator(".a.check.ok").count()) === 1 && /My answer: they expect a slowdown/.test(bodies[bodies.length - 1].prompt) && (await field.getAttribute("placeholder")) === "Follow up…", "...your answer is checked: ✓ Right");
-  const saved = (await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates")))["margin-web:https://news.example/2026/12/rates"];
-  ok(saved && saved.notes.some((n) => (n.tests || []).some((t) => t.ok)), "...and remembered with the note");
-  ok((await page.locator("margin-page").locator('[data-act="examples"]').count()) === 0, "no Examples button on website notes");
+  const sent = bodies.length;
+  await card.locator('.more button:has-text("Background")').click();
+  await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(() => {});
+  ok(bodies.length === sent + 1 && /what led up to it/.test(bodies[bodies.length - 1].prompt), "Background: one tap asks what's behind it");
+  ok((await page.locator("margin-page").locator('[data-act="examples"], [data-act="quiz"]').count()) === 0, "no Examples or Test me on website notes");
   // The popup on this page offers its study sheet; the sheet sorts the notes, tested ones by their last result
   const news = await sw.evaluate(async () => (await chrome.tabs.query({ url: "https://news.example/*" }))[0]);
   const pp = await ctx.newPage();
@@ -408,8 +403,8 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
     const heads = await sheetPage.locator("h2").allInnerTexts();
     const title = await sheetPage.locator("#title").innerText();
     const titles = await sheetPage.locator(".note .t").allInnerTexts();
-    ok(heads.some((h) => /^Got it/i.test(h)) && /Study sheet · .+/.test(title) && !/your chat/.test(title), `website study sheet: the page's title, tested notes sorted by their last result (${heads.map((h) => h.split(" ")[0]).join(", ")})`);
-    ok(!titles.some((t) => /examples/i.test(t)), `...and Test me never renames a note (${titles.join(" | ")})`);
+    ok(heads.length > 0 && /Study sheet · .+/.test(title) && !/your chat/.test(title), `website study sheet: the page's title, the notes sorted (${heads.map((h) => h.split(" ")[0]).join(", ")})`);
+    ok(titles.length > 0 && !titles.some((t) => /background|examples/i.test(t)), `...and a one-tap question never renames a note (${titles.join(" | ")})`);
     await sheetPage.close();
   }
   await sw.evaluate(() => chrome.storage.local.remove("studyPick"));

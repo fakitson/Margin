@@ -763,6 +763,7 @@
         Object.assign(s, { left: "", top: "", right: "", bottom: "" });
         bar.classList.remove("mb-left", "mb-top");
         bar.classList.add("mb-right");
+        offTheBox(true); // back in its corner: off the message box there too
         return;
       }
       bar.classList.toggle("mb-left", s.left === "12px");
@@ -770,17 +771,19 @@
     }
     // In its own corner, ✎ mustn't sit on the site's message box (its model menu and Send
     // live there, and in a half-width window the box reaches the corner): it waits just above it.
-    function offTheBox() {
-      if (pos || drag || !opts.box) return;
+    function offTheBox(inCorner) {
+      if ((pos && !inCorner) || drag || !opts.box || document.hidden) return;
       let b = null;
       try {
         b = opts.box();
       } catch (_) {}
       const s = bar.style;
-      const want = b && b.width && innerWidth - 16 - 32 < b.right && innerWidth - 16 > b.left && b.bottom > innerHeight - 16 - 32 && b.top < innerHeight - 16 ? `${Math.round(Math.max(16, innerHeight - b.top + 10))}px` : "";
+      const gap = innerWidth <= 480 ? 12 : 16; // the corner's margin (smaller on narrow windows)
+      const w = power.offsetWidth || 32;
+      const want = b && b.width && innerWidth - gap - w < b.right && innerWidth - gap > b.left && b.bottom > innerHeight - gap - w && b.top < innerHeight - gap ? `${Math.round(Math.max(gap, innerHeight - b.top + 10))}px` : "";
       if (s.bottom !== want) s.bottom = want;
     }
-    setInterval(offTheBox, 1000); // the box grows as you type, and moves when the page changes
+    const boxTimer = setInterval(() => offTheBox(), 1000); // the box grows as you type, and moves when the page changes
     applyPos();
     power.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
@@ -1473,6 +1476,7 @@
       },
       openSettings: () => setQuick(true),
       destroy() {
+        clearInterval(boxTimer);
         window.removeEventListener("keydown", onKey, true);
         document.removeEventListener("pointerdown", onDown, true);
         window.removeEventListener("pointermove", onDragMove, true);
