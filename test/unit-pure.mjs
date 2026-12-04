@@ -66,7 +66,7 @@ const MARK_SRC = (content.match(/const MARK = ("[^"]*");/) || [])[1];
 const MARK = MARK_SRC && JSON.parse(MARK_SRC);
 ok(!!MARK, "content.js still has its answer MARK");
 const cs = vm.createContext({ URLSearchParams });
-vm.runInContext(`const MARK = ${MARK_SRC};\n${cut("transcriptMd")}\n${cut("claudeKey")}`, cs);
+vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("transcriptMd")}\n${cut("claudeKey")}`, cs);
 const { transcriptMd, claudeKey } = vm.runInContext("({ transcriptMd, claudeKey })", cs);
 
 {
@@ -79,9 +79,14 @@ const { transcriptMd, claudeKey } = vm.runInContext("({ transcriptMd, claudeKey 
   ok(t.includes(MARK) && t.includes("text of message 21"), "transcriptMd: the marked answer is always kept");
   ok(t.includes("text of message 0"), "transcriptMd: the start of the chat is kept");
   ok(t.includes("text of message 20") && t.includes("text of message 22"), "transcriptMd: and the messages right around the marked one");
-  ok(/\[… \d+ messages left out …\]/.test(t) && !t.includes("text of message 10 "), "transcriptMd: what's left out is said, not silently dropped");
+  ok(/\[… \d+ messages left out/.test(t) && !t.includes("text of message 10 ".repeat(40)), "transcriptMd: what's left out is said, not silently dropped");
+  ok(/- Me: text of message \d+ /.test(t) && /- You: text of message \d+ /.test(t), "transcriptMd: ...and outlined in a line each (what you asked, how each answer began)", t.slice(-700));
   const order = [...t.matchAll(/text of message (\d+)/g)].map((m) => +m[1]).filter((n, i, a) => a.indexOf(n) === i);
   ok(order.every((n, i) => i === 0 || n > order[i - 1]), "transcriptMd: kept messages stay in order", order);
+  // a huge answer, your line near its end: its start and the part around your line are kept
+  const long = `Intro line.\n${"filler words here. ".repeat(1500)}\nTHE LINE YOU ASKED ABOUT is here.\n${"more after. ".repeat(50)}`;
+  const kept = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: long }], 1, 8000, "THE LINE YOU ASKED ABOUT is here.");
+  ok(kept.includes("Intro line.") && kept.includes("THE LINE YOU ASKED ABOUT") && kept.length <= 8200, "transcriptMd: a huge answer keeps its start and the part around your line", kept.length);
   const big = transcriptMd([{ role: "assistant", text: "y".repeat(20000) }], 0, 4000);
   ok(big.length <= 4000 && big.includes("[…]"), "transcriptMd: one huge answer is cut too", big.length);
   const files = transcriptMd([{ role: "user", text: "see file", files: [{ name: "hw.pdf", text: "Problem 3" }] }], -1, 1e6);

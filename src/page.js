@@ -307,9 +307,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const known = subjects.filter((x) => typeof x === "string").slice(0, 40).map((x) => x.replace(/["\n]/g, "").slice(0, 40));
     return `${last ? "Last, on its own final line" : "Just before that title line, on its own line"}, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Economics", "Biology", "Cooking").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
   };
-  // "Examples" (under every note): easy, medium and exam-level, worked out, in the page's own setting
-  const EXAMPLES_BODY = (what) =>
-    `give me three worked examples of ${what}, in the same setting and terms as the page: first **Easy** (the idea on its own, simple numbers), then **Medium** (the way it's normally used), then **Exam-level** (a realistic exam or homework question that combines it with something else). For each: its level as a bold heading, the problem in one or two lines, then the solution step by step, saying why each step is taken. Keep each one tight. No preamble and no recap.`;
   const RULES = {
     study: [
       "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. No preamble.",
@@ -344,7 +341,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       `<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`,
       `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
       `My question about that part: ${note.turns[0].q}`,
-      `${note.examples ? `Don't explain it again: ${EXAMPLES_BODY("exactly this")}` : rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+      `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
   const followRule = () => `(Still about the same part. As short as this question allows. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
@@ -429,7 +426,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       );
       const { body, title, subject } = splitTitle(res.text || turn.a);
       turn.a = body;
-      if (title && note.kind !== "summary" && !turn.kind && !turn.ask) note.title = title; // a quiz or examples never renames the note
+      if (title && note.kind !== "summary" && !turn.kind && !turn.ask) note.title = title; // a quiz never renames the note
       if (turn.kind === "check") {
         turn.ok = verdict(turn.a);
         if (turn.ok != null) note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok: turn.ok }];
@@ -497,9 +494,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       <div class="foot"><div class="field"><input placeholder="${asking ? "Ask about this, or press Enter" : note.busy ? "Answering…" : awaitingAnswer(note) ? "Your answer…" : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Your question"}" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
-          ? `<div class="more"><button data-q="Explain this simply.">Explain simply</button><button data-q="Why does this matter?">Why does it matter?</button><button data-act="examples" title="Easy, medium and exam-level, worked out">Examples</button></div>`
+          ? `<div class="more"><button data-q="Explain this simply.">Explain simply</button><button data-q="Why does this matter?">Why does it matter?</button></div>`
           : !note.busy && !note.error && last.a && !awaitingAnswer(note)
-            ? `<div class="more"><button class="quiz" data-act="quiz" title="Check yourself: one question, and Margin marks your answer">✓ Test me</button><button data-q="Explain that more simply.">Simpler</button><button data-act="examples" title="Easy, medium and exam-level, worked out">Examples</button><button data-q="Is that true? What's the evidence?">Is that true?</button></div>`
+            ? `<div class="more"><button class="quiz" data-act="quiz" title="Check yourself: one question, and Margin marks your answer">✓ Test me</button><button data-q="Explain that more simply.">Simpler</button><button data-q="Is that true? What's the evidence?">Is that true?</button></div>`
             : ""
       }`;
     const input = card.querySelector(".field input");
@@ -536,13 +533,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (b.dataset.q) return ask(b.dataset.q);
       const act = b.dataset.act;
       if (act === "send") return ask(card.querySelector(".field input").value);
-      if (act === "examples" && !note.busy) {
-        if (!note.turns.length) {
-          note.examples = true;
-          run(note, "Examples");
-        } else run(note, "Examples", { ask: `(Now ${EXAMPLES_BODY(note.kind === "summary" ? "the main idea of this page" : "this")} No "Note title:" line.)` });
-        return;
-      }
       if (act === "quiz" && !note.busy) {
         rec.focusNext = true; // the answer box is ready as soon as the question is
         run(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note.kind === "summary" ? "this page" : "this part") });
@@ -859,15 +849,28 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     pill.className = "pill";
     pill.innerHTML = `<button class="ask" title="Ask Margin about what you highlighted">${ICON.pen}Ask Margin</button><button class="no" title="Don't offer this on ${esc(location.hostname)}" aria-label="Not on this site">${ICON.small}</button>`;
     root.append(pill);
-    // just above what you highlighted (below it if that's off the top of the screen), never over the words
+    // just right of where your mouse let go, on that line (whichever way you dragged); if that
+    // would cover the words, just above that line, then just below it
     const vw = document.documentElement.clientWidth;
     const w = pill.offsetWidth || 140;
-    const above = firstR.top > 48;
-    const r = above ? firstR : last;
-    const mid = rects.length > 1 && above ? firstR.left + 30 : (r.left + r.right) / 2;
-    pill.style.left = `${Math.round(scrollX + Math.max(8, Math.min(mid - w / 2, vw - w - 8)))}px`;
-    pill.style.top = `${Math.round(scrollY + (above ? r.top - 30 - 8 : r.bottom + 8))}px`;
-    pill.style.transformOrigin = above ? "bottom center" : "top center";
+    const h = pill.offsetHeight || 30;
+    const rs = [...rects].filter((q) => q.width > 0 && q.height > 0);
+    const pt = info.pt || { x: last.right, y: last.top + last.height / 2 };
+    const line = (rs.length ? rs : [last]).reduce((b, q) => {
+      const d = pt.y < q.top ? q.top - pt.y : pt.y > q.bottom ? pt.y - q.bottom : 0;
+      return d < b.d ? { q, d } : b;
+    }, { q: last, d: Infinity }).q;
+    const covers = (a) => rs.some((q) => a.left < q.right && a.left + w > q.left && a.top < q.bottom && a.top + h > q.top);
+    const nx = Math.max(8, Math.min(pt.x + 4, vw - w - 8));
+    const tries = [
+      { left: pt.x + 12 + w <= vw - 8 ? pt.x + 12 : Math.max(8, pt.x - 12 - w), top: line.top + line.height / 2 - h / 2 },
+      { left: nx, top: line.top - h - 6 },
+      { left: nx, top: line.bottom + 6 },
+    ];
+    const at = tries.find((a) => a.top >= 4 && a.top + h <= innerHeight - 4 && !covers(a)) || tries[0];
+    pill.style.left = `${Math.round(scrollX + at.left)}px`;
+    pill.style.top = `${Math.round(scrollY + at.top)}px`;
+    pill.style.transformOrigin = "left center";
     // pressing it mustn't clear your highlight
     pill.addEventListener("mousedown", (e) => e.preventDefault());
     pill.querySelector(".ask").onclick = () => {
@@ -890,7 +893,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       setTimeout(() => {
         if (!webOn || !auto || offHere || sensitive()) return;
         const info = selectionInfo();
-        if (info) showPill(info);
+        if (info) showPill({ ...info, pt: { x: e.clientX, y: e.clientY } });
         else hidePill();
       }, 10);
     },

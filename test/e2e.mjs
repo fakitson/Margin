@@ -206,7 +206,15 @@ await dbl();
 await page.waitForTimeout(500);
 await glide(S('.chips button:has-text("Why?")'));
 await page.waitForTimeout(300);
-ok((await S('.chips button:has-text("Examples")').count()) === 1, "the question box offers Examples straight away");
+{
+  // every quick question fits inside the box (none cut off at the edge, out of reach)
+  const fit = await page.evaluate(() => {
+    const sr = document.querySelector("margin-notes").shadowRoot;
+    const card = sr.querySelector(".chips").closest(".card").getBoundingClientRect();
+    return [...sr.querySelectorAll(".chips button")].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent, in: r.left >= card.left - 1 && r.right <= card.right + 1 && r.width > 0 }; });
+  });
+  ok(fit.length >= 3 && fit.every((f) => f.in) && !fit.some((f) => /Examples/.test(f.t)), "the question box's quick questions all fit, none cut off (no Examples)", fit);
+}
 await S('.chips button:has-text("Why?")').click();
 await S('.card .a:has-text("clamps")').waitFor();
 await page.waitForTimeout(700);
@@ -260,7 +268,7 @@ const second = S(".card").nth(1);
 // Study tools are off until you turn them on: then the colours and Test me appear at once
 {
   const swS = ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url()));
-  ok(!(await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 0 && (await S('.card [data-act="examples"]').count()) > 0, "Study tools off at first: no colours, no Test me, just the notes (Examples stays)");
+  ok(!(await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 0 && (await S('.card [data-act="examples"]').count()) === 0, "Study tools off at first: no colours, no Test me, just the notes");
   await swS.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true } }));
   await second.locator(".lv-ask").waitFor({ timeout: 3000 }).catch(() => {});
   ok((await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 0, "Study tools → Colours on: the colours appear at once, and no Test me");
@@ -498,13 +506,30 @@ if (!record) {
   await page.mouse.click(5, 300);
   await page.waitForTimeout(300);
 
-  // the site's own floating button ("Reply" on claude.ai): ours sits right beside it, same line, same height
+  // dragged backwards (right to left): Ask Margin shows up by the mouse, not at the far end
+  await tipP.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  {
+    const tb = await tipP.boundingBox();
+    const end = { x: tb.x + 40, y: tb.y + tb.height / 2 };
+    await page.mouse.move(tb.x + 300, end.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const c = await S(".sel-chip").boundingBox();
+    const gap = c ? Math.hypot(Math.max(c.x - end.x, end.x - (c.x + c.width), 0), Math.max(c.y - end.y, end.y - (c.y + c.height), 0)) : 1e9;
+    ok(gap < 40, `dragging backwards: '✎ Ask Margin' shows up right by your mouse (${Math.round(gap)}px away)`);
+    await page.mouse.click(5, 300);
+    await page.waitForTimeout(200);
+  }
+  // the site's own floating button ("Reply" on claude.ai) by your mouse: ours sits right beside it, same line, same height
   await page.evaluate(() => {
-    window.__fakeReply = () =>
+    window.__fakeReply = (e) =>
       setTimeout(() => {
         const s = getSelection();
         if (!s.rangeCount || s.isCollapsed) return;
-        const r = s.getRangeAt(0).getBoundingClientRect();
+        const r = { left: e.clientX - 60, top: e.clientY - 8 };
         const b = document.createElement("button");
         b.id = "fake-reply";
         b.textContent = "Reply";
@@ -690,16 +715,6 @@ if (!record) {
     await newCard.locator(".a.check.ok").waitFor({ timeout: 8000 }).catch(() => {});
     ok((await newCard.locator(".a.check.ok").count()) === 1 && (await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2e9c5a" && !(await newCard.evaluate((c) => c.classList.contains("folded"))), "Test me: a right answer turns it green (Got it) and leaves the answer open to read");
     await shot("9-test-me");
-  }
-
-  // Examples under an answer: three worked examples, easy to exam-level
-  {
-    await newCard.locator(".foot input").click();
-    await newCard.locator('[data-act="examples"]').click();
-    await newCard.locator('.a:has-text("Exam-level")').waitFor({ timeout: 10000 }).catch(() => {});
-    const ep = bodies[bodies.length - 1].prompt;
-    ok(/three worked examples/.test(ep) && /Exam-level/.test(ep) && /same notation and setting as our conversation/.test(ep) && (await newCard.locator('.a:has-text("Exam-level")').count()) === 1, "Examples: one tap gives easy, medium and exam-level worked examples");
-    await newCard.locator(".foot input:not([disabled])").waitFor({ timeout: 8000 });
   }
 
   // Revise: one tap in the notes list tests you on every note that's due, one after another

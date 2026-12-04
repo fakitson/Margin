@@ -165,7 +165,7 @@ await page.waitForFunction(() => !!document.querySelector("margin-page"), null, 
 ok((await page.locator("margin-page").count()) === 1, "Margin is on the news site (every website is on)");
 
 // highlight "yield curve inversion" by dragging over it
-async function dragSelect(text, inSel = "#p2") {
+async function dragSelect(text, inSel = "#p2", back = false) {
   const box = await page.evaluate(
     ([t, s]) => {
       const p = document.querySelector(s);
@@ -182,11 +182,31 @@ async function dragSelect(text, inSel = "#p2") {
     },
     [text, inSel]
   );
-  await page.mouse.move(box.x1, box.y1);
+  const [from, to] = back ? [{ x: box.x2, y: box.y2 }, { x: box.x1, y: box.y1 }] : [{ x: box.x1, y: box.y1 }, { x: box.x2, y: box.y2 }];
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(box.x2, box.y2, { steps: 8 });
+  await page.mouse.move(to.x, to.y, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(250);
+  return to;
+}
+// how far the Ask Margin button is from a point (0 = touching it)
+const gapTo = async (loc, pt) => {
+  const b = await loc.boundingBox();
+  return b ? Math.hypot(Math.max(b.x - pt.x, pt.x - (b.x + b.width), 0), Math.max(b.y - pt.y, pt.y - (b.y + b.height), 0)) : 1e9;
+};
+{
+  // dragged backwards, bottom-right to top-left over several lines: the button is by the mouse, not at the far end
+  await page.setViewportSize({ width: 700, height: 800 });
+  const end = await dragSelect("Officials pointed to a narrowing of the yield curve inversion as a sign that markets expect rate cuts next year. Core inflation", "#p2", true);
+  const lines = await page.evaluate(() => getSelection().getRangeAt(0).getClientRects().length);
+  const gap = await gapTo(M(".pill"), end);
+  ok(lines >= 2 && gap < 40, "dragging backwards over several lines: Ask Margin shows up right by your mouse", { lines, gap });
+  await page.evaluate(() => getSelection().removeAllRanges());
+  const fwd = await dragSelect("Officials pointed to a narrowing of the yield curve inversion as a sign that markets expect rate cuts next year. Core inflation");
+  ok((await gapTo(M(".pill"), fwd)) < 40, "and dragging forwards too");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => getSelection().removeAllRanges());
 }
 await dragSelect("yield curve inversion");
 ok(await M(".pill .ask").isVisible(), "highlighting text shows a small Ask Margin button");
@@ -367,11 +387,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   ok((await card.locator(".a.check.ok").count()) === 1 && /My answer: they expect a slowdown/.test(bodies[bodies.length - 1].prompt) && (await field.getAttribute("placeholder")) === "Follow up…", "...your answer is checked: ✓ Right");
   const saved = (await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates")))["margin-web:https://news.example/2026/12/rates"];
   ok(saved && saved.notes.some((n) => (n.tests || []).some((t) => t.ok)), "...and remembered with the note");
-  await card.locator('[data-act="examples"]').click();
-  await card.locator('.a:has-text("Exam-level")').waitFor({ timeout: 10000 }).catch(() => {});
-  const ep = bodies[bodies.length - 1].prompt;
-  ok(/three worked examples/.test(ep) && (await card.locator('.a:has-text("Exam-level")').count()) === 1, "Examples on a website: easy, medium and exam-level");
-  await card.locator(".field input:not([disabled])").waitFor({ timeout: 8000 }).catch(() => {});
+  ok((await page.locator("margin-page").locator('[data-act="examples"]').count()) === 0, "no Examples button on website notes");
   // The popup on this page offers its study sheet; the sheet sorts the notes, tested ones by their last result
   const news = await sw.evaluate(async () => (await chrome.tabs.query({ url: "https://news.example/*" }))[0]);
   const pp = await ctx.newPage();
@@ -395,7 +411,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
     const title = await sheetPage.locator("#title").innerText();
     const titles = await sheetPage.locator(".note .t").allInnerTexts();
     ok(heads.some((h) => /^Got it/i.test(h)) && /Study sheet · .+/.test(title) && !/your chat/.test(title), `website study sheet: the page's title, tested notes sorted by their last result (${heads.map((h) => h.split(" ")[0]).join(", ")})`);
-    ok(!titles.some((t) => /examples/i.test(t)), `...and Examples or Test me never rename a note (${titles.join(" | ")})`);
+    ok(!titles.some((t) => /examples/i.test(t)), `...and Test me never renames a note (${titles.join(" | ")})`);
     await sheetPage.close();
   }
   await sw.evaluate(() => chrome.storage.local.remove("studyPick"));

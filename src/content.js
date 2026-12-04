@@ -40,8 +40,8 @@ const __marginMain = () => {
   // blocks of text (never a whole chat turn), and what makes a part of the page an answer
   const BLOCK_SEL = `${LINE_SEL}, ol, ul, table, thead, tbody`;
   const PROSE_SEL = "p, pre, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex";
-  const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer (then Examples)
-  const QUICK = ["Why?", "Where's this from?", "Explain more simply", "Examples"]; // quick questions in the question box: one short row
+  const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer
+  const QUICK = ["Why?", "Where's this from?", "Explain more simply"]; // quick questions in the question box: one short row
   // Typing in Margin's own boxes stays there: the site must not see these events
   // (a paste reaches the page as a paste on <margin-notes>, which it may take for its own chat box).
   const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
@@ -1426,7 +1426,25 @@ const __marginMain = () => {
     return best;
   }
   const overlaps = (a, rects) => rects.some((r) => a.left < r.right && a.left + a.w > r.left && a.top < r.bottom && a.top + a.h > r.top);
-  function placeChip(seq, fromTyping, first) {
+  // Where the Ask Margin button goes: just right of where your mouse let go, on that line
+  // (whichever way you dragged); if that would cover the words you picked, just above that
+  // line, then just below it.
+  function besideMouse(rects, pt, w, h, vw, vh) {
+    if (!pt || !rects.length) return null;
+    const line = rects.reduce((b, r) => {
+      const d = pt.y < r.top ? r.top - pt.y : pt.y > r.bottom ? pt.y - r.bottom : 0;
+      return d < b.d ? { r, d } : b;
+    }, { r: rects[0], d: Infinity }).r;
+    const x = pt.x + 12 + w <= vw - 8 ? pt.x + 12 : Math.max(8, pt.x - 12 - w);
+    const mid = line.top + line.height / 2 - h / 2;
+    const tries = [
+      { left: x, top: mid },
+      { left: Math.max(8, Math.min(pt.x + 4, vw - w - 8)), top: line.top - h - 6 },
+      { left: Math.max(8, Math.min(pt.x + 4, vw - w - 8)), top: line.bottom + 6 },
+    ];
+    return tries.find((a) => a.top >= 4 && a.top + h <= vh - 4 && !overlaps({ ...a, w, h }, rects)) || tries[0];
+  }
+  function placeChip(seq, fromTyping, first, pt) {
     if (seq !== chipSeq) return;
     const sel = getSelection();
     const text = sel && norm(sel.toString());
@@ -1440,7 +1458,9 @@ const __marginMain = () => {
     const all = range.getBoundingClientRect();
     const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
     const lastR = rects[rects.length - 1] || all;
-    const btn = siteSelButton(all);
+    let btn = siteSelButton(all);
+    // the site's own button counts only when it's by your mouse too
+    if (btn && pt && Math.hypot(Math.max(btn.left - pt.x, pt.x - btn.right, 0), Math.max(btn.top - pt.y, pt.y - btn.bottom, 0)) > 90) btn = null;
     if (!first && !btn) return; // nothing new to line up with: stay put
     selChip.style.height = btn ? `${Math.round(btn.height)}px` : "";
     if (selChip.style.display === "none") selChip.style.display = "";
@@ -1459,8 +1479,9 @@ const __marginMain = () => {
       }
       if (!at) selChip.style.height = "";
     }
+    if (!at) at = besideMouse(rects, pt, selChip.offsetWidth, selChip.offsetHeight, innerWidth, innerHeight);
     if (!at) {
-      // beside the end of the selection, so it never covers the text you're asking about
+      // no mouse (keyboard selection): beside the end of the selection
       const h2 = selChip.offsetHeight;
       const left = lastR.right + 10 + w < innerWidth - 8 ? lastR.right + 10 : Math.max(8, lastR.left - w - 10);
       at = { left, top: lastR.top + lastR.height / 2 - h2 / 2 };
@@ -1471,9 +1492,10 @@ const __marginMain = () => {
     if (retired || e.composedPath().includes(host) || e.detail >= 2) return; // double/triple clicks aren't "select some words"
     const fromTyping = downFromTyping;
     const seq = ++chipSeq;
-    setTimeout(() => placeChip(seq, fromTyping, true), 0);
+    const pt = { x: e.clientX, y: e.clientY };
+    setTimeout(() => placeChip(seq, fromTyping, true, pt), 0);
     // the site's own button may show up a moment later
-    setTimeout(() => placeChip(seq, fromTyping, false), 250);
+    setTimeout(() => placeChip(seq, fromTyping, false, pt), 250);
   });
   // the selection went away (a click elsewhere, typing): so does the chip
   document.addEventListener("selectionchange", () => {
@@ -1637,8 +1659,8 @@ const __marginMain = () => {
   const FRESH = "Only if my question depends on something that may have changed after your training (news, prices, versions), say so in a few words.";
   const RULES_BY_LEN = [
     `Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. ${mathRule()} No preamble and no recap.`,
-    `Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what. ${mathRule()} No preamble and no recap.`,
-    `Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). ${mathRule()} No preamble and no recap.`,
+    `Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what; if it's a step in a derivation, proof or method, show how it follows from the step before. Don't repeat my line or my question back. ${mathRule()} No preamble and no recap.`,
+    `Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words); if it's a step in a derivation, proof or method, show how it follows from the step before. Don't repeat my line or my question back. ${mathRule()} No preamble and no recap.`,
   ].map((r) => `${r} ${FRESH} ${TITLE_ASK}`);
   const FOLLOW_BY_LEN = ["(Still about the same part. One or two sentences.", "(Still about the same part. As short as this question allows.", "(Still about the same part. Explain it thoroughly, step by step."].map(
     (r) => `${r} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`
@@ -1708,7 +1730,7 @@ const __marginMain = () => {
   function takeTitle(note, turn, streaming) {
     const { body, title, subject, importance } = splitTitle(turn.a, streaming);
     turn.a = body;
-    if (title && !turn.kind && !turn.ask) note.title = title; // a quiz or examples never renames the note
+    if (title && !turn.kind && !turn.ask) note.title = title; // a quiz never renames the note
     if (subject && !streaming) note.subject = subject;
     if (importance && !streaming && !note.importanceSet) note.importance = importance;
   }
@@ -1753,13 +1775,8 @@ const __marginMain = () => {
   // separate from red/amber/green, which only you can know: how well you get it.
   const IMPORTANCE_ASK =
     ' Just before the "Subject:" line, on its own line, write "Importance:" and one word for how important this idea is to the whole topic, judged from our conversation: "key" (foundational: other parts build on it, it keeps coming up, or it is what an exam would test), "useful" (a real part of the method, not central) or "detail" (notation, the name of a symbol, a one-off fact).';
-  // "Examples": three worked examples, easy to exam-level, in the conversation's own setting
-  const EXAMPLES_BODY = () =>
-    `give me three worked examples of exactly this, in the same notation and setting as our conversation: first **Easy** (the idea on its own, simple numbers), then **Medium** (the way it's normally used), then **Exam-level** (a realistic exam or homework question that combines it with something else). For each: its level as a bold heading, the problem in one or two lines, then the solution step by step, saying why each step is taken. Keep each one tight. No preamble and no recap. ${mathRule()}`;
-  const EXAMPLES_RULES = () => `Don't explain it again: ${EXAMPLES_BODY()} ${TITLE_ASK}`;
-  const EXAMPLES_FOLLOW = () => `(Now ${EXAMPLES_BODY()} No "Note title:" line.)`;
   const withRules = (s, note) =>
-    s.replace(RULES_MARK, (note && note.examples ? EXAMPLES_RULES() : RULES_BY_LEN[lenOf(note)]) + IMPORTANCE_ASK + subjectAsk());
+    s.replace(RULES_MARK, RULES_BY_LEN[lenOf(note)] + IMPORTANCE_ASK + subjectAsk());
   let defaultLen = 1;
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
   // Study tools (Settings → Study tools): each one its own switch, all off until you turn it on.
@@ -1831,7 +1848,10 @@ const __marginMain = () => {
 
   // The conversation as Markdown. Too long? Keep the start, the marked answer,
   // and as much around it as fits.
-  function transcriptMd(msgs, mark, cap) {
+  // focus: the line you asked about. If the answer it's in is too long to send whole, its start
+  // and the part around that line are kept. Messages that don't fit are still outlined in a line
+  // each (what you asked, how each answer began), so the note knows what came up.
+  function transcriptMd(msgs, mark, cap, focus) {
     const parts = msgs.map((m, i) => {
       let t = `## ${m.role === "user" ? "Me" : "You"}${i === mark ? MARK : ""}\n\n${m.text}`;
       for (const f of m.files || []) t += `\n\n[file I attached: ${f.name}]\n${f.text}`;
@@ -1842,12 +1862,23 @@ const __marginMain = () => {
     const total = parts.reduce((a, t) => a + t.length + 2, 0);
     if (total <= cap) return parts.join("\n\n");
     const cut = (t, n) => (t.length > n ? `${t.slice(0, n)}\n[…]` : t);
+    // the marked answer, too long: its start, then the part around your line
+    const cutMarked = (t, n) => {
+      if (t.length <= n) return t;
+      const at = focus ? t.indexOf(String(focus).slice(0, 60)) : -1;
+      if (at < 0 || at < n * 0.6) return cut(t, n);
+      const head = Math.floor(n * 0.3);
+      const from = Math.max(head, at - Math.floor(n * 0.35));
+      const to = Math.min(t.length, from + (n - head));
+      return `${t.slice(0, head)}\n[…]\n${t.slice(from, to)}${to < t.length ? "\n[…]" : ""}`;
+    };
     const keep = new Map();
+    const budget = cap * 0.92; // the rest: a one-line outline of what's left out
     let used = 0;
     const take = (i, n) => {
       if (i < 0 || i >= parts.length || keep.has(i)) return true;
-      const t = cut(parts[i], n);
-      if (used + t.length > cap) return false;
+      const t = i === mark ? cutMarked(parts[i], n) : cut(parts[i], n);
+      if (used + t.length > budget) return false;
       keep.set(i, t);
       used += t.length + 2;
       return true;
@@ -1859,16 +1890,36 @@ const __marginMain = () => {
       const b = take(mark + d, cap * 0.2);
       if (!a && !b) break;
     }
+    // one line per message left out: your questions in full (they're short and say what the chat
+    // was about), the answers by how they began; the nearest first if even that doesn't fit
+    const firstLine = (t) => norm(String(t || "").split("\n").find((l) => l.trim() && !/^```/.test(l.trim())) || "").replace(/^#+\s*/, "");
+    const lineOf = (i) => (msgs[i].role === "user" ? `- Me: ${trimTo(norm(msgs[i].text), 240)}` : `- You: ${trimTo(firstLine(msgs[i].text), 140)}`);
+    const outline = new Map();
+    let room = cap - used;
+    const left = parts.map((_, i) => i).filter((i) => !keep.has(i)).sort((a, b) => Math.abs(a - mark) - Math.abs(b - mark));
+    for (const pass of ["user", "assistant"])
+      for (const i of left) {
+        if (msgs[i].role !== pass && !(pass === "assistant" && msgs[i].role !== "user")) continue;
+        const l = lineOf(i);
+        if (l.length + 1 > room) continue;
+        outline.set(i, l);
+        room -= l.length + 1;
+      }
     const out = [];
-    let gap = 0;
+    let gap = [];
+    const flush = () => {
+      if (!gap.length) return;
+      const lines = gap.map((i) => outline.get(i)).filter(Boolean);
+      out.push(`[… ${gap.length} message${gap.length > 1 ? "s" : ""} left out${lines.length ? `; in short:\n${lines.join("\n")}\n…]` : " …]"}`);
+      gap = [];
+    };
     for (let i = 0; i < parts.length; i++) {
       if (keep.has(i)) {
-        if (gap) out.push(`[… ${gap} message${gap > 1 ? "s" : ""} left out …]`);
-        gap = 0;
+        flush();
         out.push(keep.get(i));
-      } else gap++;
+      } else gap.push(i);
     }
-    if (gap) out.push(`[… ${gap} message${gap > 1 ? "s" : ""} left out …]`);
+    flush();
     return out.join("\n\n");
   }
 
@@ -1996,7 +2047,10 @@ const __marginMain = () => {
     const media = [];
     for (const m of (conv.msgs || []).slice(0, conv.mark + 1)) for (const f of m.media || []) if (f.uuid && !media.some((x) => x.uuid === f.uuid)) media.push(f);
     const c = { conv, cap: CAP, extra, extraQuote: note.quote, files: media.slice(-10).map((f) => f.uuid) };
-    setDoc(c, conv.doc);
+    // a very long answer that got cut before your line: keep the part around your line instead
+    const q = String(note.quote || "").slice(0, 60);
+    const lost = q && conv.msgs && conv.mark >= 0 && !String(conv.doc).includes(q) && String((conv.msgs[conv.mark] || {}).text || "").includes(q);
+    setDoc(c, lost ? transcriptMd(conv.msgs, conv.mark, CAP, note.quote) : conv.doc);
     contexts.set(note.id, c);
     return c;
   }
@@ -2028,7 +2082,7 @@ const __marginMain = () => {
       return true;
     }
     c.cap = cap;
-    setDoc(c, transcriptMd(c.conv.msgs, c.conv.mark, cap));
+    setDoc(c, transcriptMd(c.conv.msgs, c.conv.mark, cap, c.extraQuote));
     return true;
   }
   async function contextOf(note) {
@@ -2148,7 +2202,6 @@ const __marginMain = () => {
       ...(at.part ? { part: at.part } : {}),
       color: accent,
       turns: [{ q: question, a: "" }],
-      ...(question === "Examples" ? { examples: true } : {}),
       lastUuid: null,
       state: "open",
       mode: "dock",
@@ -2800,7 +2853,7 @@ ${followRule(note)}`;
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
     const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
-    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${quizOn && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}<button data-act="examples" title="Three worked examples: easy, medium and exam-level, in this conversation's own setting">Examples</button>${toSession}</div></div></div>` : "";
+    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${quizOn && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${toSession}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${levelOf(note) ? "" : " plain"}${levelOf(note) === "got" ? " got" : ""}" data-act="color" title="${levelOf(note) ? `${esc(levels[note.level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -2967,9 +3020,6 @@ ${followRule(note)}`;
         saveSoon();
         return;
       }
-      case "examples":
-        if (note.busy) return;
-        return followUp(note, "Examples", { ask: EXAMPLES_FOLLOW() });
       case "rev-next":
         if (!revisingNote(note)) return;
         revising.i++;

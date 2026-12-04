@@ -9,6 +9,13 @@
 - **Pictures and PDFs you uploaded** on claude.ai now go along with a note's first question, so it can look at your diagram or your lecture slides too. If claude.ai won't take them along, the note still answers from the chat and knows what it can't see.
 - **ChatGPT and Gemini:** a picture in your message is marked where it was, so the AI doesn't guess what was in it; if your question depends on it, it asks you to describe it.
 - Web searches Claude did are marked in the chat Margin reads.
+- **Long chats:** when a chat is too long to send whole, the messages left out are no longer dropped silently. Each gets one line (what you asked, how the answer began), so the note still knows the thread. In a very long answer, the part around your line is kept.
+
+**Sharper answers.** Notes start with the answer itself, don't repeat your question back, and, for a step in a derivation or proof, show how it follows from the step before.
+
+**Ask Margin shows up by your mouse.** Highlight in any direction, even bottom-right to top-left, and the button appears just right of where you let go, not at the far end of the text.
+
+**Examples is gone** from the question box and from under answers. It made the row of quick questions run off the edge, out of reach.
 
 ## v0.29.1
 
