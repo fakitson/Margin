@@ -111,7 +111,10 @@
         body: JSON.stringify(project ? { uuid, name, project_uuid: project } : { uuid, name }),
       })
         .then(json)
-        .then((conv) => conv.uuid || uuid);
+        .then((conv) => {
+          recent = null; // the list from before doesn't have this chat yet
+          return conv.uuid || uuid;
+        });
     };
     if (!projectUuid) return make(null);
     try {
@@ -127,9 +130,7 @@
   // again, reuses your "✎ Margin notes" instead of making another one.
   async function findConversation(name, projectUuid) {
     try {
-      const org = await getOrgId();
-      const list = await fetch(`/api/organizations/${org}/chat_conversations?limit=100`, { credentials: "include" }).then(json);
-      const all = Array.isArray(list) ? list : Array.isArray(list && list.data) ? list.data : [];
+      const all = await recentConversations();
       const hit = all
         .filter((c) => c && c.uuid && c.name === name && (c.project_uuid || (c.project && c.project.uuid) || null) === (projectUuid || null))
         .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))[0];
@@ -137,6 +138,21 @@
     } catch {
       return null;
     }
+  }
+  // Your newest 100 chats, kept for a few seconds. Margin can ask for them early (while
+  // it still looks up which Project the chat is in), so the first note doesn't wait for
+  // one lookup after the other.
+  let recent = null; // { at, promise }
+  function recentConversations() {
+    if (recent && Date.now() - recent.at < 5000) return recent.promise;
+    const promise = getOrgId()
+      .then((org) => fetch(`/api/organizations/${org}/chat_conversations?limit=100`, { credentials: "include" }))
+      .then(json)
+      .then((list) => (Array.isArray(list) ? list : Array.isArray(list && list.data) ? list.data : []));
+    const mine = { at: Date.now(), promise };
+    promise.catch(() => recent === mine && (recent = null));
+    recent = mine;
+    return promise;
   }
 
   async function getConversation(uuid) {
@@ -496,5 +512,5 @@
     return true;
   }
 
-  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, findConversation, listConversations, deleteConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
+  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, findConversation, recentConversations, listConversations, deleteConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
 })();

@@ -2215,6 +2215,15 @@ const __marginMain = () => {
       return null;
     }
   }
+  // Is any side chat saved at all (for any Project)?
+  async function hasSharedSide() {
+    try {
+      const r = await chrome.storage.local.get(SHARED);
+      return Object.keys(r[SHARED] || {}).length > 0;
+    } catch {
+      return true; // can't tell: don't look early
+    }
+  }
   async function setSharedSide(project, id, n) {
     try {
       const r = await chrome.storage.local.get(SHARED);
@@ -2238,7 +2247,11 @@ const __marginMain = () => {
   async function createSideConversation(st) {
     const key = convKey;
     // the side chat goes into the same Project as the chat you're studying [margin:projects]
-    const project = isChatId(key) ? await API.projectOf(key).catch(() => null) : null;
+    const projectP = isChatId(key) ? API.projectOf(key).catch(() => null) : Promise.resolve(null);
+    // No side chat saved on this computer yet (Margin's first note here): look for a
+    // "✎ Margin notes" chat you already have while the project is looked up, not after.
+    if (API.recentConversations && !(await hasSharedSide())) API.recentConversations().catch(() => {});
+    const project = await projectP;
     let id = await sharedSide(project);
     if (!id) {
       id = await API.createConversation("✎ Margin notes", { projectUuid: project && project.uuid, reuse: true });
@@ -2418,9 +2431,30 @@ const __marginMain = () => {
   // (Soft: a note's chat that's kept there for its follow-ups is left alone.)
   let softWarmAt = 0;
   function softWarm() {
+    warmApi();
     if (!helperExplained || !viaHelper({}) || !window.MarginHelper || !window.MarginHelper.warm || Date.now() - softWarmAt < 15000) return;
     softWarmAt = Date.now();
     window.MarginHelper.warm(helperProject(), true);
+  }
+  // claude.ai: pointing at a line gets your organization and claude.ai's copy of the chat
+  // now, so a quick question (one click on "Why?") doesn't wait for them after you ask.
+  // Only reads. The chat is fetched again only once it has changed, and not while an answer
+  // is still arriving in it (the page must stay the same for a moment). The side chat is
+  // still only made when you open the question box.
+  let apiWarmAt = 0;
+  let apiWarmTimer = 0;
+  function warmApi() {
+    if (site.name !== "claude" || !API || !API.getOrgId || viaHelper({}) || !isChatId(convKey) || Date.now() - apiWarmAt < 2000) return;
+    apiWarmAt = Date.now();
+    API.getOrgId().catch(() => {});
+    if (!useApiCopy()) return;
+    const key = convKey;
+    const sig = domSig();
+    if (apiSeen.key === key && apiSeen.sig === sig) return; // this version of the chat is already here
+    clearTimeout(apiWarmTimer);
+    apiWarmTimer = setTimeout(() => {
+      if (convKey === key && domSig() === sig) apiTranscript().catch(() => {});
+    }, 250);
   }
   function explainHelper() {
     if (helperExplained || !site.usesHelper) return;
