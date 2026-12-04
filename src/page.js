@@ -126,6 +126,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   transition: top .28s var(--ease), left .28s var(--ease), box-shadow .2s ease;
 }
 .card.drag { transition: none; box-shadow: var(--lift); }
+/* pinned: stays on screen as you scroll */
+.card.pinned { position: fixed; transition: box-shadow .2s ease; box-shadow: var(--lift); }
+.card.pinned .body { max-height: min(360px, calc(100vh - 190px)); }
+.hb.on { color: var(--focus); }
 .card:hover { box-shadow: var(--lift); }
 @keyframes grow { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
 .head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 4px 12px; cursor: grab; user-select: none; }
@@ -181,6 +185,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     small: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 11),
     copy: svg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="2"/><path d="M10.5 3.5A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5"/>'),
     up: svg('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" stroke-width="1.9"/>', 13),
+    pin: svg('<path d="M10 2.5 13.5 6l-1.6.6-2.3 2.3.2 2.6-1.1 1.1L4.4 8.3l1.1-1.1 2.6.2 2.3-2.3z"/><path d="M6.2 10.2 2.75 13.65"/>'),
   };
   const SKELETON = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
 
@@ -422,6 +427,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     }
     const { card } = rec;
     card.classList.toggle("folded", !!note.folded);
+    card.classList.toggle("pinned", !!note.pin);
     const last = note.turns[note.turns.length - 1];
     if (streamingOnly) {
       const a = card.querySelector(".turns .a:last-child");
@@ -436,6 +442,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold">
         <div class="title" data-act="fold">${esc(title)}</div>
+        ${asking ? "" : `<button class="hb${note.pin ? " on" : ""}" data-act="pin" title="${note.pin ? "Unpin: back beside its text" : "Pin: keep it on screen as you scroll"}" aria-label="Pin" aria-pressed="${!!note.pin}">${ICON.pin}</button>`}
         ${asking ? "" : `<button class="hb" data-act="copy" title="Copy this note" aria-label="Copy">${ICON.copy}</button>`}
         <button class="hb" data-act="del" title="${asking ? "Cancel" : "Delete this note"}" aria-label="Delete">${ICON.close}</button>
       </div>
@@ -492,6 +499,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         save();
       }
       if (act === "del") remove(note);
+      if (act === "pin") {
+        if (note.pin) delete note.pin;
+        else {
+          // pinned where it is now on screen (inside the window)
+          const r = card.getBoundingClientRect();
+          note.pin = { x: Math.round(r.left), y: Math.round(Math.max(8, r.top)) };
+          note.folded = false;
+        }
+        render(note);
+        layout();
+        save();
+        toast(note.pin ? "Pinned: it stays on screen as you scroll" : "Unpinned");
+      }
       if (act === "retry") {
         const t = note.turns.pop();
         note.error = null;
@@ -524,9 +544,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         if (!rec.dragged && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
         rec.dragged = true;
         card.classList.add("drag");
-        note.off = { x: Math.round(ev.clientX - dx + scrollX), y: Math.round(ev.clientY - dy + scrollY) };
-        card.style.left = `${note.off.x}px`;
-        card.style.top = `${note.off.y}px`;
+        // a pinned note moves on the screen; any other moves on the page
+        const at = note.pin ? (note.pin = { x: Math.round(ev.clientX - dx), y: Math.round(ev.clientY - dy) }) : (note.off = { x: Math.round(ev.clientX - dx + scrollX), y: Math.round(ev.clientY - dy + scrollY) });
+        card.style.left = `${at.x}px`;
+        card.style.top = `${at.y}px`;
       };
       const up = () => {
         removeEventListener("pointermove", move, true);
@@ -539,7 +560,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       addEventListener("pointerup", up, true);
     });
     card.addEventListener("dblclick", (e) => {
-      if (!e.target.closest(".head") || !note.off) return;
+      if (!e.target.closest(".head") || !note.off || note.pin) return;
       delete note.off; // back beside its text
       layout();
       save();
@@ -700,7 +721,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       })
       .filter(Boolean)
       .sort((a, b) => (a.r ? a.r.top : -1e9) - (b.r ? b.r.top : -1e9));
+    const vh = document.documentElement.clientHeight;
     for (const { n, rec, r } of items) {
+      if (n.pin) {
+        // on screen, never off its edge (the window may have shrunk)
+        rec.card.style.left = `${Math.round(Math.max(8, Math.min(n.pin.x, vw - rec.card.offsetWidth - 8)))}px`;
+        rec.card.style.top = `${Math.round(Math.max(8, Math.min(n.pin.y, vh - 44)))}px`;
+        continue;
+      }
       const h = rec.card.offsetHeight;
       let x;
       let y;

@@ -128,15 +128,28 @@ const RICH = '<p>Here<span class="sr-only">ChatGPT said:</span> is code <span da
   + '<pre><div><div>python</div><div><button>Copy code</button></div></div><div><code class="language-python">print(1)\n</code></div></pre>'
   + '<ul><li>one</li><li>two</li></ul>'
   + '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table><p>Done here.</p>';
+// the question itself (Margin's prompt also carries the chat and other notes)
+const asked = (q) => q.split('My question about that part:').pop();
 // The real site sends from the form: clicking its Send button does nothing on its own.
+// (a question containing REALKEYS is only sent by a real key press, like late-2026 ChatGPT,
+// which ignores Send clicks, form submits and Enter presses made by a script)
 document.querySelector('form').addEventListener('submit', (e) => {
   e.preventDefault();
   if (document.getElementById('tmp-info')) return;
   const box = composer(); const q = (box.textContent || '').trim();
-  if (!q || /STUCKSEND/.test(q)) return;
+  if (!q || /STUCKSEND|REALKEYS/.test(asked(q))) return;
   doSend(q);
 });
-// chatgpt.com/?q=… sends the question by itself
+// a real Enter in the chat box sends (Shift+Enter is a new line)
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.shiftKey || !e.isTrusted || !e.target.closest || !e.target.closest('[data-composer-markdown]')) return;
+  e.preventDefault();
+  if (document.getElementById('tmp-info')) return;
+  const q = (composer().textContent || '').trim();
+  if (q && !/STUCKSEND/.test(asked(q))) { window.__realEnter = true; doSend(q); }
+}, true);
+// chatgpt.com/?q=… sends the question by itself (a REALKEYS one is only put in the chat box)
 const qParam = new URLSearchParams(location.search).get('q');
-if (qParam) setTimeout(() => doSend(qParam), 400);
+if (qParam && /REALKEYS/.test(qParam)) setTimeout(() => { composer().textContent = qParam; refreshSend(); }, 400);
+else if (qParam) setTimeout(() => doSend(qParam), 400);
 </script></body></html>

@@ -428,6 +428,44 @@ function inLane(msg, origin, site) {
   return next;
 }
 
+// Real key presses in a ChatGPT helper tab, through the browser's own input (the debugger
+// API): ChatGPT ignores a Send that a script makes. A space at the end of the question (so
+// the chat box sees real typing), then Enter, or a click at the Send button. Attached for
+// about a second; the browser shows "Margin started debugging this browser" meanwhile.
+let realKeysBusy = Promise.resolve();
+function realKeys(tabId, click) {
+  const run = async () => {
+    if (!chrome.debugger) return { error: "this browser can't press keys for an extension" };
+    const t = { tabId };
+    const cmd = (method, params) => chrome.debugger.sendCommand(t, method, params);
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    await chrome.debugger.attach(t, "1.3");
+    try {
+      // a background tab isn't focused, and the browser drops key presses to it: let it act focused
+      await cmd("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+      if (click) {
+        for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+          await cmd("Input.dispatchMouseEvent", { type, x: click.x, y: click.y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+      } else {
+        await cmd("Input.insertText", { text: " " });
+        await sleep(200);
+        const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+        await cmd("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
+        await cmd("Input.dispatchKeyEvent", { type: "char", ...key, text: "\r", unmodifiedText: "\r" });
+        await cmd("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+      }
+      await sleep(150);
+      return { ok: true };
+    } finally {
+      await chrome.debugger.detach(t).catch(() => {});
+    }
+  };
+  // one at a time: a tab can only be attached once
+  const next = realKeysBusy.then(run, run);
+  realKeysBusy = next.catch(() => {});
+  return next;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !msg.type) return;
   if (msg.type === "gpt-role") {
@@ -441,6 +479,15 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === "gpt-ready" && sender.tab) {
     readyFor(sender.tab.id).resolve({ ok: msg.ok, login: !!msg.login });
     return;
+  }
+  if (msg.type === "gpt-real-keys" && sender.tab) {
+    // only for Margin's own ChatGPT helper tabs
+    loadState.then(() => {
+      const worker = Object.values(state).some((st) => st.workerTabId === sender.tab.id);
+      if (!worker || !/^https:\/\/chatgpt\.com\//.test(sender.tab.url || "")) return reply({ error: "not a helper tab" });
+      realKeys(sender.tab.id, msg.click).then(reply, (e) => reply({ error: String((e && e.message) || e) }));
+    });
+    return true;
   }
   if (msg.type === "gpt-progress" && sender.tab) {
     // from a helper tab: hand it to its question (picked up again after a restart, if need be)

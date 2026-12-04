@@ -157,6 +157,32 @@ await page.keyboard.press("Enter");
 const gotIt = await S('.card .a:has-text("for even")').waitFor({ timeout: 60000 }).then(() => true, () => false);
 if (!gotIt) console.log("DIAG bubble:", await S(".card").last().innerText().catch(() => "(none)"));
 ok(gotIt && frames.some((u) => /[?&]q=/.test(u)), "a chat box that won't send falls back to a ?q= link, and the answer still arrives");
+// Late-2026 ChatGPT: a Send made by a script does nothing, and a ?q= link only fills the
+// chat box. Margin presses Enter for real (through the browser), and the answer arrives.
+{
+  const n0 = await S(".card:not(.composer)").count();
+  const qFrames = frames.filter((u) => /[?&]q=/.test(u)).length;
+  await page.mouse.dblclick(b3.x + 80, b3.y + b3.height / 2);
+  await S(".compose textarea").waitFor();
+  await page.keyboard.type("REALKEYS why do only odd n survive?");
+  await page.keyboard.press("Enter");
+  const got = await S(".card:not(.composer)").nth(n0).locator('.a:has-text("for even")').waitFor({ timeout: 60000 }).then(() => true, () => false);
+  if (!got) console.log("DIAG bubble:", await S(".card").last().innerText().catch(() => "(none)"));
+  let realEnter = false;
+  for (const p of ctx.pages()) if (p !== page && /chatgpt\.com/.test(p.url())) realEnter = realEnter || (await p.evaluate(() => !!window.__realEnter).catch(() => false));
+  ok(got, "ChatGPT that only takes real key presses: the answer still arrives");
+  ok(realEnter && frames.filter((u) => /[?&]q=/.test(u)).length === qFrames, "...sent by a real Enter press, with no ?q= link needed");
+  const t0 = Date.now();
+  const n1 = await S(".card:not(.composer)").count();
+  await page.mouse.dblclick(b3.x + 80, b3.y + b3.height / 2);
+  await S(".compose textarea").waitFor();
+  await page.keyboard.type("REALKEYS and why sine waves?");
+  await page.keyboard.press("Enter");
+  const got2 = await S(".card:not(.composer)").nth(n1).locator(".a").filter({ hasText: /\w/ }).first().waitFor({ timeout: 60000 }).then(() => true, () => false);
+  ok(got2 && Date.now() - t0 < 12000, `...and the next question goes straight to real keys (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  ok((await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.get("gptRealKeys"))).gptRealKeys > 0, "...remembered for next time");
+  await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.remove("gptRealKeys"));
+}
 // a question box opened by accident goes away with a click elsewhere; one you've typed in stays
 await page.mouse.dblclick(b3.x + 80, b3.y + b3.height / 2);
 await S(".compose textarea").waitFor();

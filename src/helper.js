@@ -455,6 +455,20 @@
       box.focus();
       for (const type of ["keydown", "keypress", "keyup"]) box.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
     };
+    // ChatGPT (late 2026) ignores a Send click, a form submit or an Enter made by a script:
+    // only a real key press sends. So Margin's background part presses the keys for real
+    // through the browser (a space at the end of the question, then Enter), the way a person
+    // would. The browser shows "Margin started debugging this browser" for a second meanwhile.
+    async function realKeys(box, click) {
+      box.focus();
+      if (box.tagName === "TEXTAREA") box.setSelectionRange(box.value.length, box.value.length);
+      else getSelection().selectAllChildren(box), getSelection().collapseToEnd();
+      const r = await chrome.runtime.sendMessage({ type: "gpt-real-keys", click }).catch((e) => ({ error: String(e && e.message) }));
+      return r && r.ok ? (click ? "a real click" : "real keys") : `real keys failed (${(r && r.error) || "no answer"})`;
+    }
+    // ChatGPT needed real keys before: go straight to them next time (each other way costs seconds).
+    let realKeysFirst = false;
+    if (SITE_NAME === "chatgpt") chrome.storage.local.get("gptRealKeys").then((r) => (realKeysFirst = Date.now() - (r.gptRealKeys || 0) < 14 * 864e5)).catch(() => {});
 
     let busy = Promise.resolve();
     const working = new Set(); // questions this tab has (waiting or being answered)
@@ -490,7 +504,16 @@
       // the later ways get a few seconds each.
       const sent = () => userMsgs() > usersBefore || replies().length > before || !boxText(box) || !box.isConnected || !!first(SITE.stop);
       const tries = [];
+      const real = async () => {
+        const how = await realKeys(box);
+        if (how !== "real keys" || (await waitFor(sent, 2500))) return how;
+        // Enter didn't do it: a real click on the Send button (it may only show up now)
+        const b = enabledSend();
+        const r = b && b.getBoundingClientRect();
+        return r && r.width ? realKeys(box, { x: r.left + r.width / 2, y: r.top + r.height / 2 }) : how;
+      };
       for (const attempt of [
+        ...(realKeysFirst ? [real] : []),
         () => enabledSend() && (enabledSend().click(), "button"),
         () => {
           const f = box.closest("form");
@@ -499,6 +522,7 @@
         },
         () => (pressEnter(box), "enter"),
         async () => (await clearBlockers()) && enabledSend() && (enabledSend().click(), "button after closing a pop-up"),
+        ...(SITE_NAME === "chatgpt" && !realKeysFirst ? [real] : []),
       ]) {
         const how = await attempt();
         if (!how) continue;
@@ -510,6 +534,10 @@
         // which ChatGPT sends by itself. The background reloads this tab with it.
         if (SITE_NAME === "chatgpt") return post({ id, needUrl: true, details: `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}` });
         return fail(id, "sending your question", `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}`);
+      }
+      if (SITE_NAME === "chatgpt" && /^(real keys|a real click)$/.test(tries[tries.length - 1])) {
+        realKeysFirst = true;
+        chrome.storage.local.set({ gptRealKeys: Date.now() }).catch(() => {});
       }
       askedHere = true;
       post({ id, sent: true });
@@ -607,7 +635,11 @@
     async function waitOnly(id, wantUrl, prompt) {
       await clearBlockers();
       const old = new WeakSet();
-      const ok = await waitFor(() => userMsgs() > 0 || replies().length > 0 || stopBtn(), 15000);
+      const went = () => userMsgs() > 0 || replies().length > 0 || stopBtn();
+      let ok = await waitFor(went, 6000);
+      // ChatGPT may only fill the chat box with the link's question now: send it for real
+      const box = !ok && composer();
+      if (box && boxText(box)) ok = (await realKeys(box)) === "real keys" && (await waitFor(went, 6000));
       if (!ok) return fail(id, "sending your question", "the chat box and the link both failed");
       askedHere = true;
       post({ id, sent: true });
