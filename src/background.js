@@ -677,8 +677,8 @@ const PAGE_SCRIPT = {
 async function syncEverywhere(injectOpenTabs) {
   try {
     const has = await chrome.permissions.contains({ origins: EVERYWHERE });
-    const { everywhere } = await chrome.storage.local.get("everywhere");
-    const on = has && everywhere !== false;
+    const { everywhere, web } = await chrome.storage.local.get(["everywhere", "web"]);
+    const on = has && everywhere !== false && web !== false;
     chrome.storage.local.set({ everywhereActive: on }).catch(() => {});
     const reg = await chrome.scripting.getRegisteredContentScripts({ ids: [PAGE_SCRIPT.id] });
     if (on && !reg.length) await chrome.scripting.registerContentScripts([PAGE_SCRIPT]);
@@ -707,11 +707,21 @@ chrome.permissions.onAdded.addListener(async (p) => {
 });
 chrome.permissions.onRemoved.addListener(() => syncEverywhere(false));
 chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.everywhere && syncEverywhere(ch.everywhere.newValue !== false));
+// "Margin on websites" (Settings): off means nothing at all on websites. No highlight button,
+// no Summarise, no right-click items, no shortcut. Notes on claude.ai, ChatGPT and Gemini
+// are not affected, and website notes stay saved for when it's on again.
+const webOn = () => chrome.storage.local.get("web").then((r) => r.web !== false, () => true);
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== "local" || !ch.web) return;
+  makeMenu();
+  syncEverywhere(ch.web.newValue !== false);
+});
 
 // Right-click highlighted text → Ask Margin. Works on any page with no extra permission:
 // clicking it lets Margin into that one tab, that one time.
 function makeMenu() {
-  chrome.contextMenus.removeAll(() => {
+  chrome.contextMenus.removeAll(async () => {
+    if (!(await webOn())) return;
     const where = ["https://*/*", "http://*/*", "file:///*"];
     chrome.contextMenus.create({ id: "ask-margin", title: "Ask Margin about “%s”", contexts: ["selection"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
     chrome.contextMenus.create({ id: "summarise", title: "Summarise this page with Margin", contexts: ["page"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
@@ -727,6 +737,7 @@ chrome.runtime.onStartup.addListener(() => {
 });
 // Puts Margin into one tab (if it isn't there yet) and tells it what to do.
 async function intoTab(tabId, frameId, msg) {
+  if (!(await webOn())) return false; // Margin on websites is off
   try {
     await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ["src/page.js"] });
   } catch {
