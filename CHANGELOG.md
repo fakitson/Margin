@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.27.0
+
+**Margin knows what matters.** (Thanks to a friend's idea.)
+- **Key ideas, judged automatically** (Study mode): with each new note the AI also judges how important the idea is, from your whole conversation: how foundational it is, whether other parts build on it, how often it comes up, whether an exam would test it. The note says **★ Key idea**, *Useful* or *Detail* (like the name of a symbol). Your notes list stars the key ideas, and **Revise puts key ideas first** and details last. It's Margin's guess: tap it to change it. Red, amber and green stay yours, because only you know how well you get it.
+- **Examples, at three levels:** tap **Examples** under an answer, or in the question box as soon as you've highlighted something. You get an **Easy**, a **Medium** and an **Exam-level** example, each worked step by step in the same notation and setting as your chat. No more examples that are too easy, too hard or badly explained.
+
 ## v0.26.0
 
 **Test yourself, right in the note.** Margin is for studying, so this one is about remembering what you learn, not only understanding it.

@@ -25,12 +25,14 @@ const CONV = "11111111-2222-4333-8444-555555555555";
 
 const ANSWERS = [
   [/come from|minus|negative|sign/i, "It's the **sign convention**: sagging-positive moment. The piece right of the cut is pulled down by $P$, which bends the beam so its top is in tension (hogging), so the moment is negative.\n\nThe lever arm is $(L - x)$ because that's how far the cut is from the load.\n\n**Note title:** Why the moment is negative"],
-  [/why.*zero|C_?1|constants|why\?/i, "Because the wall clamps the beam. At $x = 0$ it can't move ($v(0)=0$) and can't rotate ($v'(0)=0$).\n\nPlug $x=0$ into the slope equation: every term with $x$ vanishes, leaving $C_1 = 0$. Same trick on $v$ gives $C_2 = 0$."],
+  [/why.*zero|C_?1|constants|why\?/i, "Because the wall clamps the beam. At $x = 0$ it can't move ($v(0)=0$) and can't rotate ($v'(0)=0$).\n\nPlug $x=0$ into the slope equation: every term with $x$ vanishes, leaving $C_1 = 0$. Same trick on $v$ gives $C_2 = 0$.\n\nImportance: key"],
   [/simpl|intuit/i, "Think of it as: **bending stiffness resists curvature**. $EI$ large → the beam barely curves. The moment $M(x)$ is how hard the load is trying to bend the beam at each point, biggest at the wall.\n\nNote title: Sign of the bending moment, simply"],
   [/8|eight|double/i, "Since $\\delta \\propto L^3$: $(2L)^3 = 8L^3$. Length enters three times: once in the lever arm, twice through integrating curvature into deflection."],
 ];
 const answerFor = (prompt) => {
   if (/^Give each of these study notes a title/.test(prompt)) return "1. Why both integration constants vanish";
+  // Examples: three worked examples, easy to exam-level
+  if (/three worked examples/.test(prompt)) return "**Easy**\n\nA 1 m beam, $P = 1$ N, $EI = 1$: $\\delta = 1/3$ m.\n\n**Medium**\n\nA 2 m steel beam...\n\n**Exam-level**\n\nA cantilever with a point load and its own weight...\n\nNote title: Cantilever deflection examples";
   // Test me: a question, then a check of your answer
   if (/Test me on this part/.test(prompt)) return "If the beam were **half** as long, what would happen to the tip deflection?";
   const mine = prompt.match(/My answer: (.*)/);
@@ -188,6 +190,7 @@ await dbl();
 await page.waitForTimeout(500);
 await glide(S('.chips button:has-text("Why?")'));
 await page.waitForTimeout(300);
+ok((await S('.chips button:has-text("Examples")').count()) === 1, "the question box offers Examples straight away");
 await S('.chips button:has-text("Why?")').click();
 await S('.card .a:has-text("clamps")').waitFor();
 await page.waitForTimeout(700);
@@ -318,6 +321,12 @@ ok(calls.filter((c) => c.startsWith("create:")).length === 1, `one side chat cre
 const completions = calls.filter((c) => c.startsWith("completion"));
 ok(calls.filter((c) => c === "titles").length === 1 && (await S(".card").nth(1).locator(".title").innerText()).trim() === "Why both integration constants vanish", "notes without a title get one in a single request when the list opens");
 ok(completions.length === 3, `3 questions sent through claude.ai (${completions.join(", ")})`);
+{
+  const keyCard = S(".card").filter({ hasText: "Why both integration constants vanish" });
+  ok(/Importance:/.test(bodies[0].prompt) && /"key" \(foundational/.test(bodies[0].prompt), "importance: the AI is asked how important the idea is, from the conversation");
+  ok(/★ Key idea/.test(await keyCard.locator(".meta").innerText().catch(() => "")) && !/Importance/.test(await keyCard.locator(".a").first().innerText().catch(() => "?")), "importance: the note says ★ Key idea (and the answer doesn't show the Importance line)");
+  ok((await S(".mb-item .mb-key").count()) === 1, "importance: a star in the notes list");
+}
 ok(completions[0].includes("00000000") && completions[1].includes("00000000") && !completions[2].includes("00000000"), "each line is its own branch, follow-up continues its branch");
 
 // 4c) dragging over a few words still offers "✎ Ask Margin"
@@ -635,6 +644,16 @@ if (!record) {
     await newCard.locator(".a.check.ok").waitFor({ timeout: 8000 }).catch(() => {});
     ok((await newCard.locator(".a.check.ok").count()) === 1 && (await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2e9c5a" && !(await newCard.evaluate((c) => c.classList.contains("folded"))), "Test me: a right answer turns it green (Got it) and leaves the answer open to read");
     await shot("9-test-me");
+  }
+
+  // Examples under an answer: three worked examples, easy to exam-level
+  {
+    await newCard.locator(".foot input").click();
+    await newCard.locator('[data-act="examples"]').click();
+    await newCard.locator('.a:has-text("Exam-level")').waitFor({ timeout: 10000 }).catch(() => {});
+    const ep = bodies[bodies.length - 1].prompt;
+    ok(/three worked examples/.test(ep) && /Exam-level/.test(ep) && /same notation and setting as our conversation/.test(ep) && (await newCard.locator('.a:has-text("Exam-level")').count()) === 1, "Examples: one tap gives easy, medium and exam-level worked examples");
+    await newCard.locator(".foot input:not([disabled])").waitFor({ timeout: 8000 });
   }
 
   // Revise: one tap in the notes list tests you on every note that's due, one after another

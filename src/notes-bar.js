@@ -288,6 +288,7 @@
 .mb-act svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .mb-tick:hover, .mb-tick.mb-on { color: var(--mb-got); }
 .mb-tick.mb-on { background: color-mix(in srgb, var(--mb-got) 14%, transparent); }
+.mb-key { color: #b7791f; }
 .mb-item.mb-got .mb-q { color: color-mix(in srgb, var(--ink) 72%, transparent); }
 .mb-act.mb-confirm { width: auto; padding: 0 9px; background: #c4372c; color: #fff; font-size: 11.5px; font-weight: 600; }
 .mb-act.mb-confirm:hover { background: #a92e24; color: #fff; }
@@ -844,7 +845,7 @@
 
     // ---- rendering ----
     const noteSig = (n) =>
-      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.focused ? 1 : 0].join("\u0001");
+      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0].join("\u0001");
 
     function makeRow(n) {
       const row = el("div", "mb-item");
@@ -880,6 +881,7 @@
       row.classList.toggle("mb-is-pinned", !!n.pinned);
       row.classList.toggle("mb-got", n.level === "got");
       text.children[0].textContent = titleText;
+      if (n.key) text.children[0].prepend(el("span", "mb-key", "★ ")); // a key idea (Margin's guess from the conversation)
       if (n.questions > 1) text.children[0].append(el("span", "mb-qs", `${n.questions} questions`));
       text.children[1].textContent = quoteText;
       const asked = String(n.asked || "").replace(/\s+/g, " ").trim();

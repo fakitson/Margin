@@ -261,6 +261,10 @@ svg.wires path.w.on { opacity: .7; }
 /* Claude Code: hand the line and question to the session, which can act on the repo */
 .more button.to-session { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
 .more button.to-session svg { width: 12px; height: 12px; flex: none; }
+/* importance: Margin's guess, tap to change */
+.meta .imp { border: 0; background: none; padding: 0; font: inherit; font-size: inherit; color: var(--muted); cursor: pointer; }
+.meta .imp.key { color: #b7791f; font-weight: 650; }
+.meta .imp:hover { color: var(--accent); }
 /* Test me: active recall in the note */
 .more button.quiz { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
 .more button.quiz svg { width: 12px; height: 12px; flex: none; }
