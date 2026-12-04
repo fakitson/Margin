@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.29.1
+## Next release
 
 - **"Where you got stuck" reads you better.** Tapping *Simpler*, *More detail* or *Examples* no longer counts as struggling: people tap Simpler to get it shorter, not because they're lost. What counts: saying you don't get it ("I still don't get it", "what do you mean", "??"), asking several questions of your own about the same thing, or getting a *Test me* wrong.
 - A note that turned red because of a wrong *Test me* answer no longer says "you marked it red".
