@@ -175,6 +175,26 @@ function chooseLane(slot, key) {
   return lanes.sort((a, b) => (laneLoad.get(a) || 0) - (laneLoad.get(b) || 0))[0];
 }
 // Keep the helper tabs together in one small, collapsed "Margin" group (Chrome, Edge).
+// But Chrome freezes the tabs of a collapsed group: no timers, so ChatGPT stopped writing
+// its answer half-way until you looked. So the group is open while a helper tab is
+// answering, and folds up again a moment after the last answer is done.
+const awake = new Set(); // helper tabs answering right now
+let foldTimer = 0;
+function wakeGroups(open) {
+  if (!chrome.tabGroups) return;
+  clearTimeout(foldTimer);
+  const apply = async () => {
+    const seen = new Set();
+    for (const st of Object.values(state)) {
+      const t = st.workerTabId != null && (await chrome.tabs.get(st.workerTabId).catch(() => null));
+      if (!t || t.groupId == null || t.groupId < 0 || seen.has(t.groupId)) continue;
+      seen.add(t.groupId);
+      await chrome.tabGroups.update(t.groupId, { collapsed: !awake.size }).catch(() => {});
+    }
+  };
+  if (open) apply();
+  else foldTimer = setTimeout(apply, 1500);
+}
 async function tuck(tabId) {
   if (!chrome.tabs.group || !chrome.tabGroups) return;
   try {
@@ -186,7 +206,7 @@ async function tuck(tabId) {
       if (t && t.windowId === tab.windowId && t.groupId !== -1 && t.groupId != null) mates.push(t.groupId);
     }
     const groupId = await chrome.tabs.group(mates.length ? { tabIds: tabId, groupId: mates[0] } : { tabIds: tabId });
-    await chrome.tabGroups.update(groupId, { title: "Margin", color: "orange", collapsed: true });
+    await chrome.tabGroups.update(groupId, { title: "Margin", color: "orange", collapsed: !awake.size });
   } catch {
     /* no groups here (or the tab went away): it just stays a normal tab */
   }
@@ -233,9 +253,13 @@ function runJob(d, pickedUp) {
     let lastHeard = Date.now();
     let reloading = false;
     const stopBeat = pickedUp ? heartbeat(d.origin.id, d.reqId) : () => {};
+    awake.add(d.workerTabId);
+    wakeGroups(true);
     const finish = (error) => {
       if (ended) return;
       ended = true;
+      awake.delete(d.workerTabId);
+      wakeGroups(false);
       clearInterval(tick);
       clearTimeout(limit);
       stopBeat();

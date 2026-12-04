@@ -2027,7 +2027,7 @@ const __marginMain = () => {
     const project = isChatId(key) ? await API.projectOf(key).catch(() => null) : null;
     let id = await sharedSide(project);
     if (!id) {
-      id = await API.createConversation("✎ Margin notes", { projectUuid: project && project.uuid });
+      id = await API.createConversation("✎ Margin notes", { projectUuid: project && project.uuid, reuse: true });
       await setSharedSide(project, id);
     }
     st.sideConvId = id;
@@ -2052,7 +2052,7 @@ const __marginMain = () => {
       spareMaking.set(slot, (async () => {
         let id = await sharedSide(project, n);
         if (!id) {
-          id = await API.createConversation(`✎ Margin notes ${n + 1}`, { projectUuid: project && project.uuid });
+          id = await API.createConversation(`✎ Margin notes ${n + 1}`, { projectUuid: project && project.uuid, reuse: true });
           await setSharedSide(project, id, n);
         }
         return id;

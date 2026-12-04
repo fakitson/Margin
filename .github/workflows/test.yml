@@ -57,6 +57,7 @@ jobs:
           - e2e-perf.mjs
           - e2e-web.mjs
           - e2e-vault.mjs
+          - e2e-background.mjs
           - unit-render.mjs
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +82,8 @@ jobs:
           sudo rm -f /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock || true
           npx playwright install-deps chromium
       # every check prints PASS/FAIL; a FAIL sets the exit code
-      - run: node test/${{ matrix.suite }}
+      # (e2e-background needs a real window: a virtual screen)
+      - run: ${{ startsWith(matrix.suite, 'e2e-background') && 'xvfb-run -a ' || '' }}node test/${{ matrix.suite }}
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

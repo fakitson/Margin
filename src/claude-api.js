@@ -95,7 +95,12 @@
 
   // projectUuid: put the new chat in that Claude Project. If claude.ai refuses
   // that (4xx), make it outside the project instead: an answer matters more than tidiness.
-  async function createConversation(name, { projectUuid } = {}) {
+  // reuse: if you already have a chat of that name there, that one (see findConversation).
+  async function createConversation(name, { projectUuid, reuse } = {}) {
+    if (reuse) {
+      const had = await findConversation(name, projectUuid);
+      if (had) return had;
+    }
     const org = await getOrgId();
     const make = (project) => {
       const uuid = crypto.randomUUID();
@@ -114,6 +119,23 @@
     } catch (e) {
       if (e.status >= 400 && e.status < 500) return make(null);
       throw e;
+    }
+  }
+
+  // Your newest chat with exactly that name, in that Project (or in none); null if there isn't
+  // one or the list can't be read. So Margin on your other computer, or Margin installed
+  // again, reuses your "✎ Margin notes" instead of making another one.
+  async function findConversation(name, projectUuid) {
+    try {
+      const org = await getOrgId();
+      const list = await fetch(`/api/organizations/${org}/chat_conversations?limit=100`, { credentials: "include" }).then(json);
+      const all = Array.isArray(list) ? list : Array.isArray(list && list.data) ? list.data : [];
+      const hit = all
+        .filter((c) => c && c.uuid && c.name === name && (c.project_uuid || (c.project && c.project.uuid) || null) === (projectUuid || null))
+        .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))[0];
+      return hit ? hit.uuid : null;
+    } catch {
+      return null;
     }
   }
 
@@ -406,5 +428,5 @@
     }).catch(() => {});
   }
 
-  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
+  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, findConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
 })();

@@ -32,6 +32,7 @@ const sse = (text) => {
 const bodies = [];
 let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
+let chatList = []; // what claude.ai lists as your chats
 const inflight = new Set(); // chats answering right now
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = req.headers.host || "";
@@ -47,6 +48,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         return res.end(fs.readFileSync(f));
       }
       if (p === "/api/organizations") return json(200, [{ uuid: "org-1", capabilities: ["chat"] }]);
+      if (p.endsWith("/chat_conversations") && req.method === "GET") return json(200, chatList);
       if (p.endsWith("/chat_conversations") && req.method === "POST") {
         const b = JSON.parse(raw);
         creates.push(b.name);
@@ -319,6 +321,28 @@ ok((await M(".sumchip").count()) === 0, "summary chip: never on a sign-in page")
 // the keyboard shortcut
 const cmds = await sw.evaluate(() => chrome.commands.getAll());
 ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")), `a keyboard shortcut summarises the page (${(cmds.find((c) => c.name === "summarise-page") || {}).shortcut})`);
+
+// Margin installed again (or on your other computer): it has forgotten its side chat, but
+// claude.ai still has "✎ Margin notes": that one is used, not a new one
+{
+  chatList = [
+    { uuid: "ffffffff-0000-4000-8000-000000000001", name: "✎ Margin notes", project_uuid: null, updated_at: "2026-12-01T10:00:00Z" },
+    { uuid: "ffffffff-0000-4000-8000-000000000002", name: "✎ Margin notes", project_uuid: "some-project", updated_at: "2026-12-03T10:00:00Z" },
+    { uuid: "ffffffff-0000-4000-8000-000000000003", name: "Pythagorean theorem", project_uuid: null, updated_at: "2026-12-03T11:00:00Z" },
+  ];
+  await sw.evaluate(() => chrome.storage.local.remove("sideChats"));
+  const made = creates.length;
+  const asked = bodies.length;
+  await page.goto("https://news.example/2026/12/rates");
+  await page.waitForTimeout(700);
+  await dragSelect("widely expected", "article p:nth-of-type(3)");
+  await M(".pill .ask").click();
+  await M('.more button:has-text("Explain simply")').click();
+  for (let i = 0; i < 80 && bodies.length === asked; i++) await page.waitForTimeout(250);
+  ok(creates.length === made && (bodies[asked] || {}).conv === "ffffffff-0000-4000-8000-000000000001", `a reinstalled Margin reuses your "✎ Margin notes" chat instead of making another (${creates.length - made} new, asked in ${(bodies[asked] || {}).conv})`);
+  await page.waitForTimeout(1500);
+  chatList = [];
+}
 
 // claude.ai's API breaks: the question is typed into the background claude.ai tab instead
 apiBroken = true;

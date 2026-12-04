@@ -25,7 +25,8 @@
     if (!fresh && all[slot]) return all[slot];
     if (!making.has(slot))
       making.set(slot, (async () => {
-        const id = await API.createConversation(n ? `✎ Margin notes ${n + 1}` : "✎ Margin notes");
+        // (a fresh one when the old one is gone; else yours from before, if claude.ai has it)
+        const id = await API.createConversation(n ? `✎ Margin notes ${n + 1}` : "✎ Margin notes", { reuse: !fresh });
         const now = (await chrome.storage.local.get(SHARED).catch(() => ({})))[SHARED] || {};
         await chrome.storage.local.set({ [SHARED]: { ...now, [slot]: id } }).catch(() => {});
         return id;

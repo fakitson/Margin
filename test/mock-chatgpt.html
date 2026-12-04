@@ -121,7 +121,7 @@ function doSend(q) {
   let i = 0; const full = inl(reply);
   // SLOWLY: a long, slow answer; PAUSE: stops writing for 2.5 s half-way (Stop button still up)
   const step = /SLOWLY/.test(q) ? 40 : 600;
-  let pausedUntil = 0;
+  let pausedUntil = /SLOWLY/.test(q) ? Date.now() + 2500 : 0; // (SLOWLY: also slow to start)
   const t = setInterval(() => { if (/PAUSE/.test(q) && !pausedUntil && i >= full.length / 2) pausedUntil = Date.now() + 2500; if (Date.now() < pausedUntil) return; i += step; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { body.innerHTML = full; clearInterval(t); stop.remove(); turn.setAttribute('data-final-response', ''); } }, 80);
 }
 const RICH = '<p>Here<span class="sr-only">ChatGPT said:</span> is code <span data-testid="webpage-citation-pill"><a href="#">wikipedia +1</a></span>:</p>'
