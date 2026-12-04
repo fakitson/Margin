@@ -168,8 +168,8 @@
 .mb-prog-txt { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mb-prog-txt b { color: var(--ink); font-weight: 600; }
 .mb-allgreen .mb-prog-txt { color: var(--mb-got); font-weight: 600; }
-.mb-prog-act { color: var(--focus); font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 10%, var(--chip)); white-space: nowrap; }
-.mb-prog-act[hidden] { display: none; }
+.mb-prog-act, .mb-revise { color: var(--focus); font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 10%, var(--chip)); white-space: nowrap; }
+.mb-prog-act[hidden], .mb-revise[hidden] { display: none; }
 /* sections by level (only once something is sorted) */
 .mb-sec[hidden] { display: none; }
 .mb-sec + .mb-sec { margin-top: 4px; }
@@ -437,7 +437,8 @@
     const progBar = el("div", "mb-prog-bar");
     const progTxt = el("span", "mb-prog-txt");
     const progAct = button("mb-prog-act", "Export ↓", "Download all your notes as one Markdown (.md) file");
-    prog.append(progBar, progTxt, progAct);
+    const progRev = button("mb-revise", "Revise", "Test yourself on these notes, one at a time: red ones first, green ones when they're due again");
+    prog.append(progBar, progTxt, progRev, progAct);
     prog.hidden = true;
     const gearBtn = button("mb-close mb-gear", null, "All settings");
     gearBtn.innerHTML = ICON.sliders;
@@ -456,8 +457,10 @@
     const copyBtn = button("mb-tool", "Copy all", "Copy this chat's notes as Markdown");
     const exportBtn = button("mb-tool mb-export", "Export", "Download all your notes, from every chat, as one Markdown (.md) file");
     exportBtn.hidden = !(opts.actions && opts.actions.exportAll);
+    const cardsBtn = button("mb-tool mb-cards", "Flashcards ↓", "Download your notes from every chat as flashcards for Anki (File → Import): one card per note");
+    cardsBtn.hidden = !(opts.actions && opts.actions.exportCards);
     head.insertBefore(exportBtn, gearBtn); // it's about every chat, so it sits up top, not with this chat's tools
-    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn);
+    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn, cardsBtn);
 
     const searchBox = el("div", "mb-search");
     searchBox.innerHTML = ICON.search;
@@ -1063,6 +1066,10 @@
       if (allGreen) progTxt.append(notes.length === 1 ? "All green" : `All ${notes.length} green. Nicely done`);
       else progTxt.append(el("b", null, String(c.got)), ` of ${notes.length} ${got ? got.name.toLowerCase() : "got it"}`);
       progAct.hidden = !allGreen || !actions.exportAll;
+      const due = notes.filter((n) => n.due).length;
+      progRev.hidden = !due || !actions.revise;
+      progRev.textContent = `Revise ${due}`;
+      if (due && !sorted) prog.hidden = false;
       progBar.title = SECS.filter((k) => c[k]).map((k) => `${c[k]} ${k === "none" ? "not sorted" : (L.find((l) => l.id === k) || {}).name || k}`).join(" · ");
     }
 
@@ -1192,6 +1199,7 @@
     });
 
     progAct.addEventListener("click", () => call("exportAll"));
+    progRev.addEventListener("click", () => call("revise"));
     list.addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
@@ -1288,6 +1296,7 @@
         copyBtn.classList.remove("mb-done");
       }, 1600);
     });
+    cardsBtn.addEventListener("click", () => call("exportCards"));
     let exportTimer = 0;
     exportBtn.addEventListener("click", async () => {
       const n = await call("exportAll");

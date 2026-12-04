@@ -261,6 +261,12 @@ svg.wires path.w.on { opacity: .7; }
 /* Claude Code: hand the line and question to the session, which can act on the repo */
 .more button.to-session { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
 .more button.to-session svg { width: 12px; height: 12px; flex: none; }
+/* Test me: active recall in the note */
+.more button.quiz { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
+.more button.quiz svg { width: 12px; height: 12px; flex: none; }
+.a.quiz { border-left: 2.5px solid var(--accent); padding-left: 9px; font-weight: 500; }
+.a.check.ok { border-left: 2.5px solid #2e9c5a; padding-left: 9px; }
+.a.check.no { border-left: 2.5px solid #d6443a; padding-left: 9px; }
 .more button:hover, .chips button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 .meta .model, .meta .by {
   font: inherit; color: inherit; background: none; border: 0; padding: 0 6px; margin: 0 -6px 0 -6px; height: 20px; border-radius: 999px;
