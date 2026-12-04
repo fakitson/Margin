@@ -85,7 +85,12 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
           }, 1500); // slow enough to close it while it is still answering
           return;
         }
-        const text = b.parent_message_uuid.startsWith("00000000")
+        const mine = b.prompt.match(/My answer: (.*)/);
+        const text = /Test me on this part/.test(b.prompt)
+          ? "Why might an inverted yield curve make people expect the central bank to **cut** rates?"
+          : mine
+            ? /slow|recession|fall/i.test(mine[1]) ? "✓ Right. Markets expect a slowdown, so rates are expected to fall." : "✗ Not quite. It's about expecting a slowdown: rates are expected to fall."
+            : b.parent_message_uuid.startsWith("00000000")
           ? simple
             ? "It means short-term rates are above long-term ones, which usually signals that people expect rates to fall.\n\nNote title: What an inverted yield curve means"
             : "An **inverted yield curve** means short-term bonds pay more than long-term ones. A *narrowing* inversion suggests markets expect the central bank to cut rates.\n\nSubject: Economics\nNote title: Yield curve inversion, explained"
@@ -334,6 +339,28 @@ ok((await M(".sumchip").count()) === 0, "summary chip: never on a sign-in page")
 // the keyboard shortcut
 const cmds = await sw.evaluate(() => chrome.commands.getAll());
 ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")), `a keyboard shortcut summarises the page (${(cmds.find((c) => c.name === "summarise-page") || {}).shortcut})`);
+
+// Test me on a website note (Study mode): one question, your answer checked
+{
+  const modeWas = (await sw.evaluate(() => chrome.storage.local.get("mode"))).mode;
+  await sw.evaluate(() => chrome.storage.local.set({ mode: "study" }));
+  await page.goto("https://news.example/2026/12/rates");
+  const card = M(".card").first();
+  await card.waitFor({ timeout: 5000 });
+  if (await card.evaluate((c) => c.classList.contains("folded"))) await card.locator('[data-act="fold"]').click();
+  await card.locator('[data-act="quiz"]').click();
+  await card.locator('.a.quiz:has-text("cut")').waitFor({ timeout: 10000 }).catch(() => {});
+  const field = card.locator(".field input");
+  await card.locator(".field input:not([disabled])").waitFor({ timeout: 5000 }).catch(() => {});
+  ok((await card.locator(".a.quiz").count()) === 1 && (await field.getAttribute("placeholder")) === "Your answer…" && (await page.evaluate(() => document.querySelector("margin-page").shadowRoot.activeElement?.matches(".field input"))), "Test me on a website: a question, and the answer box is ready");
+  await field.fill("they expect a slowdown");
+  await page.keyboard.press("Enter");
+  await card.locator(".a.check.ok").waitFor({ timeout: 10000 }).catch(() => {});
+  ok((await card.locator(".a.check.ok").count()) === 1 && /My answer: they expect a slowdown/.test(bodies[bodies.length - 1].prompt) && (await field.getAttribute("placeholder")) === "Follow up…", "...your answer is checked: ✓ Right");
+  const saved = (await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates")))["margin-web:https://news.example/2026/12/rates"];
+  ok(saved && saved.notes.some((n) => (n.tests || []).some((t) => t.ok)), "...and remembered with the note");
+  await sw.evaluate((m) => (m ? chrome.storage.local.set({ mode: m }) : chrome.storage.local.remove("mode")), modeWas);
+}
 
 // "Margin on websites": one switch in Settings turns all of it off, and back on
 {

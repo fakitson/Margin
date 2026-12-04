@@ -181,6 +181,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .more button { height: 26px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 9%, var(--chip)); font-size: 12px; font-weight: 550; color: var(--ink); }
 .more button:hover { background: color-mix(in srgb, var(--focus) 16%, var(--chip)); }
 .simple .meta, .simple .more .study { display: none; }
+.more button.quiz { color: var(--focus); font-weight: 650; }
+.a.quiz { border-left: 2.5px solid var(--focus); padding-left: 9px; font-weight: 500; }
+.a.check.ok { border-left: 2.5px solid #2e9c5a; padding-left: 9px; }
+.a.check.no { border-left: 2.5px solid #d6443a; padding-left: 9px; }
 
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
@@ -390,9 +394,21 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   let engineName = "Claude";
   chrome.runtime.sendMessage({ type: "page-engine" }).then((r) => r && r.name && (engineName = r.name)).catch(() => {});
 
-  async function run(note, q) {
+  // "Test me" (Study mode): one question about this part (or page); your next line is the answer, checked
+  const QUIZ_ASK = (what) => `(Test me on ${what}. Ask me ONE short question that checks whether I really understood it: make me apply it, predict something, or explain why, never just repeat a sentence. Only the question, under 40 words: no answer, no hints, no preamble. No "Note title:" line.)`;
+  const CHECK_ASK = (answer) => `My answer: ${answer}\n\n(Check my answer to your test question. Start with exactly "✓ Right." or "✗ Not quite." Then in 1 to 3 short sentences: what I got right, what's missing or wrong, and the right answer if I missed it. If what I wrote is a question rather than an answer, start with "?" and just answer it. No "Note title:" line.)`;
+  const lastTurn = (n) => n.turns[n.turns.length - 1];
+  const awaitingAnswer = (n) => !n.busy && !n.error && !!lastTurn(n) && lastTurn(n).kind === "quiz" && !!lastTurn(n).a;
+  const verdict = (a) => {
+    const first = String(a || "").replace(/^[\s>*_#]+/, "").slice(0, 40);
+    if (/^(✓|✔|right\b|correct\b|yes\b)/i.test(first)) return true;
+    if (/^(✗|✘|❌|not quite|not right|incorrect|wrong|no\b)/i.test(first)) return false;
+    return null;
+  };
+
+  async function run(note, q, extra) {
     const first = note.turns.length === 0;
-    note.turns.push({ q, a: "" });
+    note.turns.push({ q, a: "", ...(extra || {}) });
     const turn = note.turns[note.turns.length - 1];
     note.busy = true;
     note.error = null;
@@ -402,10 +418,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       : `${firstPrompt({ ...note, turns: note.turns.slice(0, 1) })}\n\n${note.turns
           .slice(0, -1)
           .map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`)
-          .join("\n\n")}\n\nNow: ${q}\n\n${followRule()}`;
+          .join("\n\n")}\n\nNow: ${turn.ask || `${q}\n\n${followRule()}`}`;
     try {
       const res = await send(
-        { key: note.id, prompt: first ? full : `${q}\n\n${followRule()}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid },
+        { key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule()}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid },
         (t) => {
           turn.a = splitTitle(t, true).body;
           render(note, true);
@@ -413,7 +429,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       );
       const { body, title, subject } = splitTitle(res.text || turn.a);
       turn.a = body;
-      if (title && note.kind !== "summary") note.title = title;
+      if (title && note.kind !== "summary" && !turn.kind) note.title = title;
+      if (turn.kind === "check") {
+        turn.ok = verdict(turn.a);
+        if (turn.ok != null) note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok: turn.ok }];
+      }
       if (subject && !note.subject) note.subject = subject;
       if (res.uuid) {
         note.convId = res.convId;
@@ -466,22 +486,27 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       <div class="body">
         ${note.kind === "summary" ? "" : `<div class="quote">${esc(note.quote)}</div>`}
         <div class="turns">${note.turns
-          .map((t, i) => `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? SKELETON : ""}</div>`)
+          .map((t, i) => {
+            const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
+            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? SKELETON : ""}</div>`;
+          })
           .join("")}</div>
         ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
         ${!asking && !note.busy && !note.error && last.a ? `<div class="meta">${esc(note.engine || engineName)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}</div>` : ""}
       </div>
-      <div class="foot"><div class="field"><input placeholder="${asking ? "Ask about this, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="field"><input placeholder="${asking ? "Ask about this, or press Enter" : note.busy ? "Answering…" : awaitingAnswer(note) ? "Your answer…" : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Your question"}" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
           ? `<div class="more"><button data-q="Explain this simply.">Explain simply</button><button data-q="Why does this matter?">Why does it matter?</button><button class="study" data-q="Give me an example.">Example</button></div>`
-          : !note.busy && !note.error && last.a
-            ? `<div class="more"><button data-q="Explain that more simply.">Simpler</button><button data-q="Give me an example.">Example</button><button class="study" data-q="Is that true? What's the evidence?">Is that true?</button></div>`
+          : !note.busy && !note.error && last.a && !awaitingAnswer(note)
+            ? `<div class="more"><button class="study quiz" data-act="quiz" title="Check yourself: one question, and Margin marks your answer">✓ Test me</button><button data-q="Explain that more simply.">Simpler</button><button data-q="Give me an example.">Example</button><button class="study" data-q="Is that true? What's the evidence?">Is that true?</button></div>`
             : ""
       }`;
     const input = card.querySelector(".field input");
     input.value = keep;
-    if (asking || focused) input.focus({ preventScroll: true });
+    const wantAnswer = rec.focusNext && awaitingAnswer(note);
+    if (wantAnswer) rec.focusNext = false;
+    if (asking || focused || wantAnswer) input.focus({ preventScroll: true });
     const body = card.querySelector(".body");
     body.scrollTop = body.scrollHeight;
     layoutSoon();
@@ -502,6 +527,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         run(note, q || "Explain this.");
         return;
       }
+      if (q && awaitingAnswer(note)) return run(note, q, { kind: "check", ask: CHECK_ASK(q) });
       if (q) run(note, q);
     };
     card.addEventListener("click", (e) => {
@@ -510,6 +536,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (b.dataset.q) return ask(b.dataset.q);
       const act = b.dataset.act;
       if (act === "send") return ask(card.querySelector(".field input").value);
+      if (act === "quiz" && !note.busy) {
+        rec.focusNext = true; // the answer box is ready as soon as the question is
+        run(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note.kind === "summary" ? "this page" : "this part") });
+        return;
+      }
       if (act === "fold" && note.turns.length && !rec.dragged) {
         note.folded = !note.folded;
         render(note);
@@ -532,7 +563,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (act === "retry") {
         const t = note.turns.pop();
         note.error = null;
-        run(note, t ? t.q : "Explain this.");
+        run(note, t ? t.q : "Explain this.", t && t.kind ? { kind: t.kind, ask: t.ask } : undefined);
       }
       if (act === "copy") {
         const text = [`> ${note.quote}`, "", ...note.turns.flatMap((t, i) => [...(i ? [`**${t.q}**`] : []), t.a, ""]), `${note.pageTitle} · ${note.url}`].join("\n");
