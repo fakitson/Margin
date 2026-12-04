@@ -40,7 +40,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-gpt-")), {
   channel: "chromium",
-  headless: true,
+  headless: !process.env.HEADFUL, // HEADFUL=1 (under xvfb-run): a real window, so the helper tab is a real background tab
   viewport: { width: 1680, height: 940 },
   ignoreHTTPSErrors: true,
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
@@ -171,6 +171,11 @@ ok(gotIt && frames.some((u) => /[?&]q=/.test(u)), "a chat box that won't send fa
   let realEnter = false;
   for (const p of ctx.pages()) if (p !== page && /chatgpt\.com/.test(p.url())) realEnter = realEnter || (await p.evaluate(() => !!window.__realEnter).catch(() => false));
   ok(got, "ChatGPT that only takes real key presses: the answer still arrives");
+  if (process.env.HEADFUL) {
+    const states = [];
+    for (const p of ctx.pages()) if (p !== page && /chatgpt\.com/.test(p.url())) states.push(await p.evaluate(() => document.visibilityState).catch(() => "?"));
+    ok(states.length && states.every((v) => v === "hidden"), `...in a real background tab (${states.join(", ")})`);
+  }
   ok(realEnter && frames.filter((u) => /[?&]q=/.test(u)).length === qFrames, "...sent by a real Enter press, with no ?q= link needed");
   const t0 = Date.now();
   const n1 = await S(".card:not(.composer)").count();
@@ -180,8 +185,6 @@ ok(gotIt && frames.some((u) => /[?&]q=/.test(u)), "a chat box that won't send fa
   await page.keyboard.press("Enter");
   const got2 = await S(".card:not(.composer)").nth(n1).locator(".a").filter({ hasText: /\w/ }).first().waitFor({ timeout: 60000 }).then(() => true, () => false);
   ok(got2 && Date.now() - t0 < 12000, `...and the next question goes straight to real keys (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
-  ok((await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.get("gptRealKeys"))).gptRealKeys > 0, "...remembered for next time");
-  await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.remove("gptRealKeys"));
 }
 // a question box opened by accident goes away with a click elsewhere; one you've typed in stays
 await page.mouse.dblclick(b3.x + 80, b3.y + b3.height / 2);

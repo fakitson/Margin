@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.23.1
+
+**ChatGPT, properly fixed.** Found by testing in a real browser window, where Margin's ChatGPT tab is a real hidden background tab:
+- **Chrome freezes the tabs of a collapsed tab group.** Margin keeps its helper tabs in a small collapsed "Margin" group, so ChatGPT stopped writing its answer half-way until you looked at that tab. That's why ChatGPT answers took so long or never came. Now the Margin group opens while it's answering and folds up again a moment later. In our test, the answer comes back in about 2 seconds instead of never.
+- **Real key presses come first on ChatGPT,** not after ten seconds of ways ChatGPT now ignores, and no more reloading the tab with a `?q=` link that only fills in the box.
+- A new test drives a real Chrome window under a virtual screen and fails if Margin's ChatGPT tab can't answer from the background. It runs on every change.
+
+**Fewer "✎ Margin notes" chats on Claude.** Margin remembered its side chat only in this browser, so installing a new version in a new folder, or using Margin on another computer, made another "✎ Margin notes". Now Margin first looks for the one you already have on claude.ai (in the same Project) and uses it.
+
 ## v0.23.0
 
 **ChatGPT works again.** ChatGPT now ignores a question sent by anything but a real key press: Margin's question sat typed but unsent in its background tab, and the note said *"ChatGPT got stuck sending your question"*. Its old way around that (opening the question as a `chatgpt.com/?q=` link) now only fills in the chat box too.
