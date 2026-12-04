@@ -103,11 +103,11 @@ const ok = (cond, msg) => {
 // a fresh install opens a welcome tab; check it, then close it so the test page is in front
 {
   const sw0 = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-  void sw0;
+  await sw0.evaluate(() => chrome.storage.local.set({ studyTools: true })); // this review is about the colours
   await new Promise((r) => setTimeout(r, 800));
 }
 const welcomeTab = ctx.pages().find((p) => p.url().includes("popup.html#welcome"));
-ok(!!welcomeTab && (await welcomeTab.locator("#hello").isVisible()), "installing opens a short welcome: what Margin does and where to start");
+ok(!!welcomeTab && (await welcomeTab.locator("#step3").isVisible()), "installing opens a short welcome: what Margin does and where to start");
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
 await page.bringToFront();
