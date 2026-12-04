@@ -820,6 +820,27 @@ function askViaProxy(msg, originTab, tabId) {
   });
 }
 
+// Settings → "Clean up Margin's chats on Claude" (first it only counts: dry). Runs in a
+// claude.ai tab, as you, like everything else Margin asks claude.ai.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  // (only from Margin's own Settings, which can be the toolbar popup or a tab)
+  if (!msg || msg.type !== "tidy-claude" || !String(sender.url || "").startsWith(chrome.runtime.getURL("src/popup.html"))) return;
+  (async () => {
+    const [origin] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+    let skip = null;
+    for (let i = 0; i < 2; i++) {
+      const tabId = await claudeTab(origin || { windowId: undefined, index: 0 }, skip);
+      const r = await chrome.tabs.sendMessage(tabId, { type: "proxy-tidy", dry: !!msg.dry }).catch(() => null);
+      if (r) return r;
+      skip = tabId; // a claude.ai tab opened before Margin was installed: another one
+    }
+    return { error: "Margin couldn't reach claude.ai. Open claude.ai in this browser, then try again." };
+  })()
+    .catch((e) => ({ error: e.message || String(e) }))
+    .then(reply);
+  return true;
+});
+
 let pageApiBrokenUntil = 0;
 async function pageAsk(msg, originTab) {
   const engine = await pageEngine();

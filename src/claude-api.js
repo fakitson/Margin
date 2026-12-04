@@ -428,5 +428,32 @@
     }).catch(() => {});
   }
 
-  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, findConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
+  // Every chat you have (newest first), page by page. Stops when a page brings nothing new
+  // (in case claude.ai ignores "offset") or after 3,000.
+  async function listConversations() {
+    const org = await getOrgId();
+    const seen = new Map();
+    const LIMIT = 100;
+    for (let offset = 0; offset < 3000; offset += LIMIT) {
+      const list = await fetch(`/api/organizations/${org}/chat_conversations?limit=${LIMIT}&offset=${offset}`, { credentials: "include" }).then(json);
+      const page = Array.isArray(list) ? list : Array.isArray(list && list.data) ? list.data : [];
+      let fresh = 0;
+      for (const c of page)
+        if (c && c.uuid && !seen.has(c.uuid)) {
+          seen.set(c.uuid, c);
+          fresh++;
+        }
+      if (page.length < LIMIT || !fresh) break;
+    }
+    return [...seen.values()];
+  }
+  // Deletes one of your chats on claude.ai (gone already counts as done).
+  async function deleteConversation(convId) {
+    const org = await getOrgId();
+    const res = await fetch(`/api/organizations/${org}/chat_conversations/${convId}`, { method: "DELETE", credentials: "include" });
+    if (!res.ok && res.status !== 404) await json(res);
+    return true;
+  }
+
+  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, findConversation, listConversations, deleteConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
 })();

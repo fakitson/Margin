@@ -33,6 +33,7 @@ const bodies = [];
 let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
 let chatList = []; // what claude.ai lists as your chats
+const deletes = [];
 const inflight = new Set(); // chats answering right now
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = req.headers.host || "";
@@ -48,7 +49,19 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         return res.end(fs.readFileSync(f));
       }
       if (p === "/api/organizations") return json(200, [{ uuid: "org-1", capabilities: ["chat"] }]);
-      if (p.endsWith("/chat_conversations") && req.method === "GET") return json(200, chatList);
+      if (p.endsWith("/chat_conversations") && req.method === "GET") {
+        // newest first, a page at a time (limit/offset), like claude.ai
+        const q = new URL(req.url, "https://x").searchParams;
+        const off = +q.get("offset") || 0;
+        const sorted = [...chatList].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+        return json(200, sorted.slice(off, off + (+q.get("limit") || 50)));
+      }
+      if (/\/chat_conversations\/[^/]+$/.test(p) && req.method === "DELETE") {
+        const id = p.split("/").pop();
+        deletes.push(id);
+        chatList = chatList.filter((c) => c.uuid !== id);
+        return res.writeHead(204), res.end();
+      }
       if (p.endsWith("/chat_conversations") && req.method === "POST") {
         const b = JSON.parse(raw);
         creates.push(b.name);
@@ -386,6 +399,41 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   for (let i = 0; i < 80 && bodies.length === asked; i++) await page.waitForTimeout(250);
   ok(creates.length === made && (bodies[asked] || {}).conv === "ffffffff-0000-4000-8000-000000000001", `a reinstalled Margin reuses your "✎ Margin notes" chat instead of making another (${creates.length - made} new, asked in ${(bodies[asked] || {}).conv})`);
   await page.waitForTimeout(1500);
+  chatList = [];
+}
+
+// Settings → Claude → tidy: the extra "✎ Margin notes" chats go, the ones in use and yours stay
+{
+  const c = (uuid, name, updated_at, project_uuid = null) => ({ uuid, name, updated_at, project_uuid });
+  chatList = [
+    c("keep-remembered", "✎ Margin notes", "2026-11-01T10:00:00Z"),
+    c("keep-newest", "✎ Margin notes", "2026-12-02T10:00:00Z"),
+    c("old-dupe", "✎ Margin notes", "2026-10-01T10:00:00Z"),
+    c("keep-spare", "✎ Margin notes 2", "2026-12-01T10:00:00Z"),
+    c("old-spare", "✎ Margin notes 2", "2026-09-01T10:00:00Z"),
+    c("keep-project", "✎ Margin notes", "2026-12-01T09:00:00Z", "proj-1"),
+    c("yours-1", "Pythagorean theorem", "2026-12-03T11:00:00Z"),
+    c("yours-2", "My Margin notes plan", "2026-12-03T12:00:00Z"),
+  ];
+  // 150 from an older version (one per chat): more than one page of claude.ai's list
+  for (let i = 0; i < 150; i++) chatList.push(c(`topic-${i}`, `✎ Margin notes · Difficult statistics problem ${i}`, `2026-08-${String(1 + (i % 28)).padStart(2, "0")}T10:00:00Z`));
+  await sw.evaluate(() => chrome.storage.local.set({ sideChats: { _: "keep-remembered" } }));
+  const set = await ctx.newPage();
+  await set.goto(`chrome-extension://${extId}/src/popup.html`);
+  await set.locator("#tidyCheck").click();
+  await set.locator('#tidyHint:has-text("extra")').waitFor({ timeout: 30000 }).catch(() => {});
+  const said = await set.locator("#tidyHint").innerText();
+  ok(/152 extra Margin chats on claude\.ai \(of 156\)/.test(said) && deletes.length === 0, `tidy: counts first, deletes nothing yet ("${said}")`);
+  await set.locator("#tidyGo").click();
+  await set.locator('#tidyHint:has-text("Done")').waitFor({ timeout: 30000 }).catch(() => {});
+  const done = await set.locator("#tidyHint").innerText();
+  const left = chatList.map((x) => x.uuid).sort().join(",");
+  ok(/deleted 152 chats/.test(done) && deletes.length === 152, `tidy: deletes the extra ones ("${done}")`);
+  ok(left === "keep-newest,keep-project,keep-remembered,keep-spare,yours-1,yours-2", `tidy: keeps the ones Margin uses and all of yours (${left})`);
+  await set.locator("#tidyCheck").click();
+  await set.locator('#tidyHint:has-text("All tidy")').waitFor({ timeout: 30000 }).catch(() => {});
+  ok(/All tidy/.test(await set.locator("#tidyHint").innerText()), "tidy: then all tidy");
+  await set.close();
   chatList = [];
 }
 

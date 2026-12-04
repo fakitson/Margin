@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.25.0
+
+**Tidy your Claude chat list.** Settings → Claude → *Find extra Margin chats*. Older versions of Margin made a lot of "✎ Margin notes" chats on claude.ai (one per chat, and a new set for each install). Margin counts them first and tells you how many, then deletes them in one go if you say yes. It keeps the few Margin still uses ("✎ Margin notes", "2" and "3", in each Project) and never touches your own chats. Your notes keep their answers.
+
 ## v0.24.0
 
 **Margin on websites: one switch.** Settings → Any website → *Margin on websites*. Turn it off and Margin does nothing at all on websites: no Ask Margin button, no Summarise button, no right-click items, no Alt+Shift+S, no highlights, and it isn't even loaded on the page. Your website notes stay saved and come back when you switch it on again. Margin on Claude, ChatGPT and Gemini isn't affected.
