@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.26.0
+
+**Test yourself, right in the note.** Margin is for studying, so this one is about remembering what you learn, not only understanding it.
+- **Test me** (Study mode): under any answer. One tap and the AI asks you one short question about that part. It's the kind you can't answer by copying a sentence: apply it, predict something, or explain why. Type your answer in the note. It's marked **✓ Right** or **✗ Not quite** with the right answer, and the note turns green (Got it) or red (Focus) by itself.
+- **Revise:** your notes list now says *Revise 5*. One tap tests you on each note that's due, red ones first, with *Next (2 of 5) →* after each answer and your score at the end.
+- **Spaced repetition:** red, amber and unsorted notes are always due. A green note comes back after 1, 3, 7, 21 and then 60 days, a little later each time you get it right in a row. So the things you know drop out of the way, and the things you're forgetting come back just in time.
+- **Flashcards for Anki:** *Flashcards ↓* in your notes list saves every note, from every chat, as an Anki deck (File → Import). The front of each card is the note's title and the line it's about, and the back is what you were told. Formulas stay formulas, and cards are tagged with their subject and colour.
+
 ## v0.25.0
 
 **Tidy your Claude chat list.** Settings → Claude → *Find extra Margin chats*. Older versions of Margin made a lot of "✎ Margin notes" chats on claude.ai (one per chat, and a new set for each install). Margin counts them first and tells you how many, then deletes them in one go if you say yes. It keeps the few Margin still uses ("✎ Margin notes", "2" and "3", in each Project) and never touches your own chats. Your notes keep their answers.

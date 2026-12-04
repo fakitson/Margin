@@ -31,6 +31,10 @@ const ANSWERS = [
 ];
 const answerFor = (prompt) => {
   if (/^Give each of these study notes a title/.test(prompt)) return "1. Why both integration constants vanish";
+  // Test me: a question, then a check of your answer
+  if (/Test me on this part/.test(prompt)) return "If the beam were **half** as long, what would happen to the tip deflection?";
+  const mine = prompt.match(/My answer: (.*)/);
+  if (mine) return /eighth|1\/8/i.test(mine[1]) ? "✓ Right. Since $\\delta \\propto L^3$, halving $L$ gives $(1/2)^3 = 1/8$ of the deflection." : "✗ Not quite. It drops to an **eighth**, not a half: $\\delta \\propto L^3$, so $(1/2)^3 = 1/8$.";
   const q = (prompt.match(/My question about that part: (.*)/) || [null, prompt])[1];
   for (const [re, a] of ANSWERS) if (re.test(q)) return a;
   return "Short version: this line follows from the one above it by integrating once with respect to $x$.";
@@ -277,6 +281,12 @@ if (!record) {
   const md = fs.readFileSync(await dl.path(), "utf8");
   ok(/^Margin notes \d{4}-\d\d-\d\d\.md$/.test(dl.suggestedFilename()), `Export downloads one .md file (${dl.suggestedFilename()})`);
   ok(/^# Margin notes/.test(md) && /## .+\n\n_Claude · 2 notes · \[open chat\]/.test(md) && /### Sign of the bending moment, simply/.test(md) && !/Note title/.test(md), "it's organised by chat, with the clean note titles");
+  const [dl2] = await Promise.all([page.waitForEvent("download"), S(".mb-cards").click()]);
+  const deck = fs.readFileSync(await dl2.path(), "utf8").split("\n");
+  const cards = deck.filter((l) => !l.startsWith("#"));
+  const sign = cards.find((l) => l.startsWith("<b>Sign of the bending moment, simply</b>")) || "";
+  ok(/^Margin flashcards \d{4}-\d\d-\d\d\.txt$/.test(dl2.suggestedFilename()) && deck.includes("#separator:tab") && deck.includes("#deck:Margin") && cards.length === 2, `Flashcards: an Anki deck, one card per note (${cards.length} cards)`);
+  ok(sign.split("\t").length === 3 && /\\\(M\(x\)\\\)/.test(sign) && /<b>sign convention<\/b>/.test(sign) && !/Note title/.test(sign) && /\bMargin\b/.test(sign.split("\t")[2]), "...front: the note's title and line; back: the answer, formulas as Anki math, tagged");
 }
 if (!record) {
   await S(".mb-sec-act.mb-ask").click();
@@ -600,6 +610,64 @@ if (!record) {
   await page.waitForTimeout(2600);
   ok(bodies[bodies.length - 1].model === "claude-opus-5-5", `the follow-up goes to Opus (${bodies[bodies.length - 1].model})`);
   ok((await newCard.locator(".meta").textContent()).includes("Opus 5.5"), "and the note now says Opus 5.5");
+
+  // Test me: one question about the note, your answer checked, the note's colour follows
+  {
+    await newCard.locator(".foot input").click();
+    await newCard.locator('[data-act="quiz"]').click();
+    await newCard.locator('.a.quiz:has-text("half")').waitFor({ timeout: 8000 });
+    await newCard.locator('.foot input:not([disabled])').waitFor({ timeout: 8000 });
+    const qp = bodies[bodies.length - 1].prompt;
+    ok(/Test me on this part/.test(qp) && !/fresh "Note title:"/.test(qp) && (await newCard.locator(".a.quiz").innerText()).includes("half"), "Test me: the note asks you one question about this part");
+    const field = newCard.locator(".foot input");
+    ok((await field.getAttribute("placeholder")) === "Your answer…" && (await newCard.locator('[data-act="quiz"]').count()) === 0, "...and the box under it takes your answer");
+    await field.fill("it halves too");
+    await page.keyboard.press("Enter");
+    await newCard.locator(".a.check.no").waitFor({ timeout: 8000 }).catch(() => {});
+    ok(/My answer: it halves too/.test(bodies[bodies.length - 1].prompt) && (await newCard.locator(".a.check.no").count()) === 1, "Test me: a wrong answer is marked Not quite, with the right one");
+    ok((await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#d6443a", "...and the note turns red (Focus)");
+    ok((await field.getAttribute("placeholder")) === "Follow up…", "...then the box is for follow-ups again");
+    await newCard.locator('[data-act="quiz"]').click();
+    await newCard.locator('.a.quiz:has-text("half")').nth(1).waitFor({ timeout: 8000 });
+    await newCard.locator('.foot input:not([disabled])').waitFor({ timeout: 8000 });
+    await field.fill("an eighth of it");
+    await page.keyboard.press("Enter");
+    await newCard.locator(".a.check.ok").waitFor({ timeout: 8000 }).catch(() => {});
+    ok((await newCard.locator(".a.check.ok").count()) === 1 && (await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2e9c5a" && !(await newCard.evaluate((c) => c.classList.contains("folded"))), "Test me: a right answer turns it green (Got it) and leaves the answer open to read");
+    await shot("9-test-me");
+  }
+
+  // Revise: one tap in the notes list tests you on every note that's due, one after another
+  {
+    await S(".mb-pill").click();
+    await page.waitForTimeout(500);
+    const rev = S(".mb-revise");
+    const label = (await rev.isVisible()) ? await rev.innerText() : "";
+    const n = +(label.match(/Revise (\d+)/) || [0, 0])[1];
+    ok(n >= 1, `Revise: the notes list offers to revise the notes that are due ("${label}")`);
+    await rev.click();
+    let right = 0;
+    for (let i = 0; i < n; i++) {
+      const asking = S('.card:has(.foot input[placeholder="Your answer…"])');
+      await asking.waitFor({ timeout: 10000 });
+      const card = S(`.card[data-id="${await asking.getAttribute("data-id")}"]`);
+      await card.locator(".foot input").fill("an eighth");
+      await page.keyboard.press("Enter");
+      await card.locator(".a.check.ok").last().waitFor({ timeout: 10000 });
+      right++;
+      const next = card.locator('[data-act="rev-next"]');
+      const nt = await next.innerText();
+      if (i === 0) ok(n === 1 ? /Finish/.test(nt) : nt.includes(`Next (2 of ${n})`), `Revise: after each answer, on to the next note ("${nt}")`);
+      await next.click();
+    }
+    await S('.toast:has-text("Revision done")').waitFor({ timeout: 5000 }).catch(() => {});
+    ok(/Revision done: \d+ of \d+ right/.test(await S(".toast").last().innerText().catch(() => "")) && right === n, `Revise: a score at the end (${await S(".toast").last().innerText().catch(() => "")})`);
+    await S(".mb-pill").click();
+    await page.waitForTimeout(500);
+    ok(!(await S(".mb-revise").isVisible()), "Revise: nothing left to revise until the green notes are due again");
+    await page.mouse.click(700, 500);
+    await page.waitForTimeout(400);
+  }
 
   // drag ✎ to the top-left; it stays there after a reload
   await page.mouse.move(700, 400);

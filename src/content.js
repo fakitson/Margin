@@ -1707,6 +1707,22 @@ const __marginMain = () => {
   const SIMPLE_RULES = `Answer in plain, everyday words, the way you'd explain it to a friend: 2 to 4 short sentences, under 70 words. No jargon (or explain it in passing), no headings, no lists, no preamble. If a formula is needed: ${mathRule()} ${FRESH} ${TITLE_ASK}`;
   const SIMPLE_FOLLOW = '(Still about the same part. Plain words, 2 to 4 short sentences. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)';
   const followRule = (note) => (simple ? SIMPLE_FOLLOW : FOLLOW_BY_LEN[lenOf(note)]);
+  // "Test me" (Study mode): active recall in the note itself. One tap and the AI asks you one
+  // question about this part; your next line is your answer, which it checks, and the note
+  // turns green (Got it) or red (Focus) by itself.
+  const QUIZ_ASK = () =>
+    `(Test me on this part. Ask me ONE short question that checks whether I really understood it: make me apply it, predict something, or explain why, never just repeat a sentence from your explanation. Only the question, under 40 words: no answer, no hints, no preamble. ${mathRule()} No "Note title:" line.)`;
+  const CHECK_ASK = (answer) =>
+    `My answer: ${answer}\n\n(Check my answer to your test question. Start with exactly "✓ Right." or "✗ Not quite." Then in 1 to 3 short sentences: what I got right, what's missing or wrong, and the right answer if I missed it. If what I wrote is a question rather than an answer, start with "?" and just answer it. ${mathRule()} No "Note title:" line.)`;
+  const lastTurn = (n) => n.turns[n.turns.length - 1];
+  const awaitingAnswer = (n) => !!n && !n.busy && !n.error && lastTurn(n) && lastTurn(n).kind === "quiz" && !!lastTurn(n).a;
+  // How the check went: true (right), false (not quite), null (it answered a question instead)
+  const verdict = (a) => {
+    const first = String(a || "").replace(/^[\s>*_#]+/, "").slice(0, 40);
+    if (/^(✓|✔|right\b|correct\b|yes\b)/i.test(first)) return true;
+    if (/^(✗|✘|❌|not quite|not right|incorrect|wrong|no\b)/i.test(first)) return false;
+    return null;
+  };
   // A note's subject ("Statistics", "Organic chemistry") sorts it in your backup folder. It rides
   // along with the first answer, just before the title; subjects you already have are offered
   // first, so the same field keeps the same name.
@@ -2101,8 +2117,56 @@ const __marginMain = () => {
     await runTurn(note);
   }
 
-  async function followUp(note, question) {
-    note.turns.push({ q: question, a: "" });
+  // ---------- Revise: Test me on each note that's due, one after another ----------
+  // Red, amber and unsorted notes are always due. A green note comes back after 1, 3, 7, 21 and
+  // then 60 days, the longer the more times in a row you got it right (spaced repetition).
+  const SPACING = [1, 3, 7, 21, 60];
+  function isDue(n, now = Date.now()) {
+    if (n.busy || !n.turns.some((t) => t.a)) return false;
+    if (levelOf(n) !== "got") return true;
+    const tests = n.tests || [];
+    let streak = 0;
+    for (let i = tests.length - 1; i >= 0 && tests[i].ok; i--) streak++;
+    const last = tests.length ? tests[tests.length - 1].at : n.gotAt || n.createdAt || 0;
+    return now - last >= SPACING[Math.min(Math.max(streak, 1), SPACING.length) - 1] * 864e5;
+  }
+  let revising = null; // { ids, i, tested, right }
+  const RANK = { focus: 0, review: 2, got: 3 };
+  function startRevise() {
+    const ids = store.notes
+      .filter((n) => isDue(n))
+      .sort((a, b) => (RANK[levelOf(a)] ?? 1) - (RANK[levelOf(b)] ?? 1))
+      .map((n) => n.id);
+    if (!ids.length) return toast("Nothing to revise right now. Green notes come back in a few days.", 4000);
+    revising = { ids, i: 0, tested: 0, right: 0 };
+    if (bar) bar.close();
+    reviseNext();
+  }
+  function reviseNext() {
+    if (!revising) return;
+    while (revising.i < revising.ids.length && !byId(revising.ids[revising.i])) revising.i++;
+    if (revising.i >= revising.ids.length) {
+      const { tested, right } = revising;
+      revising = null;
+      store.notes.forEach((n) => renderNote(n));
+      barSoon();
+      return toast(tested ? `Revision done: ${right} of ${tested} right.${right < tested ? " The red ones are what to look at next." : " Nicely done."}` : "Revision done.", 6000);
+    }
+    const note = byId(revising.ids[revising.i]);
+    jump(note.id);
+    const rec = live.get(note.id);
+    if (rec) rec.refocus = true;
+    followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK() });
+  }
+  const revisingNote = (n) => !!revising && revising.ids[revising.i] === n.id;
+
+  // What you type under a "Test me" question is your answer; anywhere else, a follow-up.
+  function answerOrAsk(note, text) {
+    if (awaitingAnswer(note)) return followUp(note, text, { kind: "check", ask: CHECK_ASK(text) });
+    return followUp(note, text);
+  }
+  async function followUp(note, question, extra) {
+    note.turns.push({ q: question, a: "", ...(extra || {}) });
     if (note.state !== "open") note.state = "open";
     await runTurn(note);
   }
@@ -2266,7 +2330,7 @@ const __marginMain = () => {
     };
     const since = first ? null : newSince(note);
     try {
-      const follow = first ? null : `${since.text}${turn.q}
+      const follow = first ? null : turn.ask ? `${since.text}${turn.ask}` : `${since.text}${turn.q}
 
 ${followRule(note)}`;
       if (viaHelper(note)) {
@@ -2335,6 +2399,21 @@ ${followRule(note)}`;
     }
     takeTitle(note, turn);
     note.busy = false;
+    if (turn.kind === "check" && !note.error) {
+      // your answer to "Test me" was checked: the note's colour follows
+      turn.ok = verdict(turn.a);
+      if (turn.ok != null) {
+        note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok: turn.ok }];
+        if (revisingNote(note)) {
+          revising.tested++;
+          if (turn.ok) revising.right++;
+        }
+        note.level = turn.ok ? "got" : "focus";
+        if (turn.ok) note.gotAt = Date.now();
+        if (note.level !== "focus") delete note.askedAt;
+        barSoon();
+      }
+    }
     if (store !== home) return finishedElsewhere(note, homeKey);
     renderNote(note);
     saveSoon();
@@ -2343,7 +2422,7 @@ ${followRule(note)}`;
   // the chat it belongs to (and show it, if you've come back to that chat).
   async function finishedElsewhere(note, key) {
     if (!key) return;
-    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, domCount: note.domCount, chatUrl: note.chatUrl, viaHelper: note.viaHelper, error: note.error };
+    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, domCount: note.domCount, chatUrl: note.chatUrl, viaHelper: note.viaHelper, error: note.error, level: note.level, tests: note.tests, gotAt: note.gotAt };
     const here = convKey === key && byId(note.id);
     if (here) {
       Object.assign(here, done);
@@ -2418,6 +2497,7 @@ ${followRule(note)}`;
     note.level = lv && lv !== was ? lv : undefined;
     if (!note.level) delete note.level;
     if (note.level !== "focus") delete note.askedAt; // asked about in the main chat: done with that
+    if (note.level === "got") note.gotAt = Date.now(); // (for when it's due for revision)
     const rec = live.get(note.id);
     if (note.level === "got" && !opts.quiet) {
       // the tick: a little pop, then the note folds down to its (green) title
@@ -2507,7 +2587,8 @@ ${followRule(note)}`;
       .map((t, i) => {
         const last = i === note.turns.length - 1;
         const a = t.a ? renderMd(t.a, last && note.busy) : last && note.busy ? SKELETON : "";
-        return `<div class="q">${esc(t.q)}</div><div class="a">${a}</div>`;
+        const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
+        return `<div class="q${tag}">${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
       })
       .join("");
   }
@@ -2556,7 +2637,7 @@ ${followRule(note)}`;
         input.value = "";
         const r2 = live.get(n.id);
         if (r2) r2.refocus = true; // you can type the next follow-up straight away
-        followUp(n, q);
+        answerOrAsk(n, q);
       } else if (e.key === "Escape") input.blur();
     });
     INPUT_EVENTS.forEach((t) => card.addEventListener(t, (e) => e.target.closest && e.target.closest("input, textarea") && e.stopPropagation()));
@@ -2639,7 +2720,7 @@ ${followRule(note)}`;
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
     const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
-    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${toSession}</div></div></div>` : "";
+    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${!simple && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${toSession}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${levelOf(note) ? "" : " plain"}${levelOf(note) === "got" ? " got" : ""}" data-act="color" title="${levelOf(note) ? `${esc(levels[note.level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -2659,7 +2740,7 @@ ${followRule(note)}`;
         ${after}
       </div>
       <div class="foot">
-        <div class="field"><input placeholder="${note.busy ? "Answering…" : "Follow up…"}" aria-label="Follow-up question" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><input placeholder="${note.busy ? "Answering…" : awaitingAnswer(note) ? "Your answer…" : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Follow-up question"}" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
         ${link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}" aria-label="Open this note's chat">${ICON.open}</a>` : ""}
         <button class="icon" data-act="copy" title="Copy this note" aria-label="Copy this note">${ICON.copy}</button>
       </div>
@@ -2794,9 +2875,17 @@ ${followRule(note)}`;
         if (!q || note.busy) return;
         input.value = "";
         rec.refocus = true;
-        followUp(note, q);
+        answerOrAsk(note, q);
         return;
       }
+      case "rev-next":
+        if (!revisingNote(note)) return;
+        revising.i++;
+        return reviseNext();
+      case "quiz":
+        if (note.busy) return;
+        rec.refocus = true; // the answer box is ready as soon as the question is
+        return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK() });
       case "copy": {
         const text = [`On: ${note.quote}`, ...note.turns.map((t) => `Q: ${t.q}\nA: ${t.a}`)].join("\n\n");
         navigator.clipboard.writeText(text).then(
@@ -3090,6 +3179,7 @@ ${followRule(note)}`;
           pinned: n.mode === "pin",
           hidden: n.state === "min",
           focused: n.id === focusedId,
+          due: !simple && isDue(n),
         })),
       actions: {
         jump: (id) => jump(id),
@@ -3127,12 +3217,14 @@ ${followRule(note)}`;
         },
         exportMarkdown: () => exportMarkdown(),
         exportAll: () => exportAll(),
+        exportCards: () => exportCards(),
         opened: () => backfillTitles(),
         setLevel: (id, lv) => {
           const n = byId(id);
           if (n) setLevel(n, lv);
         },
         askFocus: () => askAboutFocus(),
+        revise: () => startRevise(),
         stuckFile: () => stuckFile(),
         settleFocus: () => settleFocus(),
         clearGot: () => clearGot(),
@@ -3418,12 +3510,13 @@ ${followRule(note)}`;
   // "Export": every note from every chat (Claude, ChatGPT and Gemini) in one .md file to keep
   // with your course files. Newest chats first; this chat's notes as they are right now.
   const SITE_LABEL = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
-  async function exportAll() {
+  async function allChats() {
     let all = {};
     try {
       all = await chrome.storage.local.get(null);
     } catch (e) {
-      return toast(isDeadContext(e) ? "Margin was updated. Reload this page to export." : "Couldn't read your notes. Try again.");
+      toast(isDeadContext(e) ? "Margin was updated. Reload this page to export." : "Couldn't read your notes. Try again.");
+      return null;
     }
     const chats = [];
     for (const [k, v] of Object.entries(all)) {
@@ -3438,8 +3531,13 @@ ${followRule(note)}`;
         notes: (here ? store.notes : v.notes).filter((n) => n && Array.isArray(n.turns) && n.turns.length),
       });
     }
-    if (!chats.some((c) => c.notes.length)) return toast("No notes to export yet.");
     chats.sort((a, b) => b.updated - a.updated);
+    return chats;
+  }
+  async function exportAll() {
+    const chats = await allChats();
+    if (!chats) return;
+    if (!chats.some((c) => c.notes.length)) return toast("No notes to export yet.");
     const count = chats.reduce((a, c) => a + c.notes.length, 0);
     const date = new Date();
     const md = [
@@ -3459,6 +3557,47 @@ ${followRule(note)}`;
     }
     download(md.join("\n"), `Margin notes ${date.toISOString().slice(0, 10)}.md`);
     return count;
+  }
+
+  // "Flashcards": every note from every chat as a deck for Anki (File → Import), one card per
+  // note: the front is what it's about, the back what you were told. Formulas stay formulas
+  // (Anki's MathJax), and each card is tagged with its subject and how well you know it.
+  const cardHtml = (t) =>
+    String(t || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => `\\[${m}\\]`)
+      .replace(/(^|[^\\$])\$([^$\n]+?)\$/g, (_, a, m) => `${a}\\(${m}\\)`)
+      .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+      .replace(/\t/g, " ")
+      .replace(/\r?\n/g, "<br>");
+  const tagOf = (x) => String(x || "").trim().replace(/\s+/g, "_").replace(/[^\p{L}\p{N}_-]/gu, "");
+  async function exportCards() {
+    const chats = await allChats();
+    if (!chats) return 0;
+    const rows = [];
+    for (const c of chats)
+      for (const n of c.notes) {
+        const said = n.turns.filter((t) => t.a && t.kind !== "quiz" && t.kind !== "check");
+        if (!said.length) continue;
+        const front = `<b>${cardHtml(noteTitle(n))}</b>${n.quote ? `<br><br><i>${cardHtml(clip1(n.quote, 300))}</i>` : ""}`;
+        const back = said.map((t, i) => (i ? `<b>${cardHtml(t.q)}</b><br>` : "") + cardHtml(t.a)).join("<hr>");
+        const tags = ["Margin", tagOf(n.subject), levelOf(n) ? tagOf(levels[n.level].name) : "", tagOf(c.title).slice(0, 40)].filter(Boolean).join(" ");
+        rows.push(`${front}\t${back}\t${tags}`);
+      }
+    if (!rows.length) return toast("No notes to make flashcards from yet."), 0;
+    const head = ["#separator:tab", "#html:true", "#notetype:Basic", "#deck:Margin", "#tags column:3"];
+    const file = new Blob([[...head, ...rows].join("\n")], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file);
+    a.download = `Margin flashcards ${new Date().toISOString().slice(0, 10)}.txt`;
+    document.documentElement.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    toast(`${rows.length} flashcard${rows.length === 1 ? "" : "s"} saved. In Anki: File → Import, and pick the file.`, 6000);
+    return rows.length;
   }
 
   // ---------- layout ----------
