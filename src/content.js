@@ -2115,15 +2115,66 @@ const __marginMain = () => {
     if (after.length) out.push(`Just after it:\n${after.join("\n")}`);
     return out;
   }
-  // The notes you already made in this chat, so the tutor builds on them instead of repeating.
+  // Memory: what you've found hard, read from what you did (the same reading as the study
+  // sheet's "Where you got stuck"). Notes from your other chats are read from storage and kept
+  // here, refreshed a moment after any of them changes. Nothing leaves your computer except
+  // inside the question you're asking.
+  const STUDY = globalThis.MarginStudy;
+  const firstPerson = (why) => why.map((w) => w.replace(/\byou\b/g, "I")).join(", ");
+  let otherNotes = []; // { key, n, updated }
+  let otherTimer = 0;
+  function loadOtherNotes() {
+    chrome.storage.local
+      .get(null)
+      .then((all) => {
+        const out = [];
+        for (const [key, v] of Object.entries(all || {})) {
+          if (!/^margin:(claude|chatgpt|gemini):/.test(key) || !v || !Array.isArray(v.notes)) continue;
+          for (const n of v.notes) if (n && Array.isArray(n.turns) && n.turns.length && !n.error) out.push({ key, n, updated: v.updated || 0 });
+        }
+        otherNotes = out;
+      })
+      .catch(() => {});
+  }
+  loadOtherNotes();
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local" || !Object.keys(ch).some((k) => k.startsWith("margin:"))) return;
+    clearTimeout(otherTimer);
+    otherTimer = setTimeout(loadOtherNotes, 3000);
+  });
+  // This chat's subject: the one most of its notes have
+  function chatSubject(note) {
+    if (note && note.subject) return note.subject;
+    const count = new Map();
+    for (const n of store.notes) if (n.subject) count.set(n.subject, (count.get(n.subject) || 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1]).map(([k]) => k)[0] || "";
+  }
+  // What you found hard in your other chats: on this subject if it's known, else the last two weeks'
+  function foundHard(note) {
+    if (!STUDY) return { subject: "", lines: [] };
+    const subject = chatSubject(note);
+    const here = storageKey(convKey);
+    let hard = otherNotes.filter((o) => o.key !== here && o.n.level !== "got").map((o) => ({ ...o, s: STUDY.struggle(o.n) })).filter((o) => o.s.stuck);
+    hard = subject ? hard.filter((o) => String(o.n.subject || "").toLowerCase() === subject.toLowerCase()) : hard.filter((o) => Date.now() - o.updated < 14 * 864e5);
+    hard.sort((a, b) => b.s.score - a.s.score || b.updated - a.updated);
+    const lines = hard.slice(0, 4).map((o) => `- ${trimTo(noteTitle(o.n), 80)}${!subject && o.n.subject ? ` (${trimTo(o.n.subject, 30)})` : ""}: ${firstPerson(o.s.why)}`);
+    return { subject, lines };
+  }
+  // The notes you already made in this chat, so the tutor builds on them instead of repeating
+  // (and knows which ones you found hard).
   function earlierNotes(note) {
     const done = store.notes.filter((n) => n !== note && n.turns && n.turns[0] && n.turns[0].a && !n.error);
-    return done.slice(-6).map((n) => `- ${noteTitle(n)} (on "${trimTo(n.lineText || n.quote || "", 80)}"; I asked: ${trimTo(n.turns.map((t) => t.q).join(" / "), 160)})`);
+    return done.slice(-6).map((n) => {
+      const s = STUDY ? STUDY.struggle(n) : null;
+      const hard = s && s.stuck && n.level !== "got" ? `; I found this hard: ${firstPerson(s.why)}` : "";
+      return `- ${noteTitle(n)} (on "${trimTo(n.lineText || n.quote || "", 80)}"; I asked: ${trimTo(n.turns.map((t) => t.q).join(" / "), 160)}${hard})`;
+    });
   }
 
   // Context lives in memory only (it can be big); after a reload it's rebuilt from the page.
   const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, extra }
   function makeContext(note, conv, where = [], earlier = earlierNotes(note)) {
+    const hard = foundHard(note);
     const asked = conv.msgs && conv.mark > 0 ? conv.msgs.slice(0, conv.mark).reverse().find((m) => m.role === "user") : null;
     const about = [...(asked && asked.text ? [`That answer was replying to my message: "${trimTo(norm(asked.text), 300)}"`] : []), ...where];
     const extra = [
@@ -2132,6 +2183,7 @@ const __marginMain = () => {
       ...(note.lineText && norm(note.quote) !== norm(note.lineText) ? [`<the_line_it_is_in>\n${note.lineText}\n</the_line_it_is_in>`] : []),
       ...(about.length ? [`<where_it_is>\n${about.join("\n")}\n</where_it_is>`] : []),
       ...(earlier.length ? [`<my_earlier_notes>\nNotes I already made on this conversation (build on them, don't repeat them):\n${earlier.join("\n")}\n</my_earlier_notes>`] : []),
+      ...(hard.lines.length ? [`<what_i_have_found_hard>\nFrom my notes in other chats${hard.subject ? ` on ${hard.subject}` : ""}, things I've found hard:\n${hard.lines.join("\n")}\nIf my question connects to one of these, go carefully at that point and make the link; otherwise ignore this list and don't mention it.\n</what_i_have_found_hard>`] : []),
       `My question about that part: ${note.turns[0].q}`,
       RULES_MARK,
     ];

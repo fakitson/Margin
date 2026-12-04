@@ -124,8 +124,13 @@ const ok = (cond, msg) => {
 // a fresh install opens a welcome tab; check it, then close it so the test page is in front
 {
   const sw0 = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-  void sw0;
   await new Promise((r) => setTimeout(r, 800));
+  // memory: notes from another chat, one you found hard, one you got; the notes here should know
+  const tu = (q) => ({ q, a: "An answer." });
+  await sw0.evaluate((notes) => chrome.storage.local.set({ "margin:chatgpt:other-chat": { notes, chatTitle: "Mechanics revision", updated: Date.now() } }), [
+    { id: "o1", title: "Integration by parts", subject: "Calculus", turns: [tu("why the minus"), tu("I still don't get it"), tu("which part is u?")] },
+    { id: "o2", title: "Easy thing I got", subject: "Calculus", level: "got", turns: [tu("what is dx")] },
+  ]);
 }
 const welcomeTab = ctx.pages().find((p) => p.url().includes("popup.html#welcome"));
 ok(!!welcomeTab && (await welcomeTab.locator("#step3").isVisible()) && (await welcomeTab.locator(".choice").count()) === 0, "installing opens a one-screen welcome: no choices to make, just where to start");
@@ -230,6 +235,9 @@ ok(refusedFiles.length === 1 && JSON.stringify((bodies[1] || {}).files || []) ==
   ok(/Under the heading: 4\. Boundary conditions/.test(where) && /Just before it:[\s\S]*Integrate twice|Just before it:[\s\S]*EI/.test(where) && /Just after it:\n5\. Tip deflection/.test(where), "the note knows where the line sits: its heading and the lines around it");
   ok(/replying to my message: "Derive the tip deflection/.test(where), "and what you asked that produced the answer");
   ok(/<my_earlier_notes>[\s\S]*Why the moment is negative[\s\S]*minus sign/.test(p1), "and the notes you already made in this chat (so it builds on them)");
+  const hard = (String(sent0.prompt || "").match(/<what_i_have_found_hard>([\s\S]*?)<\/what_i_have_found_hard>/) || [])[1] || "";
+  ok(/Integration by parts \(Calculus\): I said I didn't get it, I asked 2 more questions/.test(hard) && !/Easy thing/.test(hard) && /otherwise ignore this list/.test(hard), "memory: the note knows what you found hard in your other chats (not what you got)", hard);
+  await ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())).evaluate(() => chrome.storage.local.remove("margin:chatgpt:other-chat"));
   ok(/Start with the answer/.test(p1) && /language my question is in/.test(p1) && /never mention being an AI/.test(p1) && /don't hedge or second-guess/.test(p1), "answers first, in your language, without hedging or AI talk");
   ok(p1.trimEnd().split("\n").slice(-1)[0].includes('"Note title:"') && !/<my_earlier_notes>/.test(String(sent0.prompt)), "the title request stays last; the first note has no earlier notes");
 }

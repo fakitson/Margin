@@ -15,6 +15,8 @@
 
 **Ask Margin shows up by your mouse.** Highlight in any direction, even bottom-right to top-left, and the button appears just right of where you let go, not at the far end of the text.
 
+**Margin remembers what you find hard.** Every note now knows which of your earlier notes in the chat you struggled with, and what you found hard in your other chats on the same subject. It goes by the same signs as the study sheet's *Where you got stuck*: you said you didn't get it, kept asking, or got a Test me wrong. If your question connects to one of those, the answer goes carefully there and makes the link; if not, it leaves it alone. It's all read on your computer.
+
 **Test me: tap your answer.** Test me now asks one multiple-choice question about what you asked. The wrong options are the mistakes people really make with that idea. Tap an answer and the note turns green or red at once, with one line on why. Typing your own answer still works, and so does typing "test me" or "quiz me". Test me sits under every answer worth testing (not under a detail like a symbol's name). It never starts by itself, and you don't need to turn anything on. The Study tools switch is now just *Revise*: reminders when notes are due, and the count on Margin's icon.
 
 **Websites get their own buttons.** Reading a page isn't studying a chat, so website notes drop Test me. Instead: *Explain simply*, *Why does it matter?* and *Is that true?* while you ask; *Simpler*, *Background* (who's involved, what led up to it, why it's in the news) and *Is that true?* under an answer. *Is that true?* now also asks whether anything is one-sided or missing.
