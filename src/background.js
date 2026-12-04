@@ -961,3 +961,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
 });
+
+// The study sheet (notes list → Study sheet): this chat's notes on one printable page, next to it.
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || msg.type !== "open-sheet" || !sender.tab || !/^margin:(claude|chatgpt|gemini):/.test(msg.key || "")) return;
+  chrome.tabs.create({ url: chrome.runtime.getURL(`src/sheet.html#${encodeURIComponent(msg.key)}`), index: sender.tab.index + 1, openerTabId: sender.tab.id }).catch(() => {});
+});

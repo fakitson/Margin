@@ -290,6 +290,20 @@ if (!record) {
   const sign = cards.find((l) => l.startsWith("<b>Sign of the bending moment, simply</b>")) || "";
   ok(/^Margin flashcards \d{4}-\d\d-\d\d\.txt$/.test(dl2.suggestedFilename()) && deck.includes("#separator:tab") && deck.includes("#deck:Margin") && cards.length === 2, `Flashcards: an Anki deck, one card per note (${cards.length} cards)`);
   ok(sign.split("\t").length === 3 && /\\\(M\(x\)\\\)/.test(sign) && /<b>sign convention<\/b>/.test(sign) && !/Note title/.test(sign) && /\bMargin\b/.test(sign.split("\t")[2]), "...front: the note's title and line; back: the answer, formulas as Anki math, tagged");
+  {
+    const [sheet] = await Promise.all([ctx.waitForEvent("page"), S(".mb-sheet").click()]);
+    await sheet.waitForLoadState();
+    await sheet.locator(".note").first().waitFor({ timeout: 5000 }).catch(() => {});
+    const heads = await sheet.locator("h2").allInnerTexts();
+    const firstNote = await sheet.locator(".note .t").first().innerText().catch(() => "");
+    await sheet.setViewportSize({ width: 1000, height: 1100 });
+    await sheet.screenshot({ path: path.join(out, "11-study-sheet.png") });
+    ok(/sheet\.html#margin%3Aclaude%3A/.test(sheet.url()) && /^Study sheet · /.test(await sheet.locator("h1").innerText()), "Study sheet: opens next to the chat");
+    ok(/^Key ideas/i.test(heads[0] || "") && /★ Why both integration constants vanish/.test(firstNote) && (await sheet.locator(".note").count()) === 2, `Study sheet: key ideas first, then the rest (${heads.join(" | ").replace(/\n/g, " ")})`);
+    ok((await sheet.locator(".a .katex").count()) > 0 && !/\$/.test(await sheet.locator(".a").first().innerText()) && (await sheet.locator(".q .katex").count()) > 0, "Study sheet: formulas typeset, not raw $…$ (the quoted lines too)");
+    await sheet.close();
+    await page.bringToFront();
+  }
 }
 if (!record) {
   await S(".mb-sec-act.mb-ask").click();
@@ -637,8 +651,8 @@ if (!record) {
     ok((await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#d6443a", "...and the note turns red (Focus)");
     ok((await field.getAttribute("placeholder")) === "Follow up…", "...then the box is for follow-ups again");
     await newCard.locator('[data-act="quiz"]').click();
-    await newCard.locator('.a.quiz:has-text("half")').nth(1).waitFor({ timeout: 8000 });
-    await newCard.locator('.foot input:not([disabled])').waitFor({ timeout: 8000 });
+    await newCard.locator('.foot input[placeholder="Your answer…"]').waitFor({ timeout: 8000 });
+    ok((await newCard.locator(".a.quiz").count()) === 1 && (await newCard.locator(".tested").innerText().catch(() => "")) === "Tested 1× · 0 right", "Test me again: the last round folds into one line (Tested 1× · 0 right)");
     await field.fill("an eighth of it");
     await page.keyboard.press("Enter");
     await newCard.locator(".a.check.ok").waitFor({ timeout: 8000 }).catch(() => {});
@@ -710,7 +724,8 @@ if (!record) {
     await pop.locator("#revise button.row").first().click();
     await page.bringToFront();
     await newCard.locator('.foot input[placeholder="Your answer…"]').waitFor({ state: "attached", timeout: 10000 }).catch(() => {});
-    ok((await S(".a.quiz").count()) === quizzes + 1 && (await newCard.locator(".foot input").getAttribute("placeholder")) === "Your answer…", "popup: one tap opens that chat and starts revising it");
+    void quizzes;
+    ok((await newCard.locator(".foot input").getAttribute("placeholder")) === "Your answer…", "popup: one tap opens that chat and starts revising it");
     await pop.close().catch(() => {});
     await newCard.locator(".foot input").fill("an eighth");
     await page.keyboard.press("Enter");

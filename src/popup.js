@@ -376,6 +376,15 @@ if (!document.body.classList.contains("page") && chrome.tabs)
     if (!host) return;
     $("summ").classList.remove("hide");
     $("summ").onclick = () => chrome.runtime.sendMessage({ type: "summarise-tab", tabId: tab.id }).then(() => window.close()).catch(() => {});
+    // Notes made on this page? Put them on one printable study sheet.
+    const pageKey = `margin-web:${new URL(tab.url).origin}${new URL(tab.url).pathname}`;
+    const saved = ((await chrome.storage.local.get(pageKey))[pageKey] || {}).notes || [];
+    const n = saved.filter((x) => x && Array.isArray(x.turns) && x.turns.some((t) => t && t.a && !t.kind)).length;
+    if (n) {
+      $("sheetHere").textContent = `Study sheet for this page · ${n} note${n === 1 ? "" : "s"}`;
+      $("sheetHere").classList.remove("hide");
+      $("sheetHere").onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL(`src/sheet.html#${encodeURIComponent(pageKey)}`), index: tab.index + 1 }).then(() => window.close()).catch(() => {});
+    }
     const { pageOff } = await chrome.storage.local.get("pageOff");
     $("hereRow").classList.remove("hide");
     $("hereName").textContent = `On ${host.replace(/^www\./, "")}`;

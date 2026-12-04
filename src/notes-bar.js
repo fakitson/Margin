@@ -460,8 +460,10 @@
     exportBtn.hidden = !(opts.actions && opts.actions.exportAll);
     const cardsBtn = button("mb-tool mb-cards", "Flashcards ↓", "Download your notes from every chat as flashcards for Anki (File → Import): one card per note");
     cardsBtn.hidden = !(opts.actions && opts.actions.exportCards);
+    const sheetBtn = button("mb-tool mb-sheet", "Study sheet", "This chat's notes on one printable page: key ideas first, then what you're stuck on (print it, or save it as a PDF)");
+    sheetBtn.hidden = !(opts.actions && opts.actions.studySheet);
     head.insertBefore(exportBtn, gearBtn); // it's about every chat, so it sits up top, not with this chat's tools
-    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn, cardsBtn);
+    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn, sheetBtn, cardsBtn);
 
     const searchBox = el("div", "mb-search");
     searchBox.innerHTML = ICON.search;
@@ -1299,6 +1301,7 @@
       }, 1600);
     });
     cardsBtn.addEventListener("click", () => call("exportCards"));
+    sheetBtn.addEventListener("click", () => call("studySheet"));
     let exportTimer = 0;
     exportBtn.addEventListener("click", async () => {
       const n = await call("exportAll");

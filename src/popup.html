@@ -129,6 +129,8 @@
   .acts { margin: 0 4px; }
   .summ { display: block; width: 100%; height: 38px; margin: 0 0 14px; border: 0; border-radius: 12px; background: #c96442; color: #fff; font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; box-shadow: var(--shadow); }
   .summ:hover { filter: brightness(1.06); }
+  .sheet-here { display: block; width: 100%; height: 34px; margin: -6px 0 14px; border: 0; border-radius: 12px; background: var(--paper); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow); }
+  .sheet-here:hover { filter: brightness(0.97); }
   .big { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 22px; border: 0; border-radius: 999px; background: #c96442; color: #fff; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
   .big:hover { filter: brightness(1.06); }
   .quiet { margin-left: 8px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; padding: 8px; }
@@ -202,6 +204,7 @@
   </div>
   <main>
     <button class="summ hide" id="summ">✎ Summarise this page</button>
+    <button class="sheet-here study-only hide" id="sheetHere" title="This page's notes on one printable page">Study sheet for this page</button>
 
     <section class="group study-only hide" id="revise">
       <h2 id="reviseHead">To revise</h2>
@@ -335,6 +338,7 @@
           <li>On any website: <b>highlight</b> text, tap <b>Ask Margin</b> (or right-click it)</li>
           <li>On an article: tap <b>✎ Summarise</b> by the headline, or press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>S</kbd></li>
           <li><b>Examples</b>: easy, medium and exam-level, worked out. <b>★</b> marks the key ideas</li>
+          <li><b>Study sheet</b> in your notes list: one printable page, key ideas first</li>
           <li><b>Test me</b> under an answer checks you on it. <b>Revise</b> in your notes list goes through all that's due</li>
           <li><b>Drag</b> a note by its title. <b>📌</b> pins it to the screen</li>
           <li>All your notes are in <b>Margin</b>, bottom right</li>

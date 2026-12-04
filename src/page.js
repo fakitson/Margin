@@ -307,6 +307,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const known = subjects.filter((x) => typeof x === "string").slice(0, 40).map((x) => x.replace(/["\n]/g, "").slice(0, 40));
     return `${last ? "Last, on its own final line" : "Just before that title line, on its own line"}, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Economics", "Biology", "Cooking").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
   };
+  // "Examples" (Study mode): easy, medium and exam-level, worked out, in the page's own setting
+  const EXAMPLES_BODY = (what) =>
+    `give me three worked examples of ${what}, in the same setting and terms as the page: first **Easy** (the idea on its own, simple numbers), then **Medium** (the way it's normally used), then **Exam-level** (a realistic exam or homework question that combines it with something else). For each: its level as a bold heading, the problem in one or two lines, then the solution step by step, saying why each step is taken. Keep each one tight. No preamble and no recap.`;
   const RULES = {
     simple:
       "Answer in plain, everyday words, the way you'd explain it to a friend: 2 to 4 short sentences, under 70 words. No jargon (or explain it in passing), no headings, no lists, no preamble.",
@@ -344,7 +347,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       `<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`,
       `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
       `My question about that part: ${note.turns[0].q}`,
-      `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+      `${note.examples ? `Don't explain it again: ${EXAMPLES_BODY("exactly this")}` : rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
   const followRule = () => `(Still about the same part. ${mode === "simple" ? "Plain words, 2 to 4 short sentences." : "As short as this question allows."} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
@@ -401,8 +404,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   const awaitingAnswer = (n) => !n.busy && !n.error && !!lastTurn(n) && lastTurn(n).kind === "quiz" && !!lastTurn(n).a;
   const verdict = (a) => {
     const first = String(a || "").replace(/^[\s>*_#]+/, "").slice(0, 40);
-    if (/^(✓|✔|right\b|correct\b|yes\b)/i.test(first)) return true;
-    if (/^(✗|✘|❌|not quite|not right|incorrect|wrong|no\b)/i.test(first)) return false;
+    if (/^(✓|✔|✅|right\b|correct\b|yes\b|exactly\b)/i.test(first)) return true;
+    if (/^(✗|✘|❌|not quite|not right|not yet|incorrect|wrong|no\b|partly|partially|almost|close\b|nearly)/i.test(first)) return false;
     return null;
   };
 
@@ -429,7 +432,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       );
       const { body, title, subject } = splitTitle(res.text || turn.a);
       turn.a = body;
-      if (title && note.kind !== "summary" && !turn.kind) note.title = title;
+      if (title && note.kind !== "summary" && !turn.kind && !turn.ask) note.title = title; // a quiz or examples never renames the note
       if (turn.kind === "check") {
         turn.ok = verdict(turn.a);
         if (turn.ok != null) note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok: turn.ok }];
@@ -497,9 +500,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       <div class="foot"><div class="field"><input placeholder="${asking ? "Ask about this, or press Enter" : note.busy ? "Answering…" : awaitingAnswer(note) ? "Your answer…" : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Your question"}" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
-          ? `<div class="more"><button data-q="Explain this simply.">Explain simply</button><button data-q="Why does this matter?">Why does it matter?</button><button class="study" data-q="Give me an example.">Example</button></div>`
+          ? `<div class="more"><button data-q="Explain this simply.">Explain simply</button><button data-q="Why does this matter?">Why does it matter?</button><button class="study" data-act="examples" title="Easy, medium and exam-level, worked out">Examples</button></div>`
           : !note.busy && !note.error && last.a && !awaitingAnswer(note)
-            ? `<div class="more"><button class="study quiz" data-act="quiz" title="Check yourself: one question, and Margin marks your answer">✓ Test me</button><button data-q="Explain that more simply.">Simpler</button><button data-q="Give me an example.">Example</button><button class="study" data-q="Is that true? What's the evidence?">Is that true?</button></div>`
+            ? `<div class="more"><button class="study quiz" data-act="quiz" title="Check yourself: one question, and Margin marks your answer">✓ Test me</button><button data-q="Explain that more simply.">Simpler</button>${mode === "simple" ? `<button data-q="Give me an example.">Example</button>` : `<button data-act="examples" title="Easy, medium and exam-level, worked out">Examples</button>`}<button class="study" data-q="Is that true? What's the evidence?">Is that true?</button></div>`
             : ""
       }`;
     const input = card.querySelector(".field input");
@@ -536,6 +539,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (b.dataset.q) return ask(b.dataset.q);
       const act = b.dataset.act;
       if (act === "send") return ask(card.querySelector(".field input").value);
+      if (act === "examples" && !note.busy) {
+        if (!note.turns.length) {
+          note.examples = true;
+          run(note, "Examples");
+        } else run(note, "Examples", { ask: `(Now ${EXAMPLES_BODY(note.kind === "summary" ? "the main idea of this page" : "this")} No "Note title:" line.)` });
+        return;
+      }
       if (act === "quiz" && !note.busy) {
         rec.focusNext = true; // the answer box is ready as soon as the question is
         run(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note.kind === "summary" ? "this page" : "this part") });
@@ -563,7 +573,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (act === "retry") {
         const t = note.turns.pop();
         note.error = null;
-        run(note, t ? t.q : "Explain this.", t && t.kind ? { kind: t.kind, ask: t.ask } : undefined);
+        run(note, t ? t.q : "Explain this.", t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined);
       }
       if (act === "copy") {
         const text = [`> ${note.quote}`, "", ...note.turns.flatMap((t, i) => [...(i ? [`**${t.q}**`] : []), t.a, ""]), `${note.pageTitle} · ${note.url}`].join("\n");
