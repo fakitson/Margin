@@ -25,7 +25,7 @@
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; width: 300px; background: var(--canvas); color: var(--ink);
+    margin: 0; min-width: 360px; background: var(--canvas); color: var(--ink);
     font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased; letter-spacing: -.003em;
   }
@@ -45,24 +45,28 @@
   .card { background: var(--paper); border-radius: 12px; box-shadow: var(--shadow); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 8px 12px; }
   .row + .row, .row + .block, .block + .row, .block + .block { border-top: .5px solid var(--line); }
-  .row > span { min-width: 0; }
+  .row > span { min-width: 0; overflow-wrap: anywhere; }
   .block { padding: 11px 12px 12px; }
   .block .t { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-weight: 600; }
   .block .t small { font-weight: 400; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
-  .hint { display: block; margin-top: 7px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+  .hint { display: block; margin-top: 7px; color: var(--muted); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
+  /* small inline links: a taller hit area without moving the text */
+  .hint a, .step small a { padding: 6px 0; }
   .row .hint { margin-top: 2px; }
   label.row { cursor: pointer; }
   button.row { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
   button.row:hover { background: color-mix(in srgb, #c96442 7%, transparent); }
+  button.row:focus-visible { outline-offset: -2px; }
+  #reviseList { overflow: hidden; } /* row hover stays inside the rounded card */
   .rv-t { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rv-n { flex: none; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: #c96442; color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
   .card.weboff .webdep, body.weboff #summ { display: none !important; }
   .lvl { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
-  .lvl input[type=color] { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
+  .lvl input[type=color] { width: 28px; height: 28px; padding: 3px; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
   .lvl input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
   .lvl input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
-  .lvl input[type=text] { flex: 0 0 110px; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--chip, rgba(0,0,0,.05)); color: inherit; font: inherit; font-size: 12.5px; font-weight: 600; }
-  .lvl small { color: var(--muted); font-size: 11.5px; }
+  .lvl input[type=text] { flex: 0 1 120px; width: 120px; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--chip, rgba(0,0,0,.05)); color: inherit; font: inherit; font-size: 12.5px; font-weight: 600; }
+  .lvl small { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; line-height: 1.3; }
 
   /* the one you'll change most: the on/off shortcut */
   .hero .block { padding: 13px 12px 12px; }
@@ -97,8 +101,8 @@
   input[type=checkbox]:checked::after { transform: translateX(14px); }
 
   select {
-    flex: none; font: inherit; font-size: 12.5px; color: var(--ink); background: var(--chip); border: 0; border-radius: 7px;
-    height: 28px; padding: 0 8px; cursor: pointer;
+    flex: 0 1 auto; min-width: 0; max-width: 62%; font: inherit; font-size: 12.5px; color: var(--ink); background: var(--chip); border: 0; border-radius: 7px;
+    height: 28px; padding: 0 8px; cursor: pointer; text-overflow: ellipsis;
   }
 
   .note { margin: 0 12px 14px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--focus) 10%, var(--paper)); box-shadow: var(--shadow); }
@@ -156,8 +160,8 @@
   .how b { color: var(--ink); font-weight: 600; }
   kbd { background: var(--chip); border-radius: 4px; padding: 0 4px; font: 500 11px -apple-system, system-ui, sans-serif; color: var(--ink); }
 
-  footer { display: flex; gap: 16px; padding: 2px 16px 16px; font-size: 12px; }
-  footer a { color: var(--muted); }
+  footer { display: flex; flex-wrap: wrap; column-gap: 16px; padding: 0 16px 10px; font-size: 12px; }
+  footer a { padding: 6px 0; color: var(--muted); }
   footer a:hover { color: var(--ink); text-decoration: none; }
 
   /* opened as its own tab (Settings, or the welcome page): a centred column */
@@ -167,7 +171,7 @@
   body.page header b { font-size: 18px; }
   /* Keep your notes: sync and the backup folder */
   .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-  .btns button { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--chip); color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btns button { height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--chip); color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
   .btns button.main { background: #c96442; color: #fff; }
   .btns button:hover { filter: brightness(1.06); }
   .btns button[hidden] { display: none; }
