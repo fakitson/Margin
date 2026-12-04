@@ -685,6 +685,7 @@ if (!record) {
     await pop.goto(`chrome-extension://${extId}/src/popup.html`);
     await pop.locator("#revise:not(.hide) button.row").first().waitFor({ timeout: 5000 }).catch(() => {});
     const rowText = await pop.locator("#revise button.row").first().innerText().catch(() => "");
+    await pop.screenshot({ path: path.join(out, "10-popup-revise.png") });
     ok(/Claude · tap to revise/.test(rowText) && /\b1\b/.test(rowText) && /To revise · 1 note/.test(await pop.locator("#reviseHead").innerText()), `popup: the chat with a note to revise (${rowText.replace(/\n/g, " | ")})`);
     const quizzes = await S(".a.quiz").count();
     await pop.locator("#revise button.row").first().click();

@@ -303,7 +303,7 @@ if (IS_MAC) for (const k of document.querySelectorAll("kbd")) if (k.textContent 
 // ---------- Mode: Simple (short, plain answers, nothing extra) or Study (red → green) ----------
 const MODE_HINTS = {
   simple: "Short, plain answers. No colours, no extras, no scrolling.",
-  study: "Notes you colour from red to green, a detail slider, and Export.",
+  study: "Test me and Revise, notes you colour from red to green, a detail slider, and flashcards.",
 };
 chrome.storage.local.get("mode").then(({ mode }) => {
   const cur = mode === "simple" ? "simple" : "study";
