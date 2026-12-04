@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.23.0
+
+**ChatGPT works again.** ChatGPT now ignores a question sent by anything but a real key press: Margin's question sat typed but unsent in its background tab, and the note said *"ChatGPT got stuck sending your question"*. Its old way around that (opening the question as a `chatgpt.com/?q=` link) now only fills in the chat box too.
+- Margin now presses Enter for real when ChatGPT needs it, through the browser's own input, like you would. Chrome shows *"Margin started debugging this browser"* at the top for about a second while it does; that's this, nothing else. Margin remembers that ChatGPT needs it and goes straight there next time, so answers start in about a second instead of after ten.
+- This needs one new permission in Chrome, Edge and Brave ("debugger"), used only for that key press in Margin's own ChatGPT tab. Firefox has no such thing, so there ChatGPT stays as it was.
+
+**Pin a website note.** Tap 📌 on any website note (a summary, say) and it stays on screen as you scroll down the page, ✕ always in reach. Drag it anywhere; tap 📌 again to send it back beside its text. It stays pinned when you come back.
+
 ## v0.22.0
 
 **Summarise in one tap, right on the page.** No more right-click or toolbar hunting.
