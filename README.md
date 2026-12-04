@@ -28,7 +28,7 @@ The AI gives you 40 lines and line 6 makes no sense. In a normal chat you'd past
 - **Double-click any line** of an answer (an equation, a sentence, some code) and ask. The answer appears right beside that line, and your place in the chat stays put.
 - **Select a few words** and click **✎ Ask Margin**.
 - **Follow up** inside the note, or tap *Simpler*, *More detail* or **Examples**: an easy, a medium and an exam-level worked example, in your chat's own notation. Tap 📌 to keep a note on screen as you scroll.
-- **Study sheet:** one tap in your notes list puts a chat's notes on one printable page. Margin works out by itself **where you got stuck** (you kept asking, asked for it simpler, said you didn't get it) and puts that first, then the **★ key ideas**, judged from the whole conversation. Print it, or save it as a PDF.
+- **Study sheet:** one tap in your notes list puts a chat's notes on one printable page. Margin works out by itself **where you got stuck** (you kept asking about it, said you didn't get it, got a test wrong) and puts that first, then the **★ key ideas**, judged from the whole conversation. Print it, or save it as a PDF.
 - **No clutter:** Margin asks in a few side chats, not a new chat each time. Settings → Claude tidies away leftovers from older versions in one tap.
 - **Your notes stay:** still there tomorrow and on your other computers, and in a backup folder as plain text if you like.
 

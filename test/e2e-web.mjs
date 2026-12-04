@@ -603,6 +603,33 @@ ok(gptHelpers.length === 2, `...each in its own background tab, side by side (${
 await gpt.close();
 await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
 
+// The study sheet works out where you struggled from how you asked, with nothing to tick
+{
+  const t = (q, a = "An answer.") => ({ q, a });
+  const n = (id, title, turns, extra = {}) => ({ id, title, quote: "a line", turns, ...extra });
+  await sw.evaluate((notes) => chrome.storage.local.set({ "margin:claude:sheet-test": { chatTitle: "Sheet test", notes } }), [
+    n("a", "Just wanted it shorter", [t("what is this"), t("Simpler"), t("More detail"), t("Examples")]),
+    n("b", "Said they didn't get it", [t("what is this"), t("wait I still don't get it")]),
+    n("c", "Kept asking", [t("what is this"), t("so why is it negative"), t("and at the wall?"), t("what about the free end")]),
+    n("d", "Test me wrong", [t("what is this")], { tests: [{ at: 1, ok: false }] }),
+    n("e", "Fine", [t("what is this")]),
+  ]);
+  const sp = await ctx.newPage();
+  await sp.goto(`chrome-extension://${extId}/src/sheet.html#${encodeURIComponent("margin:claude:sheet-test")}`);
+  await sp.locator("h2").first().waitFor({ timeout: 5000 }).catch(() => {});
+  const stuck = await sp.evaluate(() => {
+    const h = [...document.querySelectorAll("h2")].find((x) => /stuck/i.test(x.textContent));
+    const out = [];
+    for (let el = h && h.nextElementSibling; el && el.tagName !== "H2"; el = el.nextElementSibling) out.push(`${el.querySelector(".t").textContent} — ${(el.querySelector(".why") || {}).textContent || ""}`);
+    return out;
+  });
+  const has = (title, why) => stuck.some((x) => x.startsWith(title) && why.test(x));
+  ok(stuck.length === 3 && has("Said they didn't get it", /you said you didn't get it/) && has("Kept asking", /you asked 3 more questions/) && has("Test me wrong", /Test me answer wasn't right/) && !has("Test me wrong", /marked it red/), `study sheet: stuck = said they didn't get it, kept asking, got a test wrong (${stuck.join(" | ")})`);
+  ok(!stuck.some((x) => /shorter|Fine/.test(x)), "study sheet: tapping Simpler, More detail or Examples isn't struggling");
+  await sp.close();
+  await sw.evaluate(() => chrome.storage.local.remove("margin:claude:sheet-test"));
+}
+
 // the welcome page: one screen, nothing to choose
 const welcome = await ctx.newPage();
 await welcome.goto(`chrome-extension://${extId}/src/popup.html#welcome`);
