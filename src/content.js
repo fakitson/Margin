@@ -40,8 +40,8 @@ const __marginMain = () => {
   // blocks of text (never a whole chat turn), and what makes a part of the page an answer
   const BLOCK_SEL = `${LINE_SEL}, ol, ul, table, thead, tbody`;
   const PROSE_SEL = "p, pre, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex";
-  const MORE = ["Simpler", "More detail", "Give an example"]; // one-click follow-ups under an answer
-  const QUICK = ["Why?", "Where's this from?", "Explain more simply"]; // quick questions in the question box: one short row
+  const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer (then Examples)
+  const QUICK = ["Why?", "Where's this from?", "Explain more simply", "Examples"]; // quick questions in the question box: one short row
   // Typing in Margin's own boxes stays there: the site must not see these events
   // (a paste reaches the page as a paste on <margin-notes>, which it may take for its own chat box).
   const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
@@ -1649,8 +1649,23 @@ const __marginMain = () => {
   // on its way to becoming one ("Note ti") is held back too, so it never flashes up.
   const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
   const SUBJECT_LINE = /^[\s>*_#-]*subject\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
+  const IMPORTANCE_LINE = /^[\s>*_#-]*importance\s*[*_]*\s*[:：]\s*[*_"]*\s*(key|useful|detail)\b.*$/i;
   function splitTitle(text, streaming) {
     const lines = String(text || "").replace(/\s+$/, "").split("\n");
+    // the "Importance: …" line, a few lines from the end (while streaming: held back as it comes)
+    let importance = "";
+    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 6; i--) {
+      const m = lines[i].match(IMPORTANCE_LINE);
+      if (m) {
+        importance = m[1].toLowerCase();
+        lines.splice(i, 1);
+        break;
+      }
+    }
+    if (!importance && streaming && lines.length > 1) {
+      const tail = lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").replace(/\s+/g, " ").toLowerCase();
+      if (tail && ("importance:".startsWith(tail) || /^importance\s*[:：]/.test(tail))) lines.pop();
+    }
     let title = "";
     let subject = "";
     let cut = false;
@@ -1687,13 +1702,15 @@ const __marginMain = () => {
     if (!/\s/.test(title)) title = ""; // one bare word says nothing: keep the note's last good title
     if (title) title = title[0].toUpperCase() + title.slice(1);
     if (subject) subject = subject[0].toUpperCase() + subject.slice(1);
-    return { body: cut ? lines.join("\n") : String(text || ""), title, subject };
+    if (importance) cut = true;
+    return { body: cut ? lines.join("\n") : String(text || ""), title, subject, importance };
   }
   function takeTitle(note, turn, streaming) {
-    const { body, title, subject } = splitTitle(turn.a, streaming);
+    const { body, title, subject, importance } = splitTitle(turn.a, streaming);
     turn.a = body;
     if (title) note.title = title;
     if (subject && !streaming) note.subject = subject;
+    if (importance && !streaming && !note.importanceSet) note.importance = importance;
   }
   // What a note is called: its generated title, or (older notes, or before the first answer)
   // the question as typed, tidied a little.
@@ -1733,7 +1750,18 @@ const __marginMain = () => {
     const known = subjects.filter((x) => typeof x === "string").slice(0, 40).map((x) => x.replace(/["\n]/g, "").slice(0, 40));
     return ` Just before that title line, on its own line, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Statistics", "Organic chemistry", "Contract law").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
   };
-  const withRules = (s, note) => s.replace(RULES_MARK, (simple ? SIMPLE_RULES : RULES_BY_LEN[lenOf(note)]) + subjectAsk());
+  // How important the idea is (Study mode), judged from the whole conversation: a "Key idea"
+  // tag on the note, a star in your notes list, and key ideas first when you Revise. It's
+  // separate from red/amber/green, which only you can know: how well you get it.
+  const IMPORTANCE_ASK =
+    ' Just before the "Subject:" line, on its own line, write "Importance:" and one word for how important this idea is to the whole topic, judged from our conversation: "key" (foundational: other parts build on it, it keeps coming up, or it is what an exam would test), "useful" (a real part of the method, not central) or "detail" (notation, the name of a symbol, a one-off fact).';
+  // "Examples": three worked examples, easy to exam-level, in the conversation's own setting
+  const EXAMPLES_BODY = () =>
+    `give me three worked examples of exactly this, in the same notation and setting as our conversation: first **Easy** (the idea on its own, simple numbers), then **Medium** (the way it's normally used), then **Exam-level** (a realistic exam or homework question that combines it with something else). For each: its level as a bold heading, the problem in one or two lines, then the solution step by step, saying why each step is taken. Keep each one tight. No preamble and no recap. ${mathRule()}`;
+  const EXAMPLES_RULES = () => `Don't explain it again: ${EXAMPLES_BODY()} ${TITLE_ASK}`;
+  const EXAMPLES_FOLLOW = () => `(Now ${EXAMPLES_BODY()} No "Note title:" line.)`;
+  const withRules = (s, note) =>
+    s.replace(RULES_MARK, (note && note.examples ? EXAMPLES_RULES() : simple ? SIMPLE_RULES : RULES_BY_LEN[lenOf(note)]) + (simple ? "" : IMPORTANCE_ASK) + subjectAsk());
   let defaultLen = 1;
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
   const setSimple = (m) => {
@@ -2096,6 +2124,7 @@ const __marginMain = () => {
       ...(at.part ? { part: at.part } : {}),
       color: accent,
       turns: [{ q: question, a: "" }],
+      ...(question === "Examples" ? { examples: true } : {}),
       lastUuid: null,
       state: "open",
       mode: "dock",
@@ -2132,10 +2161,11 @@ const __marginMain = () => {
   }
   let revising = null; // { ids, i, tested, right }
   const RANK = { focus: 0, review: 2, got: 3 };
+  const IMP_RANK = { key: 0, detail: 2 };
   function startRevise() {
     const ids = store.notes
       .filter((n) => isDue(n))
-      .sort((a, b) => (RANK[levelOf(a)] ?? 1) - (RANK[levelOf(b)] ?? 1))
+      .sort((a, b) => (RANK[levelOf(a)] ?? 1) - (RANK[levelOf(b)] ?? 1) || (IMP_RANK[a.importance] ?? 1) - (IMP_RANK[b.importance] ?? 1))
       .map((n) => n.id);
     if (!ids.length) return toast("Nothing to revise right now. Green notes come back in a few days.", 4000);
     revising = { ids, i: 0, tested: 0, right: 0 };
@@ -2517,7 +2547,18 @@ ${followRule(note)}`;
     barSoon();
     saveSoon();
   }
+  // "Key idea" / "Detail": Margin's guess at how important this is; tap it to change it.
+  const IMPORTANCE = { key: "Key idea", useful: "Useful", detail: "Detail" };
+  const IMPORTANCE_TIP = {
+    key: "Key idea: foundational. Other parts build on it, it keeps coming up, or an exam would test it. Revise puts these first. (Margin's guess: tap to change.)",
+    useful: "Useful: a real part of the method, not central. (Margin's guess: tap to change.)",
+    detail: "Detail: notation or a one-off fact. Revise puts these last. (Margin's guess: tap to change.)",
+  };
+  const impHtml = (note) => (!simple && IMPORTANCE[note.importance] ? `<button class="imp ${note.importance}" data-act="imp" title="${esc(IMPORTANCE_TIP[note.importance])}">${note.importance === "key" ? "★ " : ""}${IMPORTANCE[note.importance]}</button> · ` : "");
   function metaHtml(note) {
+    return impHtml(note) + metaRest(note);
+  }
+  function metaRest(note) {
     const len = simple ? "" : lenHtml(lenOf(note), true); // Simple mode: no slider, so no " · " before it
     if (!pickedOn(note)) return `<span class="by">${esc(site.label)}</span>${len ? ` · ${len}` : ""}`;
     const was = modelName(note.model) || "Claude";
@@ -2720,7 +2761,7 @@ ${followRule(note)}`;
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
     const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
-    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${!simple && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${toSession}</div></div></div>` : "";
+    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${!simple && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}<button data-act="examples" title="Three worked examples: easy, medium and exam-level, in this conversation's own setting">Examples</button>${toSession}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${levelOf(note) ? "" : " plain"}${levelOf(note) === "got" ? " got" : ""}" data-act="color" title="${levelOf(note) ? `${esc(levels[note.level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -2878,6 +2919,18 @@ ${followRule(note)}`;
         answerOrAsk(note, q);
         return;
       }
+      case "imp": {
+        const order = ["key", "useful", "detail"];
+        note.importance = order[(order.indexOf(note.importance) + 1) % order.length];
+        note.importanceSet = true; // yours now: a later answer doesn't change it back
+        renderNote(note);
+        barSoon();
+        saveSoon();
+        return;
+      }
+      case "examples":
+        if (note.busy) return;
+        return followUp(note, "Examples", { ask: EXAMPLES_FOLLOW() });
       case "rev-next":
         if (!revisingNote(note)) return;
         revising.i++;
@@ -3180,6 +3233,7 @@ ${followRule(note)}`;
           hidden: n.state === "min",
           focused: n.id === focusedId,
           due: !simple && isDue(n),
+          key: !simple && n.importance === "key",
         })),
       actions: {
         jump: (id) => jump(id),

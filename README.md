@@ -30,6 +30,7 @@ The AI gives you 40 lines and line 6 makes no sense. In a normal chat you'd past
 - **Highlight anything on any website** (a news article, a recipe, the terms and conditions you were never going to read) and tap **Ask Margin**. Your own Claude answers right beside it. Or right-click → *Ask Margin*.
 - **Summarise any article in one tap:** the little **✎ Summarise** beside the headline, or press **Alt+Shift+S**. Three bullets beside the headline, instead of 2,000 words and four cookie banners.
 - **Follow up** inside the note, or tap *Simpler*, *More detail* or *Give an example*. Tap 📌 to keep a note on screen as you scroll.
+- **Examples at three levels:** tap **Examples** for an easy, a medium and an exam-level worked example, in your chat's own notation. Margin also marks the **★ key ideas**, judged from the whole conversation, so you know what to revise first.
 - **Test yourself:** tap **Test me** under an answer and the AI asks you one question about it, then marks your answer and colours the note. **Revise** in your notes list goes through everything that's due, spaced out over days like flashcards. Or take your notes to Anki: **Flashcards ↓** makes a deck in one tap.
 - **Work from red to green:** tick each note Focus, Review or Got it. One tap asks the chat about everything still red. Notes are still there tomorrow, and on your other computers.
 - **No clutter:** Margin asks in a few side chats, not a new chat each time. Settings → Claude tidies away leftovers from older versions in one tap.
