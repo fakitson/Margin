@@ -626,6 +626,36 @@ await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
   const has = (title, why) => stuck.some((x) => x.startsWith(title) && why.test(x));
   ok(stuck.length === 3 && has("Said they didn't get it", /you said you didn't get it/) && has("Kept asking", /you asked 3 more questions/) && has("Test me wrong", /Test me answer wasn't right/) && !has("Test me wrong", /marked it red/), `study sheet: stuck = said they didn't get it, kept asking, got a test wrong (${stuck.join(" | ")})`);
   ok(!stuck.some((x) => /shorter|Fine/.test(x)), "study sheet: tapping Simpler, More detail or Examples isn't struggling");
+
+  // Printed, in a dark-mode browser: black on white, no button, a note's title kept with its
+  // answer, code wrapped, a formula wider than the paper shrunk on its own (or Chrome would shrink
+  // the whole sheet), and every page saying which chat it's from. The Print button prints.
+  await sw.evaluate((note) => chrome.storage.local.get("margin:claude:sheet-test").then((r) => chrome.storage.local.set({ "margin:claude:sheet-test": { ...r["margin:claude:sheet-test"], url: "https://claude.ai/chat/sheet-test", notes: [...r["margin:claude:sheet-test"].notes, note] } })), {
+    id: "f", title: "Wide formula", subject: "Maths", turns: [{ q: "expand it", a: `$$e^x = ${Array.from({ length: 24 }, (_, i) => `\\frac{x^{${i}}}{${i}!}`).join(" + ")}$$\n\n\`\`\`\n${"a_very_long_line_of_code = 1; ".repeat(8)}\n\`\`\`` }],
+  });
+  await sp.reload();
+  await sp.locator(".katex-display").first().waitFor({ timeout: 5000 }).catch(() => {});
+  await sp.waitForFunction(() => document.querySelector(".katex-display").style.getPropertyValue("--fit"), null, { timeout: 5000 }).catch(() => {});
+  await sp.evaluate(() => (window.print = () => (window.printed = (window.printed || 0) + 1)));
+  await sp.locator("#print").click();
+  ok((await sp.evaluate(() => window.printed)) === 1, "study sheet: the Print button opens the print dialog");
+  await sp.emulateMedia({ media: "print", colorScheme: "dark" });
+  const pr = await sp.evaluate(() => {
+    const cs = (sel) => getComputedStyle(document.querySelector(sel));
+    const fit = +document.querySelector(".katex-display").style.getPropertyValue("--fit");
+    const page = [...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r) => r instanceof CSSPageRule).map((r) => r.cssText).join(" ");
+    return {
+      button: cs("#print").display, note: cs(".note").breakInside, title: cs(".note .t").breakAfter, heading: cs("h2").breakAfter,
+      ink: cs("body").color, paper: cs("body").backgroundColor, sheet: cs(".page").boxShadow, code: cs(".a pre").whiteSpace, codeBg: cs(".a pre").backgroundColor,
+      fit, zoom: cs(".katex-display").zoom, page, sub: document.getElementById("sub").textContent, from: document.getElementById("from").textContent,
+    };
+  });
+  ok(pr.button === "none" && pr.note === "avoid" && pr.title === "avoid" && pr.heading === "avoid", `study sheet printed: no button, a note isn't split, its title stays with its answer, a heading with its notes (${JSON.stringify([pr.button, pr.note, pr.title, pr.heading])})`);
+  ok(pr.ink === "rgb(0, 0, 0)" && /rgb\(255, 255, 255\)|rgba\(0, 0, 0, 0\)/.test(pr.paper) && pr.sheet === "none" && pr.codeBg === "rgba(0, 0, 0, 0)" && pr.code === "pre-wrap", `study sheet printed in dark mode: black on white, no shadow or tinted boxes, code wraps (${JSON.stringify([pr.ink, pr.paper, pr.sheet, pr.codeBg, pr.code])})`);
+  ok(pr.fit > 0 && pr.fit < 1 && Math.abs(+pr.zoom - pr.fit) < 0.01, `study sheet printed: a formula wider than the paper is shrunk to fit (${pr.fit}, zoom ${pr.zoom})`);
+  ok(/Sheet test/.test(pr.page) && /counter\(page\)/.test(pr.page) && /Maths/.test(pr.sub) && /Claude chat/.test(pr.sub) && pr.from === "claude.ai/chat/sheet-test", `study sheet printed: each page names the chat and its page number; the top says subject, chat and address (${pr.sub} / ${pr.from})`);
+  const pdf = await sp.pdf({ format: "A4" }).catch((e) => String(e));
+  ok(Buffer.isBuffer(pdf) && pdf.subarray(0, 4).toString() === "%PDF", "study sheet: prints to a PDF");
   await sp.close();
   await sw.evaluate(() => chrome.storage.local.remove("margin:claude:sheet-test"));
 }
