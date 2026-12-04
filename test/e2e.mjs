@@ -290,6 +290,20 @@ if (!record) {
   const sign = cards.find((l) => l.startsWith("<b>Sign of the bending moment, simply</b>")) || "";
   ok(/^Margin flashcards \d{4}-\d\d-\d\d\.txt$/.test(dl2.suggestedFilename()) && deck.includes("#separator:tab") && deck.includes("#deck:Margin") && cards.length === 2, `Flashcards: an Anki deck, one card per note (${cards.length} cards)`);
   ok(sign.split("\t").length === 3 && /\\\(M\(x\)\\\)/.test(sign) && /<b>sign convention<\/b>/.test(sign) && !/Note title/.test(sign) && /\bMargin\b/.test(sign.split("\t")[2]), "...front: the note's title and line; back: the answer, formulas as Anki math, tagged");
+  {
+    const [sheet] = await Promise.all([ctx.waitForEvent("page"), S(".mb-sheet").click()]);
+    await sheet.waitForLoadState();
+    await sheet.locator(".note").first().waitFor({ timeout: 5000 }).catch(() => {});
+    const heads = await sheet.locator("h2").allInnerTexts();
+    const firstNote = await sheet.locator(".note .t").first().innerText().catch(() => "");
+    await sheet.setViewportSize({ width: 1000, height: 1100 });
+    await sheet.screenshot({ path: path.join(out, "11-study-sheet.png") });
+    ok(/sheet\.html#margin%3Aclaude%3A/.test(sheet.url()) && /^Study sheet · /.test(await sheet.locator("h1").innerText()), "Study sheet: opens next to the chat");
+    ok(/^Key ideas/i.test(heads[0] || "") && /★ Why both integration constants vanish/.test(firstNote) && (await sheet.locator(".note").count()) === 2, `Study sheet: key ideas first, then the rest (${heads.join(" | ").replace(/\n/g, " ")})`);
+    ok((await sheet.locator(".a .katex").count()) > 0 && !/\$/.test(await sheet.locator(".a").first().innerText()) && (await sheet.locator(".q .katex").count()) > 0, "Study sheet: formulas typeset, not raw $…$ (the quoted lines too)");
+    await sheet.close();
+    await page.bringToFront();
+  }
 }
 if (!record) {
   await S(".mb-sec-act.mb-ask").click();

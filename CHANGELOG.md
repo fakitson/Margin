@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.28.0
+
+**A study sheet for the night before.** *Study sheet* in your notes list puts a chat's notes on one clean, printable page: **★ key ideas** first, then what you're still stuck on, then what to look at again. What you've already got comes last, kept short. Formulas are properly typeset. Print it, or save it as a PDF.
+
+- **Examples on websites too:** easy, medium and exam-level worked examples under any website note (lecture notes, articles, Wikipedia), or as your first question.
+- **Simple mode stays simple:** there, *Example* gives one plain example, not three worked ones.
+
 ## v0.27.0
 
 **Margin knows what matters.** (Thanks to a friend's idea.)

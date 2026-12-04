@@ -86,7 +86,9 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
           return;
         }
         const mine = b.prompt.match(/My answer: (.*)/);
-        const text = /Test me on this part/.test(b.prompt)
+        const text = /three worked examples/.test(b.prompt)
+          ? "**Easy**\n\nA 2-year bond pays 5%, a 10-year one 4%.\n\n**Medium**\n\n...\n\n**Exam-level**\n\nExplain what the curve says about expected rates.\n\nNote title: Yield curve examples"
+          : /Test me on this part/.test(b.prompt)
           ? "Why might an inverted yield curve make people expect the central bank to **cut** rates?"
           : mine
             ? /slow|recession|fall/i.test(mine[1]) ? "✓ Right. Markets expect a slowdown, so rates are expected to fall." : "✗ Not quite. It's about expecting a slowdown: rates are expected to fall."
@@ -359,6 +361,11 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   ok((await card.locator(".a.check.ok").count()) === 1 && /My answer: they expect a slowdown/.test(bodies[bodies.length - 1].prompt) && (await field.getAttribute("placeholder")) === "Follow up…", "...your answer is checked: ✓ Right");
   const saved = (await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates")))["margin-web:https://news.example/2026/12/rates"];
   ok(saved && saved.notes.some((n) => (n.tests || []).some((t) => t.ok)), "...and remembered with the note");
+  await card.locator('[data-act="examples"]').click();
+  await card.locator('.a:has-text("Exam-level")').waitFor({ timeout: 10000 }).catch(() => {});
+  const ep = bodies[bodies.length - 1].prompt;
+  ok(/three worked examples/.test(ep) && (await card.locator('.a:has-text("Exam-level")').count()) === 1, "Examples on a website: easy, medium and exam-level");
+  await card.locator(".field input:not([disabled])").waitFor({ timeout: 8000 }).catch(() => {});
   await sw.evaluate((m) => (m ? chrome.storage.local.set({ mode: m }) : chrome.storage.local.remove("mode")), modeWas);
 }
 

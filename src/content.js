@@ -1523,7 +1523,7 @@ const __marginMain = () => {
       <button class="x" data-act="cancel" title="Close (or just click anywhere else)" aria-label="Close">${ICON.close}</button>
       <div class="compose">
         <div class="field"><textarea rows="1" placeholder="Ask about this line…" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
-        <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
+        <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${esc(simple && q === "Examples" ? "Example" : q)}</button>`).join("")}</div>
         <div class="row">${lenHtml(len)}${inCode() ? `<button class="link" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${SEND_LABEL}</button>` : site.name === "claude" ? "" : `<button class="link" data-act="main" title="Put this line and your question into ${esc(site.label)}'s own chat box">Ask in the main chat</button>`}</div>
       </div>`;
     const ta = card.querySelector("textarea");
@@ -1540,7 +1540,7 @@ const __marginMain = () => {
       ask(at, q, accent, len);
     };
     card.querySelector(".go").onclick = () => go(ta.value);
-    card.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => go(b.textContent)));
+    card.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => go(b.textContent === "Example" ? "Give me an example." : b.textContent)));
     card.querySelector('[data-act="cancel"]').onclick = closeComposer;
     const mainBtn = card.querySelector('[data-act="main"]');
     if (mainBtn)
@@ -2124,7 +2124,7 @@ const __marginMain = () => {
       ...(at.part ? { part: at.part } : {}),
       color: accent,
       turns: [{ q: question, a: "" }],
-      ...(question === "Examples" ? { examples: true } : {}),
+      ...(question === "Examples" && !simple ? { examples: true } : {}),
       lastUuid: null,
       state: "open",
       mode: "dock",
@@ -2761,7 +2761,7 @@ ${followRule(note)}`;
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
     const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
-    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${!simple && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}<button data-act="examples" title="Three worked examples: easy, medium and exam-level, in this conversation's own setting">Examples</button>${toSession}</div></div></div>` : "";
+    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${!simple && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${simple ? `<button data-more="Give an example">Example</button>` : `<button data-act="examples" title="Three worked examples: easy, medium and exam-level, in this conversation's own setting">Examples</button>`}${toSession}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${levelOf(note) ? "" : " plain"}${levelOf(note) === "got" ? " got" : ""}" data-act="color" title="${levelOf(note) ? `${esc(levels[note.level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -3272,6 +3272,12 @@ ${followRule(note)}`;
         exportMarkdown: () => exportMarkdown(),
         exportAll: () => exportAll(),
         exportCards: () => exportCards(),
+        studySheet: () => {
+          // a printable page of this chat's notes, key ideas first (src/sheet.html)
+          if (!convKey || !store.notes.some((n) => n.turns.some((t) => t.a))) return toast("No notes with answers in this chat yet.");
+          save();
+          chrome.runtime.sendMessage({ type: "open-sheet", key: storageKey(convKey) }).catch((e) => toast(isDeadContext(e) ? "Margin was updated. Reload this page first." : "Couldn't open the study sheet."));
+        },
         opened: () => backfillTitles(),
         setLevel: (id, lv) => {
           const n = byId(id);
