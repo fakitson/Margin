@@ -19,6 +19,8 @@
 
 **Websites get their own buttons.** Reading a page isn't studying a chat, so website notes drop Test me. Instead: *Explain simply*, *Why does it matter?* and *Is that true?* while you ask; *Simpler*, *Background* (who's involved, what led up to it, why it's in the news) and *Is that true?* under an answer. *Is that true?* now also asks whether anything is one-sided or missing.
 
+**The study sheet prints like a handout.** Black on white at full size (one wide formula no longer shrinks every page), code wraps instead of being cut off, headings stay with their notes, and long notes no longer leave half-empty pages. Every page says which chat it's from and *Page N of M*; colour marks print even with background graphics off.
+
 **Split screen.** In a half-width window, Margin's ✎ button no longer jumps back to its corner after you drag it. In its corner it waits just above the message box, off the model menu and Send.
 
 **Examples is gone** from the question box and from under answers. It made the row of quick questions run off the edge, out of reach.
