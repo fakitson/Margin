@@ -389,6 +389,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   const lastTurn = (n) => n.turns[n.turns.length - 1];
   // Reading a page is a different job from studying a chat: the one-tap questions are about
   // understanding what you read, whether it holds up, and what's behind it
+  // A word or short term you picked (double-click selects one): most often you just want to know
+  // what it means, here, on this page
+  const isTerm = (note) => note.kind !== "summary" && norm(note.quote).split(" ").length <= 4 && norm(note.quote).length <= 40;
+  const MEANS_Q = "What does this mean here?";
   const FACT_Q = "Is that true? What's the evidence, and is anything one-sided or missing?";
   const BACKGROUND_Q = "Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
 
@@ -476,10 +480,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
         ${!asking && !note.busy && !note.error && last.a ? `<div class="meta">${esc(note.engine || engineName)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}</div>` : ""}
       </div>
-      <div class="foot"><div class="field"><input placeholder="${asking ? "Ask about this, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="field"><input placeholder="${asking ? (isTerm(note) ? "Ask, or press Enter for what it means" : "Ask about this, or press Enter") : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
-          ? `<div class="more">${(note.kind === "summary" ? [] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
+          ? `<div class="more">${(note.kind === "summary" ? [] : isTerm(note) ? [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
           : !note.busy && !note.error && last.a
             ? `<div class="more">${[["Explain that more simply.", "Simpler"], [BACKGROUND_Q, "Background"], [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
             : ""
@@ -504,7 +508,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       const field = card.querySelector(".field input");
       if (field) field.value = "";
       if (!note.turns.length) {
-        run(note, q || "Explain this.");
+        run(note, q || (isTerm(note) ? MEANS_Q : "Explain this."));
         return;
       }
       if (q) run(note, q);

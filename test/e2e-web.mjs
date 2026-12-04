@@ -257,7 +257,7 @@ await M(".card .title").click();
 ok(await M('.card .a:has-text("Picture borrowing")').isVisible(), "click its title to open it");
 
 // "Explain simply", one tap
-await dragSelect("Core inflation");
+await dragSelect("Core inflation, which strips out food and energy");
 await M(".pill .ask").click();
 await M('.more button:has-text("Explain simply")').click();
 await M('.card .a:has-text("short-term rates are above")').waitFor({ timeout: 20000 });
@@ -267,6 +267,30 @@ ok(/My question about that part: Explain this simply/.test(bodies[bodies.length 
 {
   const labels = await M(".card").first().locator(".more button").allInnerTexts();
   ok(labels.join("|") === "Simpler|Background|Is that true?" && (await M('[data-act="quiz"]').count()) === 0, `website notes get reading buttons, no Test me (${labels.join(", ")})`);
+}
+
+// A word you don't know: double-click it, and one tap (or Enter) asks what it means here
+{
+  const pt = await page.evaluate(() => {
+    const p = document.querySelector("article p:nth-of-type(1)");
+    const node = [...p.childNodes].find((n) => n.nodeType === 3 && n.data.includes("policy"));
+    const r = document.createRange();
+    const i = node.data.indexOf("policy");
+    r.setStart(node, i);
+    r.setEnd(node, i + 6);
+    const b = r.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  });
+  await page.mouse.dblclick(pt.x, pt.y);
+  await page.waitForTimeout(300);
+  ok(await M(".pill .ask").isVisible(), "double-clicking a word offers Ask Margin beside it (nothing else on the page)");
+  await M(".pill .ask").click();
+  const chips = await M(".card").last().locator(".more button").allInnerTexts();
+  ok(chips[0] === "What does it mean?", `for a word or short term, the first button is What does it mean? (${chips.join(", ")})`);
+  await M(".card").last().locator(".field input").press("Enter");
+  for (let i = 0; i < 40 && !/My question about that part: What does this mean here\?/.test(bodies[bodies.length - 1].prompt); i++) await page.waitForTimeout(250);
+  ok(/<the_part_i_mean>\npolicy\n<\/the_part_i_mean>/.test(bodies[bodies.length - 1].prompt) && /My question about that part: What does this mean here\?/.test(bodies[bodies.length - 1].prompt), "...and Enter on its own asks what it means here, with the paragraph around it");
+  await M(".card .field input:not([disabled])").last().waitFor({ timeout: 10000 }).catch(() => {});
 }
 
 // "not on this site"
@@ -468,7 +492,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   const asked = bodies.length;
   await page.goto("https://news.example/2026/12/rates");
   await page.waitForTimeout(700);
-  await dragSelect("widely expected", "article p:nth-of-type(3)");
+  await dragSelect("the decision had been widely expected", "article p:nth-of-type(3)");
   await M(".pill .ask").click();
   await M('.more button:has-text("Explain simply")').click();
   for (let i = 0; i < 80 && bodies.length === asked; i++) await page.waitForTimeout(250);
@@ -516,7 +540,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
 apiBroken = true;
 await page.goto("https://news.example/2026/12/rates");
 await page.waitForTimeout(700);
-await dragSelect("widely expected", "article p:nth-of-type(3)");
+await dragSelect("the decision had been widely expected", "article p:nth-of-type(3)");
 await M(".pill .ask").click();
 await M('.more button:has-text("Explain simply")').click();
 await M('.card .a:has-text("Via the helper tab")').waitFor({ timeout: 40000 }).catch(async (e) => {
