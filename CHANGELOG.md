@@ -2,6 +2,11 @@
 
 ## v0.29.1
 
+**Notes see more of your chat.**
+- **Claude's artifacts** (code or a document Claude wrote in the side panel) now go along with every note, as they stood after the last edit. Before, a note only saw the chat text and could miss the very thing you were asking about.
+- **Pictures and PDFs you uploaded** on claude.ai now go along with a note's first question, so it can look at your diagram or your lecture slides too. If claude.ai won't take them along, the note still answers from the chat and knows what it can't see.
+- **ChatGPT and Gemini:** a picture in your message is marked where it was, so the AI doesn't guess what was in it; if your question depends on it, it asks you to describe it.
+- Web searches Claude did are marked in the chat Margin reads.
 - **"Where you got stuck" reads you better.** Tapping *Simpler*, *More detail* or *Examples* no longer counts as struggling: people tap Simpler to get it shorter, not because they're lost. What counts: saying you don't get it ("I still don't get it", "what do you mean", "??"), asking several questions of your own about the same thing, or getting a *Test me* wrong.
 - A note that turned red because of a wrong *Test me* answer no longer says "you marked it red".
 

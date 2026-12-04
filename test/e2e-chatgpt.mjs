@@ -84,6 +84,7 @@ ok(!!helper && (await page.evaluate(() => document.visibilityState)) === "visibl
 ok((await helper.evaluate(() => !!document.querySelector("margin-notes"))) === false, "no Margin UI inside the helper tab");
 const sentQ = await helper.evaluate(() => window.__lastQ || "");
 ok(/What is the Fourier series/.test(sentQ) && /THE ANSWER MY QUESTION IS ABOUT/.test(sentQ), "ChatGPT gets the whole conversation too, with the answer marked");
+ok(/\[a picture I attached\]/.test(sentQ) && /you can't see that picture or file here/.test(sentQ), "a picture in your message: ChatGPT is told it was there and that it can't see it (so it doesn't guess)");
 ok((await page.locator(R('div[data-user-message-bubble]')).count()) === 1, "main chat untouched");
 const focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
 ok(focused !== "IFRAME", `keyboard focus came back to the page (${focused})`);

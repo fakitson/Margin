@@ -1816,6 +1816,13 @@ const __marginMain = () => {
         if (this._t == null) this._t = role === "assistant" ? linesOf(el).map((l) => (l.matches("li") ? "- " : "") + lineText(l)).join("\n\n") : (el.innerText || el.textContent || "").trim();
         return this._t;
       },
+      // pictures you put in your message: the AI is told they were there (it can't see them
+      // this way), so it doesn't guess what was in them
+      get pictures() {
+        if (role !== "user") return 0;
+        const turn = el.closest('[data-message-author-role="user"], user-query, [data-testid^="conversation-turn"]') || el;
+        return [...turn.querySelectorAll("img")].filter((i) => !host.contains(i) && Math.max(i.naturalWidth || 0, i.width || 0) >= 48).length;
+      },
     }));
   }
 
@@ -1825,6 +1832,8 @@ const __marginMain = () => {
     const parts = msgs.map((m, i) => {
       let t = `## ${m.role === "user" ? "Me" : "You"}${i === mark ? MARK : ""}\n\n${m.text}`;
       for (const f of m.files || []) t += `\n\n[file I attached: ${f.name}]\n${f.text}`;
+      for (const f of m.media || []) t += `\n\n[${f.kind} I attached: ${f.name}]`;
+      if (m.pictures) t += `\n\n[${m.pictures === 1 ? "a picture" : `${m.pictures} pictures`} I attached]`;
       return t;
     });
     const total = parts.reduce((a, t) => a + t.length + 2, 0);
@@ -1908,7 +1917,7 @@ const __marginMain = () => {
     }
     const doc = transcriptMd(msgs, mark, CAP);
     // plain copies (the page's messages read their text lazily): kept to shrink the doc later
-    msgs = msgs.map((m) => ({ role: m.role, text: m.text, files: m.files }));
+    msgs = msgs.map((m) => ({ role: m.role, text: m.text, files: m.files, media: m.media, pictures: m.pictures }));
     return { doc, msgs, mark, domCount: dom.length };
   }
   // Started when the question box opens, so pressing Enter sends at once.
@@ -1980,15 +1989,23 @@ const __marginMain = () => {
       `My question about that part: ${note.turns[0].q}`,
       RULES_MARK,
     ];
-    const c = { conv, cap: CAP, extra, extraQuote: note.quote };
+    // the pictures and PDFs you uploaded up to that answer (claude.ai: they go along with the note)
+    const media = [];
+    for (const m of (conv.msgs || []).slice(0, conv.mark + 1)) for (const f of m.media || []) if (f.uuid && !media.some((x) => x.uuid === f.uuid)) media.push(f);
+    const c = { conv, cap: CAP, extra, extraQuote: note.quote, files: media.slice(-10).map((f) => f.uuid) };
     setDoc(c, conv.doc);
     contexts.set(note.id, c);
     return c;
   }
+  // Pictures you can't be shown here: say so, so the answer doesn't guess what was in them.
+  const UNSEEN = "Where it says [picture I attached] or [file I attached] without its contents, you can't see that picture or file here. Use what the conversation says about it; only if my question is about something in it that the conversation doesn't describe, ask me in one sentence to describe that part.";
+  const SEEN = "The pictures and files I attached in our conversation are attached to this message too, in the same order, so you can look at them.";
   function setDoc(c, doc) {
     c.doc = doc;
-    c.inline = [INTRO(), `<conversation>\n${doc}\n</conversation>`, ...c.extra].join("\n\n");
-    c.api = [INTRO(), "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", ...c.extra].join("\n\n");
+    const unseen = /\[(an? )?(\d+ )?(picture|pictures|file) I attached(: [^\]\n]*)?\]/.test(doc);
+    const sent = c.files && c.files.length && !c.noFiles;
+    c.inline = [INTRO(), `<conversation>\n${doc}\n</conversation>`, ...(unseen ? [UNSEEN] : []), ...c.extra].join("\n\n");
+    c.api = [INTRO(), "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", ...(sent ? [SEEN] : unseen ? [UNSEEN] : []), ...c.extra].join("\n\n");
   }
   // claude.ai said the message is too long: send a shorter conversation (the marked answer
   // and what's around it stay). False once it can't shrink any more.
@@ -2328,7 +2345,8 @@ const __marginMain = () => {
         const prompt = withRules(inline ? ctx.inline : ctx.api, note) + tail;
         // the conversation goes along as a file, like one you'd drop into claude.ai
         const attachments = inline ? [] : [{ name: "conversation.md", text: ctx.doc }];
-        return await sendIn(id, { prompt, parentUuid: null, onText, signal, attachments }, note);
+        const files = !ctx.noFiles && ctx.files && ctx.files.length ? ctx.files : [];
+        return await sendIn(id, { prompt, parentUuid: null, onText, signal, attachments, files }, note);
       } catch (e) {
         if (tries >= 8 || e.partial || e.cancelled) throw e;
         if (e.status === 404 && !dropped.has(id)) {
@@ -2342,6 +2360,9 @@ const __marginMain = () => {
           id = other;
         } else if (tooBig(e)) {
           if (!shrink(ctx)) throw Object.assign(e, { tooBig: true });
+        } else if (!ctx.noFiles && ctx.files && ctx.files.length && refused(e)) {
+          ctx.noFiles = true; // claude.ai didn't take your pictures or PDFs along: ask without them
+          setDoc(ctx, ctx.doc);
         } else if (!inline && refused(e)) {
           inline = true; // claude.ai didn't take the file: put the conversation in the message
         } else throw e;

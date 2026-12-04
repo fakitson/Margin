@@ -51,6 +51,8 @@ const sse = (text, model) => {
 
 const calls = [];
 const bodies = []; // every completion request, to check what context was sent
+const refusedFiles = []; // the one question claude.ai refuses to take the pictures along with
+let fileTries = 0;
 const t0 = Date.now();
 let demoEnd = 0;
 const userDir = fs.mkdtempSync(path.join(os.tmpdir(), "margin-e2e-"));
@@ -86,14 +88,28 @@ await ctx.route("https://claude.ai/**", async (route) => {
         uuid: CONV,
         current_leaf_message_uuid: "m2",
         chat_messages: [
-          { uuid: "m1", parent_message_uuid: "00000000-0000-4000-8000-000000000000", sender: "human", content: [{ type: "text", text: "Derive the tip deflection of a cantilever beam (length L, stiffness EI) with a point load P at the free end." }], attachments: [{ file_name: "hw4.pdf", extracted_content: "Problem 3: cantilever with tip load" }] },
-          { uuid: "m2", parent_message_uuid: "m1", sender: "assistant", content: [{ type: "text", text: "Setup: put the fixed support at x = 0 ... v(L) = -PL^3/(3EI)" }] },
+          { uuid: "m1", parent_message_uuid: "00000000-0000-4000-8000-000000000000", sender: "human", content: [{ type: "text", text: "Derive the tip deflection of a cantilever beam (length L, stiffness EI) with a point load P at the free end." }], attachments: [{ file_name: "hw4.pdf", extracted_content: "Problem 3: cantilever with tip load" }], files_v2: [{ file_kind: "image", file_uuid: "img-1", file_name: "beam-sketch.png" }] },
+          {
+            uuid: "m2",
+            parent_message_uuid: "m1",
+            sender: "assistant",
+            content: [
+              { type: "text", text: "Setup: put the fixed support at x = 0 ... v(L) = -PL^3/(3EI)" },
+              { type: "tool_use", name: "artifacts", input: { id: "deriv", command: "create", type: "text/markdown", title: "Deflection derivation", content: "Step 1: M(x) = -P(L - x)\nStep 2: integrate twice" } },
+              { type: "tool_use", name: "artifacts", input: { id: "deriv", command: "update", old_str: "integrate twice", new_str: "integrate twice, using $v(0) = 0$" } },
+            ],
+          },
         ],
       },
     });
   }
   if (/\/completion$/.test(p)) {
     const body = req.postDataJSON();
+    if ((body.files || []).length && ++fileTries === 2) {
+      // claude.ai won't take the pictures along this once: Margin asks again without them
+      refusedFiles.push(body);
+      return route.fulfill({ status: 400, json: { error: { type: "invalid_request_error", message: "Invalid file" } } });
+    }
     bodies.push(body);
     calls.push(/^Give each of these study notes a title/.test(body.prompt || "") ? "titles" : `completion parent=${body.parent_message_uuid.slice(0, 8)}`);
     await new Promise((r) => setTimeout(r, 900));
@@ -199,6 +215,9 @@ const sent0 = bodies[0] || {};
 const doc0 = ((sent0.attachments || [])[0] || {}).extracted_content || "";
 ok(((sent0.attachments || [])[0] || {}).file_name === "conversation.md", "the whole conversation goes along as conversation.md");
 ok(/Derive the tip deflection/.test(doc0) && /THE ANSWER MY QUESTION IS ABOUT/.test(doc0) && /Problem 3: cantilever/.test(doc0), "it has your question, the marked answer and the text of files you attached");
+ok(/\[Artifact: Deflection derivation\]/.test(doc0) && /integrate twice, using \$v\(0\) = 0\$/.test(doc0) && !/edited:/.test(doc0), "Claude's artifacts go along too, as they stood after the last edit");
+ok(/\[picture I attached: beam-sketch\.png\]/.test(doc0) && JSON.stringify(sent0.files) === '["img-1"]' && /attached to this message too/.test(sent0.prompt), "pictures you uploaded go along with the note, so it can see them");
+ok(refusedFiles.length === 1 && JSON.stringify((bodies[1] || {}).files || []) === "[]" && /you can't see that picture or file here/.test((bodies[1] || {}).prompt || ""), "claude.ai won't take a picture along: the note asks without it, and knows it can't see it");
 {
   const p1 = String((bodies[1] || {}).prompt || "");
   const where = (p1.match(/<where_it_is>([\s\S]*?)<\/where_it_is>/) || [])[1] || "";
