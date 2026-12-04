@@ -7,6 +7,7 @@
 - **Test me works on websites too** (an article, your lecture notes online, Wikipedia): under any website note or page summary.
 - **Revise:** your notes list now says *Revise 5*. One tap tests you on each note that's due, red ones first, with *Next (2 of 5) →* after each answer and your score at the end.
 - **Spaced repetition:** red, amber and unsorted notes are always due. A green note comes back after 1, 3, 7, 21 and then 60 days, a little later each time you get it right in a row. So the things you know drop out of the way, and the things you're forgetting come back just in time.
+- **A reminder that works across chats:** Margin's icon shows how many notes are due, for example **5**. Open it to see *To revise*, the chats with notes due. One tap opens that chat and starts Revise. (Settings → Notes turns the count off.)
 - **Flashcards for Anki:** *Flashcards ↓* in your notes list saves every note, from every chat, as an Anki deck (File → Import). The front of each card is the note's title and the line it's about, and the back is what you were told. Formulas stay formulas, and cards are tagged with their subject and colour.
 
 ## v0.25.0

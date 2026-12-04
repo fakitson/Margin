@@ -669,6 +669,37 @@ if (!record) {
     await page.waitForTimeout(400);
   }
 
+  // To revise: the count on Margin's icon, and the popup's list opens the chat and starts Revise
+  {
+    const sw = ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url()));
+    const badge = () => sw.evaluate(() => chrome.action.getBadgeText({}));
+    await page.waitForTimeout(2500);
+    ok((await badge()) === "", `icon: no count when nothing is due ("${await badge()}")`);
+    if (await newCard.evaluate((c) => c.classList.contains("folded"))) await newCard.locator('[data-act="fold"]').click();
+    await page.waitForTimeout(300);
+    await newCard.locator('.lv [data-lv="focus"]').evaluate((b) => b.click()); // (it sits below this window's edge)
+    await page.waitForTimeout(2800);
+    ok((await badge()) === "1", `icon: a red note shows as 1 to revise ("${await badge()}")`);
+    const extId = sw.url().split("/")[2];
+    const pop = await ctx.newPage();
+    await pop.goto(`chrome-extension://${extId}/src/popup.html`);
+    await pop.locator("#revise:not(.hide) button.row").first().waitFor({ timeout: 5000 }).catch(() => {});
+    const rowText = await pop.locator("#revise button.row").first().innerText().catch(() => "");
+    ok(/Claude · tap to revise/.test(rowText) && /\b1\b/.test(rowText) && /To revise · 1 note/.test(await pop.locator("#reviseHead").innerText()), `popup: the chat with a note to revise (${rowText.replace(/\n/g, " | ")})`);
+    const quizzes = await S(".a.quiz").count();
+    await pop.locator("#revise button.row").first().click();
+    await page.bringToFront();
+    await newCard.locator('.foot input[placeholder="Your answer…"]').waitFor({ state: "attached", timeout: 10000 }).catch(() => {});
+    ok((await S(".a.quiz").count()) === quizzes + 1 && (await newCard.locator(".foot input").getAttribute("placeholder")) === "Your answer…", "popup: one tap opens that chat and starts revising it");
+    await pop.close().catch(() => {});
+    await newCard.locator(".foot input").fill("an eighth");
+    await page.keyboard.press("Enter");
+    await newCard.locator('[data-act="rev-next"]').waitFor({ state: "attached", timeout: 10000 });
+    await newCard.locator('[data-act="rev-next"]').evaluate((b) => b.click());
+    await page.waitForTimeout(2800);
+    ok((await badge()) === "", "icon: and the count clears once it's revised");
+  }
+
   // drag ✎ to the top-left; it stays there after a reload
   await page.mouse.move(700, 400);
   const pb = await S(".mb-power").boundingBox();

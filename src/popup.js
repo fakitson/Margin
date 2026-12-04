@@ -389,6 +389,41 @@ if (!document.body.classList.contains("page") && chrome.tabs)
     };
   }).catch(() => {});
 
+// ---------- To revise: chats with notes due, newest first; one tap opens it and starts Revise ----------
+if ($("dueBadge")) {
+  chrome.storage.local.get("dueBadge").then(({ dueBadge }) => ($("dueBadge").checked = dueBadge !== false));
+  $("dueBadge").onchange = () => chrome.storage.local.set({ dueBadge: $("dueBadge").checked });
+}
+if ($("revise") && !document.body.classList.contains("welcome"))
+  chrome.runtime.sendMessage({ type: "due-chats" }).then((chats) => {
+    chats = (Array.isArray(chats) ? chats : []).filter((c) => c.url);
+    if (!chats.length) return;
+    const total = chats.reduce((a, c) => a + c.due, 0);
+    $("reviseHead").textContent = `To revise · ${total} note${total === 1 ? "" : "s"}`;
+    const list = $("reviseList");
+    for (const c of chats.slice(0, 6)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "row";
+      const t = document.createElement("span");
+      const name = document.createElement("b");
+      name.className = "rv-t";
+      name.textContent = c.title;
+      const where = document.createElement("small");
+      where.className = "hint";
+      where.textContent = `${c.siteName} · tap to revise`;
+      t.append(name, where);
+      const n = document.createElement("span");
+      n.className = "rv-n";
+      n.textContent = String(c.due);
+      b.append(t, n);
+      b.title = `Open this chat and test yourself on its ${c.due} note${c.due === 1 ? "" : "s"}`;
+      b.onclick = () => chrome.runtime.sendMessage({ type: "revise-chat", key: c.key, url: c.url }).then(() => !isPage && window.close());
+      list.append(b);
+    }
+    $("revise").classList.remove("hide");
+  }).catch(() => {});
+
 // ---------- Claude: delete the extra "✎ Margin notes" chats (it counts first, you confirm) ----------
 if ($("tidyCheck")) {
   const hint = $("tidyHint");

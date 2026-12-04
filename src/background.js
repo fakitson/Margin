@@ -892,3 +892,72 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
 });
+
+// ---------- "to revise": how many notes are due, on Margin's icon ----------
+// The same rule as Revise in the notes list (content.js isDue): red, amber and unsorted notes
+// with an answer are due; a green one again after 1, 3, 7, 21, then 60 days of getting it right.
+const SPACING = [1, 3, 7, 21, 60];
+function noteDue(n, now) {
+  if (!n || !Array.isArray(n.turns) || !n.turns.some((t) => t && t.a)) return false;
+  if (n.level !== "got") return true;
+  const tests = Array.isArray(n.tests) ? n.tests : [];
+  let streak = 0;
+  for (let i = tests.length - 1; i >= 0 && tests[i] && tests[i].ok; i--) streak++;
+  const last = tests.length ? tests[tests.length - 1].at : n.gotAt || n.createdAt || 0;
+  return now - last >= SPACING[Math.min(Math.max(streak, 1), SPACING.length) - 1] * 864e5;
+}
+const CHAT_NAMES = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
+async function dueChats() {
+  const all = await chrome.storage.local.get(null).catch(() => ({}));
+  const now = Date.now();
+  const out = [];
+  for (const [key, v] of Object.entries(all)) {
+    const m = key.match(/^margin:(claude|chatgpt|gemini):(.+)$/);
+    if (!m || !v || !Array.isArray(v.notes)) continue;
+    const due = v.notes.filter((n) => noteDue(n, now)).length;
+    if (due) out.push({ key, site: m[1], siteName: CHAT_NAMES[m[1]], title: v.chatTitle || "Untitled chat", url: v.url || null, updated: v.updated || 0, due });
+  }
+  return out.sort((a, b) => b.updated - a.updated);
+}
+async function updateBadge() {
+  if (!chrome.action || !chrome.action.setBadgeText) return;
+  const { dueBadge, mode } = await chrome.storage.local.get(["dueBadge", "mode"]).catch(() => ({}));
+  const total = dueBadge === false || mode === "simple" ? 0 : (await dueChats()).reduce((a, c) => a + c.due, 0);
+  chrome.action.setBadgeText({ text: total ? (total > 99 ? "99+" : String(total)) : "" }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ color: "#c96442" }).catch(() => {});
+  if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: "#ffffff" }).catch(() => {});
+  chrome.action.setTitle({ title: total ? `Margin · ${total} note${total === 1 ? "" : "s"} to revise` : "Margin" }).catch(() => {});
+}
+let badgeTimer = 0;
+const badgeSoon = () => {
+  clearTimeout(badgeTimer);
+  badgeTimer = setTimeout(updateBadge, 1500);
+};
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area === "local" && Object.keys(ch).some((k) => k.startsWith("margin:") || k === "dueBadge" || k === "mode")) badgeSoon();
+});
+chrome.alarms.create("due-check", { periodInMinutes: 60 }); // green notes fall due as time passes
+chrome.alarms.onAlarm.addListener((a) => a.name === "due-check" && updateBadge());
+updateBadge();
+// The toolbar popup lists the chats with notes to revise; one tap opens that chat and starts Revise.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || !String(sender.url || "").startsWith(chrome.runtime.getURL("src/popup.html"))) return;
+  if (msg.type === "due-chats") {
+    dueChats().then(reply, () => reply([]));
+    return true;
+  }
+  if (msg.type === "revise-chat" && msg.key && /^https:\/\/(claude\.ai|chatgpt\.com|gemini\.google\.com)\//.test(msg.url || "")) {
+    (async () => {
+      await chrome.storage.local.set({ reviseOnOpen: { key: msg.key, at: Date.now() } });
+      // that chat open already? (its tab answers: Margin can't read tab addresses itself)
+      const tabs = await chrome.tabs.query({}).catch(() => []);
+      const asks = tabs.map((t) => chrome.tabs.sendMessage(t.id, { type: "margin-revise", key: msg.key }).then((r) => (r && r.here ? t : null), () => null));
+      const open = (await Promise.all(asks)).find(Boolean);
+      if (open) {
+        await chrome.tabs.update(open.id, { active: true });
+        await chrome.windows.update(open.windowId, { focused: true }).catch(() => {});
+      } else await chrome.tabs.create({ url: msg.url });
+    })().then(() => reply(true), () => reply(false));
+    return true;
+  }
+});

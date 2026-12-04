@@ -4239,10 +4239,23 @@ ${followRule(note)}`;
       if (site.convKey() !== k) return;
       store = loaded;
       store.notes.forEach((n) => renderNote(n));
+      reviseIfAsked(k);
     }
     if (bar) bar.update();
     schedule();
   }
+  // The toolbar popup's "to revise" list opened this chat: start Revise once its notes are in place.
+  async function reviseIfAsked(k) {
+    const { reviseOnOpen: r } = await chrome.storage.local.get("reviseOnOpen").catch(() => ({}));
+    if (!r || r.key !== storageKey(k) || Date.now() - r.at > 120000) return;
+    chrome.storage.local.remove("reviseOnOpen").catch(() => {});
+    setTimeout(() => convKey === k && !revising && startRevise(), 900);
+  }
+  chrome.runtime.onMessage.addListener((m, _s, reply) => {
+    if (!m || m.type !== "margin-revise" || !convKey || m.key !== storageKey(convKey)) return;
+    reply({ here: true });
+    reviseIfAsked(convKey);
+  });
   // Another tab of the same chat changed its notes: pick them up when you come back.
   chrome.storage.onChanged.addListener((ch, area) => {
     const c = area === "local" && convKey && ch[storageKey(convKey)];
