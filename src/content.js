@@ -3702,40 +3702,78 @@ ${followRule(note)}`;
     return sp;
   }
 
-  // What Margin draws on the page. One shape language everywhere: a line with a
-  // note gets the same soft wash as the hover highlight (same size, same corners)
-  // with a thin bar in the note's colour down its left edge. Wires leave from the
-  // wash's edge and stay in the margins where they can, so they don't cross text.
+  // What Margin draws on the page: the noted text, highlighted and underlined in
+  // the note's colour, and wires from the line to its note. Wires stay in the
+  // margins where they can, so they don't cross text.
   const R = (v) => Math.round(v * 10) / 10;
   const wash = (r) => ({ x: r.left - 8, y: r.top - 3, w: r.width + 16, h: r.height + 6 });
-  // A note on a few selected words marks just those words, like a highlighter; otherwise the line.
-  function markFor(el, part, color, strong, dark) {
-    const pr = part && partRange(el, part);
-    if (!pr) return markSvg(el.getBoundingClientRect(), color, strong, dark);
-    const fill = strong ? (dark ? 0.32 : 0.24) : dark ? 0.2 : 0.15;
-    // one band per visual line (a formula is many little boxes)
+  // A line with a note is marked like a highlighter pen: a soft tint behind exactly
+  // the noted text (the words you drag-selected, or the whole line on a double-click)
+  // with a solid underline beneath it, in Claude orange (or the note's colour when
+  // colour-coding sorts it). One band per visual line, so it hugs the text.
+  const MARK_ORANGE = { light: "#d97757", dark: "#e3906f" };
+  function textBands(el, range) {
+    const box = el.getBoundingClientRect();
     const bands = [];
-    for (const r of pr.getClientRects()) {
-      if (r.width < 1 || r.height < 1) continue;
+    // the boxes of the text itself (an element's box can be far wider than its words:
+    // a centred formula sits in a full-width block)
+    const rects = [];
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const sub = document.createRange();
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!n.data.trim() || !range.intersectsNode(n) || (n.parentElement && n.parentElement.closest(".katex-mathml"))) continue;
+      sub.selectNodeContents(n);
+      if (n === range.startContainer) sub.setStart(n, range.startOffset);
+      if (n === range.endContainer) sub.setEnd(n, range.endOffset);
+      for (const r of sub.getClientRects()) rects.push(r);
+    }
+    for (const r of rects) {
+      // skip specks (a formula's hidden MathML) and boxes outside the line
+      if (r.width < 2 || r.height < 4 || r.bottom <= box.top || r.top >= box.bottom || r.right <= box.left || r.left >= box.right) continue;
       const b = bands.find((x) => r.top < x.bottom - 2 && r.bottom > x.top + 2);
       if (b) Object.assign(b, { left: Math.min(b.left, r.left), right: Math.max(b.right, r.right), top: Math.min(b.top, r.top), bottom: Math.max(b.bottom, r.bottom) });
       else bands.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
     }
-    let out = "";
-    for (const r of bands.map((b) => ({ ...b, width: b.right - b.left, height: b.bottom - b.top }))) {
-      out += `<rect x="${R(r.left - 1.5)}" y="${R(r.top - 1)}" width="${R(r.width + 3)}" height="${R(r.height + 2)}" rx="3" fill="${color}" opacity="${fill}"/>`;
-    }
-    return out || markSvg(el.getBoundingClientRect(), color, strong, dark);
+    return bands;
   }
+  const markLeft = new WeakMap(); // where each line's mark starts, so a wire leaves from it
+  function markFor(el, part, color, strong, dark) {
+    markLeft.delete(el);
+    if (color === UNSORTED) color = dark ? MARK_ORANGE.dark : MARK_ORANGE.light;
+    // a code block, table row or quote is a block: mark the block, not every row inside it
+    if (!part && el.matches(ATOMIC_SEL) && !el.matches(".katex-display")) return markSvg(el.getBoundingClientRect(), color, strong, dark);
+    let range = part && partRange(el, part);
+    if (!range) {
+      range = document.createRange();
+      range.selectNodeContents(el);
+    }
+    let bands;
+    try {
+      bands = textBands(el, range);
+    } catch {
+      bands = [];
+    }
+    if (!bands.length) return markSvg(el.getBoundingClientRect(), color, strong, dark);
+    const fill = strong ? (dark ? 0.26 : 0.2) : dark ? 0.17 : 0.13;
+    const ink = strong ? 1 : dark ? 0.85 : 0.8;
+    markLeft.set(el, Math.min(...bands.map((b) => b.left)) - 2);
+    let out = "";
+    for (const b of bands) {
+      const x = b.left - 2, w = b.right - b.left + 4;
+      out +=
+        `<rect x="${R(x)}" y="${R(b.top - 1)}" width="${R(w)}" height="${R(b.bottom - b.top + 2)}" rx="3" fill="${color}" opacity="${fill}"/>` +
+        `<rect class="ul" x="${R(x)}" y="${R(b.bottom + 0.5)}" width="${R(w)}" height="2" rx="1" fill="${color}" opacity="${ink}"/>`;
+    }
+    return out;
+  }
+  // a block (code, table row, quote): the same tint as a box, underlined along its bottom
   function markSvg(r, color, strong, dark) {
     const { x, y, w, h: hh } = wash(r);
     const rad = Math.min(10, hh / 2);
-    const b = 2.5; // the bar follows the wash's rounded corners, like the hover highlight's
-    const cut = rad - Math.sqrt(rad * rad - (rad - b) * (rad - b));
-    const fill = strong ? (dark ? 0.2 : 0.14) : dark ? 0.11 : 0.075;
+    const fill = strong ? (dark ? 0.2 : 0.14) : dark ? 0.12 : 0.09;
     return (
       `<rect x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${rad}" fill="${color}" opacity="${fill}"/>` +
-      `<path class="bar" d="M${R(x + b)},${R(y + cut)} A${rad},${rad} 0 0 0 ${R(x)},${R(y + rad)} L${R(x)},${R(y + hh - rad)} A${rad},${rad} 0 0 0 ${R(x + b)},${R(y + hh - cut)} Z" fill="${color}" opacity="${strong ? 0.9 : 0.6}"/>`
+      `<rect class="ul" x="${R(x + rad)}" y="${R(y + hh + 1)}" width="${R(Math.max(0, w - 2 * rad))}" height="2" rx="1" fill="${color}" opacity="${strong ? 1 : 0.8}"/>`
     );
   }
   const wire = (d, x1, y1, color, strong) => `<path class="w${strong ? " on" : ""}" d="${d}" stroke="${color}"/><circle cx="${R(x1)}" cy="${R(y1)}" r="2.5" fill="${color}"${strong ? "" : ' opacity=".6"'}/>`;
@@ -3825,8 +3863,8 @@ ${followRule(note)}`;
         it.r = el.getBoundingClientRect();
         it.mr = colRect(el);
         it.onScreen = it.r.bottom > vpTop && it.r.top < vpBottom;
-        // the line is softly washed in the note's colour, with a thin bar down its
-        // left edge (a little stronger for the note you're on)
+        // the noted text gets a soft tint and an underline in the note's colour
+        // (a little stronger for the note you're on)
         if (it.onScreen && note.state !== "min") svg += markFor(el, note.part, colorOf(note), note.id === focusedId, dark);
       }
       if (note.state === "min") {
@@ -3936,7 +3974,7 @@ ${followRule(note)}`;
           setS(it.rec.card, "top", `${Math.round(top)}px`);
         }
         total += hs[i] + 10;
-        svg += elbow(it.r.left - 8 + 1.25, it.r.bottom + 3, mr.left + 20, top + 17, colorOf(it.note), it.composer || it.note.id === focusedId, false);
+        svg += elbow((markLeft.get(it.el) ?? it.r.left - 8) + 1, it.r.bottom + 3, mr.left + 20, top + 17, colorOf(it.note), it.composer || it.note.id === focusedId, false);
       });
     }
     for (const [el, sp] of spacers) {
