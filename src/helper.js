@@ -230,10 +230,50 @@
       /\/(auth|login|log-in|signin|sign-in)\b/i.test(location.pathname) ||
       (!composer() && [...document.querySelectorAll('a, button, [role="button"]')].some((b) => visible(b) && LOGIN.test(norm(b.innerText))));
     const LOGIN_MSG = `${NAME} wants you to log in. Open ${NAME} in this browser, log in, then try again.`;
-    const fail = (id, step, details, gotText) => {
+    // A login asked for in a pop-up over the chat (the session ran out while the tab was open).
+    const loginAsked = () => loginWall() || dialogs().some((d) => [...d.querySelectorAll('a, button, [role="button"]')].some((b) => visible(b) && LOGIN.test(norm(b.innerText))));
+
+    // A notice that you've used up your messages for now ("You've reached our limit of
+    // messages per hour", "You are out of free messages until 5 PM"). Waiting won't help,
+    // so it's said at once, in the site's own words. Sites don't mark these as errors, so
+    // they're found by what they say. Never the answers, your messages or the sidebar; never
+    // words from your own question; and never ChatGPT's "responses will use another model"
+    // (it still answers then).
+    const LIMIT = /\byou(?:'ve|’ve| have| are| hit| reached)\b.{0,50}\b(?:limit|quota|usage cap)\b|\bout of (?:free )?messages\b|\btoo many (?:requests|messages)\b|\b(?:message|usage|rate) limit (?:reached|exceeded)\b|\breached (?:our|your|the) (?:\S+ ){0,4}limit\b/i;
+    const SOFT_LIMIT = /another model|will use|switch/i;
+    let asking = ""; // the question being asked now (its words never count as a notice)
+    let limitAt = 0;
+    let limitSeen = "";
+    const limitNotice = () => {
+      if (Date.now() - limitAt < 400) return limitSeen; // (looked a moment ago)
+      limitAt = Date.now();
+      limitSeen = "";
+      const skip = `${SITE.replies}, ${SITE.users}, ${EDITABLE}, nav, aside, margin-notes, script, style, noscript, template`;
+      const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let t = tw.nextNode(); t; t = tw.nextNode()) {
+        if (!/limit|messages|requests|quota/i.test(t.textContent)) continue;
+        let el = t.parentElement;
+        if (!el || el.closest(skip)) continue;
+        // the whole notice: the largest wrapper around it (a few levels up) that is still short
+        // and holds nothing else (no chat messages, no sidebar)
+        for (let i = 0, p = el.parentElement; i < 4 && p && p !== document.body && norm(p.innerText).length <= 300 && !p.querySelector(skip.replace(`${EDITABLE}, `, "")); i++, p = p.parentElement) el = p;
+        const s = norm(el.innerText);
+        if (s && visible(el) && LIMIT.test(s) && !SOFT_LIMIT.test(s) && !asking.includes(s)) return (limitSeen = s.slice(0, 200));
+      }
+      return "";
+    };
+    const limitMsg = (said) => `${NAME} says you've hit a limit: "${said}". Wait until it resets, then try again.`;
+    // typed but never sent: most likely the site changed its chat box or its Send button
+    const CHANGED = `${NAME} may have changed its page: open the ${NAME} tab to see, or ask in the main chat.`;
+    const NO_BOX = `Margin couldn't find the chat box in the ${NAME} tab. ${NAME} may have changed its page, or it's showing something else: open the tab to see, then try again.`;
+    // hint: what you can do about it
+    const fail = (id, step, details, hint) => {
+      if (loginAsked()) return post({ id, error: LOGIN_MSG, step: "login" });
       const seen = pageProblem();
-      const transient = !gotText && !!seen && TRANSIENT.test(seen) && !NOT_TRANSIENT.test(seen);
-      post({ id, error: `${NAME} got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}${details ? ` (${details})` : ""}`, step, transient });
+      const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice();
+      if (limit) return post({ id, error: limitMsg(limit), step: "limit" });
+      const transient = !!seen && TRANSIENT.test(seen) && !NOT_TRANSIENT.test(seen);
+      post({ id, error: `${NAME} got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}${hint ? ` ${hint}` : ""}${details ? ` (${details})` : ""}`, step, transient });
     };
 
     // ---- reading the answer ----
@@ -473,30 +513,41 @@
     let busy = Promise.resolve();
     const working = new Set(); // questions this tab has (waiting or being answered)
     let askedHere = false; // a question was sent from this page: it's no longer a fresh chat
-    // the chat box, or a clear "log in" if the site shows a login wall for a moment instead
+    // the chat box, or a clear "log in" if the site shows a login wall for a moment instead,
+    // or "nobox" when the page has finished loading for a while and still has no chat box
+    // (the site changed its page, or shows something else): said in seconds, not after ms
+    let loadedAt = document.readyState === "complete" ? Date.now() : 0;
+    if (!loadedAt) addEventListener("load", () => (loadedAt = Date.now()), { once: true });
+    const NO_BOX_MS = 12000;
     const composerOrLogin = (ms) => {
       let loginSince = 0;
+      const since = Date.now(); // (a chat box gone for a moment while the site redraws is fine)
       return waitFor(() => {
         const c = composer();
         if (c) return c;
-        if (loginWall()) {
+        if (loginWall() || loginAsked()) {
           loginSince = loginSince || Date.now();
           if (Date.now() - loginSince > 2500) return "login";
         } else loginSince = 0;
+        if (loadedAt && Date.now() - Math.max(loadedAt, since) > NO_BOX_MS) return "nobox";
         return null;
       }, ms);
     };
 
     // wantUrl: report the address of the chat we answered in, so you can open it later.
     async function ask(id, prompt, wantUrl) {
+      asking = norm(prompt);
       const box = await composerOrLogin(20000);
       if (box === "login") return post({ id, error: LOGIN_MSG, step: "login" });
-      if (!box) return fail(id, `loading (is this browser logged in to ${NAME}?)`);
+      if (!box || box === "nobox") {
+        const said = limitNotice();
+        return post({ id, error: said ? limitMsg(said) : NO_BOX, step: said ? "limit" : "loading" });
+      }
       const hadPopup = await clearBlockers();
       const before = replies().length;
       const usersBefore = userMsgs();
       const typed = await typeInto(box, prompt);
-      if (!boxText(box)) return fail(id, "typing your question", `editor: ${typed}`);
+      if (!boxText(box)) return fail(id, "typing your question", `editor: ${typed}`, CHANGED);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
       // Send it: the Send button, else submitting the form, else Enter. A site shows a sent
@@ -532,7 +583,7 @@
         // Last resort on ChatGPT: open the question as a link (chatgpt.com/?q=…),
         // which ChatGPT sends by itself. The background reloads this tab with it.
         if (SITE_NAME === "chatgpt") return post({ id, needUrl: true, details: `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}` });
-        return fail(id, "sending your question", `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}`);
+        return fail(id, "sending your question", `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}`, CHANGED);
       }
       askedHere = true;
       post({ id, sent: true });
@@ -542,6 +593,12 @@
 
     const chatUrlNow = () => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null);
 
+    // How long an answer may take. STALL_MS: no new words while the site still says it's
+    // writing. NO_START_MS: nothing at all and no sign the site is working on it. READ_MS:
+    // the whole answer (thinking included); Margin's background part gives up at 5 minutes.
+    const STALL_MS = 45000;
+    const NO_START_MS = 30000;
+    const READ_MS = 4 * 60000;
     // head: the start of what was typed; old: what was on the page before sending
     async function readReply(id, before, wantUrl, head, old) {
       // the answer: the site's own reply blocks that are new, else one found by its shape
@@ -556,20 +613,30 @@
         }
         return guessed ? [guessed] : [];
       };
-      // 1) the answer starts (or the site says something's wrong, or wants a login)
+      // 1) the answer starts (or the site says something's wrong, says you've hit a limit,
+      // or wants a login). While its Stop button is up the site is working on it (up to
+      // 90 s); with no sign of work at all, 30 s is plenty.
       let problemSince = 0;
+      let limitSince = 0;
+      const askedAt = Date.now();
       const started = await waitFor(() => {
         if (targets().length) return "ok";
+        const now = Date.now();
         const p = pageProblem();
         if (p) {
-          problemSince = problemSince || Date.now();
-          if (Date.now() - problemSince > (CLEAR_ERROR.test(p) ? 1000 : 6000)) return "problem";
+          problemSince = problemSince || now;
+          if (now - problemSince > (CLEAR_ERROR.test(p) ? 1000 : 6000)) return "problem";
         } else problemSince = 0;
-        if (!composer() && loginWall()) return "login";
+        if (limitNotice()) {
+          limitSince = limitSince || now;
+          if (now - limitSince > 2500) return "limit";
+        } else limitSince = 0;
+        if ((!composer() && loginWall()) || loginAsked()) return "login";
+        if (!stopBtn() && now - askedAt > NO_START_MS) return "nothing";
         return null;
       }, 90000);
       if (started === "login") return post({ id, error: LOGIN_MSG, step: "login" });
-      if (started !== "ok") return fail(id, "waiting for the answer");
+      if (started !== "ok") return fail(id, "waiting for the answer", "", started === "problem" || started === "limit" ? "" : `It never started writing: open the ${NAME} tab to see, or try again.`);
 
       // 2) read it as it's written; it's done when the site says so and nothing moves
       let last = "";
@@ -579,7 +646,10 @@
       let lastRead = 0;
       let url = null;
       problemSince = 0;
-      const end = Date.now() + 180000;
+      limitSince = 0;
+      const readSince = Date.now();
+      let cutOff = false; // stopped part way: you get what arrived, marked unfinished
+      const end = Date.now() + READ_MS;
       for (;;) {
         frame();
         const ts = targets();
@@ -611,11 +681,33 @@
         if (!stop && pageProblem()) {
           problemSince = problemSince || now;
           if (now - problemSince > 1500 && quiet > 1500) {
-            if (last) break; // keep what arrived
+            if (last) {
+              cutOff = true; // keep what arrived, said to be unfinished
+              break;
+            }
             return fail(id, "waiting for the answer");
           }
         } else problemSince = 0;
-        if (now > end) break;
+        // The answer stopped coming but the site never said it's done (its Stop button stays
+        // up): after a while, keep what arrived and say it's unfinished, instead of minutes
+        // of "Answering…" and then passing half an answer off as the whole.
+        if (last && quiet >= STALL_MS) {
+          cutOff = true;
+          break;
+        }
+        if (!last) {
+          // nothing written and no sign the site is working on it (no Stop, no "busy")
+          if (!stop && !weak && now - readSince > NO_START_MS) return fail(id, "waiting for the answer", "", `It never wrote anything: open the ${NAME} tab to see, or try again.`);
+          if (limitNotice()) {
+            limitSince = limitSince || now;
+            if (now - limitSince > 2500) return fail(id, "waiting for the answer");
+          } else limitSince = 0;
+        }
+        if (now > end) {
+          if (!last) return fail(id, "waiting for the answer", "", `It was still thinking after ${Math.round(READ_MS / 60000)} minutes: open the ${NAME} tab to see its answer, or try again.`);
+          cutOff = !!(stop || weak);
+          break;
+        }
         // wait for the page to change (or a tap), but read at most every 50 ms
         do await nextWake(250);
         while (Date.now() - lastRead < 50);
@@ -623,11 +715,12 @@
       if (!last) return fail(id, "reading the answer");
       // The site moves a new saved chat to its own address (…/c/<id>, /chat/<id>, /app/<id>) once it starts.
       const chatUrl = wantUrl ? url || chatUrlNow() || (await waitFor(chatUrlNow, 1500)) : null;
-      post({ id, text: last, done: true, chatUrl });
+      post({ id, text: last, done: true, chatUrl, cutOff });
     }
 
     // The background opened the question as a link: ChatGPT sends it by itself; just read the answer.
     async function waitOnly(id, wantUrl, prompt) {
+      asking = norm(prompt);
       await clearBlockers();
       const old = new WeakSet();
       const went = () => userMsgs() > 0 || replies().length > 0 || stopBtn();
@@ -635,7 +728,7 @@
       // ChatGPT may only fill the chat box with the link's question now: send it for real
       const box = !ok && composer();
       if (box && boxText(box)) ok = (await realKeys(box)) === "real keys" && (await waitFor(went, 6000));
-      if (!ok) return fail(id, "sending your question", "the chat box and the link both failed");
+      if (!ok) return fail(id, "sending your question", "the chat box and the link both failed", CHANGED);
       askedHere = true;
       post({ id, sent: true });
       return readReply(id, 0, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
@@ -669,7 +762,11 @@
       }
     });
     // Tell the background when the chat box is there (or that a login is in the way).
-    composerOrLogin(35000).then((c) => chrome.runtime.sendMessage({ type: "gpt-ready", ok: !!c && c !== "login", login: c === "login" }).catch(() => {}));
+    // No chat box: say whether the site shows a limit notice instead.
+    composerOrLogin(35000).then((c) => {
+      const ok = !!c && c !== "login" && c !== "nobox";
+      chrome.runtime.sendMessage({ type: "gpt-ready", ok, login: c === "login", nobox: !ok && c !== "login", limit: ok ? "" : limitNotice() }).catch(() => {});
+    });
   }
 
   // ---------------- on the page you're reading ----------------
@@ -686,6 +783,11 @@
       w.reject(new Error(m.error));
     } else if (m.alive || m.sent || m.needUrl) {
       /* typing happened in the helper tab; nothing to do here */
+    } else if (m.done && m.cutOff) {
+      // the site stopped writing part way: the note keeps what arrived and says so
+      waiting.delete(m.reqId);
+      if (m.text) w.onText && w.onText(m.text);
+      w.reject(Object.assign(new Error(`${NAME} stopped writing part way.`), { cutOff: true, partial: m.text || "" }));
     } else if (m.done) {
       waiting.delete(m.reqId);
       w.resolve({ text: m.text, chatUrl: m.chatUrl || null });
@@ -749,7 +851,11 @@
         waiting.delete(reqId);
         reject(new Error("Margin's background part isn't running. Reload the extension and this tab."));
       });
-      setTimeout(() => waiting.has(reqId) && (waiting.delete(reqId), reject(new Error(`${NAME} took too long.`))), 300000);
+      // Margin's background part ends every answer within 5 minutes of starting it, and says
+      // so; this is only a last resort. (It counts from now, waiting in line included, so it
+      // must be longer than that: a question behind another one used to give up while its
+      // own answer was still arriving.)
+      setTimeout(() => waiting.has(reqId) && (waiting.delete(reqId), reject(new Error(`${NAME} took too long.`))), 15 * 60000);
     });
   }
   const show = (project = gptProject()) => chrome.runtime.sendMessage({ type: "gpt-show", project }).then((r) => !!(r && r.shown)).catch(() => false);

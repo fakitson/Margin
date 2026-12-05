@@ -20,8 +20,10 @@ const timingOnly = process.argv.includes("--timing-only");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-helper-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=margin-test"], { stdio: "ignore" });
 
-// what the helper's fresh-chat address gets: the chat, a login wall, or a trip to another site
+// what the helper's fresh-chat address gets: the chat, a login wall, a trip to another site,
+// a page with no chat box, or the chat after a long wait
 let helperPage = "chat";
+const NOBOX = `<!doctype html><html><body><h1>Something new is coming</h1><p>We're updating ChatGPT. Check back soon.</p></body></html>`;
 const LOGIN = `<!doctype html><html><body><h1>Welcome back</h1><p>Log in or sign up to get smarter responses.</p><button>Log in</button> <button>Sign up for free</button></body></html>`;
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = (req.headers.host || "").split(":")[0];
@@ -35,8 +37,15 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   const helperUrl = (host === "chatgpt.com" && u.pathname === "/" && u.searchParams.has("temporary-chat")) || (host === "gemini.google.com" && u.pathname === "/app");
   if (helperUrl && helperPage === "login") return res.writeHead(200, { "content-type": "text/html" }), res.end(LOGIN);
   if (helperUrl && helperPage === "away") return res.writeHead(302, { location: "https://login.margin-test.invalid/signin" }), res.end();
-  res.writeHead(200, { "content-type": "text/html" });
-  res.end(fs.readFileSync(path.join(here, host === "gemini.google.com" ? "mock-gemini.html" : "mock-chatgpt.html")));
+  // the site changed its page: no chat box anywhere (and no login wall either)
+  if (helperUrl && helperPage === "nobox") return res.writeHead(200, { "content-type": "text/html" }), res.end(NOBOX);
+  const send = () => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(fs.readFileSync(path.join(here, host === "gemini.google.com" ? "mock-gemini.html" : "mock-chatgpt.html")));
+  };
+  // a slow connection: the helper page takes 10 s to arrive
+  if (helperUrl && helperPage === "slow") return void setTimeout(send, 10000);
+  send();
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
@@ -75,7 +84,8 @@ async function open(name) {
   const S = (sel) => page.locator("margin-notes").locator(sel);
   const line = page.locator(`${site.answer} p`, { hasText: "cosine coefficient" }).first();
   // Ask a new question about the line. Resolves with timings (ms from Enter) and the note's end state.
-  async function ask(q, { typeMs = 0, onFirst } = {}) {
+  // during: run every 200 ms while waiting; wait: how long to wait for the answer (ms)
+  async function ask(q, { typeMs = 0, onFirst, during, wait = 60000 } = {}) {
     const n = await S(".card:not(.composer)").count();
     const b = await line.boundingBox();
     await page.mouse.move(b.x + 100, b.y + b.height / 2, { steps: 3 });
@@ -92,8 +102,13 @@ async function open(name) {
     let first = 0;
     let done = 0;
     let error = "";
-    const end = Date.now() + 60000;
+    const end = Date.now() + wait;
+    let duringAt = 0;
     while (Date.now() < end) {
+      if (during && Date.now() - duringAt > 200) {
+        duringAt = Date.now();
+        await during();
+      }
       const st = await card
         .evaluate((c) => ({ text: (c.querySelector(".a") || {}).innerText || "", err: (c.querySelector(".err") || {}).innerText || "", open: !!c.querySelector(".foot input") && !c.querySelector(".foot input").disabled }))
         .catch(() => ({}));
@@ -249,6 +264,54 @@ if (timingOnly) {
   helperPage = "chat";
   const back = await ask("Why do only odd n survive?");
   ok(!back.error && /for even/.test(back.text), "and once it's fixed, the next question works");
+  await page.close();
+}
+// ---------------- more that can go wrong in the helper tab: said plainly, and soon ----------------
+{
+  const { page, ask } = await open("chatgpt");
+  const sw = () => ctx.serviceWorkers().filter((w) => w.url().includes("background.js")).at(-1);
+
+  // You've used up your ChatGPT messages: its own words, at once (this used to wait 90 s for
+  // an answer, then say only "got stuck waiting for the answer").
+  const lim = await ask("LIMITME why do only odd n survive?");
+  ok(/hit a limit/.test(lim.error) && !/STATISTICS|studying/.test(lim.error) && /reached our limit of messages per hour/.test(lim.error) && lim.done < 12000, `a "you've reached our limit" notice is said in ${lim.done} ms: ${lim.error.split("\n")[0].slice(0, 140)}`);
+  // ChatGPT's "responses will use another model" notice is not a problem: it still answers
+  const soft = await ask("SOFTLIMIT why do only odd n survive?");
+  ok(!soft.error && /for even/.test(soft.text), `ChatGPT's "will use another model" notice doesn't stop the answer ${soft.error}`);
+
+  // You close the helper tab while its page is still loading: said at once (this used to
+  // wait 40 s, then say "took too long to open").
+  helperPage = "slow";
+  let closed = 0;
+  const closeLoading = async () => {
+    const n = await sw()
+      .evaluate(async () => {
+        // (Margin's helper tabs, from its own records: it can't read the tabs' addresses)
+        const ids = Object.values((await chrome.storage.session.get("helpers")).helpers || {}).map((x) => x.workerTabId);
+        const tabs = (await chrome.tabs.query({})).filter((t) => ids.includes(t.id) && t.status === "loading");
+        for (const t of tabs) await chrome.tabs.remove(t.id).catch(() => {});
+        return tabs.length;
+      })
+      .catch(() => 0);
+    closed += n;
+  };
+  const c = await ask("Why do only odd n survive?", { during: closeLoading });
+  ok(closed > 0 && /was closed/.test(c.error) && c.done < 12000, `closing the helper tab while it loads is said in ${c.done} ms: ${c.error.split("\n")[0].slice(0, 120)}`);
+
+  // ChatGPT changed its page: no chat box anywhere. Said plainly (this used to take 35 s and
+  // ask whether you're logged in).
+  helperPage = "nobox";
+  const nb = await ask("Why do only odd n survive?", { wait: 60000 });
+  ok(/couldn.t find the chat box/.test(nb.error) && !/logged in/.test(nb.error) && nb.done < 20000, `a helper page with no chat box is said in ${nb.done} ms: ${nb.error.split("\n")[0].slice(0, 120)}`);
+  helperPage = "chat";
+
+  // An answer that stops half-way for good, ChatGPT's Stop button still up: what arrived, said
+  // to be unfinished, in under a minute (this used to wait 3 minutes and then pass half an
+  // answer off as the whole).
+  const st = await ask("STALL why do only odd n survive?", { wait: 90000 });
+  ok(/cut off/.test(st.error) && st.text.trim().length > 0 && st.done > 40000 && st.done < 75000, `an answer that stalls keeps what arrived and says it was cut off, in ${st.done} ms: ${st.error.split("\n")[0].slice(0, 100)} / ${JSON.stringify(st.text.slice(0, 40))}`);
+  const back = await ask("Why do only odd n survive?");
+  ok(!back.error && /for even/.test(back.text), `and the next question works ${back.error}`);
   await page.close();
 }
 {
