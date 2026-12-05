@@ -1,6 +1,20 @@
 # Changelog
 
-## Next release (v1.0)
+## v1.0.0
+
+**Margin 1.0 knows more, so you talk less and study more.** Notes now remember what you've found hard, see more of your chat, and on websites read the whole page. *Test me* turns any answer into one quick question you tap to answer.
+
+**Test me: tap your answer.** Test me now asks one multiple-choice question about what you asked. The wrong options are the mistakes people really make with that idea. Tap an answer and the note turns green or red at once, with one line on why. Typing your own answer still works, and so does typing "test me" or "quiz me". Test me sits under every answer worth testing (not under a detail like a symbol's name). It never starts by itself, and you don't need to turn anything on. The Study tools switch is now just *Revise*: reminders when notes are due, and the count on Margin's icon.
+
+**Margin remembers what you find hard.** Every note now knows which of your earlier notes in the chat you struggled with, and what you found hard in your other chats on the same subject. It goes by the same signs as the study sheet's *Where you got stuck*: you said you didn't get it, kept asking, or got a Test me wrong. If your question connects to one of those, the answer goes carefully there and makes the link; if not, it leaves it alone. It's all read on your computer.
+
+**Margin reads the whole page, not just your paragraph.** A website note now knows what the page is (a news story, a job ad, a recipe), the headings your words sit under, and details the page gives about itself, such as a job ad's employer, place and pay. It sees the whole page, with your words marked where they are, so "what do they mean by this?" gets an answer about *this* page. On bank, login and payment pages, only the paragraph goes, as before.
+
+**A word you don't know, on any website.** Double-click it and *Ask Margin* appears beside it, with nothing else on the page changing. For a word or short term, the first button is *What does it mean?* and Enter on its own asks that: what it means here, on this page, in plain words.
+
+**Websites get their own buttons.** Reading a page isn't studying a chat, so website notes drop Test me. Instead: *Explain simply*, *Why does it matter?* and *Is that true?* while you ask; *Simpler*, *Background* (who's involved, what led up to it, why it's in the news) and *Is that true?* under an answer. *Is that true?* now also asks whether anything is one-sided or missing.
+
+**Noted text looks like a highlighter pen.** The words a note belongs to get a soft orange tint and an underline, hugging the words instead of washing the whole line. With colours on, it takes the note's red, amber or green, and the note you're on is a little stronger.
 
 **Study tools, your way.** Settings → *Study tools* opens to a switch for each one: *Colours*, *Test me and Revise*, and *Flashcards*. All off until you turn one on; the rest stay out of sight. Nothing quizzes you unless you asked for it. (If you had Study tools on, Colours and Flashcards stay on; Test me is yours to turn on.)
 
@@ -17,17 +31,7 @@
 
 **Ask Margin shows up by your mouse.** Highlight in any direction, even bottom-right to top-left, and the button appears just right of where you let go, not at the far end of the text.
 
-**Margin remembers what you find hard.** Every note now knows which of your earlier notes in the chat you struggled with, and what you found hard in your other chats on the same subject. It goes by the same signs as the study sheet's *Where you got stuck*: you said you didn't get it, kept asking, or got a Test me wrong. If your question connects to one of those, the answer goes carefully there and makes the link; if not, it leaves it alone. It's all read on your computer.
-
-**Test me: tap your answer.** Test me now asks one multiple-choice question about what you asked. The wrong options are the mistakes people really make with that idea. Tap an answer and the note turns green or red at once, with one line on why. Typing your own answer still works, and so does typing "test me" or "quiz me". Test me sits under every answer worth testing (not under a detail like a symbol's name). It never starts by itself, and you don't need to turn anything on. The Study tools switch is now just *Revise*: reminders when notes are due, and the count on Margin's icon.
-
-**Websites get their own buttons.** Reading a page isn't studying a chat, so website notes drop Test me. Instead: *Explain simply*, *Why does it matter?* and *Is that true?* while you ask; *Simpler*, *Background* (who's involved, what led up to it, why it's in the news) and *Is that true?* under an answer. *Is that true?* now also asks whether anything is one-sided or missing.
-
 **The study sheet prints like a handout.** Black on white at full size (one wide formula no longer shrinks every page), code wraps instead of being cut off, headings stay with their notes, and long notes no longer leave half-empty pages. Every page says which chat it's from and *Page N of M*; colour marks print even with background graphics off.
-
-**Margin reads the whole page, not just your paragraph.** A website note now knows what the page is (a news story, a job ad, a recipe), the headings your words sit under, and details the page gives about itself, such as a job ad's employer, place and pay. It sees the whole page, with your words marked where they are, so "what do they mean by this?" gets an answer about *this* page. On bank, login and payment pages, only the paragraph goes, as before.
-
-**A word you don't know, on any website.** Double-click it and *Ask Margin* appears beside it, with nothing else on the page changing. For a word or short term, the first button is *What does it mean?* and Enter on its own asks that: what it means here, on this page, in plain words.
 
 **Split screen.** In a half-width window, Margin's ✎ button no longer jumps back to its corner after you drag it. In its corner it waits just above the message box, off the model menu and Send.
 
