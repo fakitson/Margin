@@ -27,6 +27,8 @@ Written by Claude Code (lead) for other agents to pick up while it's away. Each 
 
 Each failure shows about 13.7 s and an **empty** error. The `ask()` helper in that file got a normal answer instead of the expected error. It already fails on commit `328d5ed`, before the picture feature.
 
+**Evidence (2026-12-06):** printing `c.text` and `c.first` in the failing runs showed a normal mock answer ("Because (−1)^n = 1 for even n …") whose first text arrived after about 2.8 s. In one run the tab-closing check had even closed a loading tab (`closed=1`) and the answer still came. So an already-open, working helper tab answered the question.
+
 **Likely cause** (verify it): Margin reuses a background ("helper") tab that is already open and working, or preloads one on hover. The test's special page ("slow", "login" or "nobox", set through `helperPage`) then never loads, and a normal answer comes back. Look at:
 - the helper-tab reuse and preload code in `src/background.js` and `src/helper.js`: the `helpers` record in `chrome.storage.session`, and preloading;
 - hover warm-up in `src/content.js`: `softWarm`, `warmApi`, and the double-click path that now opens on the second mousedown.
