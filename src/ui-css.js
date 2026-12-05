@@ -17,6 +17,9 @@ window.MarginCSS = `
   --spring: cubic-bezier(.32,1.28,.54,1);
   --ease: cubic-bezier(.22,.8,.24,1);
   position: fixed; inset: 0; pointer-events: none; z-index: 2147483000;
+  /* Margin's layer is laid out and painted on its own: opening the question box or moving a
+     note never makes the browser walk the whole (often very long) chat page again */
+  contain: strict;
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   color: var(--ink); -webkit-font-smoothing: antialiased; letter-spacing: -.003em;
 }
@@ -108,6 +111,9 @@ svg.wires .mk.on .u { opacity: .56; }
 @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
 /* real glass only on the short-lived question box: blur behind notes that move with the page costs frames */
 .card.composer { background: var(--glass); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); }
+/* the question box is there the moment you double-click: a quick settle, never a slow fade-in */
+.card.composer { animation: compose-in .1s var(--ease); }
+@keyframes compose-in { from { opacity: .6; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
 .card.pinned { box-shadow: var(--shadow-lift); }
 .card.seen { animation: none; }
 .card.dragging { cursor: grabbing; box-shadow: var(--shadow-lift); animation: none; transition: none; }

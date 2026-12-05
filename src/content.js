@@ -1405,6 +1405,7 @@ const __marginMain = () => {
     }
     return hit;
   };
+  let pressAt = null; // where a press on the lit line went down (the highlight stays for it)
   let lastMove = null; // previous mousemove: x, y, time
   let speed = 0; // px/ms, smoothed
   let lastButtons = 0;
@@ -1417,6 +1418,8 @@ const __marginMain = () => {
       speed = recent ? speed * 0.4 + (Math.hypot(e.clientX - lastMove.x, e.clientY - lastMove.y) / Math.max(1, t - lastMove.t)) * 0.6 : 0;
       lastMove = { x: e.clientX, y: e.clientY, t };
       lastButtons = e.buttons;
+      // (a hand on the button shakes a little: that's still a click, not a drag)
+      if (pressAt && e.buttons === 1 && hoverLine && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) < 5 && !hoverOff(0)) return;
       if (hoverOff(e.buttons)) {
         underPointer = null;
         setMarkHover(null);
@@ -1478,7 +1481,11 @@ const __marginMain = () => {
       if (e.composedPath().includes(host)) return (downFromTyping = false);
       downFromTyping = noteFieldFocused() || composerTyped();
       if (downFromTyping) quietUntil = performance.now() + 600;
-      if (hoverLine || pendingHit) dropHover(); // a click or a drag: the highlight has done its job
+      // A press on the lit line may be the first half of a double-click: the highlight stays
+      // until the question box takes over from it (no blink in between). A drag puts it away.
+      pressAt = null;
+      if (e.button === 0 && hoverLine && underPointer && underPointer.el === hoverLine.el) pressAt = { x: e.clientX, y: e.clientY };
+      else if (hoverLine || pendingHit) dropHover(); // a click or a drag: the highlight has done its job
     },
     true
   );
@@ -1494,20 +1501,48 @@ const __marginMain = () => {
     c.addEventListener("animationend", () => c.classList.remove("flash"), { once: true });
     c.querySelector("textarea").focus({ preventScroll: true });
   }
+  // Double-click a line: the question box opens on the second press, not when the button
+  // comes back up (the dblclick event), so it's there as fast as a hand can double-click.
+  // The press is kept from selecting a word first (no flash of blue before the box) and
+  // from taking the focus away from the box. A dblclick without such a press (a touch
+  // screen, a synthetic event) still opens it.
+  let pressOpened = false; // the second press of this double-click already opened the box
+  function dblOnLine(e) {
+    if (retired || !convKey || hidden || e.composedPath().includes(host)) return null;
+    clearTimeout(lineClickTimer);
+    // you were writing a note: this click just closed it. Double-click again to ask.
+    if (performance.now() < quietUntil || noteFieldFocused()) return "quiet";
+    return hitAt(e);
+  }
+  function openFromDbl(hit) {
+    getSelection().removeAllRanges(); // a double-click selects a word; we don't want that here
+    hideChip();
+    if (openComposer(hit.el, hit.msg, lineText(hit.el)) === false) return;
+    hintUses++;
+    chrome.storage.local.set({ dblUses: hintUses }).catch(() => {});
+  }
+  window.addEventListener(
+    "mousedown",
+    (e) => {
+      if (e.detail !== 2) return;
+      pressOpened = false;
+      if (e.button !== 0) return;
+      const hit = dblOnLine(e);
+      if (!hit || hit === "quiet") return;
+      e.preventDefault();
+      pressOpened = true;
+      openFromDbl(hit);
+    },
+    true
+  );
   window.addEventListener(
     "dblclick",
     (e) => {
-      if (retired || !convKey || hidden || e.detail > 2 || e.composedPath().includes(host)) return;
-      clearTimeout(lineClickTimer);
-      // you were writing a note: this click just closed it. Double-click again to ask.
-      if (performance.now() < quietUntil || noteFieldFocused()) return composerTyped() && nudgeComposer();
-      const hit = hitAt(e);
-      if (!hit) return;
-      getSelection().removeAllRanges(); // a double-click selects a word; we don't want that here
-      hideChip();
-      if (openComposer(hit.el, hit.msg, lineText(hit.el)) === false) return;
-      hintUses++;
-      chrome.storage.local.set({ dblUses: hintUses }).catch(() => {});
+      if (pressOpened) return void (pressOpened = false);
+      if (e.detail > 2) return;
+      const hit = dblOnLine(e);
+      if (hit === "quiet") return composerTyped() && nudgeComposer();
+      if (hit) openFromDbl(hit);
     },
     true
   );
@@ -1672,16 +1707,22 @@ const __marginMain = () => {
   }
   // New notes start unsorted, in Margin's own colour, until you say how well you get them.
   const nextColor = () => UNSORTED; // every note starts unsorted
+  // Work that can wait until the frame that shows what you did is on screen.
+  const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
   function openComposer(lineEl, msg, quote, part) {
     // claude.ai: fetch what the question will need while you type it
-    // (claude.ai's copy of the chat, the conversation doc, the side chat), so Enter sends at once
-    prepare(msg);
-    if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) {
-      API.getOrgId().catch(() => {});
-      ensureSideConversation().catch(() => {});
-    }
-    // ChatGPT, Gemini (and claude.ai when its API is down): load a fresh chat in the helper tab now
-    else if (viaHelper({}) && window.MarginHelper && window.MarginHelper.warm) window.MarginHelper.warm(helperProject());
+    // (claude.ai's copy of the chat, the conversation doc, the side chat), so Enter sends at once.
+    // Started just after the box is on screen: reading a long chat must not hold the box up.
+    afterPaint(() => {
+      if (retired) return;
+      prepare(msg);
+      if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) {
+        API.getOrgId().catch(() => {});
+        ensureSideConversation().catch(() => {});
+      }
+      // ChatGPT, Gemini (and claude.ai when its API is down): load a fresh chat in the helper tab now
+      else if (viaHelper({}) && window.MarginHelper && window.MarginHelper.warm) window.MarginHelper.warm(helperProject());
+    });
     // already writing a question? keep it: point at it instead of throwing your words away
     if (composerTyped()) return nudgeComposer(), false;
     if (!welcomed) doneWelcome(); // you found it
@@ -1734,9 +1775,14 @@ const __marginMain = () => {
     clip.appendChild(card);
     ro.observe(card);
     composer = { lineEl, msg, quote, part, card, accent };
-    schedule();
-    ta.focus();
-    setTimeout(() => ta.focus(), 0);
+    ta.focus({ preventScroll: true }); // type at once (focused first: the page is laid out once for both)
+    // placed, sized and its line marked right now, so the very next frame shows it all
+    // (not a frame later, and not first in the wrong place or at the wrong height)
+    cancelAnimationFrame(raf);
+    raf = 0;
+    markFocus();
+    layout();
+    setTimeout(() => composer && composer.card === card && ta.focus({ preventScroll: true }), 0);
   }
 
   function askInMainChat(quote, question) {
@@ -2404,11 +2450,15 @@ const __marginMain = () => {
   const useApiCopy = () => site.name === "claude" && API && API.transcript && isChatId(convKey);
   // The page's messages in a few characters: it changes when a message is added, edited,
   // regenerated or still streaming, so the copies below know when they're out of date.
+  // (Reading every answer's text is slow on a long chat: kept until the page changes.)
+  let sigCache = { gen: -1, sig: "" };
   function domSig() {
+    if (sigCache.gen === domGen) return sigCache.sig;
     const a = site.assistantMessages();
     let n = 0;
     for (const m of a) n += (m.textContent || "").length;
-    return `${a.length}:${site.userMessages().length}:${n}`;
+    sigCache = { gen: domGen, sig: `${a.length}:${site.userMessages().length}:${n}` };
+    return sigCache.sig;
   }
   // claude.ai's own copy of the chat (with the text of files you attached). Fetched again
   // only when the page shows something new; otherwise the copy from before is reused.
@@ -4649,6 +4699,16 @@ ${followRule(note)}`;
     const gutterX = refRight + 28;
     const gutterW = Math.min(vp.right, innerWidth) - gutterX - 16;
     const wide = gutterW >= 240;
+    // A question box that just opened: measured now, at the width it gets below, so it lands
+    // in place in its first frame (in a narrow window, the gap under its line opens once, at
+    // the right height, instead of growing a frame later when the ResizeObserver reports).
+    const fresh = docked.find((it) => it.composer && !heights.has(it.rec.card));
+    if (fresh) {
+      const card = fresh.rec.card;
+      card.classList.toggle("inline", !wide);
+      setS(card, "width", `${Math.round(wide ? Math.max(220, Math.min(380, gutterW)) : Math.min(fresh.mr.width, 620) - 20)}px`);
+      heights.set(card, Math.round(card.offsetHeight));
+    }
 
     const groups = new Map(); // anchor -> items, for inline mode
     // Wide window: stack the docked notes down the margin without overlaps. The
