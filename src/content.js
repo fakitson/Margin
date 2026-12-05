@@ -1270,10 +1270,13 @@ const __marginMain = () => {
       lastButtons = e.buttons;
       if (hoverOff(e.buttons)) {
         underPointer = null;
+        setMarkHover(null);
         return (hoverLine || pendingHit) && dropHover();
       }
       const hit = hitAt(e);
       underPointer = hit;
+      // a line with a note: its mark brightens a little while the mouse is on it
+      setMarkHover(hit && noted(hit.el) ? hit.el : null);
       if (!hit) {
         if (!hoverLine) return pendingHit && dropHover();
         // still inside the answer (the gap between two lines)? a moment's grace; left the text? gone now
@@ -1310,7 +1313,7 @@ const __marginMain = () => {
     { passive: true, capture: true }
   );
   // the mouse left the window
-  document.addEventListener("mouseout", (e) => !e.relatedTarget && (hoverLine || pendingHit) && dropHover(), true);
+  document.addEventListener("mouseout", (e) => !e.relatedTarget && (setMarkHover(null), hoverLine || pendingHit) && dropHover(), true);
   // typing (in the chat box, say) puts the highlight away until you move the mouse again
   addEventListener(
     "keydown",
@@ -4224,11 +4227,28 @@ ${followRule(note)}`;
   // margins where they can, so they don't cross text.
   const R = (v) => Math.round(v * 10) / 10;
   const wash = (r) => ({ x: r.left - 8, y: r.top - 3, w: r.width + 16, h: r.height + 6 });
-  // A line with a note is marked like a highlighter pen: a soft tint behind exactly
-  // the noted text (the words you drag-selected, or the whole line on a double-click)
-  // with a solid underline beneath it, in Claude orange (or the note's colour when
-  // colour-coding sorts it). One band per visual line, so it hugs the text.
-  const MARK_ORANGE = { light: "#d97757", dark: "#e3906f" };
+  // A line with a note is marked the way Apple Books or Notes mark a passage: an airy
+  // tint behind exactly the noted text (the words you drag-selected, or the whole line
+  // on a double-click) that deepens softly towards a fine hairline at its foot, in
+  // Claude orange (or the note's colour when colour-coding sorts it). One band per
+  // visual line, rounded and padded a touch, so it hugs the words. How strong each part
+  // is lives in the stylesheet (.mk), so the note you're on and the line under your
+  // mouse can glow a little brighter, with a short fade.
+  const MARK_ORANGE = { light: "#d97757", dark: "#f0a07e" };
+  // on a dark page a deep colour reads muddy as a faint tint: lift it towards white
+  const liftCache = new Map();
+  function lift(hex) {
+    let v = liftCache.get(hex);
+    if (!v) {
+      const n = parseInt(hex.slice(1), 16);
+      const ch = (c) => Math.round(c + (255 - c) * 0.36).toString(16).padStart(2, "0");
+      v = OK_COLOR.test(hex) ? `#${ch(n >> 16)}${ch((n >> 8) & 255)}${ch(n & 255)}` : hex;
+      liftCache.set(hex, v);
+    }
+    return v;
+  }
+  // one soft vertical gradient per colour, shared by every band in it
+  const markGrad = (c) => `<linearGradient id="mk${c.slice(1)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".42"/><stop offset=".72" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
   function textBands(el, range) {
     const box = el.getBoundingClientRect();
     const bands = [];
@@ -4254,11 +4274,17 @@ ${followRule(note)}`;
     return bands;
   }
   const markLeft = new WeakMap(); // where each line's mark starts, so a wire leaves from it
+  let markEls = []; // the line of each mark drawn (in order), so hovering one can brighten it
+  let markHover = null; // the noted line under the mouse
+  const markGrads = new Set(); // colours drawn this frame (each needs its gradient)
   function markFor(el, part, color, strong, dark) {
     markLeft.delete(el);
     if (color === UNSORTED) color = dark ? MARK_ORANGE.dark : MARK_ORANGE.light;
+    else if (dark) color = lift(color);
+    const cls = `mk${strong ? " on" : ""}${el === markHover ? " hv" : ""}`;
+    markEls.push(el);
     // a code block, table row or quote is a block: mark the block, not every row inside it
-    if (!part && el.matches(ATOMIC_SEL) && !el.matches(".katex-display")) return markSvg(el.getBoundingClientRect(), color, strong, dark);
+    if (!part && el.matches(ATOMIC_SEL) && !el.matches(".katex-display")) return markSvg(el.getBoundingClientRect(), color, cls);
     let range = part && partRange(el, part);
     if (!range) {
       range = document.createRange();
@@ -4270,28 +4296,36 @@ ${followRule(note)}`;
     } catch {
       bands = [];
     }
-    if (!bands.length) return markSvg(el.getBoundingClientRect(), color, strong, dark);
-    const fill = strong ? (dark ? 0.26 : 0.2) : dark ? 0.17 : 0.13;
-    const ink = strong ? 1 : dark ? 0.85 : 0.8;
+    if (!bands.length) return markSvg(el.getBoundingClientRect(), color, cls);
+    markGrads.add(color);
     markLeft.set(el, Math.min(...bands.map((b) => b.left)) - 2);
-    let out = "";
+    let out = `<g class="${cls}">`;
     for (const b of bands) {
       const x = b.left - 2, w = b.right - b.left + 4;
+      const y = b.top - 0.5, hh = b.bottom - b.top + 2;
+      const rx = Math.min(4.5, hh / 4);
       out +=
-        `<rect x="${R(x)}" y="${R(b.top - 1)}" width="${R(w)}" height="${R(b.bottom - b.top + 2)}" rx="3" fill="${color}" opacity="${fill}"/>` +
-        `<rect class="ul" x="${R(x)}" y="${R(b.bottom + 0.5)}" width="${R(w)}" height="2" rx="1" fill="${color}" opacity="${ink}"/>`;
+        `<rect class="t" x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${R(rx)}" fill="url(#mk${color.slice(1)})"/>` +
+        // a fine hairline along its foot, tucked inside the rounded ends
+        `<rect class="u" x="${R(x + rx - 1)}" y="${R(y + hh - 1)}" width="${R(Math.max(0, w - 2 * rx + 2))}" height="1" rx=".5" fill="${color}"/>`;
     }
-    return out;
+    return out + "</g>";
   }
-  // a block (code, table row, quote): the same tint as a box, underlined along its bottom
-  function markSvg(r, color, strong, dark) {
+  // a block (code, table row, quote): the same airy tint as a rounded box, with a hairline along its foot
+  function markSvg(r, color, cls) {
     const { x, y, w, h: hh } = wash(r);
     const rad = Math.min(10, hh / 2);
-    const fill = strong ? (dark ? 0.2 : 0.14) : dark ? 0.12 : 0.09;
     return (
-      `<rect x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${rad}" fill="${color}" opacity="${fill}"/>` +
-      `<rect class="ul" x="${R(x + rad)}" y="${R(y + hh + 1)}" width="${R(Math.max(0, w - 2 * rad))}" height="2" rx="1" fill="${color}" opacity="${strong ? 1 : 0.8}"/>`
+      `<g class="${cls}"><rect class="b" x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${rad}" fill="${color}"/>` +
+      `<rect class="u" x="${R(x + rad)}" y="${R(y + hh - 1)}" width="${R(Math.max(0, w - 2 * rad))}" height="1" rx=".5" fill="${color}"/></g>`
     );
+  }
+  // the mouse moved onto (or off) a noted line: brighten its mark, without redrawing anything
+  function setMarkHover(el) {
+    if (el === markHover) return;
+    markHover = el;
+    const gs = wires.querySelectorAll("g.mk");
+    for (let i = 0; i < gs.length; i++) gs[i].classList.toggle("hv", !!el && markEls[i] === el);
   }
   const wire = (d, x1, y1, color, strong) => `<path class="w${strong ? " on" : ""}" d="${d}" stroke="${color}"/><circle cx="${R(x1)}" cy="${R(y1)}" r="2.5" fill="${color}"${strong ? "" : ' opacity=".6"'}/>`;
   // an S-curve sideways, from the edge of a line to a note beside it
@@ -4352,6 +4386,7 @@ ${followRule(note)}`;
     // nothing on the page to place: skip the rest (this runs on every change while a reply streams)
     if (!store.notes.length && !composer && !spacers.size && !(flashEl && flashEl._el)) {
       if (wires._svg) wires.innerHTML = wires._svg = "";
+      markEls = [];
       return;
     }
 
@@ -4362,6 +4397,8 @@ ${followRule(note)}`;
     clip.style.clipPath = `inset(${vpTop}px 0 ${Math.max(0, innerHeight - vpBottom)}px 0)`;
 
     let svg = "";
+    markEls = [];
+    markGrads.clear();
     const dark = root.classList.contains("dark");
     const docked = [];
     const placed = [];
@@ -4573,6 +4610,7 @@ ${followRule(note)}`;
       const { x, y, w, h: hh } = wash(flashEl._el.getBoundingClientRect());
       Object.assign(flashEl.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${hh}px` });
     }
+    if (markGrads.size) svg = `<defs>${[...markGrads].map(markGrad).join("")}</defs>${svg}`;
     if (wires._svg !== svg) {
       wires._svg = svg;
       wires.innerHTML = svg;

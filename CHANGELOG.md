@@ -6,6 +6,8 @@
 
 **Ask about one symbol.** Selecting a single character, or one symbol in a formula, now shows *Ask Margin* (it used to need two or more).
 
+**A lighter, softer highlight.** Noted text now gets an airy tint that deepens gently to a fine hairline, with rounded ends, and brightens a little when you point at it.
+
 ## v1.0.0
 
 **Margin 1.0 knows more, so you talk less and study more.** Notes now remember what you've found hard, see more of your chat, and on websites read the whole page. *Test me* turns any answer into one quick question you tap to answer.

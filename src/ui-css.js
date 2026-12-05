@@ -37,6 +37,27 @@ svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: v
 /* lines with notes and the wires to their notes: quiet unless it's the note you're on */
 svg.wires path.w { fill: none; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: .38; }
 svg.wires path.w.on { opacity: .7; }
+/* the noted text: an airy tint that deepens softly to a hairline at its foot (Apple Books-like);
+   a touch brighter under the mouse, a little more for the note you're on */
+svg.wires .mk rect { transition: opacity .22s var(--ease); }
+svg.wires .mk .t { opacity: .13; }
+svg.wires .mk .b { opacity: .05; }
+svg.wires .mk .u { opacity: .3; }
+svg.wires .mk.hv .t { opacity: .18; }
+svg.wires .mk.hv .b { opacity: .07; }
+svg.wires .mk.hv .u { opacity: .44; }
+svg.wires .mk.on .t { opacity: .22; }
+svg.wires .mk.on .b { opacity: .085; }
+svg.wires .mk.on .u { opacity: .56; }
+.dark svg.wires .mk .t { opacity: .17; }
+.dark svg.wires .mk .b { opacity: .07; }
+.dark svg.wires .mk .u { opacity: .38; }
+.dark svg.wires .mk.hv .t { opacity: .23; }
+.dark svg.wires .mk.hv .b { opacity: .095; }
+.dark svg.wires .mk.hv .u { opacity: .52; }
+.dark svg.wires .mk.on .t { opacity: .28; }
+.dark svg.wires .mk.on .b { opacity: .12; }
+.dark svg.wires .mk.on .u { opacity: .66; }
 
 /* the line under your mouse: a soft wash that glides from line to line */
 .hover-mark {
@@ -514,7 +535,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 
 @media (prefers-reduced-motion: reduce) {
   .card, .palette, .welcome, .toast, .sel-chip, .card.settle, .turns > .a:last-child > * { animation: none !important; }
-  .hover-mark, .go, .hb, .dot, .sw, .pin, .toast { transition: none; }
+  .hover-mark, .go, .hb, .dot, .sw, .pin, .toast, svg.wires .mk rect { transition: none; }
 }
 `;
 
