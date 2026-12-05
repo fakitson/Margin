@@ -23,6 +23,15 @@
 
 **Examples is gone** from the question box and from under answers. It made the row of quick questions run off the edge, out of reach.
 
+**ChatGPT and Gemini: when the background tab goes wrong, the note says so, and soon.**
+- **Out of messages?** When the site says you've hit your limit, the note says so in the site's own words within seconds. Before, it said "Answering…" for a minute and a half, then only "got stuck".
+- **An answer that stops half-way** (the site never finishes it) now ends after 45 seconds without new words. You keep what arrived, marked as cut off, with *Try again* for the rest. Before, the note waited 3 minutes and then passed half an answer off as the whole.
+- **Closing the background tab while it loads** is said at once, not after 40 seconds.
+- **A page with no chat box** (the site changed its page, or shows something else) is said in about 12 seconds, and no longer asks whether you're logged in. A question asked right after the same failure gets the answer at once instead of waiting again.
+- A login asked for in a pop-up, and an answer that shows nothing and no sign of work for 30 seconds, are said plainly too. A failed send now says the site may have changed its page, and where to look.
+- The browser no longer unloads the background tab to save memory; if it puts it to sleep anyway, the note says so.
+- A note waiting behind other notes no longer gives up on its own after 5 minutes while its answer is still on the way.
+
 ## v0.29.1
 
 - **"Where you got stuck" reads you better.** Tapping *Simpler*, *More detail* or *Examples* no longer counts as struggling: people tap Simpler to get it shorter, not because they're lost. What counts: saying you don't get it ("I still don't get it", "what do you mean", "??"), asking several questions of your own about the same thing, or getting a *Test me* wrong.

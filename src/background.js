@@ -63,6 +63,8 @@ const pending = new Set(); // questions waiting in line
 // How long the helper tab may not answer Margin's taps before the question counts as lost
 // (the tab reloaded, went to another page, or crashed).
 const LOST_MS = 4000;
+// You closed the helper tab (or its window) while it was asking. Try again opens a new one.
+const CLOSED = (name) => `The ${name} tab Margin asks in was closed before the answer came. Try again.`;
 
 const loadState = chrome.storage.session
   .get("helpers")
@@ -114,28 +116,35 @@ async function freshChat(st, url, originTab, force) {
     return;
   }
   ready.delete(st.workerTabId);
+  let r = null;
   if (alive) {
-    readyFor(st.workerTabId);
-    await chrome.tabs.update(st.workerTabId, { url });
-  } else {
+    r = readyFor(st.workerTabId);
+    // (closed just now: a new tab below)
+    if (!(await chrome.tabs.update(st.workerTabId, { url }).catch(() => null))) ready.delete(st.workerTabId), (r = null);
+  }
+  if (!r) {
     const tab = await chrome.tabs.create({
       url,
       active: false,
       windowId: originTab.windowId,
       index: originTab.index + 1,
-    });
+    }).catch(() => chrome.tabs.create({ url, active: false })); // (the window you asked from was closed)
     st.workerTabId = tab.id;
-    readyFor(tab.id);
+    r = readyFor(tab.id);
     tuck(tab.id);
   }
+  // Never let the browser unload a helper tab to save memory while Margin may ask in it.
+  chrome.tabs.update(st.workerTabId, { autoDiscardable: false }).catch(() => {});
   st.heldKey = null;
   st.url = url;
   saveState();
-  const r = readyFor(st.workerTabId);
   const ok = await Promise.race([r.promise, new Promise((res) => setTimeout(() => res({ ok: false, timeout: true }), 40000))]);
   const name = NAMES[siteOfUrl(url)];
   if (ok && ok.ok) return;
+  if (ok && ok.closed) throw new Error(CLOSED(name));
   if (ok && ok.login) throw new Error(`${name} wants you to log in. Open ${name} in this browser, log in, then try again.`);
+  if (ok && ok.limit) throw new Error(`${name} says you've hit a limit: "${String(ok.limit).slice(0, 200)}". Wait until it resets, then try again.`);
+  if (ok && ok.nobox) throw new Error(`Margin couldn't find the chat box in the ${name} tab. ${name} may have changed its page, or it's showing something else: open the tab to see, then try again.`);
   if (ok && ok.away) throw new Error(`${name} didn't open in the helper tab. Check that you're online and logged in to ${name} in this browser, then try again.`);
   throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
 }
@@ -223,6 +232,9 @@ async function ask(msg, originTab, site, lane) {
   // A fresh chat loaded ahead of time (while you typed your question) saves a whole page load.
   const warmed = !reuse && st.warm && st.heldKey == null && st.url === url && (await tabAlive(st.workerTabId));
   st.warm = false;
+  const failed = st.warmError;
+  st.warmError = null;
+  if (!reuse && !warmed && failed && failed.url === url && Date.now() - failed.at < 15000) throw new Error(failed.message);
   if (!reuse && !warmed) await freshChat(st, url, originTab);
   st.heldKey = msg.key;
   saveState();
@@ -348,11 +360,16 @@ function runJob(d, pickedUp) {
         saveJobs();
         relay(d.workerTabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true });
       } else if (Date.now() - lastHeard > (d.sent && !r ? LOST_MS * 3 : LOST_MS)) {
+        // (the browser may have put the tab to sleep: unloaded to save memory, or frozen)
+        const t = await chrome.tabs.get(d.workerTabId).catch(() => null);
+        if (ended || reloading) return;
         if (!d.gotText && !d.retried) retry(`${name} lost your question`);
+        else if (t && (t.discarded || t.frozen)) finish(`The browser put the ${name} tab to sleep before the answer was done. Try again.`);
         else finish(`The ${name} tab stopped answering before the answer was done (it reloaded or crashed). Try again.`);
       }
     }, 250);
-    const limit = setTimeout(() => finish(`${name} took too long.`), 300000);
+    // the helper tab gives up on an answer after 4 minutes and says why; this is the backstop
+    const limit = setTimeout(() => finish(`${name} took more than 5 minutes to answer. Open the ${name} tab to see, or try again.`), 300000);
     active.set(d.reqId, job);
     saveJobs();
     if (!pickedUp) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url) });
@@ -366,7 +383,7 @@ const loadJobs = loadState.then(async () => {
   for (const d of Object.values(jobs || {})) {
     if (active.has(d.reqId)) continue;
     if (!(await tabAlive(d.workerTabId))) {
-      relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, error: `The helper tab was closed before the answer came. Try again.` });
+      relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, error: CLOSED(NAMES[d.site]) });
       continue;
     }
     const p = runJob(d, true);
@@ -397,10 +414,16 @@ async function warm(msg, originTab, site) {
   const job = freshChat(st, url, originTab)
     .then(() => {
       st.warm = true;
+      st.warmError = null;
       saveState();
       chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
     })
-    .catch(() => {});
+    // Kept for a moment: a question asked right after gets the same answer (log in, no chat
+    // box, …) at once, instead of loading the page again and waiting as long a second time.
+    // (Not when you closed the tab: then the question opens a new one.)
+    .catch((e) => {
+      if (!/was closed/.test(e.message)) st.warmError = { at: Date.now(), url, message: e.message };
+    });
   queues.set(slot, job);
   job.then(() => queues.get(slot) === job && queues.delete(slot));
 }
@@ -501,7 +524,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   if (msg.type === "gpt-ready" && sender.tab) {
-    readyFor(sender.tab.id).resolve({ ok: msg.ok, login: !!msg.login });
+    readyFor(sender.tab.id).resolve({ ok: msg.ok, login: !!msg.login, nobox: !!msg.nobox, limit: msg.limit || "" });
     return;
   }
   if (msg.type === "gpt-real-keys" && sender.tab) {
@@ -566,8 +589,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 chrome.tabs.onRemoved.addListener((id) => {
+  // a helper page still loading (a fresh chat for a question): say so now, not after 40 s
+  const r = ready.get(id);
+  if (r) r.resolve({ ok: false, closed: true });
   for (const a of [...active.values()]) {
-    if (a.data.workerTabId === id) a.finish(`The helper tab was closed before the answer came. Try again.`);
+    if (a.data.workerTabId === id) a.finish(CLOSED(NAMES[a.data.site]));
     else if (a.data.origin.id === id) a.finish(); // the page that asked is gone: nobody to answer
   }
   for (const st of Object.values(state)) {
