@@ -294,6 +294,7 @@ const __marginMain = () => {
     _find() {
       // If the site marks its answers, trust only those. The structural guess is a
       // fallback for when the markers disappear (it can swallow the sidebar otherwise).
+      const before = this._msgs;
       const known = this._top(this.KNOWN);
       this._guessed = !known.length;
       this._gen = domGen;
@@ -313,6 +314,9 @@ const __marginMain = () => {
           this._once = null;
         }
       }
+      // which answers are on the page changed (a chat loading, older turns coming in): _ver
+      // moves on, so notes whose line wasn't found are looked for again at once
+      if (!before || before.length !== out.length || out.some((m, i) => m !== before[i])) this._ver = (this._ver || 0) + 1;
       this._msgs = out;
       this._set = new Set(out);
       return out;
@@ -963,35 +967,180 @@ const __marginMain = () => {
 
   // ---------- anchors ----------
   const anchorCache = new Map(); // note id -> element
-  const anchorMiss = new Map(); // note id -> { gen, t } when last not found
+  const anchorMiss = new Map(); // note id -> { gen, ver, t, n } when last not found
+  const hiddenLook = new Map(); // note id -> when its line, found but not shown, was last looked for elsewhere
+  // Notes whose line isn't on the page (a few seconds after the chat opened): the notes
+  // list says so, and opening one there shows it on screen anyway.
+  const lostIds = new Set();
+  let lostTimer = 0;
+  function setLost(note, lost) {
+    if (lost && performance.now() - openedAt < 3000) {
+      if (!lostTimer) lostTimer = setTimeout(() => ((lostTimer = 0), schedule()), 3000 - (performance.now() - openedAt) + 50);
+      return;
+    }
+    if (lost === lostIds.has(note.id)) return;
+    if (lost) lostIds.add(note.id);
+    else lostIds.delete(note.id);
+    barSoon();
+  }
   let missTimer = 0;
-  function findAnchor(note) {
+  // While a chat is opening (its turns come in, older ones above, its formulas typeset
+  // seconds later) a note whose line isn't there yet is looked for again often.
+  let settleUntil = 0;
+  let openedAt = 0;
+  const lineTextCache = new WeakMap();
+  const lineTextNow = (el) => {
+    // (a line whose text kept its length is taken as unchanged: lines of earlier answers
+    // aren't copied and read again every time the page changes)
+    const n = el.textContent.length;
+    const c = lineTextCache.get(el);
+    if (c && (c.gen === domGen || c.n === n)) return c.t;
+    const t = lineText(el);
+    lineTextCache.set(el, { gen: domGen, n, t });
+    return t;
+  };
+  // An answer's text without spaces, for a quick check before looking at its lines one by one.
+  const looseCache = new WeakMap();
+  const looseText = (msg) => {
+    const c = looseCache.get(msg);
+    if (c && c.gen === domGen) return c.t;
+    const t = looseLine(msg.textContent);
+    looseCache.set(msg, { gen: domGen, t });
+    return t;
+  };
+  // Lines that are the note's line, in one format or another (exact, cut short, spaced differently).
+  function exactLine(note, msg, probe) {
+    if (probe.length >= 8 && !looseText(msg).includes(probe)) return null;
+    const lines = linesOf(msg);
+    const shown = (pred) => {
+      let first = null;
+      for (const l of lines) if (pred(l)) {
+        if (l.getClientRects().length) return l; // (a copy the site keeps hidden is a last resort)
+        first = first || l;
+      }
+      return first;
+    };
+    const loose = looseLine(note.lineText);
+    return shown((l) => lineTextNow(l) === note.lineText) || shown((l) => lineTextNow(l).startsWith(note.lineText.slice(0, 60))) || shown((l) => looseLine(lineTextNow(l)) === loose);
+  }
+  // The same line drawn a little differently: a formula's TeX spaced or sized differently
+  // (\dfrac or \frac, \left( or (, \, or nothing), or the line split from or joined with
+  // the text next to it (a display formula that was part of its paragraph when the note
+  // was made). The line that shares the most with the note's line, if it shares enough.
+  const texKey = (t) =>
+    String(t || "")
+      .replace(/\\(?:left|right|[bB]igg?)[lr]?(?![A-Za-z])\.?/g, "")
+      .replace(/\\(?:displaystyle|textstyle|scriptstyle|limits|nolimits)(?![A-Za-z])/g, "")
+      .replace(/\\[dt]frac(?![A-Za-z])/g, "\\frac")
+      .replace(/\\(?:q?quad)(?![A-Za-z])|\\[,;:!> ]/g, "")
+      .replace(/[\s|$​]/g, "");
+  function bigrams(s) {
+    const m = new Map();
+    for (let i = 0; i < s.length - 1; i++) {
+      const b = s.slice(i, i + 2);
+      m.set(b, (m.get(b) || 0) + 1);
+    }
+    return m;
+  }
+  // 0..1: one line inside the other (by how much of it), or nearly the same characters
+  // (pairs of characters in common); 0 when they don't share enough to be the same line
+  function likeness(a, aPairs, b) {
+    if (a === b) return 1;
+    const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+    if (s.length < 12) return 0; // too short to tell lines apart
+    if (l.includes(s)) return s.length / l.length;
+    if (s.length < l.length * 0.7) return 0;
+    let common = 0;
+    for (const [g, n] of bigrams(b)) common += Math.min(n, aPairs.get(g) || 0);
+    const d = (2 * common) / (a.length + b.length - 2);
+    return d >= 0.85 ? d : 0;
+  }
+  function closeLine(note, msgs) {
+    const key = texKey(note.lineText);
+    const pairs = bigrams(key);
+    const q = String(note.quote || "");
+    const qKey = q && !q.startsWith("“") && q !== note.lineText ? texKey(q) : "";
+    let best = null;
+    let score = 0;
+    msgs.forEach((m, mi) => {
+      for (const l of linesOf(m)) {
+        const k = texKey(lineTextNow(l));
+        let s = likeness(key, pairs, k);
+        if (s < 0.5 && qKey.length >= 12 && k.includes(qKey)) s = 0.5; // the words you selected are on this line
+        if (s < 0.5) continue;
+        if (mi === note.msgIndex) s += 0.01; // the same answer as before wins a tie
+        if (s > score) (best = l), (score = s);
+      }
+    });
+    return best;
+  }
+  function exactAnywhere(note, msgs) {
+    const probe = looseLine(note.lineText.split("$")[0]).slice(0, 20);
+    let el = msgs[note.msgIndex] && exactLine(note, msgs[note.msgIndex], probe);
+    if (!el) for (const m of msgs) if ((el = exactLine(note, m, probe))) break;
+    return el || null;
+  }
+  // (sets closeOnly when only a line like it was found)
+  function locate(note, force) {
+    const msgs = site.assistantMessages();
+    const el = exactAnywhere(note, msgs);
+    if (el) {
+      closeOnly.delete(note.id);
+      return el;
+    }
+    // reading every line of a long chat closely takes a while: at most every few seconds
+    // (while a reply streams the page changes all the time), and when other answers turn up
+    const last = closeAt.get(note.id);
+    const now = performance.now();
+    if (!force && last && last.ver === site._ver && now - last.t < 4000) return null;
+    closeAt.set(note.id, { t: now, ver: site._ver });
+    const near = closeLine(note, msgs);
+    if (near) closeOnly.set(note.id, site._ver);
+    return near;
+  }
+  const closeOnly = new Map(); // note id -> answers version, for notes placed by a line like theirs
+  const closeAt = new Map(); // note id -> { t, ver } when its line was last looked for closely
+  // force: look now (you asked for this note), whenever it was last looked for
+  function findAnchor(note, force) {
     const cached = anchorCache.get(note.id);
-    if (cached && cached.isConnected) return cached;
+    if (cached && cached.isConnected) {
+      const shown = cached.getClientRects().length > 0;
+      const close = closeOnly.get(note.id);
+      if (shown && (close === undefined || (close === site._ver && performance.now() > settleUntil))) return cached;
+      // Its line is on the page but not shown (the site keeps a hidden copy, or drew the
+      // answer again), or it was placed by a line like its own while the chat is still
+      // coming in: now and then, look for its own line, shown.
+      const t = hiddenLook.get(note.id) || 0;
+      if (!force && performance.now() - t < 1000) return cached;
+      hiddenLook.set(note.id, performance.now());
+      if (close !== undefined) closeOnly.set(note.id, site._ver);
+      const el = exactAnywhere(note, site.assistantMessages());
+      if (el && el.getClientRects().length) {
+        anchorCache.set(note.id, el);
+        closeOnly.delete(note.id);
+      }
+      return anchorCache.get(note.id);
+    }
     // A note whose line is gone (answer regenerated or edited) is looked for again at
     // most once a second: while a reply streams, the page changes on every token.
     const miss = anchorMiss.get(note.id);
-    if (miss && miss.gen === domGen) return null;
-    // and the longer it stays lost, the less often (1 s, 2 s, 4 s … up to 30 s)
-    const wait = miss ? Math.min(30000, 1000 * 2 ** miss.n) : 0;
-    if (miss && performance.now() - miss.t < wait) {
-      if (!missTimer) missTimer = setTimeout(() => ((missTimer = 0), schedule()), wait);
-      return null;
+    const ver = site._ver;
+    if (miss && !force) {
+      if (miss.gen === domGen) return null; // nothing changed since
+      // and the longer it stays lost, the less often (1 s, 2 s, 4 s, up to 8 s); but at once
+      // when other answers turn up, and often while the chat is opening
+      const now = performance.now();
+      const wait = miss.ver !== ver ? 0 : now < settleUntil ? 1000 : Math.min(8000, 1000 * 2 ** miss.n);
+      if (now - miss.t < wait) {
+        if (!missTimer) missTimer = setTimeout(() => ((missTimer = 0), schedule()), wait - (now - miss.t) + 20);
+        return null;
+      }
     }
-    const msgs = site.assistantMessages();
-    // quick check on the answer's whole text before looking at its lines one by one
-    const probe = note.lineText.split("$")[0].slice(0, 24).trim();
-    const tryMsg = (msg) => {
-      if (probe.length >= 8 && !norm(msg.textContent).includes(probe)) return null;
-      const lines = linesOf(msg);
-      return lines.find((l) => lineText(l) === note.lineText) || lines.find((l) => lineText(l).startsWith(note.lineText.slice(0, 60))) || lines.find((l) => looseLine(lineText(l)) === looseLine(note.lineText));
-    };
-    let el = msgs[note.msgIndex] && tryMsg(msgs[note.msgIndex]);
-    if (!el) for (const m of msgs) if ((el = tryMsg(m))) break;
+    const el = locate(note);
     if (el) {
       anchorCache.set(note.id, el);
       anchorMiss.delete(note.id);
-    } else anchorMiss.set(note.id, { gen: domGen, t: performance.now(), n: miss ? Math.min(miss.n + 1, 5) : 0 });
+    } else anchorMiss.set(note.id, { gen: domGen, ver, t: performance.now(), n: miss ? Math.min(miss.n + 1, 3) : 0 });
     return el || null;
   }
   const msgOfCache = new WeakMap();
@@ -3788,6 +3937,7 @@ ${followRule(note)}`;
           error: !!n.error,
           pinned: n.mode === "pin",
           hidden: n.state === "min",
+          lost: lostIds.has(n.id),
           focused: n.id === focusedId,
           due: quizOn && isDue(n),
           key: n.importance === "key",
@@ -3902,7 +4052,8 @@ ${followRule(note)}`;
     saveSoon();
     const rec = live.get(note.id);
     if (rec) front(rec);
-    const a = findAnchor(note);
+    const a = findAnchor(note, true);
+    if (a) setLost(note, false);
     if (a) {
       a.scrollIntoView({ block: "start", behavior: "instant" });
       const sc = scrollerOf(a);
@@ -3916,7 +4067,20 @@ ${followRule(note)}`;
           const tr = tray && tray.getBoundingClientRect();
           if (cr && tr && cr.right > tr.left && cr.bottom > tr.top) bar.close();
         });
-    } else if (note.mode !== "pin") toast("That line isn't on the page right now. Scroll up to load it.", 3500);
+    } else if (note.mode !== "pin" && rec) {
+      // Its line isn't on the page (not loaded yet, or the answer changed since): the note
+      // is pinned on screen, so it never just vanishes. Put all back returns it to its line.
+      const w = Math.min(note.w || 340, innerWidth - 32);
+      const tray = barMount.querySelector(".mb-tray");
+      const tr = bar && bar.isOpen() && tray ? tray.getBoundingClientRect() : null;
+      const right = tr && tr.width ? tr.left - 16 : innerWidth - 24;
+      note.mode = "pin";
+      note.scr = { x: Math.round(Math.max(16, right - w)), y: Math.round(Math.max(72, innerHeight * 0.14)) };
+      renderNote(note);
+      saveSoon();
+      schedule();
+      toast("Its line isn't on the page right now, so the note is pinned here. Put all back returns it to its line.", 5000);
+    }
     if (rec) {
       rec.card.classList.remove("flash");
       void rec.card.offsetWidth;
@@ -4446,6 +4610,7 @@ ${followRule(note)}`;
       if (rec.pin.textContent !== pinText) rec.pin.textContent = pinText;
       // (turning Margin off never hides notes: it's a notebook. Off only stops the hover highlight and new questions.)
       const el = findAnchor(note);
+      setLost(note, !el && !note.busy);
       if (!el && note.mode !== "pin") {
         show(rec.card, false);
         show(rec.pin, false);
@@ -4936,6 +5101,11 @@ ${followRule(note)}`;
     for (const id of [...live.keys()]) destroyRec(id);
     anchorCache.clear();
     anchorMiss.clear();
+    closeOnly.clear();
+    hiddenLook.clear();
+    lostIds.clear();
+    openedAt = performance.now();
+    settleUntil = openedAt + 25000;
     contexts.clear();
     spacers.forEach((sp) => sp.remove());
     spacers.clear();

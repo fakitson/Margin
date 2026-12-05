@@ -6,6 +6,9 @@
 //     selectionText on a selection that starts inside a formula, and the list preview plain().
 //  2. the real thing on a mocked chatgpt.com: a math-heavy answer through the helper tab
 //     (streamed), checked in the note, the quote, the notes list, Copy all and the context sent.
+//  3. reopening a long math chat on a mocked claude.ai (test/mock-claude-long-math.html): notes
+//     on \boxed display formulas, \dfrac lines and a table row come back beside their lines
+//     after a reload, a slow load and leaving the chat and coming back; a lost note stays reachable.
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
@@ -225,6 +228,8 @@ const UNIT_SRC = [
     ["$\\left( \\sqrt{2} \\right)$", "(√(2))"],
     ["$\\hat{\\beta}_1 = \\operatorname{argmin}$", "β₁ = argmin"],
     ["$\\theta = 90^\\circ$ and $\\frac{1}{\\pi}$", "θ = 90° and 1/π"],
+    ["$$G = \\boxed{\\dfrac{1}{2\\sqrt{\\pi\\tau}}\\, e^{-x^2/(4\\tau)}}$$", "G = 1/(2√(πτ)) e^(-x²/(4τ))"],
+    ["$$\\boxed{u_0(x) = \\left(e^{\\frac{k+1}{2}x} - e^{\\frac{k-1}{2}x}\\right)^+}$$", "u₀(x) = (e^((k+1)/2x) - e^((k-1)/2x))⁺"],
   ];
   const pl = await page.evaluate((P) => P.map(([s]) => M.plain(s)), P);
   P.forEach(([s, want], i) => ok(pl[i] === want, `plain: ${s} -> ${pl[i]}${pl[i] === want ? "" : ` (want ${want})`}`));
@@ -422,4 +427,160 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
   ok(!errors.length, `no page errors (${errors.join(" | ")})`);
   await ctx.close();
   server.close();
+}
+
+// ---------------------------------------------------------------- 3. reopening a long math chat on (mocked) claude.ai
+// Notes on formula lines (display math with \boxed, inline \dfrac, a table row) must come
+// back beside their lines when the chat is opened again: after a reload, when the chat comes
+// in slowly (newest turn first, the math typeset seconds later) and after leaving for another
+// chat and coming back. A note whose line is gone stays reachable from the notes list.
+{
+  const CHAT = "22222222-3333-4444-8555-666666666666";
+  const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-math-claude-")), {
+    channel: "chromium",
+    headless: true,
+    viewport: { width: 1680, height: 940 },
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  });
+  await ctx.route("https://claude.ai/**", async (route) => {
+    const p = new URL(route.request().url()).pathname;
+    if (p.startsWith("/__mock/")) return route.fulfill({ path: path.join(ext, "vendor/katex", path.basename(p)) });
+    if (p.startsWith("/api/")) return route.fulfill({ json: p === "/api/organizations" ? [{ uuid: "org-1", capabilities: ["chat"] }] : {} });
+    return route.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(here, "mock-claude-long-math.html"), "utf8") });
+  });
+  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+  await new Promise((r) => setTimeout(r, 800));
+  for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
+  const page = ctx.pages()[0] || (await ctx.newPage());
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.bringToFront();
+  await page.goto(`https://claude.ai/chat/${CHAT}`);
+  await page.waitForSelector(".font-claude-response .katex-display");
+  const S = (sel) => page.locator("margin-notes").locator(sel);
+
+  // the lines to note, read the way Margin reads them (the same lineText as in content.js)
+  const LINES = {
+    boxedKernel: (t) => t.startsWith("$$G(x,\\tau)") && t.includes("\\boxed{"),
+    dfracThen: (t) => t.startsWith("Then $\\dfrac{(x-s)^2}{4\\tau}"),
+    boxedInitial: (t) => t.startsWith("$$\\boxed{u_0(x)"),
+    tableRow: (t) => t.startsWith("Initial condition at tau zero |"),
+    earlyInline: (t) => t.startsWith("Start from the Black-Scholes equation"),
+    earlyDisplay: (t) => t.startsWith("$$\\alpha = -\\frac{k-1}{2}"),
+  };
+  // (in the page: Margin's own lineText, and the answers' lines)
+  const finder = `(() => {
+    const M = new Function(${JSON.stringify(UNIT_SRC)})();
+    const msgs = [...document.querySelectorAll(".font-claude-response")];
+    const lines = (m) => [...m.querySelectorAll("p, .katex-display, tr")].filter((e) => !(e.parentElement && e.parentElement.closest(".katex-display")));
+    return { M, msgs, lines };
+  })()`;
+  const seeds = await page.evaluate(
+    ({ finder, LINES }) => {
+      const { M, msgs, lines } = eval(finder);
+      const tests = Object.fromEntries(Object.entries(LINES).map(([k, f]) => [k, eval(f)]));
+      const found = {};
+      msgs.forEach((m, mi) =>
+        lines(m).forEach((el) => {
+          const t = M.lineText(el);
+          for (const [k, f] of Object.entries(tests)) if (!found[k] && f(t)) found[k] = { msgIndex: mi, lineText: t };
+        })
+      );
+      return found;
+    },
+    { finder, LINES: Object.fromEntries(Object.entries(LINES).map(([k, f]) => [k, String(f)])) }
+  );
+  ok(Object.keys(seeds).length === Object.keys(LINES).length, `found every line to note (${Object.keys(seeds).join(", ")})`);
+  const notes = Object.entries(seeds).map(([k, s], i) => ({
+    id: `n-${k}`,
+    msgIndex: s.msgIndex,
+    lineText: s.lineText,
+    quote: s.lineText,
+    turns: [{ q: `What about ${k}?`, a: `An answer about ${k}.` }],
+    title: `Note ${i + 1}: ${k}`,
+    state: "folded",
+    mode: "dock",
+    createdAt: Date.now() - 1000 * (10 - i),
+  }));
+  // one made while the page drew the \boxed display formula as part of its paragraph: it
+  // goes beside that formula's line now
+  if (seeds.boxedInitial) {
+    const lineText = `For a call the initial data is ${seeds.boxedInitial.lineText}`;
+    notes.push({ id: "n-joined", msgIndex: 2, lineText, quote: lineText, target: seeds.boxedInitial.lineText, turns: [{ q: "And this?", a: "An answer." }], title: "Note on the paragraph with the formula", state: "folded", mode: "dock", createdAt: Date.now() - 500 });
+  }
+  // and one whose line is no longer in the chat (the answer was edited since)
+  notes.push({ id: "n-lost", msgIndex: 2, lineText: "A line that was edited away since.", quote: "A line that was edited away since.", turns: [{ q: "Lost?", a: "Still here." }], title: "Note on a line that's gone", state: "folded", mode: "dock", createdAt: Date.now() });
+  await sw.evaluate(([k, notes]) => chrome.storage.local.set({ welcomed: true, [k]: { sideConvId: null, notes, chatTitle: "Heat equation", updated: Date.now() } }), [`margin:claude:${CHAT}`, notes]);
+
+  // Is each note's card shown beside its line? (each line scrolled into view in turn)
+  const placed = async () => {
+    const res = {};
+    for (const n of notes.filter((n) => n.id !== "n-lost")) {
+      res[n.id] = await page.evaluate(
+        async ({ finder, lineText, id }) => {
+          const { M, msgs, lines } = eval(finder);
+          const el = msgs.flatMap(lines).find((e) => M.lineText(e) === lineText);
+          if (!el) return "line not on the page";
+          el.scrollIntoView({ block: "center" });
+          await new Promise((r) => setTimeout(r, 250));
+          const card = document.querySelector("margin-notes").shadowRoot.querySelector(`.card[data-id="${id}"]`);
+          if (!card) return "no card";
+          const c = card.getBoundingClientRect();
+          const l = el.getBoundingClientRect();
+          if (getComputedStyle(card).display === "none" || !c.height) return "card not shown";
+          return Math.abs(c.top - l.top) < 260 && c.left > l.right - 4 ? "ok" : `card away from its line (${Math.round(c.top - l.top)}px)`;
+        },
+        { finder, lineText: n.target || n.lineText, id: n.id }
+      );
+    }
+    return res;
+  };
+  const report = (res) =>
+    Object.entries(res)
+      .filter(([, v]) => v !== "ok")
+      .map(([k, v]) => `${k}: ${v}`)
+      .join("; ");
+
+  await page.reload();
+  await page.waitForSelector(".font-claude-response .katex-display");
+  await page.waitForTimeout(1500);
+  let res = await placed();
+  ok(Object.values(res).every((v) => v === "ok"), `after a reload, every note is back beside its line: \\boxed display formulas, \\dfrac lines, a table row, an early answer, a formula drawn apart from its paragraph (${report(res) || "all placed"})`);
+
+  // the chat comes in slowly: the newest turn's frame, then the earlier ones, their text and formulas at ~8.5 s
+  await page.evaluate(() => sessionStorage.setItem("slow", "1"));
+  await page.reload();
+  await page.waitForFunction(() => window.__typesetAt, null, { timeout: 15000 });
+  await page.waitForTimeout(2000);
+  res = await placed();
+  ok(Object.values(res).every((v) => v === "ok"), `a long chat that renders slowly (math typeset late): every note comes back within 2 s of the math (${report(res) || "all placed"})`);
+
+  // leave for another chat and come back (no reload): the notes come back again
+  await page.evaluate(() => window.__leave());
+  await page.waitForTimeout(1500);
+  ok((await S(".card").count()) === 0, "another chat shows none of this chat's notes");
+  await page.evaluate(() => ((window.__typesetAt = 0), window.__back()));
+  await page.waitForFunction(() => window.__typesetAt, null, { timeout: 15000 });
+  await page.waitForTimeout(2000);
+  res = await placed();
+  ok(Object.values(res).every((v) => v === "ok"), `closing the chat and opening it again: every note comes back beside its line (${report(res) || "all placed"})`);
+
+  // the note whose line is gone: the list says so, and clicking it shows the note anyway
+  await S(".mb-pill").click();
+  await S('.mb-item[data-id="n-lost"]').waitFor({ timeout: 5000 });
+  const lostRow = await S('.mb-item[data-id="n-lost"] .mb-status').innerText();
+  ok(/line not found/i.test(lostRow), `notes list: a note whose line is gone says so (${JSON.stringify(lostRow)})`);
+  const foundRow = await S('.mb-item[data-id="n-boxedKernel"] .mb-status').innerText();
+  ok(!/line not found/i.test(foundRow), "...and the notes that were placed don't");
+  await S('.mb-item[data-id="n-lost"] .mb-main').click();
+  await page.waitForTimeout(600);
+  const lostCard = await page.evaluate(() => {
+    const c = document.querySelector("margin-notes").shadowRoot.querySelector('.card[data-id="n-lost"]');
+    const r = c && c.getBoundingClientRect();
+    return !!c && getComputedStyle(c).display !== "none" && r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+  });
+  ok(lostCard, "clicking it in the list shows the note on screen, instead of nothing");
+  ok(!errors.length, `no page errors (${errors.join(" | ")})`);
+  await page.screenshot({ path: path.join(out, "math-claude-reopen.png") });
+  await ctx.close();
 }

@@ -313,6 +313,7 @@
 }
 .mb-st-pin { font-size: 11px; }
 .mb-st-hidden { font-style: italic; }
+.mb-st-lost { font-style: italic; }
 .mb-hidden .mb-dot { background: transparent; border: 1.5px solid var(--mb-c); }
 .mb-hidden .mb-q, .mb-hidden .mb-quote { opacity: .6; }
 
@@ -391,6 +392,8 @@
       s = s.replace(KEEP_ARG, "$1");
     }
     s = s
+      // a box or style around more than one level of braces: just its content (\boxed{…} -> …, not "boxed…")
+      .replace(/\\(?:boxed|text(?:rm|bf|it|sf|tt)?|math(?:rm|bf|it|sf|tt|bb|cal|frak|scr)|operatorname\*?|boldsymbol|bm|mbox|overline|underline|widehat|widetilde)\s*(?=\{)/g, "")
       .replace(/\^\s*\{?\s*\\circ\s*\}?/g, "°") // 90^\circ -> 90°
       .replace(/\\begin\{[^{}]*\}(\{[^{}]*\})?|\\end\{[^{}]*\}/g, " ") // \begin{aligned} … \end{aligned}
       .replace(/\\\\(\[[^\]]*\])?/g, "; ") // line breaks in aligned / cases / matrices
@@ -402,7 +405,7 @@
       .replace(/\\[,;:> ]/g, " ")
       .replace(/\^\{([^{}]*)\}/g, (_, g) => script("^", SUP, g))
       .replace(/_\{([^{}]*)\}/g, (_, g) => script("_", SUB, g))
-      .replace(/\^([A-Za-z0-9])/g, (_, g) => script("^", SUP, g))
+      .replace(/\^([A-Za-z0-9+])/g, (_, g) => script("^", SUP, g)) // (x^+: the positive part)
       .replace(/_([A-Za-z0-9])/g, (_, g) => script("_", SUB, g))
       .replace(/(?<!\\)[{}]/g, "")
       .replace(/\\([A-Za-z]+)/g, (m, w) => (w in SYM ? SYM[w] : w))
@@ -971,7 +974,7 @@
 
     // ---- rendering ----
     const noteSig = (n) =>
-      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0].join("\u0001");
+      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0].join("\u0001");
 
     function makeRow(n) {
       const row = el("div", "mb-item");
@@ -1012,7 +1015,7 @@
       text.children[1].textContent = quoteText;
       const asked = String(n.asked || "").replace(/\s+/g, " ").trim();
       main.title = [titleText, asked && asked !== titleText ? `You asked: ${asked}` : "", quoteText ? `On: “${quoteText}”` : ""].filter(Boolean).join("\n");
-      main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}. Jump to note`);
+      main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}${n.lost ? ", its line isn't on the page" : ""}. Jump to note`);
       if (n.focused) main.setAttribute("aria-current", "true");
       else main.removeAttribute("aria-current");
 
@@ -1033,6 +1036,11 @@
         status.append(p);
       }
       if (n.hidden) status.append(el("span", "mb-st-hidden", "hidden"));
+      if (n.lost) {
+        const l = el("span", "mb-st-lost", "line not found");
+        l.title = "Its line isn't on the page right now. Click to see the note anyway.";
+        status.append(l);
+      }
 
       const tick = acts.children[0];
       const got = n.level === "got";
