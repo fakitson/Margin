@@ -413,15 +413,24 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   const SUMMARY_RULES = {
     study: "Summarise it in 3 to 5 bullet points with the key points (numbers and names where they matter), then one line starting \"Worth knowing:\" with the one idea or caveat that helps most to understand it. Under 160 words. No preamble.",
   };
+  // what matters most in a summary of each kind of page
+  const SUMMARY_FOR = {
+    email: "It's an email: say who it's from and what they want, then end with a line starting \"To do:\" with anything it asks of me and by when (or \"To do: nothing\").",
+    "job ad": "It's a job ad: cover the role, employer, place, pay, the must-have requirements and how and by when to apply.",
+    recipe: "It's a recipe: cover what it makes, total time, servings, the key ingredients and the steps that matter most.",
+    paper: "It's a research paper: cover the question, the method, the main findings with numbers, and the limitations.",
+    thread: "It's a discussion: cover the question or claim, the main answers or camps, and what most people agree on.",
+    "product page": "It's a product page: cover what it is, the price, the key specs and anything the reviews say often.",
+  };
   function firstPrompt(note) {
     if (note.kind === "summary")
       return [
-        `I'm reading this web page. Give me a quick summary, like a knowledgeable friend who just read it for me. (Today is ${today()}.)`,
+        `I'm reading ${note.what && note.what !== "page" ? `this ${note.what}` : "this web page"}. Give me a quick summary, like a knowledgeable friend who just read it for me. (Today is ${today()}.)`,
         "Everything you need is below; don't comment on whether you can open the page. Ignore menus, ads and cookie notices. If it's one-sided or the facts may have changed since your training (news, prices, versions), say so in a few words.",
         `The page: "${note.pageTitle}" (${note.url})`,
         `<about_the_page>\n${pageFacts().join("\n")}\n</about_the_page>`,
         `<page>\n${note.context || pageText()}\n</page>`,
-        `${SUMMARY_RULES.study} ${subjectAsk(true)}`,
+        `${SUMMARY_RULES.study}${SUMMARY_FOR[note.what] ? ` ${SUMMARY_FOR[note.what]}` : ""} ${subjectAsk(true)}`,
       ].join("\n\n");
     return [
       `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
@@ -1017,8 +1026,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     render(note);
     getSelection().removeAllRanges();
   }
+  const rangeOf = (el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    return r;
+  };
   // The page's headline, for the summary to sit beside (null: the summary goes top right).
   function headline() {
+    const k = pageKind();
+    if (k && k.head) return rangeOf(k.head);
     const h = [...document.querySelectorAll("h1, article h2, main h2")].find((e) => e.getClientRects().length && norm(e.innerText));
     if (!h) return null;
     const r = document.createRange();
@@ -1040,7 +1056,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       const note = {
         id: uid(),
         kind: "summary",
-        title: "Summary of this page",
+        title: `Summary of this ${(pageKind() || { word: "page" }).word}`,
+        what: (pageKind() || { word: "page" }).word,
         quote: "",
         context: pageText(),
         pageTitle: pageTitle(),
@@ -1063,6 +1080,62 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     if (info) return compose(info);
     const r = rangeFor(text);
     if (r) compose({ range: r, quote: norm(text) });
+  }
+
+  // ---------- what kind of page is this? ----------
+  // So the button can say "Summarise this email" or "…this recipe", and stay away from pages
+  // where a summary makes no sense: a search page, a site's front page, an inbox, a feed.
+  const SEARCH_HOST = /(^|\.)(google|bing|duckduckgo|yahoo|ecosia|startpage|yandex|baidu|qwant|kagi|perplexity)\.|^search\.brave\.com$/i;
+  let ldCache = { at: 0, href: "", types: null };
+  function ldTypes() {
+    if (ldCache.types && ldCache.href === location.href && Date.now() - ldCache.at < 5000) return ldCache.types;
+    const out = new Set();
+    ldCache = { at: Date.now(), href: location.href, types: out };
+    const visit = (o, depth) => {
+      if (!o || typeof o !== "object" || depth > 4) return;
+      if (Array.isArray(o)) return o.forEach((x) => visit(x, depth + 1));
+      [].concat(o["@type"] || []).forEach((t) => out.add(String(t)));
+      if (o["@graph"]) visit(o["@graph"], depth + 1);
+      if (o.mainEntity) visit(o.mainEntity, depth + 1);
+    };
+    for (const sc of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        visit(JSON.parse(sc.textContent), 0);
+      } catch {}
+    }
+    return out;
+  }
+  const visible = (el) => !!el && el.getClientRects().length > 0 && norm(el.innerText || "").length > 0;
+  // { word: "article" | "email" | …, head: the element the button sits beside (null: the page's headline) }, or null
+  function pageKind() {
+    const host = location.hostname;
+    const path = location.pathname;
+    // an email you've opened (not the inbox)
+    if (host === "mail.google.com") {
+      const subject = document.querySelector("h2.hP");
+      return /#[^/]+\/[A-Za-z0-9]{15,}/.test(location.hash) && visible(subject) ? { word: "email", head: subject } : null;
+    }
+    if (/^outlook\.(live|office|office365)\.com$/.test(host)) {
+      const subject = document.querySelector('[role="main"] [role="heading"][aria-level="2"], [role="main"] h2');
+      return /\/id\//.test(path) && visible(subject) ? { word: "email", head: subject } : null;
+    }
+    // a search page, or a site's front page: a list of other pages, nothing to summarise
+    if (SEARCH_HOST.test(host) && (/^\/(search|webhp|results|html|s)?\/?$/i.test(path) || /[?&](q|p|query|text|wd)=/.test(location.search))) return null;
+    if (/^\/(search|results)\b/i.test(path) || /[?&](q|query|search|s)=[^&]/.test(location.search)) return null;
+    const types = ldTypes();
+    const has = (re) => [...types].some((t) => re.test(t));
+    const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
+    const words = norm((document.querySelector("article, main, [role=main]") || document.body).innerText || "").split(" ").length;
+    if (has(/^Recipe$/)) return { word: "recipe", head: null };
+    if (has(/^JobPosting$/)) return { word: "job ad", head: null };
+    if (has(/ScholarlyArticle/) || /(^|\.)(arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov|doi\.org|sciencedirect\.com|nature\.com|springer\.com|jstor\.org|ssrn\.com|biorxiv\.org|medrxiv\.org)$/.test(host) && words > 150)
+      return { word: "paper", head: null };
+    if (has(/^(DiscussionForumPosting|QAPage|SocialMediaPosting)$/) || (/(^|\.)(reddit\.com|stackoverflow\.com|stackexchange\.com|news\.ycombinator\.com|quora\.com|discourse\.)/.test(host) && /\/(comments|questions|item|t)\b|[?&]id=\d/.test(location.pathname + location.search)))
+      return words > 120 ? { word: "thread", head: null } : null;
+    if (has(/^Product$/) && words > 150) return { word: "product page", head: null };
+    if (path === "/" || path === "") return has(/Article|BlogPosting/) && paras >= 4 ? { word: "article", head: null } : null; // a front page
+    if (articleLike()) return { word: has(/BlogPosting/) ? "post" : "article", head: null };
+    return null;
   }
 
   // ---------- one tap: "Summarise" beside an article's headline ----------
@@ -1091,21 +1164,25 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     return isArticle;
   }
   function placeChip() {
-    const h = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary") && !sensitive() && articleLike() && headline();
+    const kind = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary") && !sensitive() ? pageKind() : null;
+    const h = kind && (kind.head ? rangeOf(kind.head) : headline());
     const el = h && h.commonAncestorContainer;
-    const lines = el && norm(el.innerText).length >= 12 ? h.getClientRects() : [];
+    const lines = el && norm(el.innerText || el.textContent || "").length >= 6 ? h.getClientRects() : [];
     if (!lines.length) return hideChip();
+    const label = `Summarise this ${kind.word}`;
+    if (chip && chip.dataset.word !== kind.word) hideChip(); // you opened another kind of page (one email, then another page)
     if (!chip) {
       paint();
       chip = document.createElement("div");
       chip.className = "sumchip";
-      chip.innerHTML = `<button class="ask" title="Summarise this page beside its headline">${ICON.pen}Summarise</button><button class="no" title="Don't show this button" aria-label="Don't show the Summarise button">${ICON.small}</button>`;
+      chip.dataset.word = kind.word;
+      chip.innerHTML = `<button class="ask" title="${esc(label)}. (Anywhere else: right-click → Summarise this page with Margin.)">${ICON.pen}${esc(label)}</button><button class="no" title="Don't show this button" aria-label="Don't show the Summarise button">${ICON.small}</button>`;
       root.append(chip);
       chip.querySelector(".ask").onclick = () => summarise();
       chip.querySelector(".no").onclick = () => {
         hideChip();
         chrome.storage.local.set({ summaryChip: false }).catch(() => {});
-        toast("Got it. Margin's toolbar button still summarises any page.", 4500);
+        toast("Got it. To summarise any page: right-click → Summarise this page with Margin.", 5000);
       };
     }
     // right after the headline's last word if there's room, else in the margin beside it
@@ -1122,6 +1199,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     chip.style.top = `${Math.round(scrollY + at.top + (at.height - 28) / 2)}px`;
   }
   setInterval(placeChip, 1200);
+  // right-click: the menu says what it would summarise
+  addEventListener("contextmenu", () => {
+    let word = "page";
+    try {
+      word = (!sensitive() && pageKind() || { word: "page" }).word;
+    } catch {}
+    chrome.runtime.sendMessage({ type: "menu-word", word }).catch(() => {});
+  }, true);
   addEventListener("resize", () => chip && placeChip(), { passive: true });
 
   readSettings().then(async () => {

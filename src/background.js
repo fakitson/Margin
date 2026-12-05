@@ -781,6 +781,13 @@ function makeMenu() {
     chrome.contextMenus.create({ id: "summarise", title: "Summarise this page with Margin", contexts: ["page"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
   });
 }
+// Right-click says what it would summarise ("Summarise this email with Margin"): the page
+// tells us just before the menu opens.
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.type !== "menu-word") return;
+  const word = /^(article|post|email|recipe|job ad|paper|thread|product page)$/.test(msg.word) ? msg.word : "page";
+  chrome.contextMenus.update("summarise", { title: `Summarise this ${word} with Margin` }, () => void chrome.runtime.lastError);
+});
 chrome.runtime.onInstalled.addListener(() => {
   makeMenu();
   syncEverywhere(false);

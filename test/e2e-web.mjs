@@ -129,7 +129,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port},MAP www.google.com:443 127.0.0.1:${port}`,
     "--ignore-certificate-errors",
   ],
 });
@@ -323,7 +323,7 @@ await M('.card .a:has-text("Why it matters")').waitFor({ timeout: 20000 });
 const sp = bodies[bodies.length - 1].prompt;
 ok(sp.includes("Mortgage rates have already started") && sp.includes("labour market remained tight"), "summary: reads the whole article");
 ok(!sp.includes("utm_source"), "summary: still no query string sent");
-ok((await M(".card .title").last().innerText()).includes("Summary of this page"), "summary: a note called Summary of this page");
+ok((await M(".card .title").last().innerText()).includes("Summary of this article"), "summary: a note called Summary of this article");
 const sb = await M(".card").last().boundingBox();
 const h1 = await page.locator("h1").boundingBox();
 ok(Math.abs(sb.y - h1.y) < 40, `summary: pinned beside the headline (note y=${Math.round(sb.y)}, headline y=${Math.round(h1.y)})`);
@@ -337,7 +337,7 @@ ok((await M(".sumchip").count()) === 0, "summary chip: gone once the page has a 
 // One tap: the "Summarise" chip beside the headline (no right-click, no toolbar)
 await M(".card").last().locator('[data-act="del"]').click();
 await page.waitForTimeout(300);
-ok((await M(".card").count()) === 0 || !(await M('.card .title:has-text("Summary of this page")').count()), "summary: × closes it");
+ok((await M(".card").count()) === 0 || !(await M('.card .title:has-text("Summary of this article")').count()), "summary: × closes it");
 await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
 ok(await M(".sumchip .ask").isVisible(), "summary chip: a Summarise button sits by the headline of an article");
 const chipBox = await M(".sumchip").boundingBox();
@@ -347,11 +347,11 @@ await shot(page, "9-chip");
 // close it while it's still answering: the late answer mustn't bring it back
 let sumCount = bodies.length;
 await M(".sumchip .ask").click();
-await M('.card .title:has-text("Summary of this page")').waitFor({ timeout: 4000 });
+await M('.card .title:has-text("Summary of this article")').waitFor({ timeout: 4000 });
 await M(".card").last().locator('[data-act="del"]').click();
 await page.waitForTimeout(2500);
 ok(bodies.length > sumCount, "summary chip: one tap asks for the summary");
-ok((await M('.card .title:has-text("Summary of this page")').count()) === 0, "summary: × while it's still answering closes it for good");
+ok((await M('.card .title:has-text("Summary of this article")').count()) === 0, "summary: × while it's still answering closes it for good");
 // and it works normally
 await M(".sumchip .ask").waitFor({ timeout: 4000 });
 await M(".sumchip .ask").click();
@@ -368,12 +368,12 @@ await page.reload();
 await M(".card").last().waitFor({ timeout: 8000 });
 await page.evaluate(() => { document.body.style.minHeight = "4000px"; scrollTo(0, 2500); });
 await page.waitForTimeout(500);
-const pinned2 = await M('.card:has-text("Summary of this page")').boundingBox();
+const pinned2 = await M('.card:has-text("Summary of this article")').boundingBox();
 ok(pinned2 && pinned2.y >= 0 && pinned2.y < 900, "summary: still pinned after a reload");
 await page.evaluate(() => scrollTo(0, 0));
 await M(".card").last().locator('[data-act="del"]').click();
 await page.waitForTimeout(300);
-ok((await M('.card .title:has-text("Summary of this page")').count()) === 0, "summary: × closes a finished summary too");
+ok((await M('.card .title:has-text("Summary of this article")').count()) === 0, "summary: × closes a finished summary too");
 // you can say no to the chip, once, everywhere
 await M(".sumchip").waitFor({ timeout: 4000 });
 await M(".sumchip").hover();
@@ -390,6 +390,28 @@ ok((await M(".sumchip").count()) === 1, "...until you switch it back on in Setti
 await page.goto("https://news.example/account/login");
 await page.waitForTimeout(1500);
 ok((await M(".sumchip").count()) === 0, "summary chip: never on a sign-in page");
+// it says what it would summarise, and only where a summary makes sense
+await page.goto("https://news.example/2026/12/rates");
+await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
+ok((await M(".sumchip .ask").innerText().catch(() => "")).trim() === "Summarise this article", "summary chip: on a news story it says \"Summarise this article\"");
+for (const [url, what] of [["https://www.google.com/", "Google's front page"], ["https://www.google.com/search?q=interest+rates", "a Google search"], ["https://news.example/search?q=rates", "a site's search results"], ["https://news.example/", "a site's front page"]]) {
+  await page.goto(url);
+  await page.waitForTimeout(1800);
+  ok((await M(".sumchip").count()) === 0, `summary chip: not on ${what}, where a summary makes no sense`);
+}
+await page.goto("https://news.example/jobs/data-analyst");
+await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
+ok((await M(".sumchip .ask").innerText().catch(() => "")).trim() === "Summarise this job ad", "summary chip: on a job ad it says \"Summarise this job ad\"");
+{
+  const before = bodies.length;
+  await M(".sumchip .ask").click();
+  await M('.card .title:has-text("Summary of this job ad")').waitFor({ timeout: 6000 }).catch(() => {});
+  await page.waitForTimeout(800);
+  const sp = (bodies[before] || { prompt: "" }).prompt;
+  ok(/I'm reading this job ad/.test(sp) && /It's a job ad: cover the role, employer, place, pay/.test(sp), "...and the summary covers what matters in a job ad (role, employer, place, pay, how to apply)", sp.slice(0, 200));
+  await M(".card").last().locator('[data-act="del"]').click();
+  await page.waitForTimeout(300);
+}
 // the keyboard shortcut
 const cmds = await sw.evaluate(() => chrome.commands.getAll());
 ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")), `a keyboard shortcut summarises the page (${(cmds.find((c) => c.name === "summarise-page") || {}).shortcut})`);
