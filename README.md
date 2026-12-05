@@ -38,7 +38,7 @@ Every note knows the whole conversation, so it answers in context.
 
 ### More, if you want it (Settings)
 
-- **Study tools,** each one its own switch, all off until you turn it on: notes you colour from red to green; *Revise*, which brings your Test me questions back, spaced out over days; and an Anki deck in one tap.
+- **Study tools,** each one its own switch, all off until you turn it on: notes you colour from red to green; *Revise*, which brings your Test me questions back, spaced out over days; and flashcards in one tap for Anki, the free flashcard app, with the steps to open them.
 - **Any website:** highlight text on any page, or double-click a word you don't know, and ask Margin. It reads the whole page, so it knows what it is (a news story, a job ad, a recipe) and which section you're in. Or summarise an article in one tap. Off until you turn it on.
 
 ## Who it's for

@@ -10,6 +10,8 @@
 
 **A lighter, softer highlight.** Noted text now gets an airy tint that deepens gently to a fine hairline, with rounded ends, and brightens a little when you point at it.
 
+- **Flashcards, explained:** after *Flashcards ↓*, your notes list says what Anki is (a free flashcard app) and how to open the file, in three short steps; the *?* beside it brings them back. Cards land in a *Margin* deck, a sub-deck per subject.
+
 ## v1.0.0
 
 **Margin 1.0 knows more, so you talk less and study more.** Notes now remember what you've found hard, see more of your chat, and on websites read the whole page. *Test me* turns any answer into one quick question you tap to answer.

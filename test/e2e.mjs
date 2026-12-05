@@ -333,8 +333,36 @@ if (!record) {
   const deck = fs.readFileSync(await dl2.path(), "utf8").split("\n");
   const cards = deck.filter((l) => !l.startsWith("#"));
   const sign = cards.find((l) => l.startsWith("<b>Sign of the bending moment, simply</b>")) || "";
-  ok(/^Margin flashcards \d{4}-\d\d-\d\d\.txt$/.test(dl2.suggestedFilename()) && deck.includes("#separator:tab") && deck.includes("#deck:Margin") && cards.length === 2, `Flashcards: an Anki deck, one card per note (${cards.length} cards)`);
-  ok(sign.split("\t").length === 3 && /\\\(M\(x\)\\\)/.test(sign) && /<b>sign convention<\/b>/.test(sign) && !/Note title/.test(sign) && /\bMargin\b/.test(sign.split("\t")[2]), "...front: the note's title and line; back: the answer, formulas as Anki math, tagged");
+  ok(/^Margin flashcards \d{4}-\d\d-\d\d\.txt$/.test(dl2.suggestedFilename()) && cards.length === 2, `Flashcards: an Anki deck, one card per note (${cards.length} cards)`);
+  {
+    // the header lines answer everything Anki's import would ask: File → Import → Import
+    const head = deck.filter((l) => l.startsWith("#"));
+    const want = ["#separator:tab", "#html:true", "#notetype:Basic", "#deck:Margin", "#tags column:3", "#deck column:4"];
+    ok(JSON.stringify(head) === JSON.stringify(want) && deck.slice(0, head.length).every((l) => l.startsWith("#")), `...its header sets tabs, HTML, Basic cards, the Margin deck and the tag and deck columns (${head.join(" ")})`);
+    ok(cards.every((l) => l.split("\t").length === 4 && /^Margin(::[^\t:]+)?$/.test(l.split("\t")[3])), "...every card in the Margin deck (a sub-deck per subject)");
+  }
+  ok(sign.split("\t").length === 4 && /\\\(M\(x\)\\\)/.test(sign) && /<b>sign convention<\/b>/.test(sign) && !/Note title/.test(sign) && /\bMargin\b/.test(sign.split("\t")[2]), "...front: the note's title and line; back: the answer, formulas as Anki math, tagged");
+  {
+    // what now: the notes list shows what Anki is and three steps, naming the file
+    const help = S(".mb-ch");
+    await help.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
+    const txt = await help.innerText().catch(() => "");
+    const steps = await help.locator(".mb-ch-steps li").allInnerTexts();
+    ok(/^2 flashcards saved/.test(txt) && /free flashcard app/.test(txt) && steps.length === 3 && steps[1].includes(dl2.suggestedFilename()) && (await help.locator('a[href="https://apps.ankiweb.net"]').count()) === 1, "...then the notes list says what Anki is and what to do with the file, in three steps");
+    ok(await help.locator(".mb-ch-alt").isVisible(), "...and, with Revise on, that Revise works right here");
+    await help.locator(".mb-ch-ok").click();
+    await page.waitForTimeout(300);
+    const seen = await ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())).evaluate(() => chrome.storage.local.get("toastSeen").then((r) => r.toastSeen || {}));
+    ok(!(await help.isVisible()) && seen.cardsHelp === 1, "Got it puts the steps away, remembered");
+    const [dl3] = await Promise.all([page.waitForEvent("download"), S(".mb-cards").click()]);
+    await page.waitForTimeout(300);
+    const t = await S(".toast").innerText().catch(() => "");
+    ok(dl3 && !(await help.isVisible()) && /2 flashcards saved to Downloads/.test(t) && /How\?/.test(t), `...so the next time it's just a short message, with How? (${t.replace(/\n/g, " ")})`);
+    await S(".toast-act").click();
+    await page.waitForTimeout(300);
+    ok(await help.isVisible(), "...which shows the steps again");
+    await S(".mb-ch-x").click();
+  }
   {
     const [sheet] = await Promise.all([ctx.waitForEvent("page"), S(".mb-sheet").click()]);
     await sheet.waitForLoadState();

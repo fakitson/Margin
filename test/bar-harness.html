@@ -59,6 +59,15 @@ window.actions = {
   exportAll() { calls.push(["exportAll"]); return window.notes.length; },
   exportMarkdown() { calls.push(["exportMarkdown"]); return window.notes.map((n) => `> ${n.quote}\n\n**Q:** ${n.title}`).join("\n\n---\n\n"); },
 };
+// ?cards: the Flashcards button too, saving a file the way content.js does (steps until "Got it")
+window.cardsHelpDone = false;
+if (/[?&]cards\b/.test(location.search)) {
+  window.actions.exportCards = () => {
+    calls.push(["exportCards"]);
+    return { count: window.notes.length, file: "Margin flashcards 2026-12-05.txt", help: !window.cardsHelpDone };
+  };
+  window.actions.cardsHelpDone = () => { calls.push(["cardsHelpDone"]); window.cardsHelpDone = true; };
+}
 window.bar = window.MarginBar.create({
   mount: root,
   getNotes: () => { window.getNotesCalls++; return window.notes; },
