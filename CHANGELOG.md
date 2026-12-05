@@ -1,5 +1,9 @@
 # Changelog
 
+## Next release
+
+**Your notes come back when you open a chat again**, beside their lines, even on formulas (including boxed ones) and in long chats that take a while to load; a note whose line is gone says so in your notes list, and clicking it shows the note.
+
 ## v1.0.0
 
 **Margin 1.0 knows more, so you talk less and study more.** Notes now remember what you've found hard, see more of your chat, and on websites read the whole page. *Test me* turns any answer into one quick question you tap to answer.
