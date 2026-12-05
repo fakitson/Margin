@@ -1,5 +1,11 @@
 # Changelog
 
+## Next release
+
+**Test me keeps up with you.** Right after a test question, "give me another one", "one more", "again" or "a harder one" asks a new test question with answers to tap, aimed at what you got wrong, never an explanation of the last one. Asked some other way, the AI knows you were testing yourself, and a question it writes shows with answers to tap.
+
+**Ask about one symbol.** Selecting a single character, or one symbol in a formula, now shows *Ask Margin* (it used to need two or more).
+
 ## v1.0.0
 
 **Margin 1.0 knows more, so you talk less and study more.** Notes now remember what you've found hard, see more of your chat, and on websites read the whole page. *Test me* turns any answer into one quick question you tap to answer.

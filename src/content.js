@@ -1747,8 +1747,16 @@ const __marginMain = () => {
   // "Test me" (Study tools): active recall in the note itself. One tap and the AI asks you one
   // multiple-choice question about this part; tap an answer and the note turns green (Got it)
   // or red (Focus) at once, with a line on why. (Typing an answer works too: the AI checks it.)
-  const QUIZ_ASK = () =>
-    `(Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and just the letter (like "Answer: B"), and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble. ${mathRule()} No "Note title:" line.)`;
+  const QUIZ_ASK = (note, wish = "") => {
+    // another round: a new question, aimed at what you missed last time
+    const asked = note ? note.turns.filter((t) => t.kind === "quiz" && t.a).length : 0;
+    const lastCheck = note ? [...note.turns].reverse().find((t) => t.kind === "check") : null;
+    const again = asked
+      ? `This is another round: ask a NEW question, not one you've asked me before${lastCheck && lastCheck.ok === false ? ", aimed at the point I got wrong last time, from a different angle" : ", on a different aspect or a step further"}. `
+      : "";
+    return `(${again}${wish ? `${wish} ` : ""}Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. ${QUIZ_FORMAT} ${mathRule()} No "Note title:" line.)`;
+  };
+  const QUIZ_FORMAT = `Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and just the letter (like "Answer: B"), and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble.`;
   // A "Test me" answer, line by line, read the ways Claude, ChatGPT and Gemini really write a
   // multiple-choice question, not only the asked format: options as "A)", "A.", "(A)", "A:",
   // "**A)**", "- a)", or all on one line; the answer as "Answer: B", "**Correct answer:** (B) …",
@@ -2621,21 +2629,33 @@ const __marginMain = () => {
     jump(note.id);
     const rec = live.get(note.id);
     if (rec) rec.refocus = true;
-    followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK() });
+    followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note) });
   }
   const revisingNote = (n) => !!revising && revising.ids[revising.i] === n.id;
 
   // Typing "test me" (or "quiz me") is the same as tapping Test me
   const ASK_TEST = /^(please\s+)?(test|quiz|check)\s+(me|my understanding)(\s+on\s+(this|it|that))?(\s+please)?[.!?]*$/i;
+  // Right after a test question, "another one", "again", "next", "a harder one" means another
+  // test question, never an explanation. (Asking for an example, or why, is still a follow-up.)
+  const MORE_TEST =
+    /^(?:(?:ok(?:ay)?|cool|nice|great|hmm+|ah+|damn|ugh|thanks?|thank you|right)[,.!]*\s+)?(?:(?:can|could|would) (?:you|i)\s+|please\s+|pls\s+)?(?:(?:give|ask|send|get|have|hit|throw|try|do|make)\s+(?:me\s+)?(?:with\s+)?)?(?:an?\s+|one\s+)?(?:(?:another|new|different|next|harder|easier|tougher|trickier)(?:\s+(?:one|question|test|quiz|round))?(?:\s+(?:one|question|test|quiz))?|more(?:\s+(?:one|questions?|tests?|quiz(?:zes)?))|more)(?:\s+(?:please|pls))?[.!?]*$|^(?:(?:test|quiz|ask) me )?(?:again|skip|next)(?:\s+(?:please|pls))?[.!?]*$/i;
+  const inTest = (n) => !!lastTurn(n) && (lastTurn(n).kind === "quiz" || lastTurn(n).kind === "check");
+  function anotherTest(note, text) {
+    const t = norm(text);
+    if (!inTest(note) || !MORE_TEST.test(t) || /^(?:an?\s+|one\s+)?more[.!?]*$/i.test(t)) return null; // a bare "more" may mean more detail
+    return /\b(harder|tougher|trickier)\b/i.test(t) ? "Make it a step harder than the last one." : /\beasier\b/i.test(t) ? "Make it a bit easier than the last one." : "";
+  }
   // What you type under a "Test me" question is your answer; anywhere else, a follow-up.
   function answerOrAsk(note, text) {
+    const wish = anotherTest(note, text);
+    if (wish != null) return followUp(note, norm(text), { kind: "quiz", ask: QUIZ_ASK(note, wish) });
     if (awaitingAnswer(note)) {
       const mc = mcOf(lastTurn(note).a);
       const k = mc && ((norm(text).match(/^\(?([a-e])\)?[.)]?$/i) || [])[1] || "").toUpperCase();
       if (k && mc.opts.some((o) => o.k === k)) return pickAnswer(note, k);
       return followUp(note, text, { kind: "check", ask: CHECK_ASK(text) });
     }
-    if (ASK_TEST.test(norm(text)) && !(revisingNote(note) && lastTurn(note).kind === "check")) return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK() });
+    if (ASK_TEST.test(norm(text)) && !(revisingNote(note) && lastTurn(note).kind === "check")) return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note) });
     return followUp(note, text);
   }
   async function followUp(note, question, extra) {
@@ -2831,7 +2851,14 @@ const __marginMain = () => {
       // answers you tapped (marked here, never sent): the AI hears of them with your next question
       const tapped = note.turns.filter((t) => t.local && !t.told && t !== turn);
       const told = tapped.length ? `(To your test question I picked ${tapped.map((t) => `${t.pick}: ${t.ok ? "right" : "wrong"}`).join(", then ")}.)\n\n` : "";
-      const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${turn.q}
+      // a question right after a test: the AI knows you were testing yourself, and if you're
+      // asking for another test question it answers in the test format (shown with options to tap)
+      const prev = note.turns[note.turns.length - 2];
+      if (!first && !turn.kind && prev && (prev.kind === "quiz" || prev.kind === "check")) turn.maybeQuiz = true;
+      const testing = turn.maybeQuiz
+        ? `(We were just doing test questions on this part${tapped.length ? "" : prev.kind === "check" && prev.ok != null ? `; I got the last one ${prev.ok ? "right" : "wrong"}` : ""}. Read my message in that light. If I'm asking for another test question, reply with ONLY a new one, different from before: ${QUIZ_FORMAT} No "Note title:" line then.)\n\n`
+        : "";
+      const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${testing}${turn.q}
 
 ${followRule(note)}`;
       if (viaHelper(note)) {
@@ -2901,6 +2928,8 @@ ${followRule(note)}`;
     }
     takeTitle(note, turn);
     note.busy = false;
+    if (turn.maybeQuiz && !note.error && (mcOf(turn.a) || {}).key) turn.kind = "quiz"; // the AI gave you another test question
+    delete turn.maybeQuiz;
     if (turn.kind === "check" && !note.error) {
       // your answer to "Test me" was checked: the note's colour follows
       turn.ok = verdict(turn.a);
@@ -3115,7 +3144,7 @@ ${followRule(note)}`;
           return `<div class="q quiz">${esc(t.q)}</div><div class="a quiz">${renderMd(mc.stem)}<div class="mc">${btns}</div></div>`;
         }
         if (t.kind === "check" && t.pick) return `<div class="a check${t.ok ? " ok" : " no"}">${renderMd(t.a)}</div>`;
-        const shown = t.kind === "quiz" ? quizShown(t.a, last && note.busy) : t.a;
+        const shown = t.kind === "quiz" || (t.maybeQuiz && mcOf(t.a)) ? quizShown(t.a, last && note.busy) : t.a;
         const a = shown ? renderMd(shown, last && note.busy) : last && note.busy ? SKELETON : "";
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
         return `<div class="q${tag}">${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
@@ -3223,7 +3252,7 @@ ${followRule(note)}`;
         if (!body || !lastA || !lastA.classList.contains("a")) return;
         const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
         const lt = note.turns[note.turns.length - 1];
-        const t = lt.kind === "quiz" ? quizShown(lt.a, true) : lt.a; // a Test me question never shows its answer early
+        const t = lt.kind === "quiz" || (lt.maybeQuiz && mcOf(lt.a)) ? quizShown(lt.a, true) : lt.a; // a Test me question never shows its answer early
         lastA.innerHTML = t ? renderMd(t, true) : SKELETON;
         if (atEnd) body.scrollTop = body.scrollHeight;
         barSoon();
@@ -3428,7 +3457,7 @@ ${followRule(note)}`;
       case "quiz":
         if (note.busy) return;
         rec.refocus = true; // the answer box is ready as soon as the question is
-        return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK() });
+        return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note) });
       case "copy": {
         const text = [`On: ${note.quote}`, ...note.turns.map((t) => `Q: ${t.q}\nA: ${t.a}`)].join("\n\n");
         navigator.clipboard.writeText(text).then(

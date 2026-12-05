@@ -32,6 +32,8 @@ const ANSWERS = [
 const answerFor = (prompt) => {
   if (/^Give each of these study notes a title/.test(prompt)) return "1. Why both integration constants vanish";
   // Test me: a multiple-choice question (answer and why on the last lines), or a check of a typed answer
+  // after a test: you asked for another one in your own words, and the AI wrote it as a test question
+  if (/We were just doing test questions/.test(prompt) && /different scenario/.test(prompt)) return "A cantilever with the same load but **twice** as stiff ($2EI$): the tip deflection is?\n\nA) Doubled\nB) Halved\nC) The same\nD) A quarter\n\nAnswer: B\nWhy: $\\delta = PL^3/3EI$, so doubling $EI$ halves it.";
   if (/Test me on this part/.test(prompt)) return "If the beam were **half** as long, what would happen to the tip deflection?\n\nA) It halves\nB) It drops to an eighth\nC) It stays the same\nD) It doubles\n\nAnswer: B\nWhy: $\\delta \\propto L^3$, so half the length gives $(1/2)^3 = 1/8$.";
   const mine = prompt.match(/My answer: (.*)/);
   if (mine) return /eighth|1\/8/i.test(mine[1]) ? "✓ Right. Since $\\delta \\propto L^3$, halving $L$ gives $(1/2)^3 = 1/8$ of the deflection." : "✗ Not quite. It drops to an **eighth**, not a half: $\\delta \\propto L^3$, so $(1/2)^3 = 1/8$.";
@@ -752,6 +754,30 @@ if (!record) {
     await page.keyboard.press("Enter");
     await newCard.locator('.mc-opt[data-pick="B"]').waitFor({ timeout: 8000 }).catch(() => {});
     ok((await newCard.locator(".mc-opt[data-pick]").count()) === 4 && /Test me on this part/.test(bodies[bodies.length - 1].prompt) && /I picked B: right\./.test(bodies[bodies.length - 1].prompt) && !/A: wrong/.test(bodies[bodies.length - 1].prompt), "typing \"quiz me\" starts Test me (and the AI hears which answers you tapped)", bodies[bodies.length - 1].prompt.slice(0, 300));
+    await newCard.locator('.mc-opt[data-pick="B"]').click();
+    await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
+    // right after a test, "give me another one" means another test question, not an explanation
+    await field.fill("give me another one");
+    await page.keyboard.press("Enter");
+    await newCard.locator(".mc-opt[data-pick]").first().waitFor({ timeout: 8000 }).catch(() => {});
+    let p = bodies[bodies.length - 1].prompt;
+    ok((await newCard.locator(".mc-opt[data-pick]").count()) === 4 && /Test me on this part/.test(p) && /another round: ask a NEW question/.test(p) && (await newCard.locator(".q.quiz").last().innerText()) === "give me another one", "after a test, \"give me another one\" asks a new test question (with options to tap)", p.slice(0, 300));
+    await newCard.locator('.mc-opt[data-pick="A"]').click();
+    await newCard.locator(".a.check.no").waitFor({ timeout: 3000 }).catch(() => {});
+    await field.fill("a harder one please");
+    await page.keyboard.press("Enter");
+    await newCard.locator(".mc-opt[data-pick]").first().waitFor({ timeout: 8000 }).catch(() => {});
+    p = bodies[bodies.length - 1].prompt;
+    ok(/step harder than the last one/.test(p) && /the point I got wrong last time/.test(p) && /I picked A: wrong/.test(p), "...\"a harder one\" asks for a harder one, aimed at what you got wrong", p.slice(0, 400));
+    await newCard.locator('.mc-opt[data-pick="B"]').click();
+    await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
+    // asked another way: the AI knows you were testing yourself, and its test question shows as one
+    await field.fill("hmm, can you try me on that with a different scenario");
+    await page.keyboard.press("Enter");
+    await newCard.locator(".mc-opt[data-pick]").first().waitFor({ timeout: 8000 }).catch(() => {});
+    p = bodies[bodies.length - 1].prompt;
+    const shown = await newCard.locator(".a").last().innerText();
+    ok(/We were just doing test questions/.test(p) && (await newCard.locator(".mc-opt[data-pick]").count()) === 4 && !/Answer:|Why:/.test(shown), "...asked in your own words, the AI knows you were testing yourself, and its question shows with options to tap", shown.slice(0, 200));
     await newCard.locator('.mc-opt[data-pick="B"]').click();
     await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
   }
