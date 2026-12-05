@@ -4,6 +4,8 @@
 
 **Double-click opens the question box instantly.** It appears as you press the second time, ready to type in, with no blue word selection flashing first and no slow fade-in, even in a very long chat.
 
+**Ask about any picture.** Double-click a photo, chart or diagram on a website (or right-click it → *Ask Margin about this picture*) and press Enter: the AI now sees the picture itself and answers in a note beside it, with the picture at the top. No more screenshotting it into a chat.
+
 **Summarise knows what you're reading.** The button says *Summarise this article*, *…this email*, *…this recipe*, *…this job ad*, *…this paper* or *…this thread*, and the summary covers what matters for that kind of page (an email ends with what it asks of you). It no longer shows on search pages or a site's front page. Right-click → *Summarise this … with Margin* still works on any page.
 
 **Test me keeps up with you.** Right after a test question, "give me another one", "one more", "again" or "a harder one" asks a new test question with answers to tap, aimed at what you got wrong, never an explanation of the last one. Asked some other way, the AI knows you were testing yourself, and a question it writes shows with answers to tap. Each new question also fits how you're doing: get one right and the next is a step harder (up to exam-hard), get one wrong and the next stays at that level, get two wrong in a row and it gets a little easier. It starts at the level of your course.

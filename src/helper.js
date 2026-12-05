@@ -534,8 +534,79 @@
       }, ms);
     };
 
+    // ---- a picture, pasted in like you would ----
+    // A question about a picture on a website: the picture goes into the chat box the way you'd
+    // put it there (paste it, else the site's own "add a file" input, else drop it on the box),
+    // and Margin waits for the site to show it and finish uploading it before sending. If the
+    // site never takes it, the question says the picture couldn't be attached.
+    const fileOf = (image) => {
+      const b64 = String(image.data || "").split(",")[1] || "";
+      const bin = atob(b64);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return new File([u8], image.name || "picture.png", { type: image.type || "image/png" });
+    };
+    // where the site shows what you've attached: the chat box's form (or the box's surroundings)
+    const attachScope = (box) => {
+      const f = box.closest("form, fieldset");
+      if (f) return f;
+      let p = box;
+      for (let i = 0; i < 5 && p.parentElement && p.parentElement !== document.body; i++) p = p.parentElement;
+      return p;
+    };
+    const ATTACHED = 'img, canvas, [data-testid*="attachment" i], [data-testid*="file" i], [class*="attachment" i], [class*="thumbnail" i], [aria-label*="remove" i]';
+    const UPLOADING = '[role="progressbar"], [aria-busy="true"], .animate-spin, [class*="spinner" i], [class*="uploading" i], [class*="loading" i]';
+    const attachedCount = (scope) => [...scope.querySelectorAll(ATTACHED)].filter(visible).length;
+    async function attachPicture(box, image) {
+      let file;
+      try {
+        file = fileOf(image);
+      } catch {
+        return null;
+      }
+      const scope = attachScope(box);
+      const before = attachedCount(scope);
+      const files = () => {
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        return dt;
+      };
+      const ways = [
+        () => {
+          box.focus();
+          box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: files(), bubbles: true, cancelable: true }));
+          return "paste";
+        },
+        () => {
+          const inputs = [...scope.querySelectorAll('input[type="file"]'), ...document.querySelectorAll('input[type="file"]')].filter((i) => !i.disabled);
+          const input = inputs.find((i) => /image/i.test(i.accept || "")) || inputs.find((i) => !i.accept || /\*/.test(i.accept));
+          if (!input) return null;
+          input.files = files().files;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          return "file input";
+        },
+        () => {
+          const dt = files();
+          for (const type of ["dragenter", "dragover", "drop"]) box.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+          return "drop";
+        },
+      ];
+      for (const way of ways) {
+        const how = way();
+        if (!how) continue;
+        if (!(await waitFor(() => (attachedCount(scope) > before ? "shown" : null), 3500, 100))) continue;
+        // shown: now wait for it to finish uploading (at most 25 s)
+        await pause(150);
+        await waitFor(() => ([...scope.querySelectorAll(UPLOADING)].some(visible) ? null : "done"), 25000, 150);
+        return how;
+      }
+      return null;
+    }
+
     // wantUrl: report the address of the chat we answered in, so you can open it later.
-    async function ask(id, prompt, wantUrl) {
+    // image: a picture to put in with the question ({ data, type, name, swap: [line, line if it can't] }).
+    async function ask(id, prompt, wantUrl, image) {
       asking = norm(prompt);
       const box = await composerOrLogin(20000);
       if (box === "login") return post({ id, error: LOGIN_MSG, step: "login" });
@@ -544,6 +615,12 @@
         return post({ id, error: said ? limitMsg(said) : NO_BOX, step: said ? "limit" : "loading" });
       }
       const hadPopup = await clearBlockers();
+      if (image && image.data && !(await attachPicture(box, image))) {
+        // the site didn't take the picture: the question says so, and so will the note
+        if (Array.isArray(image.swap)) prompt = prompt.split(image.swap[0]).join(image.swap[1]);
+        asking = norm(prompt);
+        post({ id, noPicture: true });
+      }
       const before = replies().length;
       const usersBefore = userMsgs();
       const typed = await typeInto(box, prompt);
@@ -743,7 +820,7 @@
     };
     chrome.runtime.onMessage.addListener((m, _sender, reply) => {
       if (!m || window.__marginRetiredWorker) return;
-      if (m.type === "gpt-do-ask") run(m.reqId, () => ask(m.reqId, m.prompt, !!m.wantUrl));
+      if (m.type === "gpt-do-ask") run(m.reqId, () => ask(m.reqId, m.prompt, !!m.wantUrl, m.image || null));
       else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt));
       else if (m.type === "gpt-tick") {
         // Margin's background part checks this tab still has the question, and wakes it up
@@ -781,7 +858,7 @@
     if (m.error) {
       waiting.delete(m.reqId);
       w.reject(new Error(m.error));
-    } else if (m.alive || m.sent || m.needUrl) {
+    } else if (m.alive || m.sent || m.needUrl || m.noPicture) {
       /* typing happened in the helper tab; nothing to do here */
     } else if (m.done && m.cutOff) {
       // the site stopped writing part way: the note keeps what arrived and says so

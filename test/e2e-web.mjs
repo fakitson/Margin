@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import https from "node:https";
+import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -29,6 +30,65 @@ const sse = (text) => {
   for (const p of text.match(/.{1,16}/gs)) s += `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: p } })}\n\n`;
   return s + `event: message_stop\ndata: {"type":"message_stop"}\n\n`;
 };
+// A picture for the mock article (a harbour at dusk), made here as a PNG: no files to keep around.
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (buf) => {
+  let c = 0xffffffff;
+  for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+function png(w, h, px) {
+  const row = w * 3 + 1;
+  const raw = Buffer.alloc(row * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = px(x / w, y / h);
+      raw.set([r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v)))), y * row + 1 + x * 3);
+    }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const harbour = (u, v) => {
+  const horizon = 0.6;
+  const sun = Math.hypot((u - 0.68) * 1.6, v - 0.47);
+  if (v < horizon) {
+    let c = mix([34, 46, 92], [246, 158, 96], Math.pow(v / horizon, 1.6));
+    if (sun < 0.07) c = [255, 222, 160];
+    else if (sun < 0.2) c = mix([255, 200, 140], c, (sun - 0.07) / 0.13);
+    // boats: hulls and masts on the water line
+    for (const bx of [0.16, 0.3, 0.42]) {
+      if (u > bx && u < bx + 0.09 && v > horizon - 0.05 + (u - bx) * 0.05 && v < horizon) c = [24, 26, 40];
+      if (Math.abs(u - (bx + 0.045)) < 0.003 && v > horizon - 0.3 && v < horizon) c = [24, 26, 40];
+    }
+    return c;
+  }
+  let c = mix([40, 60, 98], [14, 24, 46], (v - horizon) / (1 - horizon));
+  if (Math.abs(u - 0.68) < 0.04 + (v - horizon) * 0.25 && Math.sin(v * 260) > 0.2) c = mix(c, [245, 170, 110], 0.75);
+  return c;
+};
+const PICS = {
+  "/img/harbour-640.png": png(640, 400, harbour),
+  "/img/harbour-1280.png": png(1280, 800, harbour),
+  "/img/icon-share.png": png(24, 24, () => [120, 120, 120]),
+};
+const uploads = []; // pictures uploaded to the stand-in claude.ai: { path, type, size }
+let uploadMode = "ok"; // "ok", "newer" (only the /api/organizations/… upload works), "broken" (none works)
 const bodies = [];
 let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
@@ -40,9 +100,26 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
   let raw = "";
-  req.on("data", (c) => (raw += c));
+  const bytes = [];
+  req.on("data", (c) => ((raw += c), bytes.push(c)));
   req.on("end", () => {
+    if (host.startsWith("cdn.example")) {
+      // another site's pictures (no CORS headers: a page can show them but not read them)
+      const img = PICS[p];
+      if (!img) return res.writeHead(404), res.end();
+      res.writeHead(200, { "content-type": "image/png" });
+      return res.end(img);
+    }
     if (host.startsWith("claude.ai")) {
+      // a picture pasted into claude.ai's chat box is uploaded first; the message points to it
+      if (/\/upload(-file)?$/.test(p) && req.method === "POST") {
+        const size = Buffer.concat(bytes).length;
+        const type = (raw.match(/name="file"[^\r\n]*\r\nContent-Type: (image\/[\w+.-]+)/i) || [])[1] || "";
+        const works = uploadMode === "ok" || (uploadMode === "newer" && p === "/api/organizations/org-1/upload");
+        uploads.push({ path: p, type, size, ok: works, org: /name="orgUuid"/.test(raw) });
+        if (!works) return json(404, { error: { type: "not_found", message: "Not found" } });
+        return json(200, { success: true, file_uuid: `f1e5a7e0-0000-4000-8000-${String(uploads.length).padStart(12, "0")}`, file_kind: "image", file_name: "picture" });
+      }
       if (p.startsWith("/__mock/")) {
         const f = path.join(src, "vendor/katex", path.basename(p));
         res.writeHead(200, { "content-type": f.endsWith(".css") ? "text/css" : "text/javascript" });
@@ -86,7 +163,9 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
           return;
         }
         const mine = b.prompt.match(/My answer: (.*)/);
-        const text = /Test me on this part/.test(b.prompt)
+        const text = (b.files || []).length
+          ? "I can see the picture: fishing boats in a harbour at dusk, with the sun low over the water.\n\nSubject: History\nNote title: The old harbour at dusk"
+          : /Test me on this part/.test(b.prompt)
           ? "Why might an inverted yield curve make people expect the central bank to **cut** rates?\nA) Long rates are high\nB) Markets expect a slowdown\nC) Banks lend more\nAnswer: B\nWhy: An inverted curve means markets see slower growth ahead."
           : mine
             ? /slow|recession|fall/i.test(mine[1]) ? "✓ Right. Markets expect a slowdown, so rates are expected to fall." : "✗ Not quite. It's about expecting a slowdown: rates are expected to fall."
@@ -115,21 +194,26 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       return res.end(fs.readFileSync(path.join(here, "mock-chatgpt.html")));
     }
     res.writeHead(200, { "content-type": "text/html" });
-    res.end(fs.readFileSync(path.join(here, p.startsWith("/jobs/") ? "mock-job.html" : "mock-article.html")));
+    res.end(fs.readFileSync(path.join(here, p.startsWith("/jobs/") ? "mock-job.html" : p.includes("harbour") ? "mock-pictures.html" : "mock-article.html")));
   });
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
+// --picture-shot: a sharp (2x) picture of a picture note, saved to test/out/picture-note.png (or $MARGIN_SHOT_DIR)
+const pictureShot = process.argv.includes("--picture-shot");
+const shotFile = path.join(process.env.MARGIN_SHOT_DIR || path.join(here, "out"), "picture-note.png");
+if (pictureShot) fs.mkdirSync(path.dirname(shotFile), { recursive: true });
 const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-web-")), {
   channel: "chromium",
   headless: true,
   viewport: { width: 1440, height: 900 },
+  ...(pictureShot ? { deviceScaleFactor: 2 } : {}),
   ignoreHTTPSErrors: true,
   args: [
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port},MAP www.google.com:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port},MAP www.google.com:443 127.0.0.1:${port},MAP cdn.example:443 127.0.0.1:${port}`,
     "--ignore-certificate-errors",
   ],
 });
@@ -193,6 +277,13 @@ const gapTo = async (loc, pt) => {
   const b = await loc.boundingBox();
   return b ? Math.hypot(Math.max(b.x - pt.x, pt.x - (b.x + b.width), 0), Math.max(b.y - pt.y, pt.y - (b.y + b.height), 0)) : 1e9;
 };
+// MARGIN_PICTURES_ONLY=1: just the picture notes (at the end of this file)
+if (process.env.MARGIN_PICTURES_ONLY) {
+  await pictureTests();
+  await ctx.close();
+  server.close();
+  process.exit();
+}
 {
   // dragged backwards, bottom-right to top-left over several lines: the button is by the mouse, not at the far end
   await page.setViewportSize({ width: 700, height: 800 });
@@ -803,5 +894,185 @@ await welcome.close();
   await jp.close();
 }
 
+await pictureTests();
 await ctx.close();
 server.close();
+
+// Pictures: double-click one (or right-click it) to ask about it. The picture itself goes along:
+// uploaded to claude.ai and pointed to by the message, or pasted into ChatGPT's chat box.
+async function pictureTests() {
+  await sw.evaluate(() => {
+    pageApiBrokenUntil = 0;
+    return chrome.storage.local.set({ web: true, everywhereActive: true, pageOff: {}, pageEngine: "claude" });
+  });
+  await page.bringToFront();
+  const harbourUrl = "https://news.example/2026/12/harbour";
+  const ready = async () => {
+    await page.waitForFunction(() => !!document.querySelector("margin-page") && document.querySelector("#photo").complete && document.querySelector("#photo").naturalWidth > 0, null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500);
+  };
+  const center = async (sel) => {
+    const b = await page.locator(sel).first().boundingBox();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2, b };
+  };
+  const openPicture = async (sel) => {
+    const at = await center(sel);
+    await page.mouse.dblclick(at.x, at.y);
+    await M(".pill .ask").waitFor({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const pill = await M(".pill .ask").boundingBox().catch(() => null);
+    if (pill) await page.mouse.click(pill.x + pill.width / 2, pill.y + pill.height / 2);
+    const card = M(".card").last();
+    await card.locator(".field input").waitFor({ timeout: 3000 }).catch(() => {});
+    return { card, at };
+  };
+  const diag = (card) => async () => console.log("DIAG picture card:", await card.innerText().catch(() => "?"));
+  await page.goto(harbourUrl);
+  await ready();
+
+  // a small icon: double-clicking it does nothing
+  await page.locator(".share").scrollIntoViewIfNeeded();
+  const icon = await center(".share");
+  const onIcon = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [icon.x, icon.y]);
+  await page.mouse.dblclick(icon.x, icon.y);
+  await page.waitForTimeout(350);
+  ok(onIcon === "share" && (await M(".pill").count()) === 0 && (await M(".card").count()) === 0, "pictures: double-clicking a small icon offers nothing");
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(200);
+  const menuPic = await sw.evaluate(() => new Promise((r) => chrome.contextMenus.update("ask-picture", {}, () => r(!chrome.runtime.lastError))));
+  ok(menuPic, "pictures: the right-click menu has Ask Margin about this picture");
+
+  // the photo (from another site): double-click, Ask Margin, Enter
+  const ph = await center("#photo");
+  await page.mouse.dblclick(ph.x, ph.y);
+  await M(".pill .ask").waitFor({ timeout: 3000 }).catch(() => {});
+  ok(await M(".pill .ask").isVisible(), "pictures: double-clicking a photo offers Ask Margin");
+  ok((await gapTo(M(".pill"), ph)) < 40 && (await page.evaluate(() => getSelection().toString())) === "", "...right by your mouse, and nothing on the page gets selected");
+  // (a real click: Playwright's own click scrolls the page to the pill while it pops in)
+  await page.waitForTimeout(300);
+  const pillBox = await M(".pill .ask").boundingBox();
+  await page.mouse.click(pillBox.x + pillBox.width / 2, pillBox.y + pillBox.height / 2);
+  const pc = M(".card").last();
+  await pc.locator(".field input").waitFor();
+  ok((await page.evaluate(() => scrollY)) === 0, "...and opening it doesn't move the page");
+  ok(await pc.locator(".field input").evaluate((el) => el.getRootNode().activeElement === el), "pictures: the question box opens, ready to type");
+  const chips = await pc.locator(".more button").allInnerTexts();
+  ok(chips.join("|") === "Why it's here|Read the text", `...with two sharp questions for a picture (${chips.join(", ")})`);
+  await pc.locator(".pic canvas.on").waitFor({ timeout: 5000 }).catch(() => {});
+  ok((await pc.locator(".pic canvas.on").isVisible()) && (await pc.locator(".quote").count()) === 0, "...and the picture's thumbnail at the top, instead of a quoted line");
+  const cb = await pc.boundingBox();
+  ok(cb.x >= ph.b.x + ph.b.width && Math.abs(cb.y - ph.b.y) < 30, `...beside the picture (note at ${Math.round(cb.x)},${Math.round(cb.y)}; picture ends at x=${Math.round(ph.b.x + ph.b.width)}, top y=${Math.round(ph.b.y)})`);
+  let sent = bodies.length;
+  let up = uploads.length;
+  await pc.locator(".field input").press("Enter");
+  await pc.locator('.a:has-text("I can see the picture")').waitFor({ timeout: 30000 }).catch(diag(pc));
+  const pb = bodies[sent] || { prompt: "", files: [] };
+  const upl = uploads[up] || {};
+  ok(upl.path === "/api/org-1/upload" && upl.ok && upl.org && /^image\/(png|jpeg)$/.test(upl.type) && upl.size > 2000, `Claude: the picture is uploaded to claude.ai first (${JSON.stringify(upl)})`);
+  ok(Array.isArray(pb.files) && pb.files.length === 1 && /^f1e5a7e0-/.test(pb.files[0]), `...and the question points to the uploaded file (files: ${JSON.stringify(pb.files)})`);
+  ok(pb.prompt.includes("The picture itself is attached to this message") && pb.prompt.includes("My question about the picture: What is this, and what should I notice?"), "...the question says the picture is attached; Enter on its own asks what it is and what to notice");
+  ok(pb.prompt.includes("Its description (alt text): Fishing boats in the old harbour at dusk") && pb.prompt.includes("Its caption: The old harbour at dusk, 1932."), "...with its description and caption");
+  ok(pb.prompt.includes("⟦[Picture: Fishing boats in the old harbour at dusk — The old harbour at dusk, 1932.]⟧") && pb.prompt.includes("[Picture: Population of the harbour city, 1900 to 2020 — Figure 2: Population, in thousands.]"), "...and the whole page, its pictures named where they sit (this one ⟦marked⟧)");
+  ok(!pb.prompt.includes("v=3"), "...never a picture's address with its ?… part");
+  ok((await pc.locator(".title").innerText()).includes("The old harbour at dusk") && (await pc.locator(".nopic").count()) === 0, "pictures: the answer arrives, the note gets its title");
+  if (pictureShot) {
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(700);
+    const c = await pc.boundingBox();
+    const x = Math.max(0, ph.b.x - 28);
+    const y = Math.max(0, Math.min(ph.b.y, c.y) - 28);
+    await page.screenshot({ path: shotFile, clip: { x, y, width: c.x + c.width + 28 - x, height: Math.max(ph.b.y + ph.b.height + 40, c.y + c.height) + 28 - y } });
+    console.log(`saved ${shotFile}`);
+  }
+
+  // a chart drawn on the page (SVG): sent as a picture, coloured as you see it
+  uploadMode = "newer"; // claude.ai moved its upload: the next known place is tried
+  sent = bodies.length;
+  up = uploads.length;
+  const { card: cc } = await openPicture("#chart-fig rect.now");
+  const cchips = await cc.locator(".more button").allInnerTexts();
+  ok(cchips.join("|") === "Could it mislead?|Read the numbers", `a chart gets chart questions (${cchips.join(", ")})`);
+  if (shots) {
+    await cc.locator(".pic canvas.on").waitFor({ timeout: 5000 }).catch(() => {});
+    await shot(page, "11-chart-ask");
+  }
+  await cc.locator(".field input").press("Enter");
+  await cc.locator('.a:has-text("I can see the picture")').waitFor({ timeout: 30000 }).catch(diag(cc));
+  const tried = uploads.slice(up);
+  const cbody = bodies[sent] || { prompt: "" };
+  ok(tried.length === 2 && !tried[0].ok && tried[1].path === "/api/organizations/org-1/upload" && tried[1].ok && tried[1].type === "image/png", `a chart (SVG) goes as a picture; if claude.ai's upload has moved, the next known place is tried (${tried.map((t) => `${t.path} ${t.ok}`).join(", ")})`);
+  ok((cbody.files || []).length === 1 && /Words in it: .*1900.*2020.*480k/.test(cbody.prompt) && /My question about the picture: What does this chart show, and what's the main takeaway\?/.test(cbody.prompt), "...the question points to it, with the chart's own words; Enter on its own asks what it shows and the takeaway");
+  uploadMode = "ok";
+
+  // highlighted text: the page's pictures are named where they sit (only their words)
+  sent = bodies.length;
+  await dragSelect("fish stocks collapsed", "#p2");
+  await M(".pill .ask").click();
+  await M(".card").last().locator(".field input").press("Enter");
+  for (let i = 0; i < 40 && bodies.length === sent; i++) await page.waitForTimeout(250);
+  const tb = bodies[sent] || { prompt: "" };
+  ok(tb.prompt.includes("[Picture: Fishing boats in the old harbour at dusk — The old harbour at dusk, 1932.]") && tb.prompt.includes("⟦fish stocks collapsed⟧") && !(tb.files || []).length, "highlighted text: the page's pictures are named where they sit, and no picture is sent");
+  await M(".card").last().locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(() => {});
+
+  // a reload: the picture's note is back beside its picture
+  await page.waitForTimeout(500);
+  await page.reload();
+  await ready();
+  await M(".card").first().waitFor({ timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(1300);
+  const photoCard = M('.card:has(.pic-cap:has-text("1932"))');
+  const pcb = await photoCard.boundingBox().catch(() => null);
+  const phb = await page.locator("#photo").boundingBox();
+  ok((await M(".card").count()) === 3 && pcb && pcb.x >= phb.x + phb.width && Math.abs(pcb.y - phb.y) < 30, `after a reload the picture's note is back, beside its picture (${await M(".card").count()} notes)`);
+  await photoCard.locator(".title").click();
+  await photoCard.locator(".pic canvas.on").waitFor({ timeout: 5000 }).catch(() => {});
+  ok(await photoCard.locator(".pic canvas.on").isVisible(), "...open it: the picture's thumbnail is there");
+  const savedPics = await sw.evaluate((k) => chrome.storage.local.get(k).then((r) => r[k].notes.filter((n) => n.kind === "picture")), `margin-web:${harbourUrl}`);
+  const sp = savedPics.find((n) => /dusk/.test(n.pic.alt));
+  ok(sp && /^https:\/\/cdn\.example\/img\/harbour-(640|1280)\.png$/.test(sp.pic.key) && /^data:image\/jpeg/.test(sp.pic.thumb || "") && sp.pic.thumb.length < 30000, `...saved with the picture's address (without ?…) and a small thumbnail (${sp && sp.pic.key}, ${sp && (sp.pic.thumb || "").length} chars)`);
+
+  // sign-in, bank and payment pages: never
+  for (const url of ["https://news.example/account/login/harbour", "https://www.mybank.example/harbour"]) {
+    await page.goto(url);
+    await ready();
+    const s = await center("#photo");
+    await page.mouse.dblclick(s.x, s.y);
+    await page.waitForTimeout(400);
+    ok((await M(".pill").count()) === 0, `pictures: never offered on ${url}`);
+  }
+  {
+    const tid = await sw.evaluate(async () => (await chrome.tabs.query({ url: "https://www.mybank.example/*" }))[0].id);
+    await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: "page-picture-open", src: "https://cdn.example/img/harbour-640.png?v=3" }), tid);
+    await page.waitForTimeout(400);
+    ok((await M(".card").count()) === 0 && /doesn't send pictures/.test(await M(".toast").innerText().catch(() => "")), "...and right-click there says Margin doesn't send pictures from such pages");
+  }
+
+  // claude.ai won't take the picture anywhere: the question is typed into its tab, and the
+  // note says plainly that it couldn't send the picture
+  uploadMode = "broken";
+  await page.goto(harbourUrl);
+  await ready();
+  {
+    const { card } = await openPicture("#photo");
+    await card.locator(".field input").press("Enter");
+    await card.locator('.a:has-text("Via the helper tab")').waitFor({ timeout: 60000 }).catch(diag(card));
+    await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(diag(card));
+    ok((await card.locator(".nopic").count()) === 1 && (await card.locator(".err").count()) === 0, "no upload works: the answer still arrives, and the note says it couldn't send the picture itself");
+    await card.locator('[data-act="del"]').click();
+  }
+  uploadMode = "ok";
+
+  // ChatGPT: the picture is pasted into its chat box; sent once its chip shows it's ready
+  await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "chatgpt" }));
+  await page.goto(harbourUrl);
+  await ready();
+  {
+    const { card } = await openPicture("#photo");
+    await card.locator(".field input").press("Enter");
+    await card.locator('.a:has-text("I can see the picture you pasted")').waitFor({ timeout: 60000 }).catch(diag(card));
+    await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(diag(card));
+    const t =await card.locator(".a").innerText().catch(() => "");
+    ok(/I can see the picture you pasted \(image\/(png|jpeg)\)/.test(t) && (await card.locator(".nopic").count()) === 0, `ChatGPT: the picture is pasted into its chat box and goes with the question once it's ready (${t.slice(0, 80)})`);
+  }
+  await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
+}

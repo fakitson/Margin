@@ -71,7 +71,8 @@ const loadState = chrome.storage.session
   .then((r) => r.helpers && (state = { ...state, ...r.helpers }))
   .catch(() => {});
 const saveState = () => chrome.storage.session.set({ helpers: state }).catch(() => {});
-const saveJobs = () => chrome.storage.session.set({ jobs: Object.fromEntries([...active].map(([id, j]) => [id, j.data])) }).catch(() => {});
+// (a picture being asked about isn't kept: too big for this storage, and only needed to send)
+const saveJobs = () => chrome.storage.session.set({ jobs: Object.fromEntries([...active].map(([id, j]) => [id, j.data.image ? { ...j.data, image: null } : j.data])) }).catch(() => {});
 
 function readyFor(tabId) {
   let r = ready.get(tabId);
@@ -260,6 +261,7 @@ async function ask(msg, originTab, site, lane) {
     origin: { id: originTab.id, windowId: originTab.windowId, index: originTab.index },
     gotText: false,
     retried: false,
+    ...(msg.image ? { image: msg.image } : {}), // a picture to paste in with the question
   });
 }
 
@@ -318,7 +320,7 @@ function runJob(d, pickedUp) {
     const retry = async (why) => {
       d.retried = true;
       saveJobs();
-      if (await restart(d.url, why)) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.fullPrompt, wantUrl: !isTemporary(d.url) });
+      if (await restart(d.url, why)) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.fullPrompt, wantUrl: !isTemporary(d.url), image: d.image || null });
     };
     const job = {
       data: d,
@@ -328,7 +330,10 @@ function runJob(d, pickedUp) {
         if (m.needUrl) {
           // ChatGPT's chat box wouldn't send: open the question as a link instead, which ChatGPT sends by itself.
           const sep = d.url.includes("?") ? "&" : "?";
-          const q = fitForUrl(d.fullPrompt);
+          // (a link can't carry a picture: the question says so, and so does the note)
+          const pic = d.image && Array.isArray(d.image.swap) ? d.image.swap : null;
+          if (pic) relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, noPicture: true });
+          const q = fitForUrl(pic ? d.fullPrompt.split(pic[0]).join(pic[1]) : d.fullPrompt);
           restart(`${d.url}${sep}q=${encodeURIComponent(q)}`, `ChatGPT got stuck sending your question (${m.details})`, true).then(
             (ok) => ok && relay(d.workerTabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: q, wantUrl: !isTemporary(d.url) })
           );
@@ -382,7 +387,7 @@ function runJob(d, pickedUp) {
     const limit = setTimeout(() => finish(`${name} took more than 5 minutes to answer. Open the ${name} tab to see, or try again.`), 300000);
     active.set(d.reqId, job);
     saveJobs();
-    if (!pickedUp) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url) });
+    if (!pickedUp) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), image: d.image || null });
   });
 }
 
@@ -778,6 +783,7 @@ function makeMenu() {
     if (!(await webOn())) return;
     const where = ["https://*/*", "http://*/*", "file:///*"];
     chrome.contextMenus.create({ id: "ask-margin", title: "Ask Margin about “%s”", contexts: ["selection"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
+    chrome.contextMenus.create({ id: "ask-picture", title: "Ask Margin about this picture", contexts: ["image"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
     chrome.contextMenus.create({ id: "summarise", title: "Summarise this page with Margin", contexts: ["page"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
   });
 }
@@ -810,6 +816,7 @@ async function intoTab(tabId, frameId, msg) {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab || tab.id == null) return;
   if (info.menuItemId === "ask-margin") intoTab(tab.id, info.frameId || 0, { type: "page-open", text: info.selectionText || "" });
+  if (info.menuItemId === "ask-picture") intoTab(tab.id, info.frameId || 0, { type: "page-picture-open", src: info.srcUrl || "" });
   if (info.menuItemId === "summarise") intoTab(tab.id, 0, { type: "page-summary" });
 });
 // The keyboard shortcut (Alt+Shift+S unless you changed it): summarise the page you're on.
@@ -875,7 +882,7 @@ function askViaProxy(msg, originTab, tabId) {
     };
     const listener = (m, sender) => {
       if (!m || m.type !== "proxy-progress" || m.reqId !== msg.reqId || !sender.tab || sender.tab.id !== tabId) return;
-      if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0 }));
+      if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0, noUpload: !!m.noUpload }));
       relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, engine: "claude" } : {}) });
       if (m.done) end(resolve);
     };
@@ -883,7 +890,7 @@ function askViaProxy(msg, originTab, tabId) {
     const timer = setTimeout(() => end(reject, Object.assign(new Error("timeout"), { status: 0 })), 180000);
     chrome.runtime.onMessage.addListener(listener);
     chrome.tabs.onRemoved.addListener(gone);
-    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null }).then(
+    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
       (r) => r || end(reject, Object.assign(new Error("no Margin in that claude.ai tab"), { status: 0, noProxy: true, tabId }))
     );
   });
@@ -923,7 +930,10 @@ async function pageAsk(msg, originTab) {
       } catch (e) {
         if (e.status === 429) throw new Error("You've hit your Claude usage limit for now. Try again later.");
         if (e.status === 409) throw e; // every side chat is busy answering: not a broken API
-        if (e.status === 413) throw new Error("That's too much text to ask about at once. Highlight a shorter part.");
+        if (e.status === 413) throw new Error(msg.image ? "That picture is too big for Claude. Try a smaller one." : "That's too much text to ask about at once. Highlight a shorter part.");
+        // claude.ai wouldn't take the picture: ask in the claude.ai tab instead, pasting the
+        // picture into its chat box like you would (its API itself still works)
+        if (e.noUpload) break;
         if (e.noProxy) {
           skip = e.tabId; // a claude.ai tab opened before Margin was installed: try another
           continue;
@@ -941,8 +951,59 @@ async function pageAsk(msg, originTab) {
   // Type the question into a background tab of the site, like a person would, in the same
   // lanes as notes on the chat sites. (The whole question every time: a website note doesn't
   // keep a chat in that tab.)
-  await inLane({ reqId: msg.reqId, key: `page:${msg.key}:${msg.reqId}`, prompt: msg.fullPrompt, fullPrompt: msg.fullPrompt, project: null }, originTab, engine);
+  await inLane({ reqId: msg.reqId, key: `page:${msg.key}:${msg.reqId}`, prompt: msg.fullPrompt, fullPrompt: msg.fullPrompt, project: null, image: msg.image || null }, originTab, engine);
 }
+
+// ---------- a picture you asked about, ready to send ----------
+// Fetched here, with Margin's access to websites, so a picture from another site (which the
+// page may show but not read) still comes along. Scaled down to at most 1568 px on its long
+// side and 5 MB; JPEG, PNG, GIF and WebP stay as they are when they already fit.
+const PIC_SIDE = 1568;
+const PIC_BYTES = 5 * 1024 * 1024;
+const PIC_TYPES = /^image\/(jpeg|png|gif|webp)$/;
+async function dataUrlOf(blob) {
+  const u8 = new Uint8Array(await blob.arrayBuffer());
+  let s = "";
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return `data:${blob.type};base64,${btoa(s)}`;
+}
+async function fetchPicture(src) {
+  if (!/^https?:\/\//i.test(src || "")) throw new Error("not a web address");
+  const res = await fetch(src, { credentials: "include", signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`the site answered ${res.status}`);
+  const blob = await res.blob();
+  if (!/^image\//.test(blob.type) || /svg/.test(blob.type)) throw new Error(`not a picture Margin can send (${blob.type})`);
+  if (blob.size > 40 * 1024 * 1024) throw new Error("too big");
+  const bmp = await createImageBitmap(blob);
+  try {
+    const small = (side, type, q) => {
+      const k = Math.min(1, side / Math.max(bmp.width, bmp.height));
+      const c = new OffscreenCanvas(Math.max(1, Math.round(bmp.width * k)), Math.max(1, Math.round(bmp.height * k)));
+      const g = c.getContext("2d");
+      if (type === "image/jpeg") {
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, c.width, c.height);
+      }
+      g.drawImage(bmp, 0, 0, c.width, c.height);
+      return c.convertToBlob({ type, quality: q }).then((b) => ({ b, w: c.width, h: c.height }));
+    };
+    let out;
+    if (PIC_TYPES.test(blob.type) && blob.size <= PIC_BYTES && Math.max(bmp.width, bmp.height) <= PIC_SIDE) out = { b: blob, w: bmp.width, h: bmp.height };
+    else {
+      out = await small(PIC_SIDE, blob.type === "image/png" || blob.type === "image/gif" ? "image/png" : "image/jpeg", 0.9);
+      for (let side = PIC_SIDE * 0.75; out.b.size > PIC_BYTES && side > 300; side *= 0.75) out = await small(side, "image/jpeg", 0.85);
+    }
+    const thumb = await small(220, "image/jpeg", 0.72);
+    return { data: await dataUrlOf(out.b), type: out.b.type, w: out.w, h: out.h, thumb: await dataUrlOf(thumb.b) };
+  } finally {
+    bmp.close();
+  }
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || msg.type !== "page-picture" || !sender.tab) return;
+  fetchPicture(msg.src).then(reply, (e) => reply({ error: String((e && e.message) || e) }));
+  return true;
+});
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !sender.tab) return;
