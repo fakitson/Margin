@@ -115,7 +115,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       return res.end(fs.readFileSync(path.join(here, "mock-chatgpt.html")));
     }
     res.writeHead(200, { "content-type": "text/html" });
-    res.end(fs.readFileSync(path.join(here, "mock-article.html")));
+    res.end(fs.readFileSync(path.join(here, p.startsWith("/jobs/") ? "mock-job.html" : "mock-article.html")));
   });
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -237,7 +237,7 @@ ok(b0.prompt.includes("<the_part_i_mean>\nyield curve inversion\n</the_part_i_me
 ok(b0.prompt.includes("Core inflation, which strips out food and energy"), "sent: the paragraph around it");
 ok(b0.prompt.includes("Central bank holds rates") && b0.prompt.includes("https://news.example/2026/12/rates"), "sent: the page's title and address");
 ok(!b0.prompt.includes("utm_source") && !b0.prompt.includes("secret") && !b0.prompt.includes("#comments"), "not sent: the part of the address after ? or #");
-ok(!b0.prompt.includes("Mortgage rates"), "not sent: the rest of the page");
+ok(b0.prompt.includes("Mortgage rates") && b0.prompt.includes("⟦yield curve inversion⟧"), "sent: the whole page, with your words marked where they are");
 ok(creates.length === 1 && creates[0] === "✎ Margin notes", "it goes into the one shared side chat, not a new chat each time");
 
 // a follow-up continues the same branch
@@ -739,6 +739,46 @@ await welcome.close();
   ok(r.put === "ok" && r.res && r.res.deleted === 1 && deletes.length === 1, `an updated Margin can put itself into a claude.ai tab, without doing anything twice (${JSON.stringify(r)}, ${deletes.length} delete)`);
   await cl.close();
   chatList = [];
+}
+
+// A job ad: the note knows the whole page, the headings your words are under, and the details
+// the page declares about itself (employer, place, pay), not just the line you picked
+{
+  await sw.evaluate(() => chrome.storage.local.set({ web: true, everywhereActive: true, pageOff: {} }));
+  const jp = await ctx.newPage();
+  await jp.goto("https://news.example/jobs/junior-data-analyst");
+  await jp.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 }).catch(() => {});
+  const J = (sel) => jp.locator("margin-page").locator(sel);
+  const box = await jp.evaluate(() => {
+    const li = document.querySelector("#req2");
+    const node = li.firstChild;
+    const t = "stakeholder management";
+    const i = node.data.indexOf(t);
+    const r = document.createRange();
+    r.setStart(node, i);
+    r.setEnd(node, i + 1);
+    const a = r.getBoundingClientRect();
+    r.setStart(node, i + t.length - 1);
+    r.setEnd(node, i + t.length);
+    const b = r.getBoundingClientRect();
+    return { x1: a.left + 1, y: a.top + a.height / 2, x2: b.right - 1 };
+  });
+  await jp.mouse.move(box.x1, box.y);
+  await jp.mouse.down();
+  await jp.mouse.move(box.x2, box.y, { steps: 8 });
+  await jp.mouse.up();
+  await jp.waitForTimeout(300);
+  await J(".pill .ask").click();
+  const sent = bodies.length;
+  await J(".card").last().locator(".field input").press("Enter");
+  for (let i = 0; i < 40 && bodies.length === sent; i++) await jp.waitForTimeout(250);
+  const pr = String((bodies[bodies.length - 1] || {}).prompt || "");
+  const about = (pr.match(/<about_the_page>([\s\S]*?)<\/about_the_page>/) || [])[1] || "";
+  const pageBlock = (pr.match(/<the_page>([\s\S]*?)<\/the_page>/) || [])[1] || "";
+  ok(/Site: Acme Careers/.test(about) && /Join Acme Analytics/.test(about) && /JobPosting: .*title: Junior Data Analyst.*hiringOrganization: Acme Analytics.*Leeds/.test(about) && /28000/.test(about) && !/WebSite/.test(about), "website note: it knows what the page is (a job ad: employer, place, pay)", about);
+  ok(/⟦stakeholder management⟧/.test(pageBlock) && /About the role/.test(pageBlock) && /How to apply/.test(pageBlock), "...the whole page, with your words marked where they are", pageBlock.slice(0, 200));
+  ok(/It's under the heading: Junior Data Analyst › Requirements/.test(pr), "...and the headings they're under", pr.slice(0, 300));
+  await jp.close();
 }
 
 await ctx.close();

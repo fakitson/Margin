@@ -25,6 +25,8 @@
 
 **The study sheet prints like a handout.** Black on white at full size (one wide formula no longer shrinks every page), code wraps instead of being cut off, headings stay with their notes, and long notes no longer leave half-empty pages. Every page says which chat it's from and *Page N of M*; colour marks print even with background graphics off.
 
+**Margin reads the whole page, not just your paragraph.** A website note now knows what the page is (a news story, a job ad, a recipe), the headings your words sit under, and details the page gives about itself, such as a job ad's employer, place and pay. It sees the whole page, with your words marked where they are, so "what do they mean by this?" gets an answer about *this* page. On bank, login and payment pages, only the paragraph goes, as before.
+
 **A word you don't know, on any website.** Double-click it and *Ask Margin* appears beside it, with nothing else on the page changing. For a word or short term, the first button is *What does it mean?* and Enter on its own asks that: what it means here, on this page, in plain words.
 
 **Split screen.** In a half-width window, Margin's ✎ button no longer jumps back to its corner after you drag it. In its corner it waits just above the message box, off the model menu and Send.

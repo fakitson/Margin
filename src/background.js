@@ -153,6 +153,16 @@ function fitForUrl(prompt, limit = 7000) {
     while (keep > 200 && !fits(make(keep))) keep = Math.floor(keep * 0.7);
     p = make(keep);
   }
+  // a website question: keep the page around the part you mean (marked ⟦…⟧), or drop the page
+  const pg = p.match(/<the_page>\n([\s\S]*?)\n<\/the_page>/);
+  if (pg && !fits(p)) {
+    const page = pg[1];
+    const at = Math.max(0, page.indexOf("⟦"));
+    let n = Math.min(page.length, 3000);
+    const make = (k) => p.replace(pg[0], k > 0 ? `<the_page>\n[…] ${page.slice(Math.max(0, at - Math.floor(k / 2)), at + Math.ceil(k / 2))} […]\n</the_page>` : "");
+    while (n > 200 && !fits(make(n))) n = Math.floor(n * 0.7);
+    p = fits(make(n)) ? make(n) : make(0);
+  }
   while (!fits(p) && p.length > 200) p = p.slice(0, Math.floor(p.length * 0.85));
   return p;
 }
