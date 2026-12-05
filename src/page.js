@@ -3,8 +3,11 @@
 // ChatGPT / Gemini). Notes stay with the page: come back and they're still there.
 //
 // What leaves this page, and only when you ask: the text you highlighted, the paragraph
-// around it, and the page's title and address (without the part after "?"). It goes to
-// Margin's background part, which asks your own logged-in assistant. Nothing else is read.
+// around it, the page's text (with its pictures' descriptions and captions where they sit),
+// and the page's title and address (without the part after "?"). A picture itself goes only
+// when you ask about that picture (double-click it, or right-click it), never from a
+// sign-in, bank or payment page. It goes to Margin's background part, which asks your own
+// logged-in assistant.
 //
 // Runs on its own (no other Margin file is needed), injected either on every website (if
 // you turned that on) or into one tab when you right-click → Ask Margin.
@@ -177,6 +180,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .more { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
 .more button { height: 26px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 9%, var(--chip)); font-size: 12px; font-weight: 550; color: var(--ink); }
 .more button:hover { background: color-mix(in srgb, var(--focus) 16%, var(--chip)); }
+/* a picture you asked about: its thumbnail sits at the top of the note */
+.pic { position: relative; width: fit-content; max-width: 100%; margin: 2px 0 10px; border-radius: 10px; background: var(--chip); overflow: hidden; }
+.pic::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 .5px var(--line); pointer-events: none; }
+.pic canvas { display: block; max-width: 100%; opacity: 0; transition: opacity .22s var(--ease); }
+.pic canvas.on { opacity: 1; }
+.pic .ph { display: grid; place-items: center; width: 296px; max-width: 100%; height: 64px; color: var(--faint); }
+.pic-cap { margin: -4px 0 8px; color: var(--muted); font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nopic { margin-top: 8px; padding: 7px 10px; border-radius: 9px; background: var(--chip); color: var(--muted); font-size: 12px; line-height: 1.45; }
+/* for a moment, a soft ring around the picture you're asking about */
+.ring { position: absolute; border-radius: 8px; pointer-events: none; box-shadow: 0 0 0 2px var(--focus), 0 0 0 7px color-mix(in srgb, var(--focus) 16%, transparent); animation: ring 1.2s var(--ease) both; }
+@keyframes ring { 0% { opacity: 0; transform: scale(1.015); } 16% { opacity: 1; transform: none; } 65% { opacity: 1; } 100% { opacity: 0; } }
 .a.quiz { border-left: 2.5px solid var(--focus); padding-left: 9px; font-weight: 500; }
 .a.check.ok { border-left: 2.5px solid #2e9c5a; padding-left: 9px; }
 .a.check.no { border-left: 2.5px solid #d6443a; padding-left: 9px; }
@@ -186,7 +200,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: pop .26s var(--spring) both;
 }
 .toast button { color: var(--focus); font-weight: 650; }
-@media (prefers-reduced-motion: reduce) { .pill, .card, .toast { animation: none; } .card { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pill, .card, .toast, .ring { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
 
   // ---------- small helpers ----------
@@ -202,6 +216,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     copy: svg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="2"/><path d="M10.5 3.5A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5"/>'),
     up: svg('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" stroke-width="1.9"/>', 13),
     pin: svg('<path d="M10 2.5 13.5 6l-1.6.6-2.3 2.3.2 2.6-1.1 1.1L4.4 8.3l1.1-1.1 2.6.2 2.3-2.3z"/><path d="M6.2 10.2 2.75 13.65"/>'),
+    photo: svg('<rect x="2.25" y="3" width="11.5" height="10" rx="2"/><circle cx="6" cy="6.6" r="1.15"/><path d="M13.6 10.6 10.4 7.6 4.2 13"/>', 22),
   };
   const SKELETON = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
 
@@ -313,10 +328,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   const rules = () => RULES.study[Math.max(0, Math.min(2, defaultLen))];
   // The whole page, as text: the article if there is one, else the main part, else everything.
   // The page's main text (its article or main part, else the whole page), tidied
-  function mainText() {
+  // Pictures are in it too, where they sit, as "[Picture: its description — its caption]", so the
+  // assistant knows they're there (only their words: a picture itself goes only when you ask
+  // about it). mark: the picture you're asking about, marked ⟦like this⟧.
+  function mainText(mark) {
     const pick = [...document.querySelectorAll("article, main, [role=main]")].sort((a, b) => (b.innerText || "").length - (a.innerText || "").length)[0];
-    const el = pick && (pick.innerText || "").trim().length > 400 ? pick : document.body;
-    return String(el.innerText || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
+    let el = pick && (pick.innerText || "").trim().length > 400 ? pick : document.body;
+    if (mark && !el.contains(mark)) el = document.body;
+    const text = String(el.innerText || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
+    try {
+      return withPictures(el, text, mark);
+    } catch {
+      return text;
+    }
   }
   function pageText() {
     const t = mainText();
@@ -327,15 +351,23 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   // and the stretch around your part.
   const PAGE_CAP = 16000;
   function pageAround(note) {
-    let t = mainText();
-    const q = norm(note.quote);
-    if (q.length < 2) return t.length > PAGE_CAP ? `${t.slice(0, PAGE_CAP)}\n[…]` : t;
-    // where your paragraph is, then your words inside it (the same words can appear more than once)
-    const para = norm(note.context || "").replace(/^… /, "").slice(0, 80);
-    const near = para ? t.indexOf(para) : -1;
-    let at = t.indexOf(q, Math.max(0, near));
-    if (at < 0) at = t.indexOf(q);
-    if (at >= 0) t = `${t.slice(0, at)}⟦${q}⟧${t.slice(at + q.length)}`;
+    let t;
+    let at;
+    if (note.kind === "picture") {
+      // the picture is marked where it sits (if it's still on the page)
+      t = mainText(pictureEl(note));
+      at = t.indexOf("⟦");
+    } else {
+      t = mainText();
+      const q = norm(note.quote);
+      if (q.length < 2) return t.length > PAGE_CAP ? `${t.slice(0, PAGE_CAP)}\n[…]` : t;
+      // where your paragraph is, then your words inside it (the same words can appear more than once)
+      const para = norm(note.context || "").replace(/^… /, "").slice(0, 80);
+      const near = para ? t.indexOf(para) : -1;
+      at = t.indexOf(q, Math.max(0, near));
+      if (at < 0) at = t.indexOf(q);
+      if (at >= 0) t = `${t.slice(0, at)}⟦${q}⟧${t.slice(at + q.length)}`;
+    }
     if (t.length <= PAGE_CAP) return t;
     if (at < 0 || at < PAGE_CAP * 0.6) return `${t.slice(0, PAGE_CAP)}\n[… the rest of the page is left out …]`;
     const head = Math.floor(PAGE_CAP * 0.25);
@@ -413,6 +445,34 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   const SUMMARY_RULES = {
     study: "Summarise it in 3 to 5 bullet points with the key points (numbers and names where they matter), then one line starting \"Worth knowing:\" with the one idea or caveat that helps most to understand it. Under 160 words. No preamble.",
   };
+  // A question about a picture says plainly whether the picture itself came along. (Whoever finds
+  // it can't be attached, claude.ai's upload or a chat site's paste, swaps the one line for the other.)
+  const PIC_LINE = "The picture itself is attached to this message. Look at it closely and answer about what it actually shows.";
+  const NO_PIC_LINE = "The picture itself couldn't be attached, so you can't see it. Say so in a few words, then answer as well as you can from its description, caption and the page around it.";
+  function picturePrompt(note) {
+    const p = note.pic || {};
+    const about = [
+      p.alt && `Its description (alt text): ${p.alt}`,
+      p.caption && `Its caption: ${p.caption}`,
+      p.words && `Words in it: ${p.words}`,
+      p.file && `File name: ${p.file}`,
+      p.w && p.h && `Shown ${p.w}×${p.h} on the page`,
+    ].filter(Boolean);
+    return [
+      `I'm reading a web page and have a question about a picture on it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
+      "Everything you need is below. Don't comment on whether you can open the page. Use what the picture shows, what the page says around it, and what you know. If the picture looks misleading (a chart's axis, a cropped photo), say so in a sentence.",
+      `The page: "${note.pageTitle}" (${note.url})`,
+      `<about_the_page>\n${pageFacts().join("\n")}\n</about_the_page>`,
+      `<the_page>\n${pageAround(note)}\n</the_page>`,
+      "That's the page's text as I see it. Pictures are marked [Picture: …] where they sit; the one I mean is marked ⟦like this⟧.",
+      ...(note.where ? [`It's under the heading: ${note.where}`] : []),
+      `<the_picture>\n${about.join("\n") || "(no description or caption)"}\n</the_picture>`,
+      ...(note.context ? [`<text_around_the_picture>\n${note.context}\n</text_around_the_picture>`] : []),
+      note.noPicture ? NO_PIC_LINE : PIC_LINE,
+      `My question about the picture: ${note.turns[0].q}`,
+      `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+    ].join("\n\n");
+  }
   // what matters most in a summary of each kind of page
   const SUMMARY_FOR = {
     email: "It's an email: say who it's from and what they want, then end with a line starting \"To do:\" with anything it asks of me and by when (or \"To do: nothing\").",
@@ -423,6 +483,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     "product page": "It's a product page: cover what it is, the price, the key specs and anything the reviews say often.",
   };
   function firstPrompt(note) {
+    if (note.kind === "picture") return picturePrompt(note);
     if (note.kind === "summary")
       return [
         `I'm reading ${note.what && note.what !== "page" ? `this ${note.what}` : "this web page"}. Give me a quick summary, like a knowledgeable friend who just read it for me. (Today is ${today()}.)`,
@@ -449,25 +510,27 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
-  const followRule = () => `(Still about the same part. As short as this question allows. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
+  const followRule = (note) => `(Still about the same ${note && note.kind === "picture" ? "picture" : "part"}. As short as this question allows. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
 
   // ---------- asking (through Margin's background part) ----------
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
   chrome.runtime.onMessage.addListener((m) => {
     if (!m) return;
-    if ((m.type === "page-open" || m.type === "page-summary") && !webOn) return;
+    if ((m.type === "page-open" || m.type === "page-summary" || m.type === "page-picture-open") && !webOn) return;
     if (m.type === "page-open") return openFromMenu(m.text);
     if (m.type === "page-summary") return summarise();
+    if (m.type === "page-picture-open") return pictureFromMenu(m.src);
     if (m.type !== "gpt-progress") return;
     const w = waiting.get(m.reqId);
     if (!w) return;
     w.heard = Date.now();
+    if (m.noPicture) w.noPicture = true; // the picture couldn't go along: the answer is from its words
     if (m.error) {
       waiting.delete(m.reqId);
       w.reject(new Error(m.error));
     } else if (m.done) {
       waiting.delete(m.reqId);
-      w.resolve(m);
+      w.resolve({ ...m, noPicture: !!(w.noPicture || m.noPicture) });
     } else if (typeof m.text === "string") w.onText(m.text);
   });
   function send(payload, onText) {
@@ -501,10 +564,21 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   // understanding what you read, whether it holds up, and what's behind it
   // A word or short term you picked (double-click selects one): most often you just want to know
   // what it means, here, on this page
-  const isTerm = (note) => note.kind !== "summary" && norm(note.quote).split(" ").length <= 4 && norm(note.quote).length <= 40;
+  const isTerm = (note) => note.kind !== "summary" && note.kind !== "picture" && norm(note.quote).split(" ").length <= 4 && norm(note.quote).length <= 40;
   const MEANS_Q = "What does this mean here?";
   const FACT_Q = "Is that true? What's the evidence, and is anything one-sided or missing?";
-  const BACKGROUND_Q = "Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
+  // A picture: Enter on its own already asks the useful thing (a photo: what it is and what to
+  // notice; a chart: what it shows and the takeaway), so the buttons are only the two next most
+  // useful questions, nothing you'd have to read through.
+  const PIC_Q = "What is this, and what should I notice?";
+  const CHART_Q = "What does this chart show, and what's the main takeaway?";
+  const READ_Q = "Read out all the text and numbers in this picture, then say in a line what they tell me.";
+  const pictureQ = (note) => (chartLike(note.pic) ? CHART_Q : PIC_Q);
+  const pictureAsks = (note) =>
+    chartLike(note.pic)
+      ? [["Is this chart fair, or could it mislead? Look at the axes, the scale and what's left out.", "Could it mislead?"], [READ_Q, "Read the numbers"]]
+      : [["Why is this picture here: what does it show that the text around it doesn't?", "Why it's here"], [READ_Q, "Read the text"]];
+  const BACKGROUND_Q ="Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
 
   async function run(note, q, extra) {
     const first = note.turns.length === 0;
@@ -513,15 +587,25 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     note.busy = true;
     note.error = null;
     render(note);
+    // A picture note: the picture itself goes along (usually ready by now: it's fetched while
+    // you type). A follow-up in the same claude.ai chat doesn't upload it again; it's there
+    // in case that chat is gone and the question has to start over.
+    let image = null;
+    if (note.kind === "picture") {
+      const got = await pictureData(note).catch(() => null);
+      if (got && got.data) image = { data: got.data, type: got.type, name: got.name, swap: [PIC_LINE, NO_PIC_LINE] };
+      else if (first || !note.lastUuid) note.noPicture = true;
+    }
+    const asked = image ? { ...note, noPicture: false } : note; // (it goes along this time)
     const full = first
-      ? firstPrompt(note)
-      : `${firstPrompt({ ...note, turns: note.turns.slice(0, 1) })}\n\n${note.turns
+      ? firstPrompt(asked)
+      : `${firstPrompt({ ...asked, turns: note.turns.slice(0, 1) })}\n\n${note.turns
           .slice(0, -1)
           .map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`)
-          .join("\n\n")}\n\nNow: ${turn.ask || `${q}\n\n${followRule()}`}`;
+          .join("\n\n")}\n\nNow: ${turn.ask || `${q}\n\n${followRule(note)}`}`;
     try {
       const res = await send(
-        { key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule()}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid },
+        { key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule(note)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
         (t) => {
           turn.a = splitTitle(t, true).body;
           render(note, true);
@@ -531,6 +615,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       turn.a = body;
       if (title && note.kind !== "summary" && !turn.kind && !turn.ask) note.title = title; // a summary keeps its own title
       if (subject && !note.subject) note.subject = subject;
+      if (res.noPicture && image) note.noPicture = true;
       if (res.uuid) {
         note.convId = res.convId;
         note.lastUuid = res.uuid;
@@ -568,7 +653,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       return layoutSoon();
     }
     const asking = !note.turns.length; // the question box, before anything is asked
-    const title = note.title || (note.turns[0] && note.turns[0].q) || "Ask Margin";
+    const pic = note.kind === "picture";
+    const title = note.title || (note.turns[0] && note.turns[0].q) || (pic ? "Ask about this picture" : "Ask Margin");
     const typed = card.querySelector(".field input");
     const keep = typed ? typed.value : "";
     const focused = typed && shadow.activeElement === typed;
@@ -580,7 +666,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         <button class="hb" data-act="del" title="${asking ? "Cancel" : "Delete this note"}" aria-label="Delete">${ICON.close}</button>
       </div>
       <div class="body">
-        ${note.kind === "summary" ? "" : `<div class="quote">${esc(note.quote)}</div>`}
+        ${pic ? pictureTop(note) : note.kind === "summary" ? "" : `<div class="quote">${esc(note.quote)}</div>`}
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
@@ -588,16 +674,18 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
           })
           .join("")}</div>
         ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
+        ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">Margin couldn't send the picture itself, so this answer comes from its description, caption and the page around it.</div>` : ""}
         ${!asking && !note.busy && !note.error && last.a ? `<div class="meta">${esc(note.engine || engineName)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}</div>` : ""}
       </div>
-      <div class="foot"><div class="field"><input placeholder="${asking ? (isTerm(note) ? "Ask, or press Enter for what it means" : "Ask about this, or press Enter") : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="field"><input placeholder="${asking ? (pic ? (chartLike(note.pic) ? "Ask, or press Enter for what it shows" : "Ask, or press Enter for what it is") : isTerm(note) ? "Ask, or press Enter for what it means" : "Ask about this, or press Enter") : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
-          ? `<div class="more">${(note.kind === "summary" ? [] : isTerm(note) ? [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
+          ? `<div class="more">${(note.kind === "summary" ? [] : pic ? pictureAsks(note) : isTerm(note) ? [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
           : !note.busy && !note.error && last.a
-            ? `<div class="more">${[["Explain that more simply.", "Simpler"], [BACKGROUND_Q, "Background"], [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
+            ? `<div class="more">${(pic ? [["Explain that more simply.", "Simpler"], [BACKGROUND_Q, "Background"], [READ_Q, "Read the text"]] : [["Explain that more simply.", "Simpler"], [BACKGROUND_Q, "Background"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
             : ""
       }`;
+    if (pic) paintThumb(note, card);
     const input = card.querySelector(".field input");
     input.value = keep;
     if (asking || focused) input.focus({ preventScroll: true });
@@ -618,7 +706,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       const field = card.querySelector(".field input");
       if (field) field.value = "";
       if (!note.turns.length) {
-        run(note, q || (isTerm(note) ? MEANS_Q : "Explain this."));
+        run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : "Explain this."));
         return;
       }
       if (q) run(note, q);
@@ -714,6 +802,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (rec.range && marks) marks.delete(rec.range);
     }
     cards.delete(note.id);
+    picData.delete(note.id); // (the picture's bytes: fetched again if you undo and ask)
     if (!note.turns.length) return; // a question box you closed: nothing to undo
     save();
     clearTimeout(undoTimer);
@@ -833,10 +922,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   }
   function anchor(note, range) {
     const rec = cards.get(note.id) || {};
-    const r = range || (note.kind === "summary" ? headline() : rangeFor(note.quote, note.before));
+    const r = range || (note.kind === "summary" ? headline() : note.kind === "picture" ? pictureRange(note) : rangeFor(note.quote, note.before));
     if (rec.range && marks) marks.delete(rec.range);
     rec.range = r;
-    if (r && marks && note.kind !== "summary") marks.add(r); // (a summary doesn't highlight the headline)
+    if (r && marks && note.kind !== "summary" && note.kind !== "picture") marks.add(r); // (a summary doesn't highlight the headline; a picture has no words to)
     if (!cards.has(note.id)) cards.set(note.id, rec);
   }
 
@@ -873,7 +962,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         x = scrollX + vw - W - 16; // its text isn't on the page any more: top right
         y = scrollY + 72;
       } else {
-        const block = blockOf(rec.range.commonAncestorContainer).getBoundingClientRect();
+        const block = n.kind === "picture" ? r : blockOf(rec.range.commonAncestorContainer).getBoundingClientRect(); // (a picture: beside the picture itself)
         if (block.right + 24 + W <= vw - 8) x = block.right + 24;
         else if (block.left - 24 - W >= 8) x = block.left - 24 - W;
         else x = Math.max(8, Math.min(r.left, vw - W - 8));
@@ -895,8 +984,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     if (location.origin + location.pathname !== shownFor) return switchPage();
     for (const n of notes) {
       const rec = cards.get(n.id);
-      if (rec && (!rec.range || !rec.range.startContainer.isConnected) && !rec.retried) {
-        rec.retried = true; // a page that redraws itself: look for the text once more
+      if (rec && (!rec.range || !rec.range.startContainer.isConnected) && (rec.tries || 0) < (n.kind === "picture" ? 5 : 1)) {
+        rec.tries = (rec.tries || 0) + 1; // a page that redraws itself: look for the text once more (a picture that loads late: a few times)
         anchor(n);
       }
     }
@@ -909,6 +998,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     cards.clear();
     if (marks) marks.clear();
     notes = [];
+    liveEls.clear();
     loadNotes();
   }
 
@@ -968,21 +1058,29 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       hidePill();
       compose(picked);
     };
-    pill.querySelector(".no").onclick = () => {
-      hidePill();
-      chrome.storage.local
-        .get("pageOff")
-        .then(({ pageOff }) => chrome.storage.local.set({ pageOff: { ...(pageOff || {}), [location.hostname]: true } }))
-        .catch(() => {});
-      toast(`Margin won't offer here. Right-click → Ask Margin still works.`, 4500);
-    };
+    pill.querySelector(".no").onclick = notHere;
+  }
+  function notHere() {
+    hidePill();
+    chrome.storage.local
+      .get("pageOff")
+      .then(({ pageOff }) => chrome.storage.local.set({ pageOff: { ...(pageOff || {}), [location.hostname]: true } }))
+      .catch(() => {});
+    toast(`Margin won't offer here. Right-click → Ask Margin still works.`, 4500);
   }
   document.addEventListener(
     "mouseup",
     (e) => {
       if (e.button !== 0 || e.composedPath().includes(host)) return;
+      // a double-click on a picture (looked at now: the event's details are gone a moment later)
+      const pic = e.detail === 2 && webOn && auto && !offHere ? pictureAt(e) : null;
       setTimeout(() => {
         if (!webOn || !auto || offHere || sensitive()) return;
+        // (a picture wins: double-clicking a chart can select a label's word on the way)
+        if (pic && pic.isConnected) {
+          if (getSelection().rangeCount) getSelection().removeAllRanges();
+          return showPicturePill(pic, { x: e.clientX, y: e.clientY });
+        }
         const info = selectionInfo();
         if (info) showPill({ ...info, pt: { x: e.clientX, y: e.clientY } });
         else hidePill();
@@ -992,7 +1090,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   );
   document.addEventListener("mousedown", (e) => !e.composedPath().includes(host) && hidePill(), true);
   document.addEventListener("keydown", (e) => e.key === "Escape" && hidePill(), true);
-  document.addEventListener("selectionchange", () => pill && !selectionInfo() && hidePill());
+  document.addEventListener("selectionchange", () => pill && !pill.dataset.pic && !selectionInfo() && hidePill());
 
   // Opens a note's question box beside what you highlighted.
   function compose(info) {
@@ -1082,6 +1180,457 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     if (r) compose({ range: r, quote: norm(text) });
   }
 
+  // ---------- pictures: double-click one (or right-click → Ask Margin about this picture) ----------
+  // The picture itself goes to the assistant only when you ask about it, never from a sign-in,
+  // bank or payment page. Its pixels are kept in memory for the question; the note saves a
+  // small thumbnail and the picture's address (without "?…") to find it again.
+  const PIC_MIN = 80; // smaller is an icon, an avatar or a logo
+  const MAX_SIDE = 1568; // what an assistant looks at; bigger pictures are scaled down
+  const MAX_BYTES = 5 * 1024 * 1024;
+  const picData = new Map(); // note id -> Promise<{ data, type, name, w, h, thumb } | null>
+  const thumbs = new Map(); // note id -> ImageBitmap (or the promise of one)
+  const liveEls = new Map(); // note id -> the picture on the page
+  const srcs = new Map(); // note id -> the picture's full address, for one found only by it
+  const abs = (u) => {
+    try {
+      return new URL(u, document.baseURI).href;
+    } catch {
+      return "";
+    }
+  };
+  // a picture's address without "?…" or "#…" (how its note finds it again after a reload)
+  const picKey = (u) => {
+    try {
+      const x = new URL(u, document.baseURI);
+      return /^https?:$/.test(x.protocol) ? x.origin + x.pathname : "";
+    } catch {
+      return "";
+    }
+  };
+  const fileOf = (u) => {
+    const k = picKey(u);
+    try {
+      return k ? decodeURIComponent(k.split("/").pop() || "").slice(0, 120) : "";
+    } catch {
+      return k.split("/").pop().slice(0, 120);
+    }
+  };
+  const outerSvg = (el) => {
+    while (el.ownerSVGElement) el = el.ownerSVGElement;
+    return el;
+  };
+  const bgUrl = (el) => {
+    const m = el && el.nodeType === 1 && getComputedStyle(el).backgroundImage.match(/url\(["']?([^"')]+)["']?\)/);
+    return m && !/^data:image\/svg/i.test(m[1]) ? abs(m[1]) : "";
+  };
+  function asPicture(el) {
+    if (!el || el.nodeType !== 1 || el === host) return null;
+    if (el instanceof SVGElement) return outerSvg(el);
+    if (el.tagName === "IMG" || el.tagName === "CANVAS") return el;
+    if (el.tagName === "PICTURE") return el.querySelector("img");
+    return null;
+  }
+  const NOT_A_PICTURE = /avatar|logo|icon|emoji|sprite|badge|profile[-_]?pic/i;
+  function bigEnough(el, min = PIC_MIN) {
+    const r = el.getBoundingClientRect();
+    if (r.width < min || r.height < Math.min(min, 48) || r.width * r.height < min * min) return false;
+    // a small avatar or logo isn't what you mean
+    const said = `${el.getAttribute("alt") || ""} ${el.getAttribute("class") || ""} ${el.id || ""} ${el.tagName === "IMG" ? el.currentSrc || el.src : ""}`;
+    return !(Math.max(r.width, r.height) < 160 && NOT_A_PICTURE.test(said));
+  }
+  // The picture under the mouse: the one you double-clicked, or the one beneath a see-through
+  // layer laid over it (sites often put a link or a zoom layer on top). Never a word you picked.
+  function pictureAt(e, min) {
+    const path = e.composedPath ? e.composedPath() : [e.target];
+    if (path.includes(host)) return null;
+    let el = asPicture(path[0]);
+    if (!el) {
+      if (norm(getSelection().toString())) return null;
+      const under = document.elementsFromPoint(e.clientX, e.clientY).filter((x) => x !== host).slice(0, 6);
+      for (const x of under) if ((el = asPicture(x))) break;
+      // a big picture drawn as a background (a hero image)
+      if (!el) el = under.slice(0, 4).find((x) => x !== document.body && x !== document.documentElement && bgUrl(x)) || null;
+    }
+    if (!el || el.closest('[contenteditable=""], [contenteditable="true"], input, textarea, select, margin-page') || !bigEnough(el, min)) return null;
+    return el;
+  }
+  // The address a picture shows (or, a lazy one not loaded yet, the one it's waiting to load).
+  function bestSrc(img) {
+    const cur = img.currentSrc || img.src || "";
+    if (cur && img.naturalWidth >= 40) return cur;
+    const set = img.getAttribute("data-srcset") || img.getAttribute("srcset") || (img.parentElement && img.parentElement.tagName === "PICTURE" && (img.parentElement.querySelector("source[srcset], source[data-srcset]") || { getAttribute: () => "" }).getAttribute("srcset")) || "";
+    const big = srcsetOf(set).sort((a, b) => b.n - a.n)[0];
+    return abs(img.getAttribute("data-src") || img.getAttribute("data-lazy-src") || img.getAttribute("data-original") || (big && big.url) || cur);
+  }
+  const srcsetOf = (s) =>
+    String(s || "")
+      .split(/,\s+/)
+      .map((x) => x.trim().split(/\s+/))
+      .filter((p) => p[0])
+      .map((p) => ({ url: p[0], n: parseFloat(p[1]) || 1 }));
+  const keysOf = (img) => [img.currentSrc, img.src, bestSrc(img), ...srcsetOf(img.getAttribute("srcset")).map((c) => c.url)].map(picKey).filter(Boolean);
+  function captionOf(el) {
+    const fig = el.closest("figure");
+    const fc = fig && fig.querySelector("figcaption");
+    if (fc) return trimTo(norm(fc.innerText), 300);
+    const by = el.getAttribute("aria-describedby");
+    const d = by && document.getElementById(by.split(/\s+/)[0]);
+    if (d) return trimTo(norm(d.innerText), 300);
+    // a caption or credit line right after it
+    for (let a = el, i = 0; a && i < 3; a = a.parentElement, i++) {
+      const n = a.nextElementSibling;
+      if (n && /caption|credit/i.test(`${n.getAttribute("class") || ""} ${n.tagName}`) && norm(n.innerText).length < 300) return norm(n.innerText);
+    }
+    return "";
+  }
+  const altOf = (el) => trimTo(norm(el.getAttribute("alt") || el.getAttribute("aria-label") || (el instanceof SVGElement && (el.querySelector("title") || {}).textContent) || el.getAttribute("title") || ""), 300);
+  const drawings = (kind) => [...document.querySelectorAll(kind)].filter((x) => !(x instanceof SVGElement && x.ownerSVGElement) && bigEnough(x));
+  function describe(el) {
+    const kind = el.tagName === "IMG" ? "img" : el.tagName === "CANVAS" ? "canvas" : el instanceof SVGElement ? "svg" : "bg";
+    const src = kind === "img" ? bestSrc(el) : kind === "bg" ? bgUrl(el) : "";
+    const r = el.getBoundingClientRect();
+    const p = { kind, key: picKey(src), file: fileOf(src), alt: altOf(el), caption: captionOf(el), w: Math.round(r.width), h: Math.round(r.height) };
+    if (kind === "svg") p.words = trimTo(norm(el.textContent), 600); // a chart's labels and numbers
+    if (kind === "svg" || kind === "canvas") p.idx = drawings(kind).indexOf(el);
+    return p;
+  }
+  const chartLike = (p) => !!p && (p.kind === "svg" || p.kind === "canvas" || /chart|graph|plot|diagram|figure|infographic|table|screenshot|trend|percent|%/i.test(`${p.alt} ${p.caption} ${p.file}`));
+  // The picture on the page again (after a reload): by its address, else its file name, else
+  // its description; a drawing by its description or its place among the page's drawings.
+  function findPicture(p) {
+    if (!p) return null;
+    if (p.kind === "svg" || p.kind === "canvas") {
+      const all = drawings(p.kind);
+      return (p.alt && all.find((x) => altOf(x) === p.alt)) || all[p.idx] || null;
+    }
+    if (p.kind === "bg") return p.key ? [...document.querySelectorAll("body *")].slice(0, 4000).find((x) => picKey(bgUrl(x)) === p.key) || null : null;
+    const imgs = [...document.images];
+    return (p.key && imgs.find((i) => keysOf(i).includes(p.key))) || (p.file && imgs.find((i) => keysOf(i).some((k) => k.endsWith(`/${p.file}`)))) || (p.alt && imgs.find((i) => altOf(i) === p.alt && bigEnough(i))) || null;
+  }
+  function pictureEl(note) {
+    const had = liveEls.get(note.id);
+    if (had && had.isConnected) return had;
+    const el = findPicture(note.pic);
+    if (el) liveEls.set(note.id, el);
+    return el;
+  }
+  function pictureRange(note) {
+    const el = pictureEl(note);
+    if (!el || !el.parentNode) return null;
+    const r = document.createRange();
+    r.selectNode(el);
+    return r;
+  }
+  // The text just around a picture: the paragraphs before and after it, and its caption.
+  function aroundPicture(el) {
+    let b = el.closest("figure") || el;
+    while (b.parentElement && b.parentElement !== document.body && norm(b.parentElement.innerText).length < 40) b = b.parentElement;
+    const prev = b.previousElementSibling && trimTo(norm(b.previousElementSibling.innerText).slice(-700), 700);
+    const next = b.nextElementSibling && norm(b.nextElementSibling.innerText).slice(0, 700);
+    return [prev, (prev || next) && "[the picture is here]", next].filter(Boolean).join("\n\n");
+  }
+
+  // ---- the page's text with its pictures in it ----
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const labelOf = (el) => {
+    const alt = altOf(el).slice(0, 200);
+    const cap = captionOf(el).slice(0, 200);
+    const said = [alt, cap && cap !== alt ? cap : ""].filter(Boolean).join(" — ");
+    return `[Picture${said ? `: ${said}` : ""}]`;
+  };
+  // the words just before a picture, as you see them (not scripts or hidden text)
+  function textBefore(el, within) {
+    const tw = document.createTreeWalker(within, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement && n.parentElement.closest("script, style, noscript, template, margin-page") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    tw.currentNode = el;
+    let s = "";
+    for (let n = tw.previousNode(); n && s.replace(/\s/g, "").length < 60; n = tw.previousNode()) if (n.parentElement.getClientRects().length) s = n.data + s;
+    return norm(s).slice(-80);
+  }
+  function withPictures(within, text, mark) {
+    const pics = [...within.querySelectorAll("img, svg, canvas")].filter((x) => !(x instanceof SVGElement && x.ownerSVGElement) && x.getClientRects().length && bigEnough(x)).slice(0, 40);
+    if (mark && !pics.includes(mark)) pics.push(mark), pics.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    let out = text;
+    let from = 0;
+    for (const el of pics) {
+      let at = 0;
+      const before = textBefore(el, within);
+      if (before) {
+        const ws = before.split(" ");
+        const re = new RegExp((ws.length > 1 ? ws.slice(1) : ws).slice(-8).map(escRe).join("\\s+"), "g");
+        re.lastIndex = from;
+        const m = re.exec(out);
+        if (m) {
+          const nl = out.indexOf("\n", m.index + m[0].length); // after that line
+          at = nl < 0 ? out.length : nl;
+        } else if (el === mark) at = out.length;
+        else continue;
+      }
+      const tag = el === mark ? `⟦${labelOf(el)}⟧` : labelOf(el);
+      out = `${out.slice(0, at)}${at ? "\n" : ""}${tag}\n${out.slice(at).replace(/^\n/, "")}`;
+      from = at + tag.length + 1;
+    }
+    return out;
+  }
+
+  // ---- the picture's pixels ----
+  // Drawn from the page when the page allows it (instant, and it works for pictures that are
+  // still loading elsewhere), else fetched by Margin's background part (a picture from another
+  // site), at most 1568 px on its long side and 5 MB. null: it can't be had.
+  function pictureData(note) {
+    if (!picData.has(note.id)) picData.set(note.id, capture(pictureEl(note), srcs.get(note.id), note.pic || {}).catch(() => null));
+    return picData.get(note.id);
+  }
+  async function capture(el, src, p) {
+    let got = el ? await drawn(el).catch(() => null) : null;
+    if (!got) {
+      const url = el ? (el.tagName === "IMG" ? bestSrc(el) : el instanceof SVGElement || el.tagName === "CANVAS" ? "" : bgUrl(el)) : src;
+      if (/^https?:/i.test(url || "")) got = await chrome.runtime.sendMessage({ type: "page-picture", src: url }).then((r) => (r && r.data ? r : null), () => null);
+    }
+    if (got) got.name = `${String(p.file || "picture").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[^\w .-]+/g, "").slice(0, 60) || "picture"}.${got.type === "image/jpeg" ? "jpg" : got.type.split("/")[1]}`;
+    return got;
+  }
+  async function drawn(el) {
+    if (el instanceof SVGElement) {
+      const img = await svgImage(el);
+      const r = el.getBoundingClientRect();
+      return img && encode(img, r.width * 2, r.height * 2, "image/png", true); // twice its size: sharp lines and labels
+    }
+    if (el.tagName === "CANVAS") return encode(el, el.width, el.height, "image/png", true);
+    if (el.tagName !== "IMG" || !el.complete || el.naturalWidth < 40) return null;
+    if (el.decode) await el.decode().catch(() => {});
+    const src = el.currentSrc || el.src;
+    // photos as JPEG; drawings, charts and screenshots stay sharp as PNG
+    const sharp = /\.(png|gif|webp|svg)([?#]|$)|^data:image\/(png|gif|webp|svg)/i.test(src);
+    const svgFile = /\.svg([?#]|$)|^data:image\/svg/i.test(src);
+    const r = el.getBoundingClientRect();
+    return encode(el, svgFile ? r.width * 2 : el.naturalWidth, svgFile ? r.height * 2 : el.naturalHeight, sharp ? "image/png" : "image/jpeg", svgFile);
+  }
+  // (throws on a picture from another site that the page may show but not read: then the background fetches it)
+  function encode(source, w, h, type, white) {
+    if (!w || !h) return null;
+    let k = Math.min(1, MAX_SIDE / Math.max(w, h));
+    for (let i = 0; i < 5; i++) {
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(w * k));
+      c.height = Math.max(1, Math.round(h * k));
+      const g = c.getContext("2d");
+      if (white || type === "image/jpeg") {
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, c.width, c.height);
+      }
+      g.imageSmoothingQuality = "high";
+      g.drawImage(source, 0, 0, c.width, c.height);
+      const data = c.toDataURL(type, 0.9);
+      if (data.length * 0.75 <= MAX_BYTES) return { data, type, w: c.width, h: c.height, thumb: smallCopy(c) };
+      if (type === "image/png") type = "image/jpeg";
+      else k *= 0.75;
+    }
+    return null;
+  }
+  // the note's thumbnail, kept with it: small (it syncs with your notes)
+  function smallCopy(c) {
+    const k = Math.min(1, 220 / Math.max(c.width, c.height));
+    const t = document.createElement("canvas");
+    t.width = Math.max(1, Math.round(c.width * k));
+    t.height = Math.max(1, Math.round(c.height * k));
+    const g = t.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, t.width, t.height);
+    g.imageSmoothingQuality = "high";
+    g.drawImage(c, 0, 0, t.width, t.height);
+    return t.toDataURL("image/jpeg", 0.72);
+  }
+  // A drawing (a chart made of SVG) as a picture. Charts are often coloured by the page's own
+  // style sheet, which a copy on its own doesn't have, so the styles go along with each part.
+  const SVG_STYLE = ["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "opacity", "visibility", "display", "color", "font-family", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline", "letter-spacing"];
+  async function svgImage(svg) {
+    const clone = svg.cloneNode(true);
+    const from = [svg, ...svg.querySelectorAll("*")];
+    const to = [clone, ...clone.querySelectorAll("*")];
+    for (let i = 0; i < Math.min(from.length, to.length, 5000); i++) {
+      const cs = getComputedStyle(from[i]);
+      to[i].setAttribute("style", SVG_STYLE.map((p) => `${p}:${cs.getPropertyValue(p)}`).join(";"));
+    }
+    const r = svg.getBoundingClientRect();
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", String(r.width));
+    clone.setAttribute("height", String(r.height));
+    const xml = new XMLSerializer().serializeToString(clone);
+    const blobUrl = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml" }));
+    try {
+      for (const url of [`data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`, blobUrl]) {
+        const img = new Image();
+        const ok = await new Promise((res) => {
+          img.onload = () => res(true);
+          img.onerror = () => res(false);
+          setTimeout(() => res(false), 3000);
+          img.src = url;
+        });
+        if (ok) return img;
+      }
+      return null;
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+    }
+  }
+  const blobOf = (dataUrl) => {
+    const [head, b64] = String(dataUrl).split(",");
+    const bin = atob(b64 || "");
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new Blob([u8], { type: (head.match(/data:([^;,]+)/) || [])[1] || "image/png" });
+  };
+
+  // ---- the thumbnail at the top of a picture's note ----
+  // Drawn on a canvas from the picture itself (so the page's security rules can't block it),
+  // else from Margin's copy, else from the small copy saved with the note.
+  const THUMB_W = 296;
+  const THUMB_H = 176;
+  const thumbSize = (w, h) => {
+    const k = Math.min(THUMB_W / w, THUMB_H / h, 2);
+    return { cw: Math.max(24, Math.round(w * k)), ch: Math.max(24, Math.round(h * k)) };
+  };
+  function pictureTop(note) {
+    const p = note.pic || {};
+    const { cw, ch } = thumbSize(p.w || 4, p.h || 3);
+    const cap = p.caption || p.alt;
+    return `<div class="pic"><canvas role="img" aria-label="${esc(p.alt || "The picture")}" style="width:${cw}px;height:${ch}px"></canvas></div>${cap ? `<div class="pic-cap">${esc(cap)}</div>` : ""}`;
+  }
+  function thumbBitmap(note) {
+    if (thumbs.has(note.id)) return Promise.resolve(thumbs.get(note.id));
+    const dpr = Math.min(3, devicePixelRatio || 1);
+    const sized = (w, h) => {
+      const { cw, ch } = thumbSize(w, h);
+      return { resizeWidth: Math.round(cw * dpr), resizeHeight: Math.round(ch * dpr), resizeQuality: "high" };
+    };
+    const job = (async () => {
+      const el = pictureEl(note);
+      let bmp = null;
+      if (el && el.tagName === "IMG" && el.complete && el.naturalWidth >= 40) bmp = await createImageBitmap(el, sized(el.naturalWidth, el.naturalHeight)).catch(() => null);
+      else if (el && el.tagName === "CANVAS" && el.width) bmp = await createImageBitmap(el, sized(el.width, el.height)).catch(() => null);
+      if (bmp) return bmp;
+      const got = el || srcs.has(note.id) ? await pictureData(note) : null;
+      const data = (got && got.data) || (note.pic && note.pic.thumb);
+      if (!data) return null;
+      const blob = blobOf(data);
+      const first = await createImageBitmap(blob).catch(() => null);
+      if (!first) return null;
+      const fit = await createImageBitmap(blob, sized(first.width, first.height)).catch(() => first);
+      if (fit !== first) first.close();
+      return fit;
+    })().then((b) => {
+      if (b) thumbs.set(note.id, b);
+      else thumbs.delete(note.id);
+      return b;
+    });
+    thumbs.set(note.id, job);
+    return job;
+  }
+  function paintThumb(note, card) {
+    const cv = card.querySelector(".pic canvas");
+    if (!cv) return;
+    const draw = (bmp) => {
+      if (!cv.isConnected) return;
+      if (!bmp) return void (cv.parentElement.innerHTML = `<div class="ph">${ICON.photo}</div>`);
+      const { cw, ch } = thumbSize(bmp.width, bmp.height);
+      const dpr = Math.min(3, devicePixelRatio || 1);
+      cv.width = Math.round(cw * dpr);
+      cv.height = Math.round(ch * dpr);
+      cv.style.width = `${cw}px`;
+      cv.style.height = `${ch}px`;
+      const g = cv.getContext("2d");
+      g.imageSmoothingQuality = "high";
+      g.drawImage(bmp, 0, 0, cv.width, cv.height);
+      cv.classList.add("on");
+      layoutSoon();
+    };
+    const t = thumbs.get(note.id);
+    if (t && !(t instanceof Promise)) return draw(t); // (drawn at once: no flicker when the note redraws)
+    thumbBitmap(note).then(draw);
+  }
+
+  // ---- asking about a picture ----
+  // for a moment, a soft ring around the picture you're asking about
+  function ring(el) {
+    const r = el.getBoundingClientRect();
+    if (!r.width) return;
+    const d = document.createElement("div");
+    d.className = "ring";
+    Object.assign(d.style, { left: `${Math.round(scrollX + r.left - 2)}px`, top: `${Math.round(scrollY + r.top - 2)}px`, width: `${Math.round(r.width + 4)}px`, height: `${Math.round(r.height + 4)}px` });
+    root.append(d);
+    setTimeout(() => d.remove(), 1300);
+  }
+  function composePicture(el, src) {
+    readSettings();
+    hidePill();
+    if (sensitive()) return toast("Margin doesn't send pictures from sign-in, bank or payment pages.", 4000);
+    paint();
+    const p = el ? describe(el) : { kind: "img", key: picKey(src), file: fileOf(src), alt: "", caption: "", w: 0, h: 0 };
+    const note = {
+      id: uid(),
+      kind: "picture",
+      quote: trimTo(`Picture: ${p.alt || p.caption || p.file || "untitled"}`, 300),
+      pic: p,
+      context: el ? aroundPicture(el) : "",
+      where: el ? headingsAbove(el) : "",
+      pageTitle: pageTitle(),
+      url: location.origin + location.pathname,
+      turns: [],
+      createdAt: Date.now(),
+    };
+    // an empty question box from before goes away
+    for (const n of [...notes]) if (!n.turns.length) remove(n);
+    notes.push(note);
+    if (el) liveEls.set(note.id, el);
+    if (src) srcs.set(note.id, src);
+    anchor(note, el && el.parentNode ? pictureRange(note) : null);
+    render(note);
+    if (el) ring(el);
+    // the picture gets ready while you type your question
+    pictureData(note).then((got) => got && got.thumb && (note.pic.thumb = got.thumb));
+    getSelection().removeAllRanges();
+  }
+  // Right-click → Ask Margin about this picture: the picture you right-clicked, else the one
+  // with that address (Margin may only just have been let into this tab).
+  let lastContext = null;
+  document.addEventListener(
+    "contextmenu",
+    (e) => {
+      const el = pictureAt(e, 16);
+      lastContext = el ? { el, at: Date.now() } : null;
+    },
+    true
+  );
+  function pictureFromMenu(src) {
+    let el = lastContext && Date.now() - lastContext.at < 15000 && lastContext.el.isConnected ? lastContext.el : null;
+    if (!el && src) el = [...document.images].find((i) => i.currentSrc === src || i.src === src) || [...document.images].find((i) => picKey(src) && keysOf(i).includes(picKey(src))) || null;
+    composePicture(el, src);
+  }
+  // Double-click a picture: a small "Ask Margin" by your mouse (one more click opens the
+  // question box beside the picture). Double-clicking never does anything else to the page.
+  function showPicturePill(el, pt) {
+    hidePill();
+    paint();
+    picked = null;
+    pill = document.createElement("div");
+    pill.className = "pill";
+    pill.dataset.pic = "1";
+    pill.innerHTML = `<button class="ask" title="Ask Margin about this picture">${ICON.pen}Ask Margin</button><button class="no" title="Don't offer this on ${esc(location.hostname)}" aria-label="Not on this site">${ICON.small}</button>`;
+    root.append(pill);
+    const vw = document.documentElement.clientWidth;
+    const w = pill.offsetWidth || 140;
+    const h = pill.offsetHeight || 30;
+    const left = pt.x + 14 + w <= vw - 8 ? pt.x + 14 : Math.max(8, pt.x - 14 - w);
+    const top = Math.max(4, Math.min(pt.y - h / 2, innerHeight - h - 4));
+    pill.style.left = `${Math.round(scrollX + left)}px`;
+    pill.style.top = `${Math.round(scrollY + top)}px`;
+    pill.style.transformOrigin = "left center";
+    pill.addEventListener("mousedown", (e) => e.preventDefault());
+    pill.querySelector(".ask").onclick = () => composePicture(el);
+    pill.querySelector(".no").onclick = notHere;
+  }
   // ---------- what kind of page is this? ----------
   // So the button can say "Summarise this email" or "…this recipe", and stay away from pages
   // where a summary makes no sense: a search page, a site's front page, an inbox, a feed.
