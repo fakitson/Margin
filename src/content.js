@@ -524,7 +524,7 @@ const __marginMain = () => {
         f.appendChild(a.cloneNode(true));
         mathToTex(f);
         const formula = norm(f.textContent);
-        if (picked && formula && norm(r.toString()) !== norm(a.textContent)) return `“${picked}” in ${formula}`;
+        if (picked && formula && picked !== formula && norm(r.toString()) !== norm(a.textContent)) return `“${picked}” in ${formula}`;
       }
       if (a) r.setStartBefore(a);
       if (b) r.setEndAfter(b);
@@ -1365,7 +1365,7 @@ const __marginMain = () => {
     "click",
     (e) => {
       if (retired || !convKey || hidden || e.detail !== 1 || e.composedPath().includes(host)) return;
-      if (norm(String(getSelection())).length > 1) return; // you were selecting text
+      if (norm(String(getSelection())).length) return; // you were selecting text
       if (downFromTyping) return; // that click just closed the note you were writing in
       const hit = lineAt(e.target);
       if (!hit) return;
@@ -1448,7 +1448,7 @@ const __marginMain = () => {
     if (seq !== chipSeq) return;
     const sel = getSelection();
     const text = sel && norm(sel.toString());
-    if (!convKey || hidden || fromTyping || composerTyped() || !text || text.length < 2 || !sel.rangeCount) return hideChip();
+    if (!convKey || hidden || fromTyping || composerTyped() || !text || !sel.rangeCount) return hideChip(); // one symbol is enough to ask about
     const range = sel.getRangeAt(0);
     const start = range.startContainer;
     const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);

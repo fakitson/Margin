@@ -915,7 +915,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
     const range = sel.getRangeAt(0);
     const quote = norm(sel.toString());
-    if (quote.length < 2 || quote.length > 4000) return null;
+    if (!quote || quote.length > 4000) return null; // one symbol is enough to ask about
     const n = range.commonAncestorContainer;
     const el = n.nodeType === 1 ? n : n.parentElement;
     if (!el || el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], margin-page')) return null;

@@ -402,6 +402,29 @@ ok((await S(".sel-chip").isVisible()) && /Ask Margin/.test(await S(".sel-chip").
 await page.mouse.click(box.x + 5, box.y - 40);
 await page.waitForTimeout(200);
 
+// 4c2) one character, or one math symbol, is enough to ask about
+for (const [what, find] of [
+  ["one character", () => { const p = [...document.querySelectorAll("p")].find((e) => e.textContent.includes("8 times larger")); const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode()) && !n.data.includes("8 times")); const r = document.createRange(); const i = n.data.indexOf("8 times"); r.setStart(n, i); r.setEnd(n, i + 1); return r.getBoundingClientRect().toJSON(); }],
+  ["one math symbol", () => { const p = [...document.querySelectorAll("p")].find((e) => e.textContent.includes("acts downward at the tip")); const k = [...p.querySelectorAll(".katex-html")].find((e) => e.textContent.trim() === "P"); return k.getBoundingClientRect().toJSON(); }],
+]) {
+  await page.evaluate((f) => { const p = [...document.querySelectorAll("p")].find((e) => e.textContent.includes(f)); p.scrollIntoView({ block: "center" }); getSelection().removeAllRanges(); }, what === "one character" ? "8 times larger" : "acts downward at the tip");
+  await page.waitForTimeout(250);
+  const r = await page.evaluate(find);
+  await page.mouse.move(r.x - 1, r.y + r.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width + 1, r.y + r.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const picked = await page.evaluate(() => getSelection().toString().trim());
+  ok(picked.length >= 1 && picked.length <= 6 && (await S(".sel-chip").isVisible()), `selecting ${what} (${JSON.stringify(picked)}) shows '✎ Ask Margin'`);
+  await S(".sel-chip").click();
+  await page.waitForTimeout(300);
+  ok(await S(".compose textarea").isVisible(), `...and tapping it opens the question box for ${what}`);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 300);
+  await page.waitForTimeout(250);
+}
+
 // 4d) a calm page: the highlight waits for you, stays off noted lines, and stays out of the way while you write
 if (!record) {
   const ansSel = markup === "known" ? ".font-claude-response" : ".prose-x";
