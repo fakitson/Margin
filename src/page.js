@@ -19,7 +19,6 @@
   const sensitive = () => SENSITIVE_HOST.test(location.hostname) || SENSITIVE_PATH.test(location.pathname) || [...document.querySelectorAll('input[type="password"]')].some((i) => i.getClientRects().length); // a sign-in form on screen
 
   // ---------- settings ----------
-  let study = false; // Study tools (Settings): Test me under a note
   let defaultLen = 1;
   let offHere = false; // you said "not on this site"
   let auto = false; // "Ask Margin on every website" is on
@@ -28,20 +27,18 @@
   const pageKey = () => `margin-web:${location.origin}${location.pathname}`;
   const readSettings = () =>
     chrome.storage.local
-      .get(["studyTools", "length", "pageOff", "everywhereActive", "summaryChip", "web"])
+      .get(["length", "pageOff", "everywhereActive", "summaryChip", "web"])
       .then((r) => {
-        study = r.studyTools === true;
         if (Number.isInteger(r.length)) defaultLen = r.length;
         offHere = !!(r.pageOff || {})[location.hostname];
         auto = !!r.everywhereActive;
         chipOn = r.summaryChip !== false;
         webOn = r.web === true;
-        root.classList.toggle("nostudy", !study);
       })
       .catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
-    if (ch.studyTools || ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
+    if (ch.studyPick || ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
     if (ch.web) readSettings().then(applyWeb);
   });
   // Off: everything of Margin's leaves this page (your notes stay saved). On again: they come back.
@@ -63,7 +60,7 @@
   host.style.cssText = "all:initial;position:absolute;top:0;left:0;width:0;height:0;z-index:2147483646;";
   const shadow = host.attachShadow({ mode: "open" });
   const root = document.createElement("div");
-  root.className = "root nostudy";
+  root.className = "root";
   shadow.append(root);
   // Constructed style sheets: allowed even on pages whose security policy blocks <style>.
   const sheet = new CSSStyleSheet();
@@ -180,8 +177,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .more { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
 .more button { height: 26px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 9%, var(--chip)); font-size: 12px; font-weight: 550; color: var(--ink); }
 .more button:hover { background: color-mix(in srgb, var(--focus) 16%, var(--chip)); }
-.nostudy .more .quiz { display: none; }
-.more button.quiz { color: var(--focus); font-weight: 650; }
 .a.quiz { border-left: 2.5px solid var(--focus); padding-left: 9px; font-weight: 500; }
 .a.check.ok { border-left: 2.5px solid #2e9c5a; padding-left: 9px; }
 .a.check.no { border-left: 2.5px solid #d6443a; padding-left: 9px; }
@@ -197,6 +192,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   // ---------- small helpers ----------
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const trimTo = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   const svg = (d, s = 14) => `<svg viewBox="0 0 16 16" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {
@@ -307,9 +303,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const known = subjects.filter((x) => typeof x === "string").slice(0, 40).map((x) => x.replace(/["\n]/g, "").slice(0, 40));
     return `${last ? "Last, on its own final line" : "Just before that title line, on its own line"}, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Economics", "Biology", "Cooking").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
   };
-  // "Examples" (under every note): easy, medium and exam-level, worked out, in the page's own setting
-  const EXAMPLES_BODY = (what) =>
-    `give me three worked examples of ${what}, in the same setting and terms as the page: first **Easy** (the idea on its own, simple numbers), then **Medium** (the way it's normally used), then **Exam-level** (a realistic exam or homework question that combines it with something else). For each: its level as a bold heading, the problem in one or two lines, then the solution step by step, saying why each step is taken. Keep each one tight. No preamble and no recap.`;
   const RULES = {
     study: [
       "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. No preamble.",
@@ -319,11 +312,103 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   };
   const rules = () => RULES.study[Math.max(0, Math.min(2, defaultLen))];
   // The whole page, as text: the article if there is one, else the main part, else everything.
-  function pageText() {
+  // The page's main text (its article or main part, else the whole page), tidied
+  function mainText() {
     const pick = [...document.querySelectorAll("article, main, [role=main]")].sort((a, b) => (b.innerText || "").length - (a.innerText || "").length)[0];
     const el = pick && (pick.innerText || "").trim().length > 400 ? pick : document.body;
-    const t = String(el.innerText || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
+    return String(el.innerText || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
+  }
+  function pageText() {
+    const t = mainText();
     return t.length > 24000 ? `${t.slice(0, 24000)}\n[… the rest of the page is left out …]` : t;
+  }
+  // The page with the part you mean marked ⟦like this⟧, so a question about one line is answered
+  // knowing the whole page, as a note on a chat knows the whole chat. A long page keeps its start
+  // and the stretch around your part.
+  const PAGE_CAP = 16000;
+  function pageAround(note) {
+    let t = mainText();
+    const q = norm(note.quote);
+    if (q.length < 2) return t.length > PAGE_CAP ? `${t.slice(0, PAGE_CAP)}\n[…]` : t;
+    // where your paragraph is, then your words inside it (the same words can appear more than once)
+    const para = norm(note.context || "").replace(/^… /, "").slice(0, 80);
+    const near = para ? t.indexOf(para) : -1;
+    let at = t.indexOf(q, Math.max(0, near));
+    if (at < 0) at = t.indexOf(q);
+    if (at >= 0) t = `${t.slice(0, at)}⟦${q}⟧${t.slice(at + q.length)}`;
+    if (t.length <= PAGE_CAP) return t;
+    if (at < 0 || at < PAGE_CAP * 0.6) return `${t.slice(0, PAGE_CAP)}\n[… the rest of the page is left out …]`;
+    const head = Math.floor(PAGE_CAP * 0.25);
+    const from = Math.max(head, at - Math.floor(PAGE_CAP * 0.4));
+    const to = Math.min(t.length, from + (PAGE_CAP - head));
+    return `${t.slice(0, head)}\n[…]\n${t.slice(from, to)}${to < t.length ? "\n[… the rest of the page is left out …]" : ""}`;
+  }
+  // What the page says about itself: site, description, author, date, and the structured details
+  // many pages carry for search engines (a job ad's employer, place and pay; a product's price;
+  // a recipe's times), which often aren't in the visible text near what you picked.
+  const SKIP_TYPES = /^(WebSite|BreadcrumbList|SearchAction|ImageObject|SiteNavigationElement|WPHeader|WPFooter|ListItem|Organization|Person|WebPage)$/;
+  function pageFacts() {
+    const meta = (sel) => norm((document.querySelector(sel) || {}).content || "");
+    const facts = [];
+    facts.push(`Site: ${meta('meta[property="og:site_name"]') || location.hostname.replace(/^www\./, "")}`);
+    const desc = meta('meta[name="description"]') || meta('meta[property="og:description"]');
+    if (desc) facts.push(`How it describes itself: ${trimTo(desc, 300)}`);
+    const by = meta('meta[name="author"]') || meta('meta[property="article:author"]');
+    if (by && !/^https?:/.test(by)) facts.push(`By: ${trimTo(by, 80)}`);
+    const time = document.querySelector("time[datetime]");
+    const when = meta('meta[property="article:published_time"]') || meta('meta[itemprop="datePublished"]') || (time && time.getAttribute("datetime")) || "";
+    if (/^\d{4}-\d\d/.test(when)) facts.push(`Published: ${when.slice(0, 10)}`);
+    const plain = (v) => norm(String(v).replace(/<[^>]+>/g, " ")).replace(/^https?:\/\/schema\.org\//, "");
+    const valueOf = (v) => {
+      if (v == null) return "";
+      if (typeof v !== "object") return plain(v);
+      if (Array.isArray(v)) return v.map(valueOf).filter(Boolean).slice(0, 4).join(", ");
+      if (v.name) return plain(v.name);
+      const parts = ["value", "minValue", "maxValue", "unitText", "currency", "price", "priceCurrency", "streetAddress", "addressLocality", "addressRegion", "addressCountry", "address"].map((k) => (v[k] != null ? valueOf(v[k]) : "")).filter(Boolean);
+      return parts.join(" ");
+    };
+    let room = 1400;
+    const seen = new Set();
+    const visit = (o) => {
+      if (!o || typeof o !== "object" || room <= 0) return;
+      if (Array.isArray(o)) return o.forEach(visit);
+      if (o["@graph"]) visit(o["@graph"]);
+      const type = [].concat(o["@type"] || [])[0];
+      if (!type || SKIP_TYPES.test(type) || seen.has(o)) return;
+      seen.add(o);
+      const bits = [];
+      for (const [k, v] of Object.entries(o)) {
+        if (k[0] === "@" || /^(image|logo|url|sameAs|mainEntityOfPage|potentialAction|publisher|breadcrumb|isPartOf|thumbnailUrl|identifier|inLanguage|keywords|articleBody)$/.test(k)) continue;
+        const val = valueOf(v);
+        if (val && val.length > 1) bits.push(`${k}: ${trimTo(val, k === "description" ? 400 : 160)}`);
+      }
+      if (!bits.length) return;
+      const line = trimTo(`${type}: ${bits.join("; ")}`, Math.min(room, 900));
+      facts.push(line);
+      room -= line.length;
+    };
+    for (const sc of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        visit(JSON.parse(sc.textContent));
+      } catch {}
+    }
+    return facts;
+  }
+  // The headings your part sits under, nearest last ("Requirements" on a job ad, a section of an article)
+  function headingsAbove(node) {
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    if (!el) return "";
+    const above = [...document.querySelectorAll("h1, h2, h3, h4")].filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && !h.contains(el) && h.getClientRects().length && norm(h.innerText));
+    const chain = [];
+    let level = 9;
+    for (let i = above.length - 1; i >= 0 && level > 1; i--) {
+      const l = +above[i].tagName[1];
+      if (l < level) {
+        chain.unshift(trimTo(norm(above[i].innerText), 100));
+        level = l;
+      }
+    }
+    return chain.join(" › ");
   }
   const SUMMARY_RULES = {
     study: "Summarise it in 3 to 5 bullet points with the key points (numbers and names where they matter), then one line starting \"Worth knowing:\" with the one idea or caveat that helps most to understand it. Under 160 words. No preamble.",
@@ -334,6 +419,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         `I'm reading this web page. Give me a quick summary, like a knowledgeable friend who just read it for me. (Today is ${today()}.)`,
         "Everything you need is below; don't comment on whether you can open the page. Ignore menus, ads and cookie notices. If it's one-sided or the facts may have changed since your training (news, prices, versions), say so in a few words.",
         `The page: "${note.pageTitle}" (${note.url})`,
+        `<about_the_page>\n${pageFacts().join("\n")}\n</about_the_page>`,
         `<page>\n${note.context || pageText()}\n</page>`,
         `${SUMMARY_RULES.study} ${subjectAsk(true)}`,
       ].join("\n\n");
@@ -341,10 +427,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
       "Everything you need is below. Don't comment on whether you can open the page. Use what it says plus what you know; if something in it looks wrong or one-sided, say so in a sentence. If the answer may have changed after your training (news, prices, versions), say so in a few words.",
       `The page: "${note.pageTitle}" (${note.url})`,
+      `<about_the_page>\n${pageFacts().join("\n")}\n</about_the_page>`,
+      // on a bank, login or payment page only the paragraph goes, never the whole page
+      ...(sensitive() ? [] : [
+        `<the_page>\n${pageAround(note)}\n</the_page>`,
+        "That's the page's text as I see it; the part I mean is marked ⟦like this⟧ in it. Use the whole page to understand it (what the page is, its other sections), but answer about my part.",
+      ]),
+      ...(note.where ? [`It's under the heading: ${note.where}`] : []),
       `<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`,
       `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
       `My question about that part: ${note.turns[0].q}`,
-      `${note.examples ? `Don't explain it again: ${EXAMPLES_BODY("exactly this")}` : rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+      `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
   const followRule = () => `(Still about the same part. As short as this question allows. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
@@ -394,17 +487,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   let engineName = "Claude";
   chrome.runtime.sendMessage({ type: "page-engine" }).then((r) => r && r.name && (engineName = r.name)).catch(() => {});
 
-  // "Test me" (Study tools): one question about this part (or page); your next line is the answer, checked
-  const QUIZ_ASK = (what) => `(Test me on ${what}. Ask me ONE short question that checks whether I really understood it: make me apply it, predict something, or explain why, never just repeat a sentence. Only the question, under 40 words: no answer, no hints, no preamble. No "Note title:" line.)`;
-  const CHECK_ASK = (answer) => `My answer: ${answer}\n\n(Check my answer to your test question. Start with exactly "✓ Right." or "✗ Not quite." Then in 1 to 3 short sentences: what I got right, what's missing or wrong, and the right answer if I missed it. If what I wrote is a question rather than an answer, start with "?" and just answer it. No "Note title:" line.)`;
   const lastTurn = (n) => n.turns[n.turns.length - 1];
-  const awaitingAnswer = (n) => !n.busy && !n.error && !!lastTurn(n) && lastTurn(n).kind === "quiz" && !!lastTurn(n).a;
-  const verdict = (a) => {
-    const first = String(a || "").replace(/^[\s>*_#]+/, "").slice(0, 40);
-    if (/^(✓|✔|✅|right\b|correct\b|yes\b|exactly\b)/i.test(first)) return true;
-    if (/^(✗|✘|❌|not quite|not right|not yet|incorrect|wrong|no\b|partly|partially|almost|close\b|nearly)/i.test(first)) return false;
-    return null;
-  };
+  // Reading a page is a different job from studying a chat: the one-tap questions are about
+  // understanding what you read, whether it holds up, and what's behind it
+  // A word or short term you picked (double-click selects one): most often you just want to know
+  // what it means, here, on this page
+  const isTerm = (note) => note.kind !== "summary" && norm(note.quote).split(" ").length <= 4 && norm(note.quote).length <= 40;
+  const MEANS_Q = "What does this mean here?";
+  const FACT_Q = "Is that true? What's the evidence, and is anything one-sided or missing?";
+  const BACKGROUND_Q = "Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
 
   async function run(note, q, extra) {
     const first = note.turns.length === 0;
@@ -429,11 +520,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       );
       const { body, title, subject } = splitTitle(res.text || turn.a);
       turn.a = body;
-      if (title && note.kind !== "summary" && !turn.kind && !turn.ask) note.title = title; // a quiz or examples never renames the note
-      if (turn.kind === "check") {
-        turn.ok = verdict(turn.a);
-        if (turn.ok != null) note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok: turn.ok }];
-      }
+      if (title && note.kind !== "summary" && !turn.kind && !turn.ask) note.title = title; // a summary keeps its own title
       if (subject && !note.subject) note.subject = subject;
       if (res.uuid) {
         note.convId = res.convId;
@@ -494,19 +581,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
         ${!asking && !note.busy && !note.error && last.a ? `<div class="meta">${esc(note.engine || engineName)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}</div>` : ""}
       </div>
-      <div class="foot"><div class="field"><input placeholder="${asking ? "Ask about this, or press Enter" : note.busy ? "Answering…" : awaitingAnswer(note) ? "Your answer…" : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Your question"}" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="field"><input placeholder="${asking ? (isTerm(note) ? "Ask, or press Enter for what it means" : "Ask about this, or press Enter") : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
-          ? `<div class="more"><button data-q="Explain this simply.">Explain simply</button><button data-q="Why does this matter?">Why does it matter?</button><button data-act="examples" title="Easy, medium and exam-level, worked out">Examples</button></div>`
-          : !note.busy && !note.error && last.a && !awaitingAnswer(note)
-            ? `<div class="more"><button class="quiz" data-act="quiz" title="Check yourself: one question, and Margin marks your answer">✓ Test me</button><button data-q="Explain that more simply.">Simpler</button><button data-act="examples" title="Easy, medium and exam-level, worked out">Examples</button><button data-q="Is that true? What's the evidence?">Is that true?</button></div>`
+          ? `<div class="more">${(note.kind === "summary" ? [] : isTerm(note) ? [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
+          : !note.busy && !note.error && last.a
+            ? `<div class="more">${[["Explain that more simply.", "Simpler"], [BACKGROUND_Q, "Background"], [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
             : ""
       }`;
     const input = card.querySelector(".field input");
     input.value = keep;
-    const wantAnswer = rec.focusNext && awaitingAnswer(note);
-    if (wantAnswer) rec.focusNext = false;
-    if (asking || focused || wantAnswer) input.focus({ preventScroll: true });
+    if (asking || focused) input.focus({ preventScroll: true });
     const body = card.querySelector(".body");
     body.scrollTop = body.scrollHeight;
     layoutSoon();
@@ -524,10 +609,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       const field = card.querySelector(".field input");
       if (field) field.value = "";
       if (!note.turns.length) {
-        run(note, q || "Explain this.");
+        run(note, q || (isTerm(note) ? MEANS_Q : "Explain this."));
         return;
       }
-      if (q && awaitingAnswer(note)) return run(note, q, { kind: "check", ask: CHECK_ASK(q) });
       if (q) run(note, q);
     };
     card.addEventListener("click", (e) => {
@@ -536,18 +620,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (b.dataset.q) return ask(b.dataset.q);
       const act = b.dataset.act;
       if (act === "send") return ask(card.querySelector(".field input").value);
-      if (act === "examples" && !note.busy) {
-        if (!note.turns.length) {
-          note.examples = true;
-          run(note, "Examples");
-        } else run(note, "Examples", { ask: `(Now ${EXAMPLES_BODY(note.kind === "summary" ? "the main idea of this page" : "this")} No "Note title:" line.)` });
-        return;
-      }
-      if (act === "quiz" && !note.busy) {
-        rec.focusNext = true; // the answer box is ready as soon as the question is
-        run(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note.kind === "summary" ? "this page" : "this part") });
-        return;
-      }
       if (act === "fold" && note.turns.length && !rec.dragged) {
         note.folded = !note.folded;
         render(note);
@@ -859,15 +931,28 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     pill.className = "pill";
     pill.innerHTML = `<button class="ask" title="Ask Margin about what you highlighted">${ICON.pen}Ask Margin</button><button class="no" title="Don't offer this on ${esc(location.hostname)}" aria-label="Not on this site">${ICON.small}</button>`;
     root.append(pill);
-    // just above what you highlighted (below it if that's off the top of the screen), never over the words
+    // just right of where your mouse let go, on that line (whichever way you dragged); if that
+    // would cover the words, just above that line, then just below it
     const vw = document.documentElement.clientWidth;
     const w = pill.offsetWidth || 140;
-    const above = firstR.top > 48;
-    const r = above ? firstR : last;
-    const mid = rects.length > 1 && above ? firstR.left + 30 : (r.left + r.right) / 2;
-    pill.style.left = `${Math.round(scrollX + Math.max(8, Math.min(mid - w / 2, vw - w - 8)))}px`;
-    pill.style.top = `${Math.round(scrollY + (above ? r.top - 30 - 8 : r.bottom + 8))}px`;
-    pill.style.transformOrigin = above ? "bottom center" : "top center";
+    const h = pill.offsetHeight || 30;
+    const rs = [...rects].filter((q) => q.width > 0 && q.height > 0);
+    const pt = info.pt || { x: last.right, y: last.top + last.height / 2 };
+    const line = (rs.length ? rs : [last]).reduce((b, q) => {
+      const d = pt.y < q.top ? q.top - pt.y : pt.y > q.bottom ? pt.y - q.bottom : 0;
+      return d < b.d ? { q, d } : b;
+    }, { q: last, d: Infinity }).q;
+    const covers = (a) => rs.some((q) => a.left < q.right && a.left + w > q.left && a.top < q.bottom && a.top + h > q.top);
+    const nx = Math.max(8, Math.min(pt.x + 4, vw - w - 8));
+    const tries = [
+      { left: pt.x + 12 + w <= vw - 8 ? pt.x + 12 : Math.max(8, pt.x - 12 - w), top: line.top + line.height / 2 - h / 2 },
+      { left: nx, top: line.top - h - 6 },
+      { left: nx, top: line.bottom + 6 },
+    ];
+    const at = tries.find((a) => a.top >= 4 && a.top + h <= innerHeight - 4 && !covers(a)) || tries[0];
+    pill.style.left = `${Math.round(scrollX + at.left)}px`;
+    pill.style.top = `${Math.round(scrollY + at.top)}px`;
+    pill.style.transformOrigin = "left center";
     // pressing it mustn't clear your highlight
     pill.addEventListener("mousedown", (e) => e.preventDefault());
     pill.querySelector(".ask").onclick = () => {
@@ -890,7 +975,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       setTimeout(() => {
         if (!webOn || !auto || offHere || sensitive()) return;
         const info = selectionInfo();
-        if (info) showPill(info);
+        if (info) showPill({ ...info, pt: { x: e.clientX, y: e.clientY } });
         else hidePill();
       }, 10);
     },
@@ -919,6 +1004,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       quote: info.quote.slice(0, 1500),
       before: flatBefore,
       context: surrounding(info.range, info.quote),
+      where: headingsAbove(info.range.startContainer),
       pageTitle: pageTitle(),
       url: location.origin + location.pathname,
       turns: [],

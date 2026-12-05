@@ -3,6 +3,7 @@
 // and the details come last, kept short. Opened from the notes list; the chat is named in the
 // address (#margin:<site>:<chat>).
 const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const SITES = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
 const LEVEL_DEFAULTS = { focus: { name: "Focus", color: "#d6443a" }, review: { name: "Review", color: "#e09a14" }, got: { name: "Got it", color: "#2e9c5a" } };
 
 // A small Markdown renderer for answers: paragraphs, lists, headings, bold/italic, code, and math
@@ -77,34 +78,20 @@ function md(src) {
   return out.join("");
 }
 
-const said = (n) => (n.turns || []).filter((t) => t && t.a && t.kind !== "quiz" && t.kind !== "check");
-// Where you struggled, read from what you did, with nothing to tick: you said you didn't get it,
-// kept asking your own questions about it, answered a Test me wrong, or marked it red. The
-// one-tap buttons (Simpler, More detail, Examples, Why?) don't count: people tap Simpler to get
-// it shorter, not because they're lost.
-const CHIPS = /^(simpler|more detail|examples?|why\??|where'?s this from\??|explain (it |this |that )?(more )?simply\.?|give (me )?an example\.?|why does (this|it) matter\??|is that true\? what'?s the evidence\??|summarise this page\.?|test me)$/i;
-const CONFUSED = /don'?t (get|understand|see (why|how))|didn'?t (get|understand)|confus|what do you mean|lost me|i'?m lost|makes? no sense|still (don'?t|not|confused)|explain (it |that |this )?again|not following|\?\?|^huh\b|^what\??$/i;
-function struggle(n) {
-  const turns = said(n);
-  const typed = turns.slice(1).filter((t) => !CHIPS.test(String(t.q || "").trim()));
-  const confused = turns.filter((t) => CONFUSED.test(String(t.q || "").trim())).length;
-  const wrong = (n.tests || []).filter((x) => x && x.ok === false).length;
-  const red = n.level === "focus";
-  const why = [];
-  if (red && !wrong) why.push("you marked it red"); // (a wrong Test me turns it red by itself)
-  if (confused) why.push(confused === 1 ? "you said you didn't get it" : `you said ${confused} times you didn't get it`);
-  if (typed.length >= 2) why.push(`you asked ${typed.length} more questions about it`);
-  if (wrong) why.push(wrong === 1 ? "one Test me answer wasn't right" : `${wrong} Test me answers weren't right`);
-  const score = typed.length + 2 * confused + 2 * wrong + (red ? 3 : 0);
-  return { score, why, stuck: red || score >= 3 };
-}
+const { said, CHIPS, CONFUSED, struggle } = globalThis.MarginStudy;
 const titleOf = (n) => n.title || String((n.turns && n.turns[0] && n.turns[0].q) || "Untitled note");
+// A note longer than about a third of a page may run on to the next page on paper; shorter ones
+// are kept whole (moving a long one would leave half a page empty).
+const LONG = 1100;
+const PAPER = 650; // the width a formula can take on A4 or Letter paper, in CSS pixels
 function noteHtml(n, color, brief, why) {
   const turns = said(n);
   if (!turns.length) return "";
-  const body = (brief ? turns.slice(0, 1) : turns).map((t, i) => `${i ? `<div class="fu">${esc(t.q)}</div>` : ""}<div class="a">${md(t.a)}</div>`).join("");
+  const shown = brief ? turns.slice(0, 1) : turns;
+  const long = shown.reduce((sum, t) => sum + String(t.q || "").length + String(t.a || "").length, 0) > LONG;
+  const body = shown.map((t, i) => `${i ? `<div class="fu">${esc(t.q)}</div>` : ""}<div class="a">${md(t.a)}</div>`).join("");
   const quote = n.quote ? `<div class="q" style="--c:${color}">${n.quote.length > 260 ? `${esc(n.quote.slice(0, 259))}…` : inline(n.quote)}</div>` : "";
-  return `<div class="note${brief ? " brief" : ""}"><div class="t">${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${why && why.length ? `<div class="why">Margin noticed: ${esc(why.join(", "))}</div>` : ""}${quote}${body}</div>`;
+  return `<div class="note${brief ? " brief" : ""}${long ? " long" : ""}"><div class="t">${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${why && why.length ? `<div class="why">Margin noticed: ${esc(why.join(", "))}</div>` : ""}${quote}${body}</div>`;
 }
 
 (async () => {
@@ -121,7 +108,32 @@ function noteHtml(n, color, brief, why) {
   const chatTitle = chat.chatTitle || chat.title || "your chat";
   document.title = `Study sheet · ${chatTitle}`;
   document.getElementById("title").textContent = `Study sheet · ${chatTitle}`;
-  document.getElementById("sub").textContent = `${notes.length} note${notes.length === 1 ? "" : "s"} · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}`;
+  // Under the title: the subject (the one most notes have), where the notes come from, how many,
+  // and the date; then the chat's or page's address, so a printed sheet leads back to it.
+  const count = {};
+  for (const n of notes) if (n.subject) count[n.subject] = (count[n.subject] || 0) + 1;
+  const subject = Object.keys(count).sort((a, b) => count[b] - count[a])[0] || "";
+  const site = key.match(/^margin:(claude|chatgpt|gemini):/);
+  const url = /^https?:\/\//.test(chat.url || "") ? chat.url : "";
+  const from = site ? `${SITES[site[1]]} chat` : url ? new URL(url).hostname.replace(/^www\./, "") : "";
+  const date = new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+  document.getElementById("sub").textContent = [subject, from, `${notes.length} note${notes.length === 1 ? "" : "s"}`, date].filter(Boolean).join(" · ");
+  if (url) {
+    const a = Object.assign(document.createElement("a"), { href: url, target: "_blank", rel: "noopener", textContent: url.replace(/^https?:\/\//, "") });
+    document.getElementById("from").replaceChildren(a);
+    document.getElementById("from").hidden = false;
+  }
+  // On paper, every page after the first says which chat it's from, and every page its number.
+  const cssText = (s) => `"${String(s).replace(/\s+/g, " ").slice(0, 90).replace(/[\\"]/g, "\\$&")}"`;
+  const small = "font: 8pt sans-serif; color: #555;";
+  const head = document.createElement("style");
+  head.textContent = `@page {
+  @top-left { content: ${cssText(chatTitle)}; ${small} vertical-align: bottom; padding-bottom: 3mm; }
+  @top-right { content: ${cssText(["Study sheet", subject].filter(Boolean).join(" · "))}; ${small} vertical-align: bottom; padding-bottom: 3mm; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); ${small} }
+}
+@page :first { @top-left { content: none; } @top-right { content: none; } }`;
+  document.head.append(head);
   document.getElementById("print").onclick = () => print();
   const out = document.getElementById("out");
   if (!notes.length) return (out.innerHTML = '<div class="empty">No notes with answers here yet.</div>');
@@ -146,4 +158,13 @@ function noteHtml(n, color, brief, why) {
     section(L.got.name, L.got.color, "in short", notes.filter((n) => n.level === "got"), true),
     section("Details", "#8a857e", "notation and one-off facts", notes, true),
   ].join("");
+  // A formula wider than the paper would make Chrome shrink the whole sheet to fit it, so each one
+  // that wide is shrunk on its own instead (on paper only: on screen it scrolls).
+  await document.fonts.ready.catch(() => {});
+  for (const d of out.querySelectorAll(".katex-display")) {
+    const range = document.createRange();
+    range.selectNodeContents(d.querySelector(".katex-html") || d);
+    const w = range.getBoundingClientRect().width;
+    if (w > PAPER) d.style.setProperty("--fit", (PAPER / w).toFixed(3));
+  }
 })();

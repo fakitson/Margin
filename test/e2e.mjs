@@ -31,10 +31,8 @@ const ANSWERS = [
 ];
 const answerFor = (prompt) => {
   if (/^Give each of these study notes a title/.test(prompt)) return "1. Why both integration constants vanish";
-  // Examples: three worked examples, easy to exam-level
-  if (/three worked examples/.test(prompt)) return "**Easy**\n\nA 1 m beam, $P = 1$ N, $EI = 1$: $\\delta = 1/3$ m.\n\n**Medium**\n\nA 2 m steel beam...\n\n**Exam-level**\n\nA cantilever with a point load and its own weight...\n\nNote title: Cantilever deflection examples";
-  // Test me: a question, then a check of your answer
-  if (/Test me on this part/.test(prompt)) return "If the beam were **half** as long, what would happen to the tip deflection?";
+  // Test me: a multiple-choice question (answer and why on the last lines), or a check of a typed answer
+  if (/Test me on this part/.test(prompt)) return "If the beam were **half** as long, what would happen to the tip deflection?\n\nA) It halves\nB) It drops to an eighth\nC) It stays the same\nD) It doubles\n\nAnswer: B\nWhy: $\\delta \\propto L^3$, so half the length gives $(1/2)^3 = 1/8$.";
   const mine = prompt.match(/My answer: (.*)/);
   if (mine) return /eighth|1\/8/i.test(mine[1]) ? "✓ Right. Since $\\delta \\propto L^3$, halving $L$ gives $(1/2)^3 = 1/8$ of the deflection." : "✗ Not quite. It drops to an **eighth**, not a half: $\\delta \\propto L^3$, so $(1/2)^3 = 1/8$.";
   const q = (prompt.match(/My question about that part: (.*)/) || [null, prompt])[1];
@@ -51,6 +49,8 @@ const sse = (text, model) => {
 
 const calls = [];
 const bodies = []; // every completion request, to check what context was sent
+const refusedFiles = []; // the one question claude.ai refuses to take the pictures along with
+let fileTries = 0;
 const t0 = Date.now();
 let demoEnd = 0;
 const userDir = fs.mkdtempSync(path.join(os.tmpdir(), "margin-e2e-"));
@@ -86,14 +86,28 @@ await ctx.route("https://claude.ai/**", async (route) => {
         uuid: CONV,
         current_leaf_message_uuid: "m2",
         chat_messages: [
-          { uuid: "m1", parent_message_uuid: "00000000-0000-4000-8000-000000000000", sender: "human", content: [{ type: "text", text: "Derive the tip deflection of a cantilever beam (length L, stiffness EI) with a point load P at the free end." }], attachments: [{ file_name: "hw4.pdf", extracted_content: "Problem 3: cantilever with tip load" }] },
-          { uuid: "m2", parent_message_uuid: "m1", sender: "assistant", content: [{ type: "text", text: "Setup: put the fixed support at x = 0 ... v(L) = -PL^3/(3EI)" }] },
+          { uuid: "m1", parent_message_uuid: "00000000-0000-4000-8000-000000000000", sender: "human", content: [{ type: "text", text: "Derive the tip deflection of a cantilever beam (length L, stiffness EI) with a point load P at the free end." }], attachments: [{ file_name: "hw4.pdf", extracted_content: "Problem 3: cantilever with tip load" }], files_v2: [{ file_kind: "image", file_uuid: "img-1", file_name: "beam-sketch.png" }] },
+          {
+            uuid: "m2",
+            parent_message_uuid: "m1",
+            sender: "assistant",
+            content: [
+              { type: "text", text: "Setup: put the fixed support at x = 0 ... v(L) = -PL^3/(3EI)" },
+              { type: "tool_use", name: "artifacts", input: { id: "deriv", command: "create", type: "text/markdown", title: "Deflection derivation", content: "Step 1: M(x) = -P(L - x)\nStep 2: integrate twice" } },
+              { type: "tool_use", name: "artifacts", input: { id: "deriv", command: "update", old_str: "integrate twice", new_str: "integrate twice, using $v(0) = 0$" } },
+            ],
+          },
         ],
       },
     });
   }
   if (/\/completion$/.test(p)) {
     const body = req.postDataJSON();
+    if ((body.files || []).length && ++fileTries === 2) {
+      // claude.ai won't take the pictures along this once: Margin asks again without them
+      refusedFiles.push(body);
+      return route.fulfill({ status: 400, json: { error: { type: "invalid_request_error", message: "Invalid file" } } });
+    }
     bodies.push(body);
     calls.push(/^Give each of these study notes a title/.test(body.prompt || "") ? "titles" : `completion parent=${body.parent_message_uuid.slice(0, 8)}`);
     await new Promise((r) => setTimeout(r, 900));
@@ -110,8 +124,13 @@ const ok = (cond, msg) => {
 // a fresh install opens a welcome tab; check it, then close it so the test page is in front
 {
   const sw0 = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-  void sw0;
   await new Promise((r) => setTimeout(r, 800));
+  // memory: notes from another chat, one you found hard, one you got; the notes here should know
+  const tu = (q) => ({ q, a: "An answer." });
+  await sw0.evaluate((notes) => chrome.storage.local.set({ "margin:chatgpt:other-chat": { notes, chatTitle: "Mechanics revision", updated: Date.now() } }), [
+    { id: "o1", title: "Integration by parts", subject: "Calculus", turns: [tu("why the minus"), tu("I still don't get it"), tu("which part is u?")] },
+    { id: "o2", title: "Easy thing I got", subject: "Calculus", level: "got", turns: [tu("what is dx")] },
+  ]);
 }
 const welcomeTab = ctx.pages().find((p) => p.url().includes("popup.html#welcome"));
 ok(!!welcomeTab && (await welcomeTab.locator("#step3").isVisible()) && (await welcomeTab.locator(".choice").count()) === 0, "installing opens a one-screen welcome: no choices to make, just where to start");
@@ -190,7 +209,15 @@ await dbl();
 await page.waitForTimeout(500);
 await glide(S('.chips button:has-text("Why?")'));
 await page.waitForTimeout(300);
-ok((await S('.chips button:has-text("Examples")').count()) === 1, "the question box offers Examples straight away");
+{
+  // every quick question fits inside the box (none cut off at the edge, out of reach)
+  const fit = await page.evaluate(() => {
+    const sr = document.querySelector("margin-notes").shadowRoot;
+    const card = sr.querySelector(".chips").closest(".card").getBoundingClientRect();
+    return [...sr.querySelectorAll(".chips button")].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent, in: r.left >= card.left - 1 && r.right <= card.right + 1 && r.width > 0 }; });
+  });
+  ok(fit.length >= 3 && fit.every((f) => f.in) && !fit.some((f) => /Examples/.test(f.t)), "the question box's quick questions all fit, none cut off (no Examples)", fit);
+}
 await S('.chips button:has-text("Why?")').click();
 await S('.card .a:has-text("clamps")').waitFor();
 await page.waitForTimeout(700);
@@ -199,12 +226,18 @@ const sent0 = bodies[0] || {};
 const doc0 = ((sent0.attachments || [])[0] || {}).extracted_content || "";
 ok(((sent0.attachments || [])[0] || {}).file_name === "conversation.md", "the whole conversation goes along as conversation.md");
 ok(/Derive the tip deflection/.test(doc0) && /THE ANSWER MY QUESTION IS ABOUT/.test(doc0) && /Problem 3: cantilever/.test(doc0), "it has your question, the marked answer and the text of files you attached");
+ok(/\[Artifact: Deflection derivation\]/.test(doc0) && /integrate twice, using \$v\(0\) = 0\$/.test(doc0) && !/edited:/.test(doc0), "Claude's artifacts go along too, as they stood after the last edit");
+ok(/\[picture I attached: beam-sketch\.png\]/.test(doc0) && JSON.stringify(sent0.files) === '["img-1"]' && /attached to this message too/.test(sent0.prompt), "pictures you uploaded go along with the note, so it can see them");
+ok(refusedFiles.length === 1 && JSON.stringify((bodies[1] || {}).files || []) === "[]" && /you can't see that picture or file here/.test((bodies[1] || {}).prompt || ""), "claude.ai won't take a picture along: the note asks without it, and knows it can't see it");
 {
   const p1 = String((bodies[1] || {}).prompt || "");
   const where = (p1.match(/<where_it_is>([\s\S]*?)<\/where_it_is>/) || [])[1] || "";
   ok(/Under the heading: 4\. Boundary conditions/.test(where) && /Just before it:[\s\S]*Integrate twice|Just before it:[\s\S]*EI/.test(where) && /Just after it:\n5\. Tip deflection/.test(where), "the note knows where the line sits: its heading and the lines around it");
   ok(/replying to my message: "Derive the tip deflection/.test(where), "and what you asked that produced the answer");
   ok(/<my_earlier_notes>[\s\S]*Why the moment is negative[\s\S]*minus sign/.test(p1), "and the notes you already made in this chat (so it builds on them)");
+  const hard = (String(sent0.prompt || "").match(/<what_i_have_found_hard>([\s\S]*?)<\/what_i_have_found_hard>/) || [])[1] || "";
+  ok(/Integration by parts \(Calculus\): I said I didn't get it, I asked 2 more questions/.test(hard) && !/Easy thing/.test(hard) && /otherwise ignore this list/.test(hard), "memory: the note knows what you found hard in your other chats (not what you got)", hard);
+  await ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())).evaluate(() => chrome.storage.local.remove("margin:chatgpt:other-chat"));
   ok(/Start with the answer/.test(p1) && /language my question is in/.test(p1) && /never mention being an AI/.test(p1) && /don't hedge or second-guess/.test(p1), "answers first, in your language, without hedging or AI talk");
   ok(p1.trimEnd().split("\n").slice(-1)[0].includes('"Note title:"') && !/<my_earlier_notes>/.test(String(sent0.prompt)), "the title request stays last; the first note has no earlier notes");
 }
@@ -238,13 +271,15 @@ await shot("4-notes");
 
 // 4) arrange the notes like a notebook: colour one, drag one, open the notes bar
 const second = S(".card").nth(1);
-// Study tools are off until you turn them on: then the colours and Test me appear at once
+// Study tools are off until you turn them on: then the colours appear at once.
+// Test me is always offered under an answer (never started by itself), except on a detail.
 {
   const swS = ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url()));
-  ok(!(await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 0 && (await S('.card [data-act="examples"]').count()) > 0, "Study tools off at first: no colours, no Test me, just the notes (Examples stays)");
-  await swS.evaluate(() => chrome.storage.local.set({ studyTools: true }));
+  ok(!(await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 2 && (await S('.card [data-act="examples"]').count()) === 0, "Study tools off at first: no colours, just the notes, each with a Test me to tap");
+  await swS.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true } }));
   await second.locator(".lv-ask").waitFor({ timeout: 3000 }).catch(() => {});
-  ok((await S('.card [data-act="quiz"]').count()) > 0, "Study tools on in Settings: Test me appears on the open notes, no reload");
+  ok(await second.locator(".lv-ask").isVisible(), "Study tools → Colours on: the colours appear at once");
+  await swS.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true, quiz: true, cards: true } }));
 }
 ok((await S(".card .dot.plain").count()) === 2 && (await S(".card.tinted").count()) === 0, "notes start unsorted: plain, in Margin's colour");
 ok(await second.locator(".lv-ask").isVisible(), "under the answer: How well do you get this?");
@@ -476,13 +511,30 @@ if (!record) {
   await page.mouse.click(5, 300);
   await page.waitForTimeout(300);
 
-  // the site's own floating button ("Reply" on claude.ai): ours sits right beside it, same line, same height
+  // dragged backwards (right to left): Ask Margin shows up by the mouse, not at the far end
+  await tipP.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  {
+    const tb = await tipP.boundingBox();
+    const end = { x: tb.x + 40, y: tb.y + tb.height / 2 };
+    await page.mouse.move(tb.x + 300, end.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const c = await S(".sel-chip").boundingBox();
+    const gap = c ? Math.hypot(Math.max(c.x - end.x, end.x - (c.x + c.width), 0), Math.max(c.y - end.y, end.y - (c.y + c.height), 0)) : 1e9;
+    ok(gap < 40, `dragging backwards: '✎ Ask Margin' shows up right by your mouse (${Math.round(gap)}px away)`);
+    await page.mouse.click(5, 300);
+    await page.waitForTimeout(200);
+  }
+  // the site's own floating button ("Reply" on claude.ai) by your mouse: ours sits right beside it, same line, same height
   await page.evaluate(() => {
-    window.__fakeReply = () =>
+    window.__fakeReply = (e) =>
       setTimeout(() => {
         const s = getSelection();
         if (!s.rangeCount || s.isCollapsed) return;
-        const r = s.getRangeAt(0).getBoundingClientRect();
+        const r = { left: e.clientX - 60, top: e.clientY - 8 };
         const b = document.createElement("button");
         b.id = "fake-reply";
         b.textContent = "Reply";
@@ -644,40 +696,41 @@ if (!record) {
   ok(bodies[bodies.length - 1].model === "claude-opus-5-5", `the follow-up goes to Opus (${bodies[bodies.length - 1].model})`);
   ok((await newCard.locator(".meta").textContent()).includes("Opus 5.5"), "and the note now says Opus 5.5");
 
-  // Test me: one question about the note, your answer checked, the note's colour follows
+  // Test me: one multiple-choice question about the note; tap an answer, the note's colour follows at once
   {
     await newCard.locator(".foot input").click();
     await newCard.locator('[data-act="quiz"]').click();
-    await newCard.locator('.a.quiz:has-text("half")').waitFor({ timeout: 8000 });
+    await newCard.locator(".mc-opt").first().waitFor({ timeout: 8000 });
     await newCard.locator('.foot input:not([disabled])').waitFor({ timeout: 8000 });
     const qp = bodies[bodies.length - 1].prompt;
-    ok(/Test me on this part/.test(qp) && !/fresh "Note title:"/.test(qp) && (await newCard.locator(".a.quiz").innerText()).includes("half"), "Test me: the note asks you one question about this part");
+    const qText = await newCard.locator(".a.quiz").innerText();
+    ok(/Test me on this part/.test(qp) && /multiple-choice/.test(qp) && !/fresh "Note title:"/.test(qp) && qText.includes("half"), "Test me: the note asks you one multiple-choice question about this part");
+    ok((await newCard.locator(".mc-opt").count()) === 4 && !/Answer:|Why:|propto/.test(qText), "...with four answers to tap, and the right one isn't given away", qText);
     const field = newCard.locator(".foot input");
-    ok((await field.getAttribute("placeholder")) === "Your answer…" && (await newCard.locator('[data-act="quiz"]').count()) === 0, "...and the box under it takes your answer");
-    await field.fill("it halves too");
-    await page.keyboard.press("Enter");
-    await newCard.locator(".a.check.no").waitFor({ timeout: 8000 }).catch(() => {});
-    ok(/My answer: it halves too/.test(bodies[bodies.length - 1].prompt) && (await newCard.locator(".a.check.no").count()) === 1, "Test me: a wrong answer is marked Not quite, with the right one");
+    ok((await field.getAttribute("placeholder")) === "Tap an answer, or type your own…" && (await newCard.locator('[data-act="quiz"]').count()) === 0, "...and the box under it takes a typed answer too");
+    const sent = bodies.length;
+    await newCard.locator('.mc-opt[data-pick="A"]').click();
+    await newCard.locator(".a.check.no").waitFor({ timeout: 3000 }).catch(() => {});
+    ok(bodies.length === sent && (await newCard.locator(".a.check.no").count()) === 1 && /eighth/.test(await newCard.locator(".a.check.no").innerText()), "Test me: a wrong tap is marked Not quite at once (no waiting), with the right one and why");
+    ok((await newCard.locator(".mc-opt.wrong").count()) === 1 && (await newCard.locator(".mc-opt.right").count()) === 1 && (await newCard.locator(".mc-opt[data-pick]").count()) === 0, "...the options show your pick and the right one, and can't be tapped again");
     ok((await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#d6443a", "...and the note turns red (Focus)");
     ok((await field.getAttribute("placeholder")) === "Follow up…", "...then the box is for follow-ups again");
     await newCard.locator('[data-act="quiz"]').click();
-    await newCard.locator('.foot input[placeholder="Your answer…"]').waitFor({ timeout: 8000 });
+    await newCard.locator('.mc-opt[data-pick="B"]').waitFor({ timeout: 8000 });
     ok((await newCard.locator(".a.quiz").count()) === 1 && (await newCard.locator(".tested").innerText().catch(() => "")) === "Tested 1× · 0 right", "Test me again: the last round folds into one line (Tested 1× · 0 right)");
-    await field.fill("an eighth of it");
+    await shot("9-test-me-question");
+    await field.fill("b");
     await page.keyboard.press("Enter");
-    await newCard.locator(".a.check.ok").waitFor({ timeout: 8000 }).catch(() => {});
-    ok((await newCard.locator(".a.check.ok").count()) === 1 && (await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2e9c5a" && !(await newCard.evaluate((c) => c.classList.contains("folded"))), "Test me: a right answer turns it green (Got it) and leaves the answer open to read");
+    await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
+    ok((await newCard.locator(".a.check.ok").count()) === 1 && (await newCard.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#2e9c5a" && !(await newCard.evaluate((c) => c.classList.contains("folded"))), "Test me: the right answer (typing the letter works too) turns it green (Got it) and leaves it open to read");
     await shot("9-test-me");
-  }
-
-  // Examples under an answer: three worked examples, easy to exam-level
-  {
-    await newCard.locator(".foot input").click();
-    await newCard.locator('[data-act="examples"]').click();
-    await newCard.locator('.a:has-text("Exam-level")').waitFor({ timeout: 10000 }).catch(() => {});
-    const ep = bodies[bodies.length - 1].prompt;
-    ok(/three worked examples/.test(ep) && /Exam-level/.test(ep) && /same notation and setting as our conversation/.test(ep) && (await newCard.locator('.a:has-text("Exam-level")').count()) === 1, "Examples: one tap gives easy, medium and exam-level worked examples");
-    await newCard.locator(".foot input:not([disabled])").waitFor({ timeout: 8000 });
+    // saying it works too: "quiz me" in the box starts a question
+    await field.fill("quiz me");
+    await page.keyboard.press("Enter");
+    await newCard.locator('.mc-opt[data-pick="B"]').waitFor({ timeout: 8000 }).catch(() => {});
+    ok((await newCard.locator(".mc-opt[data-pick]").count()) === 4 && /Test me on this part/.test(bodies[bodies.length - 1].prompt) && /I picked B: right\./.test(bodies[bodies.length - 1].prompt) && !/A: wrong/.test(bodies[bodies.length - 1].prompt), "typing \"quiz me\" starts Test me (and the AI hears which answers you tapped)", bodies[bodies.length - 1].prompt.slice(0, 300));
+    await newCard.locator('.mc-opt[data-pick="B"]').click();
+    await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
   }
 
   // Revise: one tap in the notes list tests you on every note that's due, one after another
@@ -691,11 +744,10 @@ if (!record) {
     await rev.click();
     let right = 0;
     for (let i = 0; i < n; i++) {
-      const asking = S('.card:has(.foot input[placeholder="Your answer…"])');
+      const asking = S('.card:has(.mc-opt[data-pick])');
       await asking.waitFor({ timeout: 10000 });
       const card = S(`.card[data-id="${await asking.getAttribute("data-id")}"]`);
-      await card.locator(".foot input").fill("an eighth");
-      await page.keyboard.press("Enter");
+      await card.locator('.mc-opt[data-pick="B"]').click();
       await card.locator(".a.check.ok").last().waitFor({ timeout: 10000 });
       right++;
       const next = card.locator('[data-act="rev-next"]');
@@ -733,9 +785,9 @@ if (!record) {
     const quizzes = await S(".a.quiz").count();
     await pop.locator("#revise button.row").first().click();
     await page.bringToFront();
-    await newCard.locator('.foot input[placeholder="Your answer…"]').waitFor({ state: "attached", timeout: 10000 }).catch(() => {});
+    await newCard.locator('.foot input[placeholder="Tap an answer, or type your own…"]').waitFor({ state: "attached", timeout: 10000 }).catch(() => {});
     void quizzes;
-    ok((await newCard.locator(".foot input").getAttribute("placeholder")) === "Your answer…", "popup: one tap opens that chat and starts revising it");
+    ok((await newCard.locator(".foot input").getAttribute("placeholder")) === "Tap an answer, or type your own…", "popup: one tap opens that chat and starts revising it");
     await pop.close().catch(() => {});
     await newCard.locator(".foot input").fill("an eighth");
     await page.keyboard.press("Enter");
@@ -765,6 +817,28 @@ if (!record) {
   await page.waitForTimeout(2000);
   const after = await S(".mb-power").boundingBox();
   ok(after && Math.abs(after.x - moved.x) < 3 && Math.abs(after.y - moved.y) < 3, "✎ stays where you put it after a reload");
+  // split screen (a half-width window): ✎ dropped over the answer stays there, even after a reload
+  await page.setViewportSize({ width: 720, height: 800 });
+  await page.waitForTimeout(600);
+  const pb2 = await S(".mb-power").boundingBox();
+  await page.mouse.move(pb2.x + pb2.width / 2, pb2.y + pb2.height / 2, { steps: 6 });
+  await page.mouse.down();
+  await page.mouse.move(360, 420, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(1200);
+  const half = await S(".mb-power").boundingBox();
+  ok(half && Math.abs(half.x + half.width / 2 - 360) < 30 && Math.abs(half.y + half.height / 2 - 420) < 30, `split screen: ✎ stays where you drop it, even over the answer (${Math.round(half.x)},${Math.round(half.y)})`);
+  await page.reload();
+  await page.waitForTimeout(2000);
+  const half2 = await S(".mb-power").boundingBox();
+  ok(half2 && Math.abs(half2.x - half.x) < 3 && Math.abs(half2.y - half.y) < 3, "split screen: ...and after a reload");
+  // in its own corner, ✎ waits just above the message box (its model menu and Send are there)
+  await page.evaluate(() => {}); // (storage is reset from the background below)
+  await ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())).evaluate(() => chrome.storage.local.remove("barPos"));
+  await page.waitForTimeout(1500);
+  const corner = await S(".mb-power").boundingBox();
+  const boxTop = await page.evaluate(() => document.querySelector(".composer div[contenteditable]").getBoundingClientRect().top);
+  ok(corner && corner.y + corner.height <= boxTop && corner.x > 360, `split screen: in its corner, ✎ sits just above the message box, not on it (✎ at x ${Math.round(corner.x)}, ends at ${Math.round(corner.y + corner.height)}, box starts at ${Math.round(boxTop)})`);
 }
 
 const video = page.video();

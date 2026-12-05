@@ -63,6 +63,8 @@ const pending = new Set(); // questions waiting in line
 // How long the helper tab may not answer Margin's taps before the question counts as lost
 // (the tab reloaded, went to another page, or crashed).
 const LOST_MS = 4000;
+// You closed the helper tab (or its window) while it was asking. Try again opens a new one.
+const CLOSED = (name) => `The ${name} tab Margin asks in was closed before the answer came. Try again.`;
 
 const loadState = chrome.storage.session
   .get("helpers")
@@ -114,28 +116,35 @@ async function freshChat(st, url, originTab, force) {
     return;
   }
   ready.delete(st.workerTabId);
+  let r = null;
   if (alive) {
-    readyFor(st.workerTabId);
-    await chrome.tabs.update(st.workerTabId, { url });
-  } else {
+    r = readyFor(st.workerTabId);
+    // (closed just now: a new tab below)
+    if (!(await chrome.tabs.update(st.workerTabId, { url }).catch(() => null))) ready.delete(st.workerTabId), (r = null);
+  }
+  if (!r) {
     const tab = await chrome.tabs.create({
       url,
       active: false,
       windowId: originTab.windowId,
       index: originTab.index + 1,
-    });
+    }).catch(() => chrome.tabs.create({ url, active: false })); // (the window you asked from was closed)
     st.workerTabId = tab.id;
-    readyFor(tab.id);
+    r = readyFor(tab.id);
     tuck(tab.id);
   }
+  // Never let the browser unload a helper tab to save memory while Margin may ask in it.
+  chrome.tabs.update(st.workerTabId, { autoDiscardable: false }).catch(() => {});
   st.heldKey = null;
   st.url = url;
   saveState();
-  const r = readyFor(st.workerTabId);
   const ok = await Promise.race([r.promise, new Promise((res) => setTimeout(() => res({ ok: false, timeout: true }), 40000))]);
   const name = NAMES[siteOfUrl(url)];
   if (ok && ok.ok) return;
+  if (ok && ok.closed) throw new Error(CLOSED(name));
   if (ok && ok.login) throw new Error(`${name} wants you to log in. Open ${name} in this browser, log in, then try again.`);
+  if (ok && ok.limit) throw new Error(`${name} says you've hit a limit: "${String(ok.limit).slice(0, 200)}". Wait until it resets, then try again.`);
+  if (ok && ok.nobox) throw new Error(`Margin couldn't find the chat box in the ${name} tab. ${name} may have changed its page, or it's showing something else: open the tab to see, then try again.`);
   if (ok && ok.away) throw new Error(`${name} didn't open in the helper tab. Check that you're online and logged in to ${name} in this browser, then try again.`);
   throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
 }
@@ -152,6 +161,16 @@ function fitForUrl(prompt, limit = 7000) {
     const make = (n) => p.replace(m[1], `[… earlier messages left out …]\n\n${marked.slice(0, n)}${n < marked.length ? " […]" : ""}`);
     while (keep > 200 && !fits(make(keep))) keep = Math.floor(keep * 0.7);
     p = make(keep);
+  }
+  // a website question: keep the page around the part you mean (marked ⟦…⟧), or drop the page
+  const pg = p.match(/<the_page>\n([\s\S]*?)\n<\/the_page>/);
+  if (pg && !fits(p)) {
+    const page = pg[1];
+    const at = Math.max(0, page.indexOf("⟦"));
+    let n = Math.min(page.length, 3000);
+    const make = (k) => p.replace(pg[0], k > 0 ? `<the_page>\n[…] ${page.slice(Math.max(0, at - Math.floor(k / 2)), at + Math.ceil(k / 2))} […]\n</the_page>` : "");
+    while (n > 200 && !fits(make(n))) n = Math.floor(n * 0.7);
+    p = fits(make(n)) ? make(n) : make(0);
   }
   while (!fits(p) && p.length > 200) p = p.slice(0, Math.floor(p.length * 0.85));
   return p;
@@ -223,6 +242,9 @@ async function ask(msg, originTab, site, lane) {
   // A fresh chat loaded ahead of time (while you typed your question) saves a whole page load.
   const warmed = !reuse && st.warm && st.heldKey == null && st.url === url && (await tabAlive(st.workerTabId));
   st.warm = false;
+  const failed = st.warmError;
+  st.warmError = null;
+  if (!reuse && !warmed && failed && failed.url === url && Date.now() - failed.at < 15000) throw new Error(failed.message);
   if (!reuse && !warmed) await freshChat(st, url, originTab);
   st.heldKey = msg.key;
   saveState();
@@ -348,11 +370,16 @@ function runJob(d, pickedUp) {
         saveJobs();
         relay(d.workerTabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true });
       } else if (Date.now() - lastHeard > (d.sent && !r ? LOST_MS * 3 : LOST_MS)) {
+        // (the browser may have put the tab to sleep: unloaded to save memory, or frozen)
+        const t = await chrome.tabs.get(d.workerTabId).catch(() => null);
+        if (ended || reloading) return;
         if (!d.gotText && !d.retried) retry(`${name} lost your question`);
+        else if (t && (t.discarded || t.frozen)) finish(`The browser put the ${name} tab to sleep before the answer was done. Try again.`);
         else finish(`The ${name} tab stopped answering before the answer was done (it reloaded or crashed). Try again.`);
       }
     }, 250);
-    const limit = setTimeout(() => finish(`${name} took too long.`), 300000);
+    // the helper tab gives up on an answer after 4 minutes and says why; this is the backstop
+    const limit = setTimeout(() => finish(`${name} took more than 5 minutes to answer. Open the ${name} tab to see, or try again.`), 300000);
     active.set(d.reqId, job);
     saveJobs();
     if (!pickedUp) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url) });
@@ -366,7 +393,7 @@ const loadJobs = loadState.then(async () => {
   for (const d of Object.values(jobs || {})) {
     if (active.has(d.reqId)) continue;
     if (!(await tabAlive(d.workerTabId))) {
-      relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, error: `The helper tab was closed before the answer came. Try again.` });
+      relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, error: CLOSED(NAMES[d.site]) });
       continue;
     }
     const p = runJob(d, true);
@@ -397,10 +424,16 @@ async function warm(msg, originTab, site) {
   const job = freshChat(st, url, originTab)
     .then(() => {
       st.warm = true;
+      st.warmError = null;
       saveState();
       chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
     })
-    .catch(() => {});
+    // Kept for a moment: a question asked right after gets the same answer (log in, no chat
+    // box, …) at once, instead of loading the page again and waiting as long a second time.
+    // (Not when you closed the tab: then the question opens a new one.)
+    .catch((e) => {
+      if (!/was closed/.test(e.message)) st.warmError = { at: Date.now(), url, message: e.message };
+    });
   queues.set(slot, job);
   job.then(() => queues.get(slot) === job && queues.delete(slot));
 }
@@ -501,7 +534,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   if (msg.type === "gpt-ready" && sender.tab) {
-    readyFor(sender.tab.id).resolve({ ok: msg.ok, login: !!msg.login });
+    readyFor(sender.tab.id).resolve({ ok: msg.ok, login: !!msg.login, nobox: !!msg.nobox, limit: msg.limit || "" });
     return;
   }
   if (msg.type === "gpt-real-keys" && sender.tab) {
@@ -566,8 +599,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 chrome.tabs.onRemoved.addListener((id) => {
+  // a helper page still loading (a fresh chat for a question): say so now, not after 40 s
+  const r = ready.get(id);
+  if (r) r.resolve({ ok: false, closed: true });
   for (const a of [...active.values()]) {
-    if (a.data.workerTabId === id) a.finish(`The helper tab was closed before the answer came. Try again.`);
+    if (a.data.workerTabId === id) a.finish(CLOSED(NAMES[a.data.site]));
     else if (a.data.origin.id === id) a.finish(); // the page that asked is gone: nobody to answer
   }
   for (const st of Object.values(state)) {
@@ -641,17 +677,20 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "update") settingsFromModes().catch(() => {});
 });
 // Margin used to have two modes, Simple and Study, with Study's extras on unless you chose
-// Simple. Now the notes are the whole thing and Study tools are one switch, off by default.
-// Picked Study yourself? Your tools stay on. Picked Simple? Your answers stay short. Gave
+// Simple. Now the notes are the whole thing and Study tools are one switch, off for everyone
+// until they turn it on. Picked Simple? Your answers stay short. Gave
 // Margin access to websites? It stays on there.
 async function settingsFromModes() {
-  const r = await chrome.storage.local.get(["mode", "studyTools", "length", "web"]);
+  const r = await chrome.storage.local.get(["mode", "studyTools", "studyPick", "length", "web"]);
   const set = {};
-  if (r.mode !== undefined && r.studyTools === undefined) set.studyTools = r.mode === "study";
+  // v0.29 had one Study tools switch; now each tool has its own. Had it on? Colours and
+  // flashcards stay on; Test me is yours to turn on.
+  if (r.studyTools === true && r.studyPick === undefined) set.studyPick = { colors: true, quiz: false, cards: true };
   if (r.mode === "simple" && r.length === undefined) set.length = 0;
   if (r.web === undefined && (await chrome.permissions.contains({ origins: EVERYWHERE }).catch(() => false))) set.web = true;
   await chrome.storage.local.set(set);
   if (r.mode !== undefined) await chrome.storage.local.remove("mode");
+  if (r.studyTools !== undefined) await chrome.storage.local.remove("studyTools");
   if (set.web) syncEverywhere(false);
 }
 
@@ -944,8 +983,8 @@ async function dueChats() {
 }
 async function updateBadge() {
   if (!chrome.action || !chrome.action.setBadgeText) return;
-  const { dueBadge, studyTools } = await chrome.storage.local.get(["dueBadge", "studyTools"]).catch(() => ({}));
-  const total = dueBadge === false || studyTools !== true ? 0 : (await dueChats()).reduce((a, c) => a + c.due, 0);
+  const { dueBadge, studyPick } = await chrome.storage.local.get(["dueBadge", "studyPick"]).catch(() => ({}));
+  const total = dueBadge === false || !studyPick || studyPick.quiz !== true ? 0 : (await dueChats()).reduce((a, c) => a + c.due, 0);
   chrome.action.setBadgeText({ text: total ? (total > 99 ? "99+" : String(total)) : "" }).catch(() => {});
   chrome.action.setBadgeBackgroundColor({ color: "#c96442" }).catch(() => {});
   if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: "#ffffff" }).catch(() => {});
@@ -957,7 +996,7 @@ const badgeSoon = () => {
   badgeTimer = setTimeout(updateBadge, 1500);
 };
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area === "local" && Object.keys(ch).some((k) => k.startsWith("margin:") || k === "dueBadge" || k === "studyTools")) badgeSoon();
+  if (area === "local" && Object.keys(ch).some((k) => k.startsWith("margin:") || k === "dueBadge" || k === "studyPick")) badgeSoon();
 });
 chrome.alarms.create("due-check", { periodInMinutes: 60 }); // green notes fall due as time passes
 chrome.alarms.onAlarm.addListener((a) => a.name === "due-check" && updateBadge());

@@ -51,7 +51,7 @@ const ctx = await chromium.launchPersistentContext(userDir, {
 });
 { // these tests use the colours: Study tools on
   const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-  await sw.evaluate(() => chrome.storage.local.set({ studyTools: true }));
+  await sw.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true } }));
 }
 await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://claude.ai" });
 

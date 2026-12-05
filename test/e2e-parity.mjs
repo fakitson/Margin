@@ -72,7 +72,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
 });
 { // these tests use the colours: Study tools on
   const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-  await sw.evaluate(() => chrome.storage.local.set({ studyTools: true }));
+  await sw.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true } }));
 }
 
 const SITES = {

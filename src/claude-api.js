@@ -111,7 +111,10 @@
         body: JSON.stringify(project ? { uuid, name, project_uuid: project } : { uuid, name }),
       })
         .then(json)
-        .then((conv) => conv.uuid || uuid);
+        .then((conv) => {
+          recent = null; // the list from before doesn't have this chat yet
+          return conv.uuid || uuid;
+        });
     };
     if (!projectUuid) return make(null);
     try {
@@ -127,9 +130,7 @@
   // again, reuses your "✎ Margin notes" instead of making another one.
   async function findConversation(name, projectUuid) {
     try {
-      const org = await getOrgId();
-      const list = await fetch(`/api/organizations/${org}/chat_conversations?limit=100`, { credentials: "include" }).then(json);
-      const all = Array.isArray(list) ? list : Array.isArray(list && list.data) ? list.data : [];
+      const all = await recentConversations();
       const hit = all
         .filter((c) => c && c.uuid && c.name === name && (c.project_uuid || (c.project && c.project.uuid) || null) === (projectUuid || null))
         .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))[0];
@@ -137,6 +138,21 @@
     } catch {
       return null;
     }
+  }
+  // Your newest 100 chats, kept for a few seconds. Margin can ask for them early (while
+  // it still looks up which Project the chat is in), so the first note doesn't wait for
+  // one lookup after the other.
+  let recent = null; // { at, promise }
+  function recentConversations() {
+    if (recent && Date.now() - recent.at < 5000) return recent.promise;
+    const promise = getOrgId()
+      .then((org) => fetch(`/api/organizations/${org}/chat_conversations?limit=100`, { credentials: "include" }))
+      .then(json)
+      .then((list) => (Array.isArray(list) ? list : Array.isArray(list && list.data) ? list.data : []));
+    const mine = { at: Date.now(), promise };
+    promise.catch(() => recent === mine && (recent = null));
+    recent = mine;
+    return promise;
   }
 
   async function getConversation(uuid) {
@@ -233,7 +249,7 @@
   // A reply that goes silent (no first byte in 45 s, or nothing for 60 s) is cut off
   // with a "timeout" error, so the note can try again instead of spinning forever.
   // If it is cut off after some text arrived, the error carries that text as e.partial.
-  async function send({ convId, prompt, parentUuid, onText, signal, attachments, model }) {
+  async function send({ convId, prompt, parentUuid, onText, signal, attachments, files, model }) {
     const org = await getOrgId();
     const ctl = new AbortController();
     let why = null;
@@ -288,7 +304,7 @@
             file_size: new Blob([a.text]).size,
             extracted_content: a.text,
           })),
-          files: [],
+          files: Array.isArray(files) ? files : [],
           sync_sources: [],
           rendering_mode: "messages",
           ...(model ? { model } : {}),
@@ -407,14 +423,55 @@
     for (let m = byId.get(conv.current_leaf_message_uuid); m; m = byId.get(m.parent_message_uuid)) branch.push(m);
     branch.reverse();
     if (!branch.length) branch = [...all].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    // Artifacts (code or a document Claude wrote in the side panel) as they stood at that point
+    // of the chat: each create, rewrite or edit is followed, so a note sees what you saw.
+    const arts = new Map(); // artifact id -> { title, lang, content }
+    const artId = (c) => {
+      const i = c && c.type === "tool_use" && c.input && typeof c.input === "object" ? c.input : null;
+      if (!i) return null;
+      if (typeof i.file_text === "string") return String(i.path || i.description || "file");
+      return c.name === "artifacts" || (i.id && (typeof i.content === "string" || typeof i.new_str === "string")) ? String(i.id || i.title || "artifact") : null;
+    };
+    const lastChange = new Map(); // artifact id -> its last block (that one shows the whole thing)
+    for (const m of branch) for (const c of Array.isArray(m.content) ? m.content : []) if (artId(c)) lastChange.set(artId(c), c);
+    const block = (c) => {
+      if (!c) return "";
+      if (c.type === "text") return c.text || "";
+      if (c.type !== "tool_use" || !c.input || typeof c.input !== "object") return "";
+      const i = c.input;
+      if (/search/i.test(String(c.name || "")) && typeof i.query === "string") return `[You searched the web for: ${i.query}]`;
+      const file = typeof i.file_text === "string" ? { title: i.path || i.description || "file", content: i.file_text } : null;
+      if (!file && !(c.name === "artifacts" || (i.id && (typeof i.content === "string" || typeof i.new_str === "string")))) return "";
+      const id = artId(c);
+      const was = arts.get(id) || { title: "", lang: "", content: "" };
+      let now = file || { ...was };
+      if (!file) {
+        if (typeof i.content === "string" && (i.command === "create" || i.command === "rewrite" || !i.command)) now = { ...now, content: i.content };
+        else if (i.command === "update" && typeof i.old_str === "string" && typeof i.new_str === "string") now = { ...now, content: now.content.replace(i.old_str, () => i.new_str) };
+        if (i.title) now.title = i.title;
+        if (i.language || i.type) now.lang = String(i.language || (/react/.test(i.type) ? "jsx" : /html/.test(i.type) ? "html" : /svg/.test(i.type) ? "svg" : /mermaid/.test(i.type) ? "mermaid" : /code/.test(i.type) ? "" : "markdown"));
+      }
+      arts.set(id, now);
+      if (!now.content) return "";
+      const short = (t) => (t.length > 300 ? `${t.slice(0, 300)}…` : t);
+      if (!file && i.command === "update" && lastChange.get(id) !== c) return `[Artifact "${now.title || "untitled"}" edited: "${short(i.old_str)}" → "${short(i.new_str)}"]`;
+      const body = now.content.length > 30000 ? `${now.content.slice(0, 30000)}\n[…]` : now.content;
+      return `[Artifact: ${now.title || "untitled"}]\n\`\`\`${now.lang || ""}\n${body}\n\`\`\``;
+    };
     const textOf = (m) =>
-      Array.isArray(m.content) && m.content.length
-        ? m.content.filter((c) => c && c.type === "text" && c.text).map((c) => c.text).join("\n\n")
-        : m.text || "";
+      Array.isArray(m.content) && m.content.length ? m.content.map(block).filter(Boolean).join("\n\n") : m.text || "";
+    // Pictures and PDFs you uploaded: claude.ai keeps them as files a new message can point to.
+    const mediaOf = (m) => {
+      const list = Array.isArray(m.files_v2) && m.files_v2.length ? m.files_v2 : Array.isArray(m.files) ? m.files : [];
+      return list
+        .filter((f) => f && (f.file_uuid || f.uuid))
+        .map((f) => ({ uuid: f.file_uuid || f.uuid, name: f.file_name || "file", kind: f.file_kind === "image" || /^image\//.test(String(f.file_type || "")) ? "picture" : "file" }));
+    };
     return branch.map((m) => ({
       role: m.sender === "assistant" ? "assistant" : "user",
       text: textOf(m),
       files: (m.attachments || []).filter((a) => a && a.extracted_content).map((a) => ({ name: a.file_name || "file", text: a.extracted_content })),
+      media: mediaOf(m),
     }));
   }
 
@@ -455,5 +512,5 @@
     return true;
   }
 
-  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, findConversation, listConversations, deleteConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
+  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, findConversation, recentConversations, listConversations, deleteConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
 })();

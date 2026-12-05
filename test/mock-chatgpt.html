@@ -47,7 +47,11 @@ function addTurn() {
   t.appendChild(h); t.appendChild(body); col.appendChild(t); return { turn: t, body };
 }
 if (/\/c\//.test(location.pathname)) {
-  addUser('What is the Fourier series of a square wave?');
+  const u = addUser('What is the Fourier series of a square wave?');
+  // a picture you attached (ChatGPT shows it in your message)
+  const pic = document.createElement('img'); pic.width = 200; pic.height = 120; pic.alt = '';
+  pic.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="#ddd"/></svg>');
+  u.prepend(pic);
   const { body } = addTurn();
   body.innerHTML = [
     '<p>Take the odd square wave $f(x) = 1$ on $(0, \\pi)$ and $-1$ on $(-\\pi, 0)$.</p>',
@@ -100,6 +104,12 @@ function doSend(q) {
   }
   // FAILONCE: "something went wrong" the first time only (Margin tries once more in a fresh chat)
   if (/FAILONCE/.test(q) && !localStorage.getItem('failedOnce')) { localStorage.setItem('failedOnce', '1'); const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong. Please try again.'; document.body.appendChild(a); return; }
+  // LIMITME: like ChatGPT when you've used up your messages: a plain notice above the chat box
+  // (not marked as an error), and no answer. SOFTLIMIT: the notice ChatGPT shows when it goes
+  // on answering with a smaller model (not a problem).
+  const notice = (text) => { const n = document.createElement('div'); n.className = 'limit-notice'; n.innerHTML = `<div><span>${text}</span> <a href="#">Upgrade</a></div>`; const f = document.querySelector('form'); f.insertBefore(n, f.firstChild); };
+  if (/LIMITME/.test(asked(q))) { notice("You've reached our limit of messages per hour. Please try again later."); return; }
+  if (/SOFTLIMIT/.test(asked(q))) notice("You've hit the Free plan limit for GPT-5. Responses will use another model until your limit resets after 4:12 PM.");
   if (/FAILME/.test(q)) { const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong while generating the response.'; document.body.appendChild(a); return; }
   // like ChatGPT: a second (hidden) copy of the composer shows up after the first message
   if (!document.getElementById('dup-composer')) {
@@ -119,10 +129,11 @@ function doSend(q) {
   const { turn, body } = addTurn();
   if (rich) turn.insertBefore(Object.assign(document.createElement('div'), { className: 'thinking-block', innerHTML: '<button>Thought for 3s</button><div>Secret reasoning about the question</div>' }), body);
   let i = 0; const full = inl(reply);
-  // SLOWLY: a long, slow answer; PAUSE: stops writing for 2.5 s half-way (Stop button still up)
+  // SLOWLY: a long, slow answer; PAUSE: stops writing for 2.5 s half-way (Stop button still up);
+  // STALL: stops writing half-way for good, its Stop button still up (an answer that never finishes)
   const step = /SLOWLY/.test(q) ? 40 : 600;
   let pausedUntil = /SLOWLY/.test(q) ? Date.now() + 2500 : 0; // (SLOWLY: also slow to start)
-  const t = setInterval(() => { if (/PAUSE/.test(q) && !pausedUntil && i >= full.length / 2) pausedUntil = Date.now() + 2500; if (Date.now() < pausedUntil) return; i += step; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { body.innerHTML = full; clearInterval(t); stop.remove(); turn.setAttribute('data-final-response', ''); } }, 80);
+  const t = setInterval(() => { if (/STALL/.test(q) && i >= full.length / 2) return; if (/PAUSE/.test(q) && !pausedUntil && i >= full.length / 2) pausedUntil = Date.now() + 2500; if (Date.now() < pausedUntil) return; i += step; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { body.innerHTML = full; clearInterval(t); stop.remove(); turn.setAttribute('data-final-response', ''); } }, 80);
 }
 const RICH = '<p>Here<span class="sr-only">ChatGPT said:</span> is code <span data-testid="webpage-citation-pill"><a href="#">wikipedia +1</a></span>:</p>'
   + '<pre><div><div>python</div><div><button>Copy code</button></div></div><div><code class="language-python">print(1)\n</code></div></pre>'

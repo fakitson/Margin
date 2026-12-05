@@ -1,5 +1,51 @@
 # Changelog
 
+## v1.0.0
+
+**Margin 1.0 knows more, so you talk less and study more.** Notes now remember what you've found hard, see more of your chat, and on websites read the whole page. *Test me* turns any answer into one quick question you tap to answer.
+
+**Test me: tap your answer.** Test me now asks one multiple-choice question about what you asked. The wrong options are the mistakes people really make with that idea. Tap an answer and the note turns green or red at once, with one line on why. Typing your own answer still works, and so does typing "test me" or "quiz me". Test me sits under every answer worth testing (not under a detail like a symbol's name). It never starts by itself, and you don't need to turn anything on. The Study tools switch is now just *Revise*: reminders when notes are due, and the count on Margin's icon.
+
+**Margin remembers what you find hard.** Every note now knows which of your earlier notes in the chat you struggled with, and what you found hard in your other chats on the same subject. It goes by the same signs as the study sheet's *Where you got stuck*: you said you didn't get it, kept asking, or got a Test me wrong. If your question connects to one of those, the answer goes carefully there and makes the link; if not, it leaves it alone. It's all read on your computer.
+
+**Margin reads the whole page, not just your paragraph.** A website note now knows what the page is (a news story, a job ad, a recipe), the headings your words sit under, and details the page gives about itself, such as a job ad's employer, place and pay. It sees the whole page, with your words marked where they are, so "what do they mean by this?" gets an answer about *this* page. On bank, login and payment pages, only the paragraph goes, as before.
+
+**A word you don't know, on any website.** Double-click it and *Ask Margin* appears beside it, with nothing else on the page changing. For a word or short term, the first button is *What does it mean?* and Enter on its own asks that: what it means here, on this page, in plain words.
+
+**Websites get their own buttons.** Reading a page isn't studying a chat, so website notes drop Test me. Instead: *Explain simply*, *Why does it matter?* and *Is that true?* while you ask; *Simpler*, *Background* (who's involved, what led up to it, why it's in the news) and *Is that true?* under an answer. *Is that true?* now also asks whether anything is one-sided or missing.
+
+**Noted text looks like a highlighter pen.** The words a note belongs to get a soft orange tint and an underline, hugging the words instead of washing the whole line. With colours on, it takes the note's red, amber or green, and the note you're on is a little stronger.
+
+**Study tools, your way.** Settings → *Study tools* opens to a switch for each one: *Colours*, *Test me and Revise*, and *Flashcards*. All off until you turn one on; the rest stay out of sight. Nothing quizzes you unless you asked for it. (If you had Study tools on, Colours and Flashcards stay on; Test me is yours to turn on.)
+
+**Notes see more of your chat.**
+- **Claude's artifacts** (code or a document Claude wrote in the side panel) now go along with every note, as they stood after the last edit. Before, a note only saw the chat text and could miss the very thing you were asking about.
+- **Pictures and PDFs you uploaded** on claude.ai now go along with a note's first question, so it can look at your diagram or your lecture slides too. If claude.ai won't take them along, the note still answers from the chat and knows what it can't see.
+- **ChatGPT and Gemini:** a picture in your message is marked where it was, so the AI doesn't guess what was in it; if your question depends on it, it asks you to describe it.
+- Web searches Claude did are marked in the chat Margin reads.
+- **Long chats:** when a chat is too long to send whole, the messages left out are no longer dropped silently. Each gets one line (what you asked, how the answer began), so the note still knows the thread. In a very long answer, the part around your line is kept.
+
+**Answers start sooner on claude.ai.** Pointing at a line already fetches what a note needs (your organization and claude.ai's copy of the chat; fetched again only after the chat changes, never while an answer is still arriving), so a quick question, like one click on *Why?*, waits only for Claude. Your very first note looks for an old "✎ Margin notes" chat at the same time as the chat's Project, not after it. Against a slowed-down stand-in for claude.ai: first words 870 → 445 ms after Enter (Claude itself took 400 ms), and 1,330 → 875 ms for the first note ever.
+
+**Sharper answers.** Notes start with the answer itself, don't repeat your question back, and, for a step in a derivation or proof, show how it follows from the step before.
+
+**Ask Margin shows up by your mouse.** Highlight in any direction, even bottom-right to top-left, and the button appears just right of where you let go, not at the far end of the text.
+
+**The study sheet prints like a handout.** Black on white at full size (one wide formula no longer shrinks every page), code wraps instead of being cut off, headings stay with their notes, and long notes no longer leave half-empty pages. Every page says which chat it's from and *Page N of M*; colour marks print even with background graphics off.
+
+**Split screen.** In a half-width window, Margin's ✎ button no longer jumps back to its corner after you drag it. In its corner it waits just above the message box, off the model menu and Send.
+
+**Examples is gone** from the question box and from under answers. It made the row of quick questions run off the edge, out of reach.
+
+**ChatGPT and Gemini: when the background tab goes wrong, the note says so, and soon.**
+- **Out of messages?** When the site says you've hit your limit, the note says so in the site's own words within seconds. Before, it said "Answering…" for a minute and a half, then only "got stuck".
+- **An answer that stops half-way** (the site never finishes it) now ends after 45 seconds without new words. You keep what arrived, marked as cut off, with *Try again* for the rest. Before, the note waited 3 minutes and then passed half an answer off as the whole.
+- **Closing the background tab while it loads** is said at once, not after 40 seconds.
+- **A page with no chat box** (the site changed its page, or shows something else) is said in about 12 seconds, and no longer asks whether you're logged in. A question asked right after the same failure gets the answer at once instead of waiting again.
+- A login asked for in a pop-up, and an answer that shows nothing and no sign of work for 30 seconds, are said plainly too. A failed send now says the site may have changed its page, and where to look.
+- The browser no longer unloads the background tab to save memory; if it puts it to sleep anyway, the note says so.
+- A note waiting behind other notes no longer gives up on its own after 5 minutes while its answer is still on the way.
+
 ## v0.29.1
 
 - **"Where you got stuck" reads you better.** Tapping *Simpler*, *More detail* or *Examples* no longer counts as struggling: people tap Simpler to get it shorter, not because they're lost. What counts: saying you don't get it ("I still don't get it", "what do you mean", "??"), asking several questions of your own about the same thing, or getting a *Test me* wrong.

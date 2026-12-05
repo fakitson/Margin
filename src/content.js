@@ -40,8 +40,8 @@ const __marginMain = () => {
   // blocks of text (never a whole chat turn), and what makes a part of the page an answer
   const BLOCK_SEL = `${LINE_SEL}, ol, ul, table, thead, tbody`;
   const PROSE_SEL = "p, pre, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex";
-  const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer (then Examples)
-  const QUICK = ["Why?", "Where's this from?", "Explain more simply", "Examples"]; // quick questions in the question box: one short row
+  const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer
+  const QUICK = ["Why?", "Where's this from?", "Explain more simply"]; // quick questions in the question box: one short row
   // Typing in Margin's own boxes stays there: the site must not see these events
   // (a paste reaches the page as a paste on <margin-notes>, which it may take for its own chat box).
   const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
@@ -1426,7 +1426,25 @@ const __marginMain = () => {
     return best;
   }
   const overlaps = (a, rects) => rects.some((r) => a.left < r.right && a.left + a.w > r.left && a.top < r.bottom && a.top + a.h > r.top);
-  function placeChip(seq, fromTyping, first) {
+  // Where the Ask Margin button goes: just right of where your mouse let go, on that line
+  // (whichever way you dragged); if that would cover the words you picked, just above that
+  // line, then just below it.
+  function besideMouse(rects, pt, w, h, vw, vh) {
+    if (!pt || !rects.length) return null;
+    const line = rects.reduce((b, r) => {
+      const d = pt.y < r.top ? r.top - pt.y : pt.y > r.bottom ? pt.y - r.bottom : 0;
+      return d < b.d ? { r, d } : b;
+    }, { r: rects[0], d: Infinity }).r;
+    const x = pt.x + 12 + w <= vw - 8 ? pt.x + 12 : Math.max(8, pt.x - 12 - w);
+    const mid = line.top + line.height / 2 - h / 2;
+    const tries = [
+      { left: x, top: mid },
+      { left: Math.max(8, Math.min(pt.x + 4, vw - w - 8)), top: line.top - h - 6 },
+      { left: Math.max(8, Math.min(pt.x + 4, vw - w - 8)), top: line.bottom + 6 },
+    ];
+    return tries.find((a) => a.top >= 4 && a.top + h <= vh - 4 && !overlaps({ ...a, w, h }, rects)) || tries[0];
+  }
+  function placeChip(seq, fromTyping, first, pt) {
     if (seq !== chipSeq) return;
     const sel = getSelection();
     const text = sel && norm(sel.toString());
@@ -1440,7 +1458,9 @@ const __marginMain = () => {
     const all = range.getBoundingClientRect();
     const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
     const lastR = rects[rects.length - 1] || all;
-    const btn = siteSelButton(all);
+    let btn = siteSelButton(all);
+    // the site's own button counts only when it's by your mouse too
+    if (btn && pt && Math.hypot(Math.max(btn.left - pt.x, pt.x - btn.right, 0), Math.max(btn.top - pt.y, pt.y - btn.bottom, 0)) > 90) btn = null;
     if (!first && !btn) return; // nothing new to line up with: stay put
     selChip.style.height = btn ? `${Math.round(btn.height)}px` : "";
     if (selChip.style.display === "none") selChip.style.display = "";
@@ -1459,8 +1479,9 @@ const __marginMain = () => {
       }
       if (!at) selChip.style.height = "";
     }
+    if (!at) at = besideMouse(rects, pt, selChip.offsetWidth, selChip.offsetHeight, innerWidth, innerHeight);
     if (!at) {
-      // beside the end of the selection, so it never covers the text you're asking about
+      // no mouse (keyboard selection): beside the end of the selection
       const h2 = selChip.offsetHeight;
       const left = lastR.right + 10 + w < innerWidth - 8 ? lastR.right + 10 : Math.max(8, lastR.left - w - 10);
       at = { left, top: lastR.top + lastR.height / 2 - h2 / 2 };
@@ -1471,9 +1492,10 @@ const __marginMain = () => {
     if (retired || e.composedPath().includes(host) || e.detail >= 2) return; // double/triple clicks aren't "select some words"
     const fromTyping = downFromTyping;
     const seq = ++chipSeq;
-    setTimeout(() => placeChip(seq, fromTyping, true), 0);
+    const pt = { x: e.clientX, y: e.clientY };
+    setTimeout(() => placeChip(seq, fromTyping, true, pt), 0);
     // the site's own button may show up a moment later
-    setTimeout(() => placeChip(seq, fromTyping, false), 250);
+    setTimeout(() => placeChip(seq, fromTyping, false, pt), 250);
   });
   // the selection went away (a click elsewhere, typing): so does the chip
   document.addEventListener("selectionchange", () => {
@@ -1637,8 +1659,8 @@ const __marginMain = () => {
   const FRESH = "Only if my question depends on something that may have changed after your training (news, prices, versions), say so in a few words.";
   const RULES_BY_LEN = [
     `Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. ${mathRule()} No preamble and no recap.`,
-    `Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what. ${mathRule()} No preamble and no recap.`,
-    `Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words). ${mathRule()} No preamble and no recap.`,
+    `Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what; if it's a step in a derivation, proof or method, show how it follows from the step before. Don't repeat my line or my question back. ${mathRule()} No preamble and no recap.`,
+    `Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words); if it's a step in a derivation, proof or method, show how it follows from the step before. Don't repeat my line or my question back. ${mathRule()} No preamble and no recap.`,
   ].map((r) => `${r} ${FRESH} ${TITLE_ASK}`);
   const FOLLOW_BY_LEN = ["(Still about the same part. One or two sentences.", "(Still about the same part. As short as this question allows.", "(Still about the same part. Explain it thoroughly, step by step."].map(
     (r) => `${r} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`
@@ -1708,7 +1730,7 @@ const __marginMain = () => {
   function takeTitle(note, turn, streaming) {
     const { body, title, subject, importance } = splitTitle(turn.a, streaming);
     turn.a = body;
-    if (title && !turn.kind && !turn.ask) note.title = title; // a quiz or examples never renames the note
+    if (title && !turn.kind && !turn.ask) note.title = title; // a quiz never renames the note
     if (subject && !streaming) note.subject = subject;
     if (importance && !streaming && !note.importanceSet) note.importance = importance;
   }
@@ -1720,17 +1742,275 @@ const __marginMain = () => {
     return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
   }
   // (One answer style for every note: the length slider says how long.)
-  let study = false;
+  let quizOn = false; // Study tools → "Revise" is on: reminders when notes are due (Test me itself is always there)
   const followRule = (note) => FOLLOW_BY_LEN[lenOf(note)];
   // "Test me" (Study tools): active recall in the note itself. One tap and the AI asks you one
-  // question about this part; your next line is your answer, which it checks, and the note
-  // turns green (Got it) or red (Focus) by itself.
+  // multiple-choice question about this part; tap an answer and the note turns green (Got it)
+  // or red (Focus) at once, with a line on why. (Typing an answer works too: the AI checks it.)
   const QUIZ_ASK = () =>
-    `(Test me on this part. Ask me ONE short question that checks whether I really understood it: make me apply it, predict something, or explain why, never just repeat a sentence from your explanation. Only the question, under 40 words: no answer, no hints, no preamble. ${mathRule()} No "Note title:" line.)`;
+    `(Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and just the letter (like "Answer: B"), and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble. ${mathRule()} No "Note title:" line.)`;
+  // A "Test me" answer, line by line, read the ways Claude, ChatGPT and Gemini really write a
+  // multiple-choice question, not only the asked format: options as "A)", "A.", "(A)", "A:",
+  // "**A)**", "- a)", or all on one line; the answer as "Answer: B", "**Correct answer:** (B) …",
+  // "The answer is B"; the reason as "Why:", "Explanation:" or just a sentence after the answer.
+  // Each line comes back with its kind: opt (k, text), answer (key, rest), why (text), meta (a
+  // "Note title:" or "Importance:" line the AI added anyway), more (an option's indented second
+  // line), blank or text. t is the line's bare words, raw the line as written.
+  function mcLines(text) {
+    const LETTERS = "ABCDE";
+    // the bare words of a line: no quote marks, bullet, heading #s, emoji or bold at its start
+    const bare = (s) => s.replace(/^[\s>]*(?:[-•+*]\s+)?(?:#{1,6}\s+)?(?:\p{Extended_Pictographic}\uFE0F?\s*)?[*_~]*\s*/u, "");
+    // bold or italics left open at the end ("**A) text**" lost its first "**" with the letter)
+    const tidy = (s) => {
+      s = s.trim();
+      for (const mk of ["**", "__", "*", "_"]) if (s.endsWith(mk) && s.split(mk).length % 2 === 0) s = s.slice(0, -mk.length).trim();
+      return s.replace(/^[*_]+(?=\s)/, "").trim();
+    };
+    const OPT = /^[(\[]?([A-Ea-e])(?:[)\]]|[.:](?=[*_]*\s))[*_]*\s*(\S.*)$/;
+    // "Answer: B", "Correct answer: (B)", "The answer is **B**", "Correct option - B"
+    const ANS = /^(?:the\s+)?(?:(?:correct|right|best)\s+(?:answer|option|choice)|answer)(?:\s+key)?[*_]*\s*(?:([:：=]|[-–—])|(is)\b)[*_]*\s*(.*)$/i;
+    // "Why:", "**Explanation:**", "Why B is right:"
+    const WHY = /^(?:why|explanation|explained|reason(?:ing)?|rationale)\b[^:：?\n]{0,25}?[*_]*\s*[:：][*_]*\s*(.*)$/i;
+    const META = /^(?:note\s*title|title|importance|subject|topic|tags?|difficulty)[*_]*\s*[:：]/i;
+    // the letter at the start of what follows "Answer:": "B", "(B)", "**B)** …", "option B". sep is
+    // what came right after it: after ")" the words are the option's, after "." or "—" the reason
+    const letterOf = (rest) => {
+      const s = rest.replace(/^[*_\s"'“(\[]*(?:(?:option|choice|letter)\s+)?[*_(\[]*/i, "");
+      const m = s.match(/^([A-Ea-e])(?=\s*$|[)\].:,;*_]|\s+[-–—(])/);
+      if (!m) return null;
+      const sep = s.slice(1).match(/^[)\].:,;*_\s—–-]*/)[0];
+      return { key: m[1].toUpperCase(), sep, after: s.slice(1 + sep.length) };
+    };
+    // a right answer marked on the option itself ("C) It doubles ✅")
+    const MARKED = /\s*(?:✅|✔️?|☑️?|\(correct(?: answer)?\)|←\s*correct)(?=[\s*_]*$)/i;
+    const rows = [];
+    let lastKind = "";
+    const push = (raw) => {
+      const t = bare(raw);
+      let m;
+      let row;
+      if (!t.trim()) row = { kind: "blank" };
+      else if (/^\s{2,}\S/.test(raw) && (lastKind === "opt" || lastKind === "more") && !OPT.test(t)) row = { kind: "more", text: tidy(t) };
+      else if (META.test(t)) row = { kind: "meta" };
+      else if ((m = t.match(WHY))) row = { kind: "why", text: tidy(m[1]) };
+      else if ((m = t.match(ANS)) && (m[1] || letterOf(m[3]))) {
+        const l = letterOf(m[3]);
+        row = { kind: "answer", key: l ? l.key : null, sep: l ? l.sep : "", rest: tidy(l ? l.after : m[3]) };
+      } else if ((m = t.match(OPT))) {
+        const right = MARKED.test(m[2]);
+        row = { kind: "opt", k: m[1].toUpperCase(), low: m[1] !== m[1].toUpperCase(), text: tidy(m[2].replace(MARKED, "")).replace(/\s+[—–-]$/, ""), right };
+        if (right) raw = raw.replace(MARKED, "");
+      } else row = { kind: "text" };
+      row.raw = raw;
+      row.t = t;
+      rows.push(row);
+      if (row.kind !== "blank") lastKind = row.kind;
+    };
+    const lines = String(text || "").split("\n");
+    // options already one per line: never split a line of them again ("A) Both (A) and (B)")
+    const ownLines = lines.some((l) => /^[bB]$/.test((bare(l).match(OPT) || [])[1] || ""));
+    for (const line of lines) {
+      // options all on one line ("A) x  B) y  C) z"), maybe after the question: one per line.
+      // Only as A, B, C… in order, so a stray "a." in a sentence never splits it.
+      const at = [];
+      if (!ownLines)
+        for (const m of line.matchAll(/(^|\s)[*_]*[(\[]?([A-Ea-e])[)\].][*_]*\s+/g)) {
+          const k = m[2];
+          const up = k === k.toUpperCase();
+          if (k.toUpperCase() !== LETTERS[at.length] || (at.length && up !== at[0].up) || (!up && !m[0].includes(")"))) continue;
+          at.push({ i: m.index + m[1].length, up });
+        }
+      let parts = [line];
+      if (at.length >= 2) {
+        parts = at.map((p, j) => line.slice(p.i, j + 1 < at.length ? at[j + 1].i : undefined));
+        if (line.slice(0, at[0].i).trim()) parts.unshift(line.slice(0, at[0].i));
+      }
+      for (const p of parts) {
+        // "D) It doubles   **Answer: B**": the answer on its own line
+        const cut = OPT.test(bare(p)) ? p.search(/\s[*_]*(?:the\s+)?(?:correct\s+)?answer[*_]*\s*(?:[:：]|is\s+[*_(]*[A-Ea-e]\b)/i) : -1;
+        if (cut > 0) {
+          push(p.slice(0, cut));
+          push(p.slice(cut + 1));
+        } else push(p);
+      }
+    }
+    return rows;
+  }
+  // A multiple-choice question in a "Test me" answer: the question, its options, which one is
+  // right and why (those two lines are never shown until you pick). null if it isn't one.
+  function mcOf(text) {
+    const rows = mcLines(text);
+    // the options: the first run of A, B, C… (blank lines between are fine). An "A." that no
+    // "B" follows was part of the question ("A. Smith said…").
+    let run = null;
+    let best = null;
+    rows.forEach((r, i) => {
+      if (best) return;
+      if (r.kind === "opt" && r.k === "A") {
+        if (run && run.opts.length >= 2) return (best = run);
+        run = { from: i, to: i, low: r.low, opts: [r] };
+      } else if (run && r.kind === "opt" && r.k === "ABCDE"[run.opts.length] && r.low === run.low) {
+        run.opts.push(r);
+        run.to = i;
+      } else if (run && r.kind === "more" && run.to === i - 1) {
+        run.opts[run.opts.length - 1].text += ` ${r.text}`;
+        run.to = i;
+      } else if (r.kind !== "blank") {
+        if (run && run.opts.length >= 2) best = run;
+        run = null;
+      }
+    });
+    if (!best && run && run.opts.length >= 2) best = run;
+    if (!best) return null;
+    const opts = best.opts.map((o) => ({ k: o.k, text: o.text }));
+    const plain = (s) => norm(String(s || "").replace(/[*_`]/g, "")).toLowerCase();
+    const bareLetter = (s) => String(s || "").replace(/[*_\s]/g, "").match(/^\(?([A-Ea-e])\)?[.)]?$/);
+    // which one is right: the answer line's letter, a letter on the line after a bare "Answer:",
+    // the option the answer line names in words, or else the one option marked ✅
+    let key = null;
+    let at = -1;
+    let inline = "";
+    for (let i = 0; i < rows.length && !key; i++) {
+      const r = rows[i];
+      if (r.kind !== "answer") continue;
+      at = i;
+      key = r.key;
+      let rest = r.rest;
+      if (!key && !rest) {
+        const next = rows.slice(i + 1).find((x) => x.kind !== "blank");
+        const m = next && (next.kind === "opt" ? [next.raw, next.k] : bareLetter(next.raw));
+        if (m) key = m[1].toUpperCase();
+      } else if (!key) {
+        const o = opts.find((x) => plain(rest).startsWith(plain(x.text).replace(/[.!]+$/, "")));
+        key = o ? o.k : (rest.match(/\(([A-E])\)/) || [])[1] || null;
+        rest = "";
+      } else if (rest && /[)\]]/.test(r.sep)) {
+        // "Answer: B) It drops to an eighth, because…": the option's own words aren't the reason
+        const o = opts.find((x) => x.k === key);
+        const p = rest.replace(/[*_`]/g, "");
+        if (o && p.toLowerCase().startsWith(plain(o.text))) rest = p.slice(plain(o.text).length);
+        else rest = (rest.match(/\s[—–-]\s(.*)$|[.;]\s+(\S.*)$|,\s*((?:because|since|as)\b.*)$/i) || []).slice(1).find(Boolean) || "";
+      }
+      rest = rest.replace(/^[\s).,;:*_—–-]+/, "").replace(/^(?:why|explanation|reason)[*_]*\s*[:：][*_\s]*/i, "");
+      inline = rest && rest[0].toUpperCase() + rest.slice(1);
+    }
+    if (!key) {
+      const marked = best.opts.filter((o) => o.right);
+      if (marked.length === 1) key = marked[0].k;
+    }
+    if (!key || !opts.some((o) => o.k === key)) return null;
+    // why: the "Why:" line and what follows it, else what the answer line said after the
+    // letter, else the sentences after the answer and the options; never a "Note title:" line
+    const tail = (from) => {
+      const out = [];
+      for (const r of rows.slice(from)) {
+        if (r.kind === "meta") break;
+        if (r.kind === "text" || r.kind === "more" || r.kind === "opt") out.push(norm(r.t));
+      }
+      return out;
+    };
+    let why = "";
+    const w = rows.findIndex((r) => r.kind === "why");
+    if (w >= 0) why = [rows[w].text, ...tail(w + 1)].filter(Boolean).join(" ");
+    else if (inline) why = inline;
+    else if (at >= 0) why = tail(Math.max(at, best.to) + 1).join(" ");
+    for (const mk of ["**", "__", "*", "_"]) if (why.endsWith(mk) && why.split(mk).length % 2 === 0) why = why.slice(0, -mk.length);
+    why = why.trim();
+    // the question: what came before the options, without a "Question:" label, a heading's #s,
+    // a "Quick check" heading or a "Here's a question…" preamble
+    const stem = rows
+      .slice(0, best.from)
+      .filter((r) => ["text", "opt", "more", "blank"].includes(r.kind))
+      .map((r) => r.raw.replace(/^\s*#{1,6}\s+/, "").replace(/^\s*1[.)]\s+(?=\S)/, "").replace(/^([*_]*)(?:question|q)\s*\d*\s*[:.]\s*(?:\1)?\s*(.*)$/i, (all, mk, rest) => (mk && rest.endsWith(mk) ? mk + rest : rest)))
+      .filter((l) => !/^[\s#*_>]*(?:(?:quick|knowledge|understanding)\s+check|check\s+yourself|quiz(?:\s+time)?|test(?:\s+question)?|question(?:\s*\d+)?|multiple[- ]choice(?:\s+question)?|-{3,}|\*{3,}|_{3,})[\s*_:.!]*$/i.test(l))
+      .filter((l) => !/^\s*(?:here'?s|here\s+is|ok(?:ay)?|sure|great|let'?s)\b.{0,80}\b(?:question|quiz|test)\b[^?]*[:.!]\s*$/i.test(l));
+    return { stem: stem.join("\n").trim(), opts, key, why };
+  }
+  // What a "Test me" question shows while it streams (or when it isn't multiple choice): the
+  // question and its options, never the answer or why, nor a line still on its way to becoming
+  // one ("Ans", "**Correct ans", "Explan"). Whatever comes after the options is held back too.
+  function quizShown(text, live) {
+    const rows = mcLines(text);
+    const out = [];
+    let run = 0; // options so far in this run
+    let shown = 0; // options shown
+    let hide = false; // past the answer, the why, or the end of the options
+    let early = false; // the answer came first, before any option
+    let why = false;
+    // words an answer or why line starts with
+    const LABELS = ["the correct answer is", "the right answer is", "the answer is", "correct answer", "correct option", "correct choice", "right answer", "best answer", "answer", "why", "explanation", "reason", "rationale", "because", "note title", "importance", "subject"];
+    rows.forEach((r, i) => {
+      if (r.kind === "answer" || r.kind === "why") {
+        if (!hide) early = !shown;
+        hide = true;
+        why = why || r.kind === "why";
+        return;
+      }
+      if (r.kind === "meta") return;
+      if (r.kind === "opt") {
+        run = r.k === "A" ? 1 : run + 1;
+        // the answer came first and the options after it: those are still the question
+        if (!hide || (early && !why)) {
+          // while it streams, the start of an answer on the option's own line ("C) x   **Ans") waits
+          const m = live && i === rows.length - 1 && r.raw.match(/(?:\s{2,}|\s+[*_]+|\s+[—–-]\s*)[*_]*([A-Za-z ]*)$/);
+          if (m && LABELS.some((w) => w.startsWith(m[1].trim().toLowerCase()))) {
+            out.push(r.raw.slice(0, m.index));
+            shown++;
+            return;
+          }
+          out.push(r.raw);
+          shown++;
+        }
+        return;
+      }
+      if (r.kind === "more" && run && !hide) return out.push(r.raw);
+      if (r.kind === "blank") return hide || out.push("");
+      if (run >= 2) hide = true;
+      run = 0;
+      if (hide) return;
+      // the last line while it streams: held back while it could still become an answer line
+      if (live && i === rows.length - 1) {
+        const tail = norm(r.t.replace(/[*_~]/g, "")).replace(/[\s(:]+$/, "").toLowerCase();
+        if (!tail || LABELS.some((w) => w.startsWith(tail))) return;
+      }
+      out.push(r.raw);
+    });
+    while (out.length && !out[out.length - 1].trim()) out.pop();
+    return out.join("\n");
+  }
   const CHECK_ASK = (answer) =>
     `My answer: ${answer}\n\n(Check my answer to your test question. Start with exactly "✓ Right." or "✗ Not quite." Then in 1 to 3 short sentences: what I got right, what's missing or wrong, and the right answer if I missed it. If what I wrote is a question rather than an answer, start with "?" and just answer it. ${mathRule()} No "Note title:" line.)`;
   const lastTurn = (n) => n.turns[n.turns.length - 1];
+  // Test me is offered under an answer worth testing: not on a note Margin rated a detail
+  // (notation, a name, a one-off fact). It never starts by itself.
+  const worthTest = (n) => n.importance !== "detail" || quizOn || (n.tests || []).length > 0;
   const awaitingAnswer = (n) => !!n && !n.busy && !n.error && lastTurn(n) && lastTurn(n).kind === "quiz" && !!lastTurn(n).a;
+  // Your test result: the note's colour follows, and it's remembered for revision and the study sheet
+  function scoreTest(note, ok) {
+    note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok }];
+    if (revisingNote(note)) {
+      revising.tested++;
+      if (ok) revising.right++;
+    }
+    note.level = ok ? "got" : "focus";
+    if (ok) note.gotAt = Date.now();
+    if (note.level !== "focus") delete note.askedAt;
+    barSoon();
+  }
+  // You tapped an option: marked right away, no waiting on the AI
+  function pickAnswer(note, k) {
+    const quiz = lastTurn(note);
+    const mc = awaitingAnswer(note) && mcOf(quiz.a);
+    const o = mc && mc.opts.find((x) => x.k === k);
+    if (!o) return;
+    const ok = k === mc.key;
+    const right = mc.opts.find((x) => x.k === mc.key);
+    const why = mc.why ? ` ${mc.why}` : "";
+    note.turns.push({ q: `${k}) ${o.text}`, a: ok ? `✓ Right.${why}` : `✗ Not quite: it's ${right.k}) ${right.text}.${why}`, kind: "check", ok, pick: k, local: true });
+    scoreTest(note, ok);
+    renderNote(note);
+    saveSoon();
+  }
   // How the check went: true (right), false (not quite), null (it answered a question instead)
   const verdict = (a) => {
     const first = String(a || "").replace(/^[\s>*_#]+/, "").slice(0, 40);
@@ -1753,23 +2033,21 @@ const __marginMain = () => {
   // separate from red/amber/green, which only you can know: how well you get it.
   const IMPORTANCE_ASK =
     ' Just before the "Subject:" line, on its own line, write "Importance:" and one word for how important this idea is to the whole topic, judged from our conversation: "key" (foundational: other parts build on it, it keeps coming up, or it is what an exam would test), "useful" (a real part of the method, not central) or "detail" (notation, the name of a symbol, a one-off fact).';
-  // "Examples": three worked examples, easy to exam-level, in the conversation's own setting
-  const EXAMPLES_BODY = () =>
-    `give me three worked examples of exactly this, in the same notation and setting as our conversation: first **Easy** (the idea on its own, simple numbers), then **Medium** (the way it's normally used), then **Exam-level** (a realistic exam or homework question that combines it with something else). For each: its level as a bold heading, the problem in one or two lines, then the solution step by step, saying why each step is taken. Keep each one tight. No preamble and no recap. ${mathRule()}`;
-  const EXAMPLES_RULES = () => `Don't explain it again: ${EXAMPLES_BODY()} ${TITLE_ASK}`;
-  const EXAMPLES_FOLLOW = () => `(Now ${EXAMPLES_BODY()} No "Note title:" line.)`;
   const withRules = (s, note) =>
-    s.replace(RULES_MARK, (note && note.examples ? EXAMPLES_RULES() : RULES_BY_LEN[lenOf(note)]) + IMPORTANCE_ASK + subjectAsk());
+    s.replace(RULES_MARK, RULES_BY_LEN[lenOf(note)] + IMPORTANCE_ASK + subjectAsk());
   let defaultLen = 1;
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
-  // Study tools (a switch in Settings, off unless you turn it on): Test me, colours, Revise, key ideas
-  const setStudy = (on) => {
-    study = on === true;
-    root.classList.toggle("nostudy", !study);
+  // Study tools (Settings → Study tools): each one its own switch, all off until you turn it on.
+  const setStudy = (pick) => {
+    const p = pick && typeof pick === "object" ? pick : {};
+    quizOn = p.quiz === true;
+    root.classList.toggle("nocolors", p.colors !== true);
+    root.classList.toggle("noquiz", !quizOn);
+    root.classList.toggle("nocards", p.cards !== true);
   };
-  setStudy(false); // until the setting is read: never a flash of tools you didn't turn on
-  chrome.storage.local.get(["length", "model", "studyTools"]).then((r) => {
-    setStudy(r.studyTools);
+  setStudy(null); // until the setting is read: never a flash of tools you didn't turn on
+  chrome.storage.local.get(["length", "model", "studyPick"]).then((r) => {
+    setStudy(r.studyPick);
     if (Number.isInteger(r.length)) defaultLen = r.length;
     modelPref = r.model || "";
   }).catch(() => {});
@@ -1777,9 +2055,9 @@ const __marginMain = () => {
     if (area !== "local") return;
     if (ch.length && Number.isInteger(ch.length.newValue)) defaultLen = ch.length.newValue;
     if (ch.model) modelPref = ch.model.newValue || "";
-    if (ch.studyTools) {
-      setStudy(ch.studyTools.newValue);
-      store.notes.forEach((n) => renderNote(n)); // Test me and ★ appear (or go) at once
+    if (ch.studyPick) {
+      setStudy(ch.studyPick.newValue);
+      store.notes.forEach((n) => renderNote(n)); // Test me appears (or goes) at once
       barSoon();
     }
   });
@@ -1816,26 +2094,80 @@ const __marginMain = () => {
         if (this._t == null) this._t = role === "assistant" ? linesOf(el).map((l) => (l.matches("li") ? "- " : "") + lineText(l)).join("\n\n") : (el.innerText || el.textContent || "").trim();
         return this._t;
       },
+      // pictures you put in your message: the AI is told they were there (it can't see them
+      // this way), so it doesn't guess what was in them
+      get pictures() {
+        if (role !== "user") return 0;
+        const turn = el.closest('[data-message-author-role="user"], user-query, [data-testid^="conversation-turn"]') || el;
+        return [...turn.querySelectorAll("img")].filter((i) => !host.contains(i) && Math.max(i.naturalWidth || 0, i.width || 0) >= 48).length;
+      },
     }));
   }
 
+  // Where the line you asked about is in a message's text, or -1. The text is the site's own
+  // Markdown (**bold**, $math$, list marks) and your line is plain text off the page, so both are
+  // compared without those marks; if the start doesn't match (math reads differently), a stretch
+  // from the middle of your line is tried.
+  function quoteAt(text, quote) {
+    const t = String(text || "");
+    const q = String(quote || "");
+    if (!t || q.length < 4) return -1;
+    const exact = t.indexOf(q.slice(0, 60));
+    if (exact >= 0) return exact;
+    const MARKS = /[*_`$\\#>~|]/;
+    let plain = "";
+    const at = [];
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (MARKS.test(c)) continue;
+      if (/\s/.test(c)) {
+        if (!plain || plain.endsWith(" ")) continue;
+        plain += " ";
+      } else plain += c.toLowerCase();
+      at.push(i);
+    }
+    const pq = q.replace(/[*_`$\\#>~|]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+    const tries = [pq.slice(0, 40), pq.length > 70 ? pq.slice(Math.floor(pq.length / 2) - 15, Math.floor(pq.length / 2) + 15) : ""];
+    for (const k of tries) {
+      if (k.length < 12) continue;
+      const i = plain.indexOf(k);
+      if (i >= 0) return at[i];
+    }
+    return -1;
+  }
   // The conversation as Markdown. Too long? Keep the start, the marked answer,
   // and as much around it as fits.
-  function transcriptMd(msgs, mark, cap) {
+  // focus: the line you asked about. If the answer it's in is too long to send whole, its start
+  // and the part around that line are kept. Messages that don't fit are still outlined in a line
+  // each (what you asked, how each answer began), so the note knows what came up.
+  function transcriptMd(msgs, mark, cap, focus) {
     const parts = msgs.map((m, i) => {
       let t = `## ${m.role === "user" ? "Me" : "You"}${i === mark ? MARK : ""}\n\n${m.text}`;
       for (const f of m.files || []) t += `\n\n[file I attached: ${f.name}]\n${f.text}`;
+      for (const f of m.media || []) t += `\n\n[${f.kind} I attached: ${f.name}]`;
+      if (m.pictures) t += `\n\n[${m.pictures === 1 ? "a picture" : `${m.pictures} pictures`} I attached]`;
       return t;
     });
     const total = parts.reduce((a, t) => a + t.length + 2, 0);
     if (total <= cap) return parts.join("\n\n");
     const cut = (t, n) => (t.length > n ? `${t.slice(0, n)}\n[…]` : t);
+    // the marked answer, too long: its start, then the part around your line
+    const cutMarked = (t, n) => {
+      if (t.length <= n) return t;
+      const at = focus ? quoteAt(t, focus) : -1;
+      if (at < 0 || at < n * 0.6) return cut(t, n);
+      const head = Math.floor(n * 0.3);
+      const from = Math.max(head, at - Math.floor(n * 0.35));
+      const to = Math.min(t.length, from + (n - head));
+      return `${t.slice(0, head)}\n[…]\n${t.slice(from, to)}${to < t.length ? "\n[…]" : ""}`;
+    };
     const keep = new Map();
+    const budget = cap * 0.9; // the rest: a one-line outline of what's left out
     let used = 0;
     const take = (i, n) => {
       if (i < 0 || i >= parts.length || keep.has(i)) return true;
-      const t = cut(parts[i], n);
-      if (used + t.length > cap) return false;
+      const t = i === mark ? cutMarked(parts[i], n) : cut(parts[i], n);
+      if (used + t.length > budget) return false;
       keep.set(i, t);
       used += t.length + 2;
       return true;
@@ -1847,16 +2179,40 @@ const __marginMain = () => {
       const b = take(mark + d, cap * 0.2);
       if (!a && !b) break;
     }
+    // one line per message left out: your questions in full (they're short and say what the chat
+    // was about), the answers by how they began; the nearest first if even that doesn't fit
+    const firstLine = (t) => norm(String(t || "").split("\n").find((l) => l.trim() && !/^```/.test(l.trim())) || "").replace(/^#+\s*/, "");
+    const lineOf = (i) => (msgs[i].role === "user" ? `- Me: ${trimTo(norm(msgs[i].text), 240)}` : `- You: ${trimTo(firstLine(msgs[i].text), 140)}`);
+    const outline = new Map();
+    const leftOut = parts.map((_, i) => i).filter((i) => !keep.has(i));
+    const gaps = leftOut.filter((i, k) => k === 0 || leftOut[k - 1] !== i - 1).length;
+    let room = cap - used - gaps * 50; // each gap's own "[… N messages left out; in short: …]"
+    const left = leftOut.sort((a, b) => Math.abs(a - mark) - Math.abs(b - mark));
+    const room0 = room;
+    for (const pass of ["user", "assistant"])
+      for (const i of left) {
+        if (msgs[i].role !== pass && !(pass === "assistant" && msgs[i].role !== "user")) continue;
+        const l = lineOf(i);
+        // your questions take up to 60% of the room, so how the answers began fits too
+        if (l.length + 1 > room || (pass === "user" && room - l.length - 1 < room0 * 0.4)) continue;
+        outline.set(i, l);
+        room -= l.length + 1;
+      }
     const out = [];
-    let gap = 0;
+    let gap = [];
+    const flush = () => {
+      if (!gap.length) return;
+      const lines = gap.map((i) => outline.get(i)).filter(Boolean);
+      out.push(`[… ${gap.length} message${gap.length > 1 ? "s" : ""} left out${lines.length ? `; in short:\n${lines.join("\n")}\n…]` : " …]"}`);
+      gap = [];
+    };
     for (let i = 0; i < parts.length; i++) {
       if (keep.has(i)) {
-        if (gap) out.push(`[… ${gap} message${gap > 1 ? "s" : ""} left out …]`);
-        gap = 0;
+        flush();
         out.push(keep.get(i));
-      } else gap++;
+      } else gap.push(i);
     }
-    if (gap) out.push(`[… ${gap} message${gap > 1 ? "s" : ""} left out …]`);
+    flush();
     return out.join("\n\n");
   }
 
@@ -1908,7 +2264,7 @@ const __marginMain = () => {
     }
     const doc = transcriptMd(msgs, mark, CAP);
     // plain copies (the page's messages read their text lazily): kept to shrink the doc later
-    msgs = msgs.map((m) => ({ role: m.role, text: m.text, files: m.files }));
+    msgs = msgs.map((m) => ({ role: m.role, text: m.text, files: m.files, media: m.media, pictures: m.pictures }));
     return { doc, msgs, mark, domCount: dom.length };
   }
   // Started when the question box opens, so pressing Enter sends at once.
@@ -1960,15 +2316,66 @@ const __marginMain = () => {
     if (after.length) out.push(`Just after it:\n${after.join("\n")}`);
     return out;
   }
-  // The notes you already made in this chat, so the tutor builds on them instead of repeating.
+  // Memory: what you've found hard, read from what you did (the same reading as the study
+  // sheet's "Where you got stuck"). Notes from your other chats are read from storage and kept
+  // here, refreshed a moment after any of them changes. Nothing leaves your computer except
+  // inside the question you're asking.
+  const STUDY = globalThis.MarginStudy;
+  const firstPerson = (why) => why.map((w) => w.replace(/\byou\b/g, "I")).join(", ");
+  let otherNotes = []; // { key, n, updated }
+  let otherTimer = 0;
+  function loadOtherNotes() {
+    chrome.storage.local
+      .get(null)
+      .then((all) => {
+        const out = [];
+        for (const [key, v] of Object.entries(all || {})) {
+          if (!/^margin:(claude|chatgpt|gemini):/.test(key) || !v || !Array.isArray(v.notes)) continue;
+          for (const n of v.notes) if (n && Array.isArray(n.turns) && n.turns.length && !n.error) out.push({ key, n, updated: v.updated || 0 });
+        }
+        otherNotes = out;
+      })
+      .catch(() => {});
+  }
+  loadOtherNotes();
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local" || !Object.keys(ch).some((k) => k.startsWith("margin:"))) return;
+    clearTimeout(otherTimer);
+    otherTimer = setTimeout(loadOtherNotes, 3000);
+  });
+  // This chat's subject: the one most of its notes have
+  function chatSubject(note) {
+    if (note && note.subject) return note.subject;
+    const count = new Map();
+    for (const n of store.notes) if (n.subject) count.set(n.subject, (count.get(n.subject) || 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1]).map(([k]) => k)[0] || "";
+  }
+  // What you found hard in your other chats: on this subject if it's known, else the last two weeks'
+  function foundHard(note) {
+    if (!STUDY) return { subject: "", lines: [] };
+    const subject = chatSubject(note);
+    const here = storageKey(convKey);
+    let hard = otherNotes.filter((o) => o.key !== here && o.n.level !== "got").map((o) => ({ ...o, s: STUDY.struggle(o.n) })).filter((o) => o.s.stuck);
+    hard = subject ? hard.filter((o) => String(o.n.subject || "").toLowerCase() === subject.toLowerCase()) : hard.filter((o) => Date.now() - o.updated < 14 * 864e5);
+    hard.sort((a, b) => b.s.score - a.s.score || b.updated - a.updated);
+    const lines = hard.slice(0, 4).map((o) => `- ${trimTo(noteTitle(o.n), 80)}${!subject && o.n.subject ? ` (${trimTo(o.n.subject, 30)})` : ""}: ${firstPerson(o.s.why)}`);
+    return { subject, lines };
+  }
+  // The notes you already made in this chat, so the tutor builds on them instead of repeating
+  // (and knows which ones you found hard).
   function earlierNotes(note) {
     const done = store.notes.filter((n) => n !== note && n.turns && n.turns[0] && n.turns[0].a && !n.error);
-    return done.slice(-6).map((n) => `- ${noteTitle(n)} (on "${trimTo(n.lineText || n.quote || "", 80)}"; I asked: ${trimTo(n.turns.map((t) => t.q).join(" / "), 160)})`);
+    return done.slice(-6).map((n) => {
+      const s = STUDY ? STUDY.struggle(n) : null;
+      const hard = s && s.stuck && n.level !== "got" ? `; I found this hard: ${firstPerson(s.why)}` : "";
+      return `- ${noteTitle(n)} (on "${trimTo(n.lineText || n.quote || "", 80)}"; I asked: ${trimTo(n.turns.map((t) => t.q).join(" / "), 160)}${hard})`;
+    });
   }
 
   // Context lives in memory only (it can be big); after a reload it's rebuilt from the page.
   const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, extra }
   function makeContext(note, conv, where = [], earlier = earlierNotes(note)) {
+    const hard = foundHard(note);
     const asked = conv.msgs && conv.mark > 0 ? conv.msgs.slice(0, conv.mark).reverse().find((m) => m.role === "user") : null;
     const about = [...(asked && asked.text ? [`That answer was replying to my message: "${trimTo(norm(asked.text), 300)}"`] : []), ...where];
     const extra = [
@@ -1977,18 +2384,30 @@ const __marginMain = () => {
       ...(note.lineText && norm(note.quote) !== norm(note.lineText) ? [`<the_line_it_is_in>\n${note.lineText}\n</the_line_it_is_in>`] : []),
       ...(about.length ? [`<where_it_is>\n${about.join("\n")}\n</where_it_is>`] : []),
       ...(earlier.length ? [`<my_earlier_notes>\nNotes I already made on this conversation (build on them, don't repeat them):\n${earlier.join("\n")}\n</my_earlier_notes>`] : []),
+      ...(hard.lines.length ? [`<what_i_have_found_hard>\nFrom my notes in other chats${hard.subject ? ` on ${hard.subject}` : ""}, things I've found hard:\n${hard.lines.join("\n")}\nIf my question connects to one of these, go carefully at that point and make the link; otherwise ignore this list and don't mention it.\n</what_i_have_found_hard>`] : []),
       `My question about that part: ${note.turns[0].q}`,
       RULES_MARK,
     ];
-    const c = { conv, cap: CAP, extra, extraQuote: note.quote };
-    setDoc(c, conv.doc);
+    // the pictures and PDFs you uploaded up to that answer (claude.ai: they go along with the note)
+    const media = [];
+    for (const m of (conv.msgs || []).slice(0, conv.mark + 1)) for (const f of m.media || []) if (f.uuid && !media.some((x) => x.uuid === f.uuid)) media.push(f);
+    const c = { conv, cap: CAP, extra, extraQuote: note.quote, files: media.slice(-10).map((f) => f.uuid) };
+    // a very long answer that got cut before your line: keep the part around your line instead
+    const q = String(note.quote || "");
+    const lost = q && conv.msgs && conv.mark >= 0 && quoteAt(conv.doc, q) < 0 && quoteAt((conv.msgs[conv.mark] || {}).text, q) >= 0;
+    setDoc(c, lost ? transcriptMd(conv.msgs, conv.mark, CAP, note.quote) : conv.doc);
     contexts.set(note.id, c);
     return c;
   }
+  // Pictures you can't be shown here: say so, so the answer doesn't guess what was in them.
+  const UNSEEN = "Where it says [picture I attached] or [file I attached] without its contents, you can't see that picture or file here. Use what the conversation says about it; only if my question is about something in it that the conversation doesn't describe, ask me in one sentence to describe that part.";
+  const SEEN = "The pictures and files I attached in our conversation are attached to this message too, in the same order, so you can look at them.";
   function setDoc(c, doc) {
     c.doc = doc;
-    c.inline = [INTRO(), `<conversation>\n${doc}\n</conversation>`, ...c.extra].join("\n\n");
-    c.api = [INTRO(), "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", ...c.extra].join("\n\n");
+    const unseen = /\[(an? )?(\d+ )?(picture|pictures|file) I attached(: [^\]\n]*)?\]/.test(doc);
+    const sent = c.files && c.files.length && !c.noFiles;
+    c.inline = [INTRO(), `<conversation>\n${doc}\n</conversation>`, ...(unseen ? [UNSEEN] : []), ...c.extra].join("\n\n");
+    c.api = [INTRO(), "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", ...(sent ? [SEEN] : unseen ? [UNSEEN] : []), ...c.extra].join("\n\n");
   }
   // claude.ai said the message is too long: send a shorter conversation (the marked answer
   // and what's around it stay). False once it can't shrink any more.
@@ -2008,7 +2427,7 @@ const __marginMain = () => {
       return true;
     }
     c.cap = cap;
-    setDoc(c, transcriptMd(c.conv.msgs, c.conv.mark, cap));
+    setDoc(c, transcriptMd(c.conv.msgs, c.conv.mark, cap, c.extraQuote));
     return true;
   }
   async function contextOf(note) {
@@ -2049,6 +2468,15 @@ const __marginMain = () => {
       return null;
     }
   }
+  // Is any side chat saved at all (for any Project)?
+  async function hasSharedSide() {
+    try {
+      const r = await chrome.storage.local.get(SHARED);
+      return Object.keys(r[SHARED] || {}).length > 0;
+    } catch {
+      return true; // can't tell: don't look early
+    }
+  }
   async function setSharedSide(project, id, n) {
     try {
       const r = await chrome.storage.local.get(SHARED);
@@ -2072,7 +2500,11 @@ const __marginMain = () => {
   async function createSideConversation(st) {
     const key = convKey;
     // the side chat goes into the same Project as the chat you're studying [margin:projects]
-    const project = isChatId(key) ? await API.projectOf(key).catch(() => null) : null;
+    const projectP = isChatId(key) ? API.projectOf(key).catch(() => null) : Promise.resolve(null);
+    // No side chat saved on this computer yet (Margin's first note here): look for a
+    // "✎ Margin notes" chat you already have while the project is looked up, not after.
+    if (API.recentConversations && !(await hasSharedSide())) API.recentConversations().catch(() => {});
+    const project = await projectP;
     let id = await sharedSide(project);
     if (!id) {
       id = await API.createConversation("✎ Margin notes", { projectUuid: project && project.uuid, reuse: true });
@@ -2128,7 +2560,6 @@ const __marginMain = () => {
       ...(at.part ? { part: at.part } : {}),
       color: accent,
       turns: [{ q: question, a: "" }],
-      ...(question === "Examples" ? { examples: true } : {}),
       lastUuid: null,
       state: "open",
       mode: "dock",
@@ -2194,9 +2625,17 @@ const __marginMain = () => {
   }
   const revisingNote = (n) => !!revising && revising.ids[revising.i] === n.id;
 
+  // Typing "test me" (or "quiz me") is the same as tapping Test me
+  const ASK_TEST = /^(please\s+)?(test|quiz|check)\s+(me|my understanding)(\s+on\s+(this|it|that))?(\s+please)?[.!?]*$/i;
   // What you type under a "Test me" question is your answer; anywhere else, a follow-up.
   function answerOrAsk(note, text) {
-    if (awaitingAnswer(note)) return followUp(note, text, { kind: "check", ask: CHECK_ASK(text) });
+    if (awaitingAnswer(note)) {
+      const mc = mcOf(lastTurn(note).a);
+      const k = mc && ((norm(text).match(/^\(?([a-e])\)?[.)]?$/i) || [])[1] || "").toUpperCase();
+      if (k && mc.opts.some((o) => o.k === k)) return pickAnswer(note, k);
+      return followUp(note, text, { kind: "check", ask: CHECK_ASK(text) });
+    }
+    if (ASK_TEST.test(norm(text)) && !(revisingNote(note) && lastTurn(note).kind === "check")) return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK() });
     return followUp(note, text);
   }
   async function followUp(note, question, extra) {
@@ -2245,9 +2684,30 @@ const __marginMain = () => {
   // (Soft: a note's chat that's kept there for its follow-ups is left alone.)
   let softWarmAt = 0;
   function softWarm() {
+    warmApi();
     if (!helperExplained || !viaHelper({}) || !window.MarginHelper || !window.MarginHelper.warm || Date.now() - softWarmAt < 15000) return;
     softWarmAt = Date.now();
     window.MarginHelper.warm(helperProject(), true);
+  }
+  // claude.ai: pointing at a line gets your organization and claude.ai's copy of the chat
+  // now, so a quick question (one click on "Why?") doesn't wait for them after you ask.
+  // Only reads. The chat is fetched again only once it has changed, and not while an answer
+  // is still arriving in it (the page must stay the same for a moment). The side chat is
+  // still only made when you open the question box.
+  let apiWarmAt = 0;
+  let apiWarmTimer = 0;
+  function warmApi() {
+    if (site.name !== "claude" || !API || !API.getOrgId || viaHelper({}) || !isChatId(convKey) || Date.now() - apiWarmAt < 2000) return;
+    apiWarmAt = Date.now();
+    API.getOrgId().catch(() => {});
+    if (!useApiCopy()) return;
+    const key = convKey;
+    const sig = domSig();
+    if (apiSeen.key === key && apiSeen.sig === sig) return; // this version of the chat is already here
+    clearTimeout(apiWarmTimer);
+    apiWarmTimer = setTimeout(() => {
+      if (convKey === key && domSig() === sig) apiTranscript().catch(() => {});
+    }, 250);
   }
   function explainHelper() {
     if (helperExplained || !site.usesHelper) return;
@@ -2328,7 +2788,8 @@ const __marginMain = () => {
         const prompt = withRules(inline ? ctx.inline : ctx.api, note) + tail;
         // the conversation goes along as a file, like one you'd drop into claude.ai
         const attachments = inline ? [] : [{ name: "conversation.md", text: ctx.doc }];
-        return await sendIn(id, { prompt, parentUuid: null, onText, signal, attachments }, note);
+        const files = !ctx.noFiles && ctx.files && ctx.files.length ? ctx.files : [];
+        return await sendIn(id, { prompt, parentUuid: null, onText, signal, attachments, files }, note);
       } catch (e) {
         if (tries >= 8 || e.partial || e.cancelled) throw e;
         if (e.status === 404 && !dropped.has(id)) {
@@ -2342,6 +2803,9 @@ const __marginMain = () => {
           id = other;
         } else if (tooBig(e)) {
           if (!shrink(ctx)) throw Object.assign(e, { tooBig: true });
+        } else if (!ctx.noFiles && ctx.files && ctx.files.length && refused(e)) {
+          ctx.noFiles = true; // claude.ai didn't take your pictures or PDFs along: ask without them
+          setDoc(ctx, ctx.doc);
         } else if (!inline && refused(e)) {
           inline = true; // claude.ai didn't take the file: put the conversation in the message
         } else throw e;
@@ -2364,7 +2828,10 @@ const __marginMain = () => {
     };
     const since = first ? null : newSince(note);
     try {
-      const follow = first ? null : turn.ask ? `${since.text}${turn.ask}` : `${since.text}${turn.q}
+      // answers you tapped (marked here, never sent): the AI hears of them with your next question
+      const tapped = note.turns.filter((t) => t.local && !t.told && t !== turn);
+      const told = tapped.length ? `(To your test question I picked ${tapped.map((t) => `${t.pick}: ${t.ok ? "right" : "wrong"}`).join(", then ")}.)\n\n` : "";
+      const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${turn.q}
 
 ${followRule(note)}`;
       if (viaHelper(note)) {
@@ -2422,6 +2889,7 @@ ${followRule(note)}`;
         }
       }
       if (since) note.domCount = since.count; // the new main-chat messages reached the note
+      for (const t of note.turns) if (t.local) t.told = true;
     } catch (e) {
       takeTitle(note, turn);
       if (e && e.cancelled) {
@@ -2436,17 +2904,7 @@ ${followRule(note)}`;
     if (turn.kind === "check" && !note.error) {
       // your answer to "Test me" was checked: the note's colour follows
       turn.ok = verdict(turn.a);
-      if (turn.ok != null) {
-        note.tests = [...(note.tests || []).slice(-19), { at: Date.now(), ok: turn.ok }];
-        if (revisingNote(note)) {
-          revising.tested++;
-          if (turn.ok) revising.right++;
-        }
-        note.level = turn.ok ? "got" : "focus";
-        if (turn.ok) note.gotAt = Date.now();
-        if (note.level !== "focus") delete note.askedAt;
-        barSoon();
-      }
+      if (turn.ok != null) scoreTest(note, turn.ok);
     }
     if (store !== home) return finishedElsewhere(note, homeKey);
     renderNote(note);
@@ -2642,7 +3100,23 @@ ${followRule(note)}`;
           return `<div class="tested">Tested ${tests.length}× · ${right} right</div>`;
         }
         const last = i === note.turns.length - 1;
-        const a = t.a ? renderMd(t.a, last && note.busy) : last && note.busy ? SKELETON : "";
+        const mc = t.kind === "quiz" && !(last && note.busy) && mcOf(t.a);
+        if (mc) {
+          // the options are buttons; once you've picked, they show what was right
+          const next = note.turns[i + 1];
+          // tappable only while it's the question waiting for your answer; moved on, it shows the right one
+          const pick = next && next.kind === "check" ? next.pick || "?" : last && awaitingAnswer(note) ? null : "?";
+          const btns = mc.opts
+            .map((o) => {
+              const st = pick ? (o.k === mc.key ? " right" : o.k === pick ? " wrong" : " dim") : "";
+              return `<button class="mc-opt${st}" ${pick ? "disabled" : `data-act="pick" data-pick="${o.k}"`}><span class="mc-k">${o.k}</span><span class="mc-t">${renderMd(o.text)}</span></button>`;
+            })
+            .join("");
+          return `<div class="q quiz">${esc(t.q)}</div><div class="a quiz">${renderMd(mc.stem)}<div class="mc">${btns}</div></div>`;
+        }
+        if (t.kind === "check" && t.pick) return `<div class="a check${t.ok ? " ok" : " no"}">${renderMd(t.a)}</div>`;
+        const shown = t.kind === "quiz" ? quizShown(t.a, last && note.busy) : t.a;
+        const a = shown ? renderMd(shown, last && note.busy) : last && note.busy ? SKELETON : "";
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
         return `<div class="q${tag}">${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
       })
@@ -2748,7 +3222,8 @@ ${followRule(note)}`;
         const lastA = turnsEl.lastElementChild;
         if (!body || !lastA || !lastA.classList.contains("a")) return;
         const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
-        const t = note.turns[note.turns.length - 1].a;
+        const lt = note.turns[note.turns.length - 1];
+        const t = lt.kind === "quiz" ? quizShown(lt.a, true) : lt.a; // a Test me question never shows its answer early
         lastA.innerHTML = t ? renderMd(t, true) : SKELETON;
         if (atEnd) body.scrollTop = body.scrollHeight;
         barSoon();
@@ -2776,7 +3251,7 @@ ${followRule(note)}`;
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
     const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
-    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${study && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}<button data-act="examples" title="Three worked examples: easy, medium and exam-level, in this conversation's own setting">Examples</button>${toSession}</div></div></div>` : "";
+    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${worthTest(note) && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${awaitingAnswer(note) ? "" : MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${toSession}</div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${levelOf(note) ? "" : " plain"}${levelOf(note) === "got" ? " got" : ""}" data-act="color" title="${levelOf(note) ? `${esc(levels[note.level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -2796,7 +3271,7 @@ ${followRule(note)}`;
         ${after}
       </div>
       <div class="foot">
-        <div class="field"><input placeholder="${note.busy ? "Answering…" : awaitingAnswer(note) ? "Your answer…" : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Follow-up question"}" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><input placeholder="${note.busy ? "Answering…" : awaitingAnswer(note) ? (mcOf(lastTurn(note).a) ? "Tap an answer, or type your own…" : "Your answer…") : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Follow-up question"}" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
         ${link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}" aria-label="Open this note's chat">${ICON.open}</a>` : ""}
         <button class="icon" data-act="copy" title="Copy this note" aria-label="Copy this note">${ICON.copy}</button>
       </div>
@@ -2943,13 +3418,13 @@ ${followRule(note)}`;
         saveSoon();
         return;
       }
-      case "examples":
-        if (note.busy) return;
-        return followUp(note, "Examples", { ask: EXAMPLES_FOLLOW() });
       case "rev-next":
         if (!revisingNote(note)) return;
         revising.i++;
         return reviseNext();
+      case "pick":
+        rec.refocus = true;
+        return pickAnswer(note, actEl.dataset.pick);
       case "quiz":
         if (note.busy) return;
         rec.refocus = true; // the answer box is ready as soon as the question is
@@ -3218,6 +3693,19 @@ ${followRule(note)}`;
         const r = m.getBoundingClientRect();
         return { left: r.left, right: r.right, top: 0, bottom: innerHeight };
       },
+      // the site's whole message box (with its model menu and Send), which ✎ waits above
+      box: () => {
+        let el = site.composer();
+        if (!el) return null;
+        const w0 = el.getBoundingClientRect().width;
+        // up to the box around it (not the page's full-width bottom strip)
+        for (let i = 0, p = el.parentElement; i < 8 && p && p !== document.body; i++, p = p.parentElement) {
+          const r = p.getBoundingClientRect();
+          if (r.height > 320 || r.width > w0 + 160) break;
+          el = p;
+        }
+        return el.getBoundingClientRect();
+      },
       models: site.name === "claude" ? MODELS : null,
       getPrefs: () => ({
         model: modelPref,
@@ -3247,7 +3735,7 @@ ${followRule(note)}`;
           pinned: n.mode === "pin",
           hidden: n.state === "min",
           focused: n.id === focusedId,
-          due: study && isDue(n),
+          due: quizOn && isDue(n),
           key: n.importance === "key",
         })),
       actions: {
@@ -3802,6 +4290,9 @@ ${followRule(note)}`;
     // Margin was updated or reloaded: this copy can't talk to the extension any more.
     retired = true;
     clearInterval(routeTimer);
+    try {
+      if (bar) bar.destroy(); // its timers stop too
+    } catch {}
     spacers.forEach((sp) => sp.remove());
     host.remove();
     const b = document.createElement("div");

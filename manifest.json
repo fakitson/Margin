@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Margin: highlight anything, ask Claude, ChatGPT or Gemini",
   "short_name": "Margin",
-  "version": "0.29.1",
+  "version": "1.0.0",
   "description": "Ask about any line of a Claude, ChatGPT or Gemini answer, or anything you highlight on the web. A short answer pops up beside it.",
   "icons": {
     "16": "icons/16.png",
@@ -55,6 +55,7 @@
         "src/claude-api.js",
         "src/claude-proxy.js",
         "src/notes-bar.js",
+        "src/study.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
@@ -68,6 +69,7 @@
         "src/ui-css.js",
         "src/helper.js",
         "src/notes-bar.js",
+        "src/study.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
@@ -81,6 +83,7 @@
         "src/ui-css.js",
         "src/helper.js",
         "src/notes-bar.js",
+        "src/study.js",
         "src/content.js"
       ],
       "run_at": "document_idle"

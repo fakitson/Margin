@@ -66,8 +66,8 @@ const MARK_SRC = (content.match(/const MARK = ("[^"]*");/) || [])[1];
 const MARK = MARK_SRC && JSON.parse(MARK_SRC);
 ok(!!MARK, "content.js still has its answer MARK");
 const cs = vm.createContext({ URLSearchParams });
-vm.runInContext(`const MARK = ${MARK_SRC};\n${cut("transcriptMd")}\n${cut("claudeKey")}`, cs);
-const { transcriptMd, claudeKey } = vm.runInContext("({ transcriptMd, claudeKey })", cs);
+vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("quoteAt")}\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}`, cs);
+const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("({ transcriptMd, claudeKey, mcOf, quoteAt, quizShown })", cs);
 
 {
   const msgs = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `text of message ${i} `.repeat(40) }));
@@ -79,9 +79,14 @@ const { transcriptMd, claudeKey } = vm.runInContext("({ transcriptMd, claudeKey 
   ok(t.includes(MARK) && t.includes("text of message 21"), "transcriptMd: the marked answer is always kept");
   ok(t.includes("text of message 0"), "transcriptMd: the start of the chat is kept");
   ok(t.includes("text of message 20") && t.includes("text of message 22"), "transcriptMd: and the messages right around the marked one");
-  ok(/\[… \d+ messages left out …\]/.test(t) && !t.includes("text of message 10 "), "transcriptMd: what's left out is said, not silently dropped");
+  ok(/\[… \d+ messages left out/.test(t) && !t.includes("text of message 10 ".repeat(40)), "transcriptMd: what's left out is said, not silently dropped");
+  ok(/- Me: text of message \d+ /.test(t) && /- You: text of message \d+ /.test(t), "transcriptMd: ...and outlined in a line each (what you asked, how each answer began)", t.slice(-700));
   const order = [...t.matchAll(/text of message (\d+)/g)].map((m) => +m[1]).filter((n, i, a) => a.indexOf(n) === i);
   ok(order.every((n, i) => i === 0 || n > order[i - 1]), "transcriptMd: kept messages stay in order", order);
+  // a huge answer, your line near its end: its start and the part around your line are kept
+  const long = `Intro line.\n${"filler words here. ".repeat(1500)}\nTHE LINE YOU ASKED ABOUT is here.\n${"more after. ".repeat(50)}`;
+  const kept = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: long }], 1, 8000, "THE LINE YOU ASKED ABOUT is here.");
+  ok(kept.includes("Intro line.") && kept.includes("THE LINE YOU ASKED ABOUT") && kept.length <= 8200, "transcriptMd: a huge answer keeps its start and the part around your line", kept.length);
   const big = transcriptMd([{ role: "assistant", text: "y".repeat(20000) }], 0, 4000);
   ok(big.length <= 4000 && big.includes("[…]"), "transcriptMd: one huge answer is cut too", big.length);
   const files = transcriptMd([{ role: "user", text: "see file", files: [{ name: "hw.pdf", text: "Problem 3" }] }], -1, 1e6);
@@ -95,4 +100,144 @@ const { transcriptMd, claudeKey } = vm.runInContext("({ transcriptMd, claudeKey 
   ok(k("https://claude.ai/code/projects/browse") === null, "claudeKey: the projects list is not a project");
   ok(k("https://claude.ai/new") === null && k("https://claude.ai/settings") === null, "claudeKey: pages that aren't chats");
   ok(!/[^A-Za-z0-9_-]/.test(k("https://claude.ai/code/project/a%22b<c>?thread=x'y") || ""), "claudeKey: odd characters never get into the key");
+}
+{
+  const q = "If the beam were **half** as long, what happens to the tip deflection?\n\nA) It halves\nB) It drops to an eighth\nC) It stays the same\nD) It doubles\n\nAnswer: B\nWhy: Deflection goes with $L^3$, so half the length gives $1/8$.";
+  const mc = mcOf(q);
+  ok(mc && mc.opts.length === 4 && mc.key === "B" && /half/.test(mc.stem) && !/Answer/.test(mc.stem) && /L\^3/.test(mc.why), "mcOf: a question, four options, the answer and why", mc);
+  const bold = mcOf("Which is right?\n- **A)** one\n- **B)** two\n- **C)** three\n**Answer:** C\n**Why:** because.");
+  ok(bold && bold.key === "C" && bold.opts[2].text === "three" && bold.why === "because.", "mcOf: bold letters and bullets", bold);
+  ok(mcOf("What would happen if the load doubled?") === null, "mcOf: a plain question isn't multiple choice");
+  ok(mcOf("Q?\nA) x\nB) y\nAnswer: E") === null, "mcOf: an answer that isn't one of the options doesn't count");
+}
+{
+  const md = "Intro.\n\nThe **key step** is that the  *boundary* terms vanish, so $C_1 = 0$.";
+  ok(quoteAt(md, "The key step is that the boundary terms vanish") === md.indexOf("The **key"), "quoteAt: finds your line in the site's Markdown (bold, italics, spacing)");
+  ok(quoteAt(md, "something that isn't there at all") === -1, "quoteAt: and says so when it isn't there");
+  const long = `Intro.\n${"filler words here. ".repeat(1500)}\nThe **line you asked** about is here.\n${"more after. ".repeat(50)}`;
+  const kept = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: long }], 1, 8000, "The line you asked about is here.");
+  ok(kept.includes("line you asked"), "transcriptMd: a huge answer keeps the part around your line, even when it's bold in the Markdown");
+  const msgs = Array.from({ length: 60 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `message ${i} `.repeat(30) }));
+  for (const cap of [3000, 6000, 12000]) {
+    const t = transcriptMd(msgs, 31, cap);
+    ok(t.length <= cap, `transcriptMd: never longer than the cap (${t.length} of ${cap})`);
+  }
+}
+{
+  const full = "Which is right?\nA) one\nB) two\nAnswer: B\nWhy: because.";
+  // every moment of it arriving, letter by letter: the answer and why never show
+  let leaked = "";
+  for (let n = 1; n <= full.length; n++) {
+    const shown = quizShown(full.slice(0, n), n < full.length);
+    if (/\bAns|\bWhy|: B/.test(shown)) leaked = shown;
+  }
+  ok(!leaked && quizShown(full, false) === "Which is right?\nA) one\nB) two", "quizShown: while a question streams in, its answer and why never show", leaked);
+}
+{
+  // Test me as real AIs write it (Claude, ChatGPT, Gemini), not only the asked format. Each:
+  // the text, which option is right and how many options there are. "zq" marks the why, so
+  // it can be looked for where it must never show.
+  const Q = "Which is right?";
+  const cases = [
+    ["the asked format", `${Q}\nA) one\nB) two\nC) three\nD) four\nAnswer: B\nWhy: zq.`, "B", 4],
+    ['"A." options', `${Q}\nA. one\nB. two\nC. three\nAnswer: C\nWhy: zq.`, "C", 3],
+    ['"(A)" options', `${Q}\n(A) one\n(B) two\n(C) three\nAnswer: A\nWhy: zq.`, "A", 3],
+    ['"A:" options', `${Q}\nA: one\nB: two\nC: three\nAnswer: C\nWhy: zq.`, "C", 3],
+    ['"**A)**" bulleted options', `${Q}\n- **A)** one\n- **B)** two\n- **C)** three\n**Answer:** B\n**Why:** zq.`, "B", 3],
+    ['"**A. one**" options in bold', `${Q}\n**A. one**\n**B. two**\n**C. three**\nAnswer: B\nWhy: zq.`, "B", 3],
+    ['"* A)" star bullets and blank lines between', `${Q}\n\n* A) one\n\n* B) two\n\n* C) three\n\nAnswer: C\n\nWhy: zq.`, "C", 3],
+    ["lowercase letters", `${Q}\na) one\nb) two\nc) three\nAnswer: b\nWhy: zq.`, "B", 3],
+    ["options all on one line", `${Q}\nA) one  B) two  C) three  D) four\nAnswer: D\nWhy: zq.`, "D", 4],
+    ["options on the question's line", `${Q} A) one B) two C) three\nAnswer: A\nWhy: zq.`, "A", 3],
+    ['"Correct answer: B"', `${Q}\nA) one\nB) two\nC) three\nCorrect answer: B\nWhy: zq.`, "B", 3],
+    ['"**Answer: B**"', `${Q}\nA) one\nB) two\nC) three\n**Answer: B**\n**Why:** zq.`, "B", 3],
+    ['"**Correct Answer:** **C**"', `${Q}\nA) one\nB) two\nC) three\n**Correct Answer:** **C**\nWhy: zq.`, "C", 3],
+    ['"Answer: (B)"', `${Q}\nA) one\nB) two\nC) three\nAnswer: (B)\nWhy: zq.`, "B", 3],
+    ['"Answer: B) two" with the option\'s words', `${Q}\nA) one\nB) two\nC) three\nAnswer: B) two\nWhy: zq.`, "B", 3],
+    ['"The answer is B."', `${Q}\nA) one\nB) two\nC) three\nThe answer is B.\nWhy: zq.`, "B", 3],
+    ['"The correct answer is **B) two**."', `${Q}\nA) one\nB) two\nC) three\nThe correct answer is **B) two**.\nExplanation: zq.`, "B", 3],
+    ['"Explanation:" for why', `${Q}\nA) one\nB) two\nC) three\nAnswer: A\nExplanation: zq.`, "A", 3],
+    ['"Answer: Option C"', `${Q}\nA) one\nB) two\nC) three\nAnswer: Option C\nWhy: zq.`, "C", 3],
+    ['"Correct option - B"', `${Q}\nA) one\nB) two\nC) three\nCorrect option - B\nWhy: zq.`, "B", 3],
+    ["the letter on the line after Answer:", `${Q}\nA) one\nB) two\nC) three\n**Answer:**\nB\n**Why:** zq.`, "B", 3],
+    ["the answer in words", `${Q}\nA) one\nB) two\nC) three\nAnswer: three\nWhy: zq.`, "C", 3],
+    ['"Answer: All of the above" is the option, not the letter A', `${Q}\nA) one\nB) two\nC) three\nD) All of the above\nAnswer: All of the above\nWhy: zq.`, "D", 4],
+    ["the answer before the options", `${Q}\nAnswer: C\nA) one\nB) two\nC) three\nWhy: zq.`, "C", 3],
+    ["the answer on the last option's line", `${Q}\nA) one\nB) two\nC) three   **Answer: B**\nWhy: zq.`, "B", 3],
+    ["five options", `${Q}\nA) one\nB) two\nC) three\nD) four\nE) five\nAnswer: E\nWhy: zq.`, "E", 5],
+    ["trailing Note title and Importance lines", `${Q}\nA) one\nB) two\nC) three\nAnswer: B\nWhy: zq.\n\nImportance: key\nNote title: Ones and twos`, "B", 3],
+    ["a heading and a bold Question: label", `### Quick check\n\n**Question:** ${Q}\n\nA) one\nB) two\nC) three\n\nAnswer: B\nWhy: zq.`, "B", 3],
+    ["a preamble", `Here's a question to test your understanding:\n\n${Q}\nA) one\nB) two\nC) three\nAnswer: B\nWhy: zq.`, "B", 3],
+    ['the why as a "Because…" line', `${Q}\nA) one\nB) two\nC) three\nAnswer: B\nBecause zq.`, "B", 3],
+    ["the why on the answer line", `${Q}\nA) one\nB) two\nC) three\nAnswer: B — zq.`, "B", 3],
+    ["the why after the option's words on the answer line", `${Q}\nA) one\nB) two\nC) three\nAnswer: B) two, because zq.`, "B", 3],
+    ["the why over two lines", `${Q}\nA) one\nB) two\nC) three\nAnswer: B\nWhy: it is\nzq.`, "B", 3],
+    ["a quoted block", `> ${Q}\n> A) one\n> B) two\n> C) three\n> Answer: B\n> Why: zq.`, "B", 3],
+    ["✅ in front of the answer", `${Q}\nA) one\nB) two\nC) three\n✅ Answer: C\n💡 Why: zq.`, "C", 3],
+  ];
+  for (const [name, text, key, n] of cases) {
+    const mc = mcOf(text);
+    ok(mc && mc.key === key && mc.opts.length === n && mc.opts.every((o, i) => o.k === "ABCDE"[i]), `mcOf: ${name}`, mc);
+    if (!mc) continue;
+    ok(mc.stem.replace(/^> /, "") === Q, `mcOf: ${name}: the question is just the question`, mc.stem);
+    ok(["one", "two", "three", "four", "five"].slice(0, n - (/All of/.test(text) ? 1 : 0)).every((w, i) => mc.opts[i].text === w), `mcOf: ${name}: the options' words, nothing more`, mc.opts);
+    ok(/zq\.$/i.test(mc.why) && !/answer|note title|importance|\*|✅|💡/i.test(mc.why), `mcOf: ${name}: the why, and only the why`, mc.why);
+    const shown = quizShown(text, false);
+    ok(!/zq|answer:|correct answer|answer is|why:|explanation/i.test(shown) && shown.includes("one") && shown.includes("three"), `quizShown: ${name}: the question and options, not the answer`, shown);
+    // every moment of it arriving, letter by letter: never the answer or the why, and never a
+    // line that isn't part of the finished question
+    const all = shown.replace(/\s+/g, "");
+    let leaked = "";
+    for (let i = 1; i < text.length && !leaked; i++) {
+      const s = quizShown(text.slice(0, i), true);
+      if (/zq|answer|correct|explan|because|why/i.test(s) || s.split("\n").some((l) => !all.includes(l.replace(/\s+/g, "")))) leaked = s;
+    }
+    ok(!leaked, `quizShown: ${name}: nothing given away while it streams`, leaked);
+  }
+  // what's in an option stays as the AI wrote it: math, numbers, bold
+  const tex = mcOf("Which is the derivative of $x^2$?\nA) $x^2$\nB) \\(2x\\)\nC) $\\frac{1}{x}$\nD) 2\nAnswer: B\nWhy: The power rule.");
+  ok(tex && tex.key === "B" && tex.opts[0].text === "$x^2$" && tex.opts[1].text === "\\(2x\\)" && tex.opts[2].text === "$\\frac{1}{x}$" && tex.opts[3].text === "2" && /\$x\^2\$/.test(tex.stem), "mcOf: LaTeX and numbers in options", tex);
+  const nums = mcOf("How fast?\nA) 3.5 m/s\nB) 7 m/s\nC) 14 m/s\nAnswer: B\nWhy: Twice the drop time.");
+  ok(nums && nums.key === "B" && nums.opts[0].text === "3.5 m/s", "mcOf: options that start with a number", nums);
+  const boldText = mcOf(`${Q}\nA) **one**\nB) *two*\nAnswer: A`);
+  ok(boldText && boldText.opts[0].text === "**one**" && boldText.opts[1].text === "*two*", "mcOf: bold inside an option stays bold", boldText);
+  // a question that itself starts "A." is not an option, unless a B follows
+  const smith = mcOf("A. Smith said markets clear on their own.\nWhat did he mean?\nA) Prices adjust\nB) Governments set prices\nC) Nothing changes\nAnswer: A\nWhy: Prices move until supply meets demand.");
+  ok(smith && smith.key === "A" && smith.opts.length === 3 && smith.opts[0].text === "Prices adjust" && /^A\. Smith said/.test(smith.stem) && /What did he mean/.test(smith.stem), 'mcOf: a question starting "A. Smith said…" keeps it', smith);
+  const smith2 = mcOf("A. Smith said markets clear on their own. What did he mean?\n\nA) Prices adjust\nB) Governments set prices\nAnswer: B");
+  ok(smith2 && smith2.key === "B" && smith2.opts[0].text === "Prices adjust" && /Smith/.test(smith2.stem), "mcOf: ...also right before the options", smith2);
+  ok(quizShown("A. Smith said markets clear.\nWhat did he mean?", false) === "A. Smith said markets clear.\nWhat did he mean?", 'quizShown: a question starting "A." shows whole');
+  ok(mcOf("Consider plan a. and plan b. Which one wins?") === null, "mcOf: a. and b. in a sentence aren't options");
+  const both = mcOf("Which one?\nA) Both (A) and (B)\nB) Neither\nAnswer: B");
+  ok(both && both.opts.length === 2 && both.opts[0].text === "Both (A) and (B)", "mcOf: an option that names other options isn't split", both);
+  // an option's second line
+  const wrap = mcOf(`${Q}\nA) one that goes on\n   onto a second line\nB) two\nAnswer: A`);
+  ok(wrap && wrap.opts[0].text === "one that goes on onto a second line" && wrap.opts.length === 2, "mcOf: an option's indented second line is part of it", wrap);
+  // the right answer marked on the option itself, with no Answer: line
+  const marked = mcOf(`${Q}\nA) one\nB) two ✅\nC) three`);
+  ok(marked && marked.key === "B" && marked.opts[1].text === "two", "mcOf: an option marked ✅ is the answer", marked);
+  ok(!/✅/.test(quizShown(`${Q}\nA) one\nB) two ✅\nC) three`, false)), "quizShown: ...and the mark doesn't show");
+  // the styles of the three AIs, whole
+  const chatgpt = mcOf("**Question:** If you double the sample size, what happens to the standard error?\n\nA) It halves  \nB) It drops by a factor of \\( \\sqrt{2} \\)  \nC) It doubles  \nD) It stays the same  \n\n**Correct Answer:** B) It drops by a factor of \\( \\sqrt{2} \\)\n\n**Explanation:** The standard error is \\( \\sigma/\\sqrt{n} \\), so doubling \\( n \\) divides it by \\( \\sqrt{2} \\), not 2.");
+  ok(chatgpt && chatgpt.key === "B" && chatgpt.opts.length === 4 && chatgpt.opts[1].text === "It drops by a factor of \\( \\sqrt{2} \\)" && /^If you double/.test(chatgpt.stem) && /^The standard error/.test(chatgpt.why), "mcOf: the way ChatGPT writes it", chatgpt);
+  const gemini = mcOf("Here's a question to check your understanding:\n\n**If a beam is twice as long, how does its tip deflection change?**\n\n* **A.** It doubles\n* **B.** It goes up four times\n* **C.** It goes up eight times\n* **D.** It stays the same\n\n**Correct Answer: C**\n\n**Why:** Deflection grows with $L^3$, and $2^3 = 8$; B is what you'd get if it grew with $L^2$.");
+  ok(gemini && gemini.key === "C" && gemini.opts.length === 4 && gemini.opts[3].text === "It stays the same" && gemini.stem === "**If a beam is twice as long, how does its tip deflection change?**" && /^Deflection grows/.test(gemini.why), "mcOf: the way Gemini writes it", gemini);
+  const claude = mcOf("Suppose the load doubles on the same beam. What happens to the tip deflection?\n\nA) It doubles\nB) It goes up four times\nC) It stays the same\nD) It halves\n\nAnswer: A\nWhy: Deflection is linear in the load; four times is the mistake of squaring it.");
+  ok(claude && claude.key === "A" && claude.opts.length === 4 && /^Deflection is linear/.test(claude.why), "mcOf: the way Claude writes it", claude);
+  // not multiple choice
+  const open = "Answer in one sentence: why does the beam sag more in the middle?";
+  ok(mcOf(open) === null && quizShown(open, false) === open, 'mcOf: an open question that says "Answer in…" isn\'t one, and shows whole');
+  ok(mcOf(`${Q}\nA) one\nB) two\nAnswer: a bigger force`) === null, 'mcOf: "Answer: a bigger force" isn\'t the letter a');
+  ok(mcOf(`${Q}\nA) one\nAnswer: A`) === null, "mcOf: one option isn't a choice");
+  ok(mcOf(`${Q}\nA) one\nB) two\nC) three`) === null, "mcOf: no answer, no multiple choice (the AI checks what you type)");
+  ok(mcOf("") === null && mcOf(undefined) === null, "mcOf: nothing");
+  // a line still arriving that could become the answer is held back, wherever it is
+  for (const part of ["Ans", "**Answ", "Correct ans", "**Correct Answer", "The answer i", "The correct answer is **", "Explan", "**Why", "✅ Ans", "- Answer", "**"]) {
+    ok(quizShown(`${Q}\n${part}`, true) === Q, `quizShown: holds back "${part}" while it streams`, quizShown(`${Q}\n${part}`, true));
+    ok(quizShown(`${Q}\nA) one\nB) two\n${part}`, true) === `${Q}\nA) one\nB) two`, `quizShown: ...and "${part}" after the options`);
+  }
+  ok(quizShown(`${Q}\nA) one\nB) two\nThat's the`, true) === `${Q}\nA) one\nB) two`, "quizShown: whatever follows the options is held back");
+  ok(quizShown(`${Q}\nAnswer: C\nA) one\nB) two\nC) three\nWhy: zq.`, false) === `${Q}\nA) one\nB) two\nC) three`, "quizShown: the answer before the options: the options still show");
+  ok(quizShown(`${Q}\nA) one\nB) two\nAnswer: B\nWhy: A) is wrong, zq.\nB) is right`, false) === `${Q}\nA) one\nB) two`, "quizShown: options named again in the why don't show");
+  ok(quizShown(`${Q}\nA) one  B) two  C) three`, false) === `${Q}\nA) one  \nB) two  \nC) three`, "quizShown: options on one line show one per line");
 }
