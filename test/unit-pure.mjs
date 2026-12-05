@@ -66,7 +66,8 @@ const MARK_SRC = (content.match(/const MARK = ("[^"]*");/) || [])[1];
 const MARK = MARK_SRC && JSON.parse(MARK_SRC);
 ok(!!MARK, "content.js still has its answer MARK");
 const cs = vm.createContext({ URLSearchParams });
-vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("quoteAt")}\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}`, cs);
+vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("quoteAt")}\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
+${cut("quizStep")}`, cs);
 const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("({ transcriptMd, claudeKey, mcOf, quoteAt, quizShown })", cs);
 
 {
@@ -240,4 +241,15 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(quizShown(`${Q}\nAnswer: C\nA) one\nB) two\nC) three\nWhy: zq.`, false) === `${Q}\nA) one\nB) two\nC) three`, "quizShown: the answer before the options: the options still show");
   ok(quizShown(`${Q}\nA) one\nB) two\nAnswer: B\nWhy: A) is wrong, zq.\nB) is right`, false) === `${Q}\nA) one\nB) two`, "quizShown: options named again in the why don't show");
   ok(quizShown(`${Q}\nA) one  B) two  C) three`, false) === `${Q}\nA) one  \nB) two  \nC) three`, "quizShown: options on one line show one per line");
+}
+
+// Test me's difficulty: right → a step harder; wrong once → same level; wrong twice → a step easier
+{
+  const step = (oks, nudge) => vm.runInContext(`quizStep({ tests: ${JSON.stringify(oks.map((ok) => ({ ok })))} }, ${nudge || 0})`, cs);
+  ok(step([]) === 0, "quizStep: a first question is at course level");
+  ok(step([true]) === 1 && step([true, true]) === 2 && step([true, true, true, true, true]) === 3, "quizStep: each right answer a step harder, up to exam-hard");
+  ok(step([false]) === 0, "quizStep: one wrong answer: the same level again");
+  ok(step([false, false]) === -1 && step([false, false, false, false]) === -2, "quizStep: two wrong in a row: a step easier (and again after two more)");
+  ok(step([true, true, false]) === 2 && step([true, true, false, false]) === 1, "quizStep: after climbing, one slip keeps the level, two bring it down a step");
+  ok(step([true], 1) === 2 && step([], -1) === -1 && step([true, true, true], 1) === 3, "quizStep: \"a harder one\" / \"an easier one\" moves it a step, within the range");
 }

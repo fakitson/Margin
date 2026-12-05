@@ -796,7 +796,7 @@ if (!record) {
     await page.keyboard.press("Enter");
     await newCard.locator(".mc-opt[data-pick]").first().waitFor({ timeout: 8000 }).catch(() => {});
     p = bodies[bodies.length - 1].prompt;
-    ok(/step harder than the last one/.test(p) && /the point I got wrong last time/.test(p) && /I picked A: wrong/.test(p), "...\"a harder one\" asks for a harder one, aimed at what you got wrong", p.slice(0, 400));
+    ok(/Make it (a step harder than typical|hard: combine|exam-hard)/.test(p) && /the point I got wrong last time/.test(p) && /I picked A: wrong/.test(p), "...\"a harder one\" asks for a harder one, aimed at what you got wrong", p.slice(0, 400));
     await newCard.locator('.mc-opt[data-pick="B"]').click();
     await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
     // asked another way: the AI knows you were testing yourself, and its test question shows as one

@@ -1750,14 +1750,36 @@ const __marginMain = () => {
   // "Test me" (Study tools): active recall in the note itself. One tap and the AI asks you one
   // multiple-choice question about this part; tap an answer and the note turns green (Got it)
   // or red (Focus) at once, with a line on why. (Typing an answer works too: the AI checks it.)
-  const QUIZ_ASK = (note, wish = "") => {
-    // another round: a new question, aimed at what you missed last time
+  // How hard the next Test me question is, from how you did on this note: each right answer a
+  // step harder, one wrong answer the same level again, two wrong in a row a step easier.
+  // It starts at the level of your course. (Asking "a harder one" or "an easier one" moves it too.)
+  function quizStep(note, nudge = 0) {
+    let step = 0;
+    let wrong = 0;
+    for (const t of (note && note.tests) || []) {
+      if (t.ok) [step, wrong] = [Math.min(step + 1, 3), 0];
+      else if (++wrong >= 2) [step, wrong] = [Math.max(step - 1, -2), 0];
+    }
+    return Math.max(-2, Math.min(3, step + nudge));
+  }
+  const STEP_WORDS = {
+    "-2": "clearly easier than my course level: one basic step, the simplest case",
+    "-1": "a little easier than my course level",
+    0: "at the level of my course",
+    1: "a step harder than typical course questions",
+    2: "hard: combine it with a second idea, or use an unusual case",
+    3: "exam-hard: the hardest kind of question a good exam on this would ask",
+  };
+  const QUIZ_ASK = (note, nudge = 0) => {
+    // another round: a new question, aimed at what you missed last time, as hard as you're ready for
     const asked = note ? note.turns.filter((t) => t.kind === "quiz" && t.a).length : 0;
     const lastCheck = note ? [...note.turns].reverse().find((t) => t.kind === "check") : null;
+    const record = ((note && note.tests) || []).slice(-6).map((t) => (t.ok ? "right" : "wrong"));
     const again = asked
       ? `This is another round: ask a NEW question, not one you've asked me before${lastCheck && lastCheck.ok === false ? ", aimed at the point I got wrong last time, from a different angle" : ", on a different aspect or a step further"}. `
       : "";
-    return `(${again}${wish ? `${wish} ` : ""}Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. ${QUIZ_FORMAT} ${mathRule()} No "Note title:" line.)`;
+    const level = `Make it ${STEP_WORDS[quizStep(note, nudge)]}${record.length ? ` (my answers so far on this part, oldest first: ${record.join(", ")})` : ""}, judging my course and level from our chat, and keep it about this part. `;
+    return `(${again}${level}Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. ${QUIZ_FORMAT} ${mathRule()} No "Note title:" line.)`;
   };
   const QUIZ_FORMAT = `Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and just the letter (like "Answer: B"), and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble.`;
   // A "Test me" answer, line by line, read the ways Claude, ChatGPT and Gemini really write a
@@ -2646,12 +2668,12 @@ const __marginMain = () => {
   function anotherTest(note, text) {
     const t = norm(text);
     if (!inTest(note) || !MORE_TEST.test(t) || /^(?:an?\s+|one\s+)?more[.!?]*$/i.test(t)) return null; // a bare "more" may mean more detail
-    return /\b(harder|tougher|trickier)\b/i.test(t) ? "Make it a step harder than the last one." : /\beasier\b/i.test(t) ? "Make it a bit easier than the last one." : "";
+    return /\b(harder|tougher|trickier)\b/i.test(t) ? 1 : /\beasier\b/i.test(t) ? -1 : 0;
   }
   // What you type under a "Test me" question is your answer; anywhere else, a follow-up.
   function answerOrAsk(note, text) {
-    const wish = anotherTest(note, text);
-    if (wish != null) return followUp(note, norm(text), { kind: "quiz", ask: QUIZ_ASK(note, wish) });
+    const nudge = anotherTest(note, text);
+    if (nudge != null) return followUp(note, norm(text), { kind: "quiz", ask: QUIZ_ASK(note, nudge) });
     if (awaitingAnswer(note)) {
       const mc = mcOf(lastTurn(note).a);
       const k = mc && ((norm(text).match(/^\(?([a-e])\)?[.)]?$/i) || [])[1] || "").toUpperCase();
