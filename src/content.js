@@ -3775,6 +3775,11 @@ ${followRule(note)}`;
         exportMarkdown: () => exportMarkdown(),
         exportAll: () => exportAll(),
         exportCards: () => exportCards(),
+        cardsHelpDone: () => {
+          // "Got it": after this, saving flashcards just says so (with a How? to see the steps again)
+          toastSeen.cardsHelp = 1;
+          chrome.storage.local.set({ toastSeen }).catch(() => {});
+        },
         studySheet: () => {
           // a printable page of this chat's notes, key ideas first (src/sheet.html)
           if (!convKey || !store.notes.some((n) => n.turns.some((t) => t.a))) return toast("No notes with answers in this chat yet.");
@@ -4125,6 +4130,9 @@ ${followRule(note)}`;
   // "Flashcards": every note from every chat as a deck for Anki (File → Import), one card per
   // note: the front is what it's about, the back what you were told. Formulas stay formulas
   // (Anki's MathJax), and each card is tagged with its subject and how well you know it.
+  // The file's header lines set everything Anki's import asks (cards, deck, tags), so it's
+  // File → Import → Import: cards land in a "Margin" deck, one sub-deck per subject. Anki knows
+  // a card again by its front, so importing a newer file updates the cards you have, nothing doubles.
   const cardHtml = (t) =>
     String(t || "")
       .replace(/&/g, "&amp;")
@@ -4147,20 +4155,26 @@ ${followRule(note)}`;
         const front = `<b>${cardHtml(noteTitle(n))}</b>${n.quote ? `<br><br><i>${cardHtml(clip1(n.quote, 300))}</i>` : ""}`;
         const back = said.map((t, i) => (i ? `<b>${cardHtml(t.q)}</b><br>` : "") + cardHtml(t.a)).join("<hr>");
         const tags = ["Margin", tagOf(n.subject), levelOf(n) ? tagOf(levels[n.level].name) : "", tagOf(c.title).slice(0, 40)].filter(Boolean).join(" ");
-        rows.push(`${front}\t${back}\t${tags}`);
+        const sub = String(n.subject || "").replace(/[\t\r\n]|::/g, " ").replace(/\s+/g, " ").trim();
+        rows.push(`${front}\t${back}\t${tags}\t${sub ? `Margin::${sub}` : "Margin"}`);
       }
     if (!rows.length) return toast("No notes to make flashcards from yet."), 0;
-    const head = ["#separator:tab", "#html:true", "#notetype:Basic", "#deck:Margin", "#tags column:3"];
+    const head = ["#separator:tab", "#html:true", "#notetype:Basic", "#deck:Margin", "#tags column:3", "#deck column:4"];
     const file = new Blob([[...head, ...rows].join("\n")], { type: "text/plain;charset=utf-8" });
+    const name = `Margin flashcards ${new Date().toISOString().slice(0, 10)}.txt`;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(file);
-    a.download = `Margin flashcards ${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = name;
     document.documentElement.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-    toast(`${rows.length} flashcard${rows.length === 1 ? "" : "s"} saved. In Anki: File → Import, and pick the file.`, 6000);
-    return rows.length;
+    const count = rows.length;
+    const info = { count, file: name };
+    // the first times, the notes list shows what to do with the file, step by step (until you say Got it)
+    if (!toastSeen.cardsHelp && bar) return { ...info, help: true };
+    toast(`${count} flashcard${count === 1 ? "" : "s"} saved to Downloads. Open them in Anki: File → Import.`, 6000, bar && { label: "How?", run: () => bar.showCardsHelp(info) });
+    return info;
   }
 
   // ---------- layout ----------

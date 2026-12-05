@@ -524,5 +524,5 @@ window.MarginCSS += `
 .root.nocolors .lv-row, .root.nocolors .head .dot { display: none !important; }
 .root.nocolors .ghost { height: 28px; }
 .root.nocolors .mb-prog, .root.nocolors .mb-sec-h, .root.nocolors .mb-tick, .root.nocolors .mb-sec-acts { display: none !important; }
-.root.noquiz .mb-revise, .root.nocards .mb-cards { display: none !important; }
+.root.noquiz .mb-revise, .root.noquiz .mb-ch-alt, .root.nocards .mb-cards, .root.nocards .mb-cards-how, .root.nocards .mb-ch { display: none !important; }
 `;
