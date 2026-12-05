@@ -11,5 +11,6 @@ Newest first. Fixed bugs stay here as a record.
 | Selecting one symbol or character didn't offer Ask Margin | Completed | Selections needed 2+ characters. | One character is enough, in chats and on websites. |
 | Highlight on noted text too strong an orange | Completed | Design. | Lighter tint, a hairline, softer corners. |
 | Flashcards: unclear what Anki is or what to do with the download | Completed | Only a brief message after the download. | A short guide in the notes list after saving, plus a **?** button. |
+| Background-tab error checks in `e2e-helper` sometimes get a normal answer instead of the error (about 1 run in 3) | Inbox | Present before the picture merge too. Probably a reused or preloaded helper tab. | Task T1. |
 | A 200-message streaming speed check failed once (86 ms against 25 ms) | Inbox | Probably a busy test machine; 0.6 ms on reruns. | See backlog B6. |
 | Revise count on the toolbar icon test failed once | Inbox | Passed on the next three runs. | See backlog B6. |
