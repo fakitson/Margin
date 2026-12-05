@@ -4,6 +4,8 @@
 
 # Margin
 
+**Less prompting, more focus.**
+
 ### Stuck on one line? Double-click it.
 
 Ask Claude, ChatGPT or Gemini about **just that line** and get a short answer in the margin, not another wall of text.
