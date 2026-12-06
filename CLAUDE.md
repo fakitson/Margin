@@ -6,6 +6,7 @@ Start every session by reading `docs/product/README.md`, then the roadmap, backl
 
 - **UI and UX come first:** instant, smooth, calm, refined (Apple-like), plain words. See `docs/product/PRODUCT_PHILOSOPHY.md`.
 - **Records:** user-visible changes go in `CHANGELOG.md` under "## Next release". Bugs, backlog, decisions and a short session report go in `docs/product/`.
+- **Keep `docs/product/IDEAS.md` current after every change, without waiting for anyone:** mark ideas *In progress* or *Completed* (with version or PR), and edit any idea the Product Owner refines while you build. The Claude Project (the idea side) reads it on `main` to stay on the same page.
 - **Tests:** `npm test` (Playwright against offline mocks in `test/`). Add a check for every fix, ideally one that fails before it.
 - **Releases:** bump `version` in `manifest.json`, merge into `main`; the workflow publishes.
 - **Git:** executors work in their own branches or worktrees; nothing reaches `main` without review and passing tests. Don't commit screenshots made for reviews, or anything personal.
