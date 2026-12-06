@@ -2867,6 +2867,22 @@ const __marginMain = () => {
     return main; // all busy: claude.ai may still take it; if not, the busy error is retried
   }
 
+  // Your usage (src/usage.js, this device only): one question answered beside the line, how far
+  // below it the chat ended (the scrolling asking in the main chat would have meant) and the words
+  // of the line Margin quoted for you.
+  function countUse(lineEl, quote) {
+    let screens = 0;
+    try {
+      const box = lineEl && scrollerOf(lineEl);
+      const r = lineEl && lineEl.getBoundingClientRect();
+      if (box) screens = (box.scrollHeight - (r.bottom - box.getBoundingClientRect().top + box.scrollTop)) / box.clientHeight;
+      else if (r) screens = (document.documentElement.scrollHeight - (r.bottom + scrollY)) / innerHeight;
+    } catch {
+      /* no scrolling counted */
+    }
+    const words = quote ? String(quote).trim().split(/\s+/).filter(Boolean).length : 0;
+    chrome.runtime.sendMessage({ type: "usage-add", screens: Math.max(0, screens || 0), words }).catch(() => {});
+  }
   async function ask(at, question, accent, len) {
     const note = {
       len: Number.isInteger(len) ? len : defaultLen,
@@ -2885,6 +2901,7 @@ const __marginMain = () => {
     const earlier = earlierNotes(note); // the notes before this one
     const where = whereOf(at.lineEl, at.msg, at.quote);
     anchorCache.set(note.id, at.lineEl);
+    countUse(at.lineEl, at.quote);
     store.notes.push(note);
     focusedId = anchorId = note.id;
     note.busy = true;
@@ -2971,6 +2988,7 @@ const __marginMain = () => {
     return followUp(note, text);
   }
   async function followUp(note, question, extra) {
+    countUse(null, "");
     note.turns.push({ q: question, a: "", ...(extra || {}) });
     if (note.state !== "open") note.state = "open";
     await runTurn(note);
@@ -4149,6 +4167,7 @@ ${followRule(note)}`;
           if (n) setLevel(n, lv);
         },
         askFocus: () => sendToChat(),
+        showCard: () => openCard(null),
         sendToChat: (topic) => sendToChat(topic),
         revise: () => startRevise(),
         stuckFile: (topic) => stuckFile(topic),
@@ -5095,7 +5114,63 @@ ${followRule(note)}`;
     })
     .catch(() => {});
 
-  // The bar says the one thing worth saying: off, can't find answers, or an update.
+  // 🔥 Your streak, top right of your notes, and at a proud moment (a 7-day streak, 100
+  // questions…) one quiet line offering a card to share. Never twice, never an old one.
+  const USAGE = globalThis.MarginUsage;
+  let usage = null;
+  const usageChanged = () => {
+    if (bar && bar.setStreak && USAGE) bar.setStreak(USAGE.streak(usage));
+    schedule();
+  };
+  chrome.storage.local.get("usage").then((r) => ((usage = r.usage || null), usageChanged())).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.usage && ((usage = ch.usage.newValue || null), usageChanged()));
+  function openCard(moment) {
+    if (!USAGE) return;
+    if (moment) chrome.runtime.sendMessage({ type: "usage-seen", key: moment.key }).catch(() => {});
+    if (bar) bar.close();
+    root.querySelectorAll(".mcard-wrap").forEach((e) => e.remove());
+    const wrap = h("div", "mcard-wrap");
+    wrap.setAttribute("role", "dialog");
+    wrap.setAttribute("aria-label", "Share how you're doing");
+    const card = h("div", "mcard");
+    const pic = USAGE.cardCanvas(usage, moment);
+    pic.className = "mcard-pic";
+    pic.setAttribute("role", "img");
+    pic.setAttribute("aria-label", USAGE.cardText(usage, moment));
+    const acts = h("div", "mcard-acts");
+    const btn = (label, cls, run) => {
+      const b = h("button", cls);
+      b.textContent = label;
+      b.onclick = run;
+      acts.appendChild(b);
+      return b;
+    };
+    const close = () => {
+      wrap.classList.add("out");
+      removeEventListener("keydown", onKey, true);
+      setTimeout(() => wrap.remove(), 200);
+    };
+    const onKey = (e) => e.key === "Escape" && (e.stopPropagation(), close());
+    const copied = (what) => () => toast(`${what} copied. Paste it anywhere.`);
+    const failed = () => toast("Couldn't copy. Try again.");
+    const first = btn("Copy image", "mcard-main", () => {
+      try {
+        navigator.clipboard.write([new ClipboardItem({ "image/png": USAGE.cardBlob(usage, moment) })]).then(copied("Picture"), failed);
+      } catch {
+        failed();
+      }
+    });
+    btn("Copy text", "", () => navigator.clipboard.writeText(USAGE.cardText(usage, moment)).then(copied("Text"), failed));
+    btn("Done", "mcard-done", close);
+    card.append(pic, h("p", "mcard-note", "Only on this device. Margin counts the questions you asked beside the line, how far you'd have scrolled for each answer, and the words it quoted for you."), acts);
+    wrap.appendChild(card);
+    wrap.addEventListener("click", (e) => e.target === wrap && close());
+    addEventListener("keydown", onKey, true);
+    root.appendChild(wrap);
+    first.focus();
+  }
+
+  // The bar says the one thing worth saying: off, can't find answers, an update, or a proud moment.
   let noticeKey = "";
   let lastAllMin = null;
   let lastAllFolded = null;
@@ -5176,6 +5251,10 @@ ${followRule(note)}`;
         },
       };
     else if (update) notice = { text: `Margin ${update.latest} is out`, badge: "update", action: { label: "Get it ↗", run: () => window.open(update.updateUrl, "_blank", "noopener") } };
+    else if (USAGE && USAGE.proud(usage)) {
+      const m = USAGE.proud(usage);
+      notice = { text: m.kind === "streak" ? `🔥 ${m.n} days in a row. Nicely done` : `${m.n} questions asked beside the line`, action: { label: "Share", run: () => openCard(m) } };
+    }
     const allMin = store.notes.length > 0 && store.notes.every((n) => n.state === "min");
     if (allMin !== lastAllMin) bar.setAllHidden((lastAllMin = allMin));
     const shown = store.notes.filter((n) => n.state !== "min");

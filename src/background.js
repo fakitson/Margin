@@ -1,5 +1,5 @@
 // Keeps your notes safe: sync across computers and the backup folder (src/vault.js).
-if (typeof importScripts === "function") importScripts("vault.js");
+if (typeof importScripts === "function") importScripts("vault.js", "usage.js");
 
 // Margin's background worker. When a site has to be asked "by hand" (always on
 // ChatGPT and Gemini; on claude.ai only if its private API fails), it keeps a helper tab
@@ -543,8 +543,24 @@ function realKeys(tabId, click) {
   return next;
 }
 
+// Your usage (src/usage.js): written here only, one change at a time, so tabs never overwrite each other
+let usageBusy = Promise.resolve();
+function usageWrite(change) {
+  const run = () => chrome.storage.local.get("usage").then((r) => chrome.storage.local.set({ usage: change(r.usage) }));
+  usageBusy = usageBusy.then(run, run);
+  return usageBusy.catch(() => {});
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !msg.type) return;
+  if (msg.type === "usage-add" && globalThis.MarginUsage) {
+    usageWrite((u) => MarginUsage.add(u, { screens: msg.screens, words: msg.words })).then(() => reply({ ok: true }));
+    return true;
+  }
+  if (msg.type === "usage-seen" && globalThis.MarginUsage) {
+    usageWrite((u) => MarginUsage.seen(u, msg.key)).then(() => reply({ ok: true }));
+    return true;
+  }
   if (msg.type === "gpt-role") {
     loadState.then(() => {
       const worker = !!sender.tab && Object.values(state).some((st) => st.workerTabId === sender.tab.id);
@@ -1056,6 +1072,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !sender.tab) return;
   if (msg.type === "page-ask") {
     const origin = sender.tab;
+    if (globalThis.MarginUsage) usageWrite((u) => MarginUsage.add(u, {})); // a question on a website: a day you used Margin
     const stopBeat = heartbeat(origin.id, msg.reqId);
     // (Claude answers through its web API in parallel; typed questions wait for a free lane.)
     pageAsk(msg, origin)

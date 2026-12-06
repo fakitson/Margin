@@ -548,6 +548,18 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
   transition: opacity .2s ease, transform .2s ease;
 }
 .toast.out { opacity: 0; transform: translateY(-6px); }
+/* the share card: shown at a proud moment, or from 🔥 in your notes */
+.mcard-wrap { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.28); pointer-events: auto; z-index: 2147483002; animation: fade .2s ease; transition: opacity .18s ease; }
+.mcard-wrap.out { opacity: 0; }
+@keyframes fade { from { opacity: 0; } }
+.mcard { width: min(560px, calc(100vw - 32px)); box-sizing: border-box; background: var(--paper); color: var(--ink); border-radius: 18px; padding: 14px; box-shadow: var(--shadow-lift); animation: drop .32s var(--spring); }
+.mcard-pic { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 .5px var(--line); }
+.mcard-note { margin: 10px 4px 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.mcard-acts { display: flex; gap: 8px; margin-top: 12px; }
+.mcard-acts button { border: 0; font: inherit; font-size: 13px; font-weight: 600; height: 32px; padding: 0 14px; border-radius: 999px; cursor: pointer; background: var(--chip); color: var(--ink); transition: transform .2s var(--spring), opacity .15s ease; }
+.mcard-acts button:active { transform: scale(.96); }
+.mcard-acts .mcard-main { background: var(--focus); color: #fff; }
+.mcard-acts .mcard-done { margin-left: auto; background: transparent; color: var(--muted); }
 @keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.96); } to { opacity: 1; transform: none; } }
 .toast-act { border: 0; background: none; color: color-mix(in srgb, var(--focus) 70%, #fff); font: inherit; font-weight: 650; cursor: pointer; padding: 2px 0; white-space: nowrap; }
 .toast-act:hover { text-decoration: underline; }

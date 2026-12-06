@@ -56,6 +56,7 @@
         "src/claude-proxy.js",
         "src/notes-bar.js",
         "src/study.js",
+        "src/usage.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
@@ -70,6 +71,7 @@
         "src/helper.js",
         "src/notes-bar.js",
         "src/study.js",
+        "src/usage.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
@@ -84,6 +86,7 @@
         "src/helper.js",
         "src/notes-bar.js",
         "src/study.js",
+        "src/usage.js",
         "src/content.js"
       ],
       "run_at": "document_idle"

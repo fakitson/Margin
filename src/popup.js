@@ -487,3 +487,27 @@ if (document.body.classList.contains("welcome")) {
     $("first").style.display = "none";
   };
 }
+
+// 🔥 days in a row you've used Margin, top right; tap it for a card to share (src/usage.js)
+chrome.storage.local.get("usage").then(({ usage }) => {
+  const U = globalThis.MarginUsage;
+  const n = U ? U.streak(usage) : 0;
+  if (!U || n < 2) return;
+  const b = $("streak");
+  b.textContent = `🔥 ${n}`;
+  b.title = `${n} days in a row with Margin. Tap to see how you're doing`;
+  b.classList.remove("hide");
+  const said = (t) => ($("shareSaid").textContent = t);
+  b.onclick = () => {
+    const open = $("share").classList.toggle("hide") === false;
+    b.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    const pic = U.cardCanvas(usage, null);
+    pic.setAttribute("role", "img");
+    pic.setAttribute("aria-label", U.cardText(usage, null));
+    $("sharePic").replaceChildren(pic);
+    said("");
+  };
+  $("shareImg").onclick = () => navigator.clipboard.write([new ClipboardItem({ "image/png": U.cardBlob(usage, null) })]).then(() => said("Copied. Paste it anywhere."), () => said("Couldn't copy."));
+  $("shareText").onclick = () => navigator.clipboard.writeText(U.cardText(usage, null)).then(() => said("Copied."), () => said("Couldn't copy."));
+}).catch(() => {});

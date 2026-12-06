@@ -173,6 +173,10 @@
 .mb-send { color: #fff; font-weight: 600; font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--focus); white-space: nowrap; transition: transform .2s var(--spring), opacity .15s ease; }
 .mb-send:hover { opacity: .9; }
 .mb-bar .mb-send:active { transform: scale(.94); }
+.mb-streak { flex: none; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12.5px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; transition: background-color .15s ease, transform .2s var(--spring); }
+.mb-streak:hover { background: var(--chip); }
+.mb-bar .mb-streak:active { transform: scale(.94); }
+.mb-streak[hidden] { display: none; }
 .mb-send.mb-quiet { color: var(--muted); background: var(--chip); }
 .mb-prog-stuck { display: none; flex: 1; white-space: nowrap; }
 .mb-prog-stuck b { color: var(--ink); font-weight: 600; }
@@ -509,7 +513,11 @@
     const closeBtn = button("mb-close", null, "Close");
     closeBtn.innerHTML = ICON.down;
     closeBtn.setAttribute("aria-label", "Close notes list");
-    head.append(title, count, gearBtn, closeBtn);
+    // 🔥 days in a row you've used Margin (from 2): tap it for a card to share
+    const streakBtn = button("mb-streak", "", "");
+    streakBtn.hidden = true;
+    streakBtn.addEventListener("click", () => call("showCard"));
+    head.append(title, count, streakBtn, gearBtn, closeBtn);
 
     const tools = el("div", "mb-tools");
     const tidyBtn = button("mb-tool", "Put all back", "Every note back beside its line, folded except the newest");
@@ -1653,6 +1661,14 @@
       setNotice(n) {
         notice = n && (n.text || n.badge) ? n : null;
         renderNotice();
+      },
+      setStreak(n) {
+        const on = n >= 2 && !!actions.showCard;
+        streakBtn.hidden = !on;
+        if (!on) return;
+        streakBtn.textContent = `🔥 ${n}`;
+        streakBtn.title = `${n} days in a row with Margin. Tap to see how you're doing`;
+        streakBtn.setAttribute("aria-label", streakBtn.title);
       },
       setAllFolded(v) {
         allFolded = !!v;
