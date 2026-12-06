@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-06 | A session ends with an **End session** button, and closes by itself after a while with no new notes. Its folder is guessed from the session name; you can change it. | Simple for the user, and no session is left open forever. |
 | 2026-12-06 | **Margin bridges the AIs** and is the source of truth for study progress. Notes live in Margin, not in any one chatbot: Chat → Session (you start it with one button and a name; it can span many chats and AIs) → Session notes (the "final boss note") → Folder (subject); a Folders page shows all notes from every chat and AI. Big build: design plan first. | Students use several AIs at once; their notes shouldn't be split or mixed up between them. |
 | 2026-12-06 | **"Chats are messy. Notes matter. Margin keeps the notes."** Margin organises your notes for you (folders by course and topic, across all chatbots); your highlight is what makes something worth keeping. Margin may guess where notes go; you can always move and rename them yourself, or name your courses and let AI sort existing notes into them. | Finding things again in chat history is a real pain; chats should stay free and messy. |
 | 2026-12-06 | Next steps added: *Share my findings* (annotated summary for groupmates) and *Read a note big* (easy expand, Esc to shrink). Auto-expand while an answer arrives stays a maybe. | Group work wastes time reading whole chats; long derivations need room; Margin must never break your flow. |
