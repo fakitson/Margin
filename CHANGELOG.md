@@ -2,6 +2,10 @@
 
 ## Next release
 
+## v1.1.0
+
+**Less prompting, more focus.** Margin 1.1 keeps up with you: double-click is instant, you can ask about any picture on a website, Summarise knows what you're reading, and Test me adjusts to how you're doing.
+
 **Double-click opens the question box instantly.** It appears as you press the second time, ready to type in, with no blue word selection flashing first and no slow fade-in, even in a very long chat.
 
 **Ask about any picture.** Double-click a photo, chart or diagram on a website (or right-click it → *Ask Margin about this picture*) and press Enter: the AI now sees the picture itself and answers in a note beside it, with the picture at the top. No more screenshotting it into a chat.
