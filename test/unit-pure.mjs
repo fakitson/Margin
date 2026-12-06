@@ -256,6 +256,19 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(step([true], 1) === 2 && step([], -1) === -1 && step([true, true, true], 1) === 3, "quizStep: \"a harder one\" / \"an easier one\" moves it a step, within the range");
 }
 
+// The Topic line rides along with the first answer (like Subject): taken off, never shown
+{
+  const lines = ["TITLE_LINE", "SUBJECT_LINE", "IMPORTANCE_LINE", "TOPIC_LINE"].map((k) => (content.match(new RegExp(`const ${k} = .*;`)) || [""])[0]).join("\n");
+  vm.runInContext(`${lines}\n${cut("splitTitle")}`, cs);
+  const split = (t, streaming) => vm.runInContext(`splitTitle(${JSON.stringify(t)}, ${!!streaming})`, cs);
+  const r = split("The answer.\n\nImportance: key\nTopic: double integrals\nSubject: Calculus\nNote title: Swapping the order of integration");
+  ok(r.body === "The answer." && r.topic === "Double integrals" && r.subject === "Calculus" && r.importance === "key" && r.title === "Swapping the order of integration", "splitTitle: the Topic line is read and taken off the answer", JSON.stringify(r));
+  const r2 = split("The answer.\n\n**Topic:** Bending moment\nNote title: Why it's negative");
+  ok(r2.body === "The answer." && r2.topic === "Bending moment", "splitTitle: ...in bold, or without a subject", JSON.stringify(r2));
+  ok(split("The answer.\n\nTop", true).body === "The answer." && split("The answer.\n\nTopic: Double int", true).body === "The answer.", "splitTitle: while it streams, a Topic line on its way is held back");
+  ok(split("Topics in this course are many.\nNext line.").body === "Topics in this course are many.\nNext line." && split("One line.").topic === "", "splitTitle: no Topic line, nothing taken");
+}
+
 // Test me's first question on a new note starts at your level for its subject
 {
   const day = 864e5;
