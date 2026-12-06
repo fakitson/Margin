@@ -33,8 +33,8 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 
 | # | Next step | Status | Notes |
 | --- | --- | --- | --- |
-| 6 | **Test me stays fully optional.** Skipping it never turns a note red or amber. | Completed (PR on branch `claude/kind-bohr-brnvle`, next release) | Dec 6. People skip to save time; that isn't struggling. |
-| 7 | **Pick the Test me level in one tap** (easy / course / exam), no friction. | Completed (same PR, next release) | Dec 6, "very useful and a no-brainer". Was *Choose a Test me level up front*. The automatic ladder keeps working from the level you pick. |
+| 6 | **Test me stays fully optional.** Skipping it never turns a note red or amber. | Completed ([#42](https://github.com/fakitson/margin/pull/42), next release) | Dec 6. People skip to save time; that isn't struggling. |
+| 7 | **Pick the Test me level in one tap** (easy / course / exam), no friction. | Completed ([#42](https://github.com/fakitson/margin/pull/42), next release) | Dec 6, "very useful and a no-brainer". Was *Choose a Test me level up front*. The automatic ladder keeps working from the level you pick. |
 
 ### Checks
 
