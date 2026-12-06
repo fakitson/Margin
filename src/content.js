@@ -829,7 +829,7 @@ const __marginMain = () => {
   // JSON with sorted keys: chrome.storage hands objects back with their keys sorted
   const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
   function persist(key, s) {
-    const data = { sideConvId: s.sideConvId, sideProject: s.sideProject || null, notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
+    const data = { sideConvId: s.sideOutside ? null : s.sideConvId, sideProject: s.sideProject || null, notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
     if (s.trash && s.trash.length) data.trash = s.trash.map(({ busy, error, firstPrompt, ...n }) => n);
     // what the chat is called and where it is, for Export (kept from earlier saves when saving another chat)
     if (key === convKey) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
@@ -2755,12 +2755,18 @@ const __marginMain = () => {
     if (API.recentConversations && !(await hasSharedSide())) API.recentConversations().catch(() => {});
     const project = await projectP;
     let id = await sharedSide(project);
+    st.sideOutside = false;
     if (!id) {
-      id = await API.createConversation("✎ Margin notes", { projectUuid: project && project.uuid, reuse: true });
-      await setSharedSide(project, id);
+      const made = await API.createConversation("✎ Margin notes", { projectUuid: project && project.uuid, reuse: true, detail: true });
+      id = made.id;
+      // claude.ai wouldn't make it in your Project: these notes are answered outside it (and say
+      // so). That chat isn't kept for the Project, so the chat's next visit tries the Project again.
+      if (project && !made.inProject) st.sideOutside = true;
+      else await setSharedSide(project, id);
     }
     st.sideConvId = id;
     st.sideProject = project;
+    if (st.sideOutside) return id;
     if (st === store) saveSoon();
     else if (key) chrome.storage.local.get(storageKey(key)).then((r) => {
       const d = r[storageKey(key)] || { notes: [] };
@@ -2781,7 +2787,9 @@ const __marginMain = () => {
       spareMaking.set(slot, (async () => {
         let id = await sharedSide(project, n);
         if (!id) {
-          id = await API.createConversation(`✎ Margin notes ${n + 1}`, { projectUuid: project && project.uuid, reuse: true });
+          const made = await API.createConversation(`✎ Margin notes ${n + 1}`, { projectUuid: project && project.uuid, reuse: true, detail: true });
+          if (project && !made.inProject) return null; // no spare outside your Project: wait for the main one
+          id = made.id;
           await setSharedSide(project, id, n);
         }
         return id;
@@ -3042,6 +3050,8 @@ const __marginMain = () => {
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
     const tail = follow == null ? "" : `\n\n${past}\n\nNow: ${follow}`;
     let id = await freeSide();
+    // the chat is in a Project, but claude.ai wouldn't take the note's side chat there
+    note.outside = store.sideOutside && id === store.sideConvId ? (store.sideProject && store.sideProject.name) || "" : undefined;
     let inline = false; // the conversation in the message itself, not as a file
     const dropped = new Set();
     for (let tries = 0; ; tries++) {
@@ -3516,7 +3526,8 @@ ${followRule(note)}`;
     const fresh = justDone ? " fresh" : "";
     // Under the answer: its caption (model · length), then one-click follow-ups. While an answer
     // is still arriving the same room is kept empty, so nothing jumps when it finishes.
-    const after = note.busy ? `<div class="ghost" aria-hidden="true"></div>` : last.a || note.error ? `<div class="meta${fresh}">${metaHtml(note)}</div>${last.a ? levelRowHtml(note, fresh) : ""}` : "";
+    const outside = note.outside != null && last.a ? `<div class="hint outside">Answered outside your Project${note.outside ? ` “${esc(note.outside)}”` : ""}, so it can't use the Project's files: claude.ai didn't let Margin start a chat there. Margin tries again next time.</div>` : "";
+    const after = note.busy ? `<div class="ghost" aria-hidden="true"></div>` : last.a || note.error ? `<div class="meta${fresh}">${metaHtml(note)}</div>${outside}${last.a ? levelRowHtml(note, fresh) : ""}` : "";
     // One-click follow-ups sit under the follow-up field and open up only on the note you're
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.

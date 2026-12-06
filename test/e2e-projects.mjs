@@ -24,6 +24,7 @@ const CONV_B = "bbbbbbbb-2222-4222-8222-222222222222";
 const CONV_C = "cccccccc-3333-4333-8333-333333333333";
 const PROJ_A = "0a0a0a0a-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const PROJ_B = "0b0b0b0b-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const PROJ_B_ = PROJ_B; // (a slot key starts with the Project id)
 const PROJ_C = "0c0c0c0c-cccc-4ccc-8ccc-cccccccccccc";
 const MAIN = {
   [CONV_A]: { project_uuid: PROJ_A, project: { uuid: PROJ_A, name: "Physics 101" } },
@@ -33,6 +34,8 @@ const MAIN = {
 const GPT_CONV = "abcdef12-3456-7890-abcd-ef1234567890";
 
 const creates = []; // bodies of POST /chat_conversations
+const made = []; // the chats made, as claude.ai lists them
+let listChats = false;
 const sideProject = new Map(); // side chat uuid -> project it was made in
 const pages = []; // every HTML page served, as a full URL
 const apiGets = []; // GET paths of claude.ai's API
@@ -62,8 +65,11 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         creates.push(data);
         if (data.project_uuid === PROJ_B) return json(400, { error: { message: "can't create chats in this project" } });
         sideProject.set(data.uuid, data.project_uuid || null);
+        made.push({ uuid: data.uuid, name: data.name, project_uuid: data.project_uuid || null, updated_at: new Date().toISOString() });
         return json(200, { uuid: data.uuid, name: data.name, project_uuid: data.project_uuid || null });
       }
+      // your chat list (only where a step turns it on: elsewhere Margin finds no chats to reuse)
+      if (req.method === "GET" && p.endsWith("/chat_conversations") && listChats) return json(200, made);
       if (p.endsWith("/completion")) {
         const conv = p.split("/").slice(-2)[0];
         if (sideProject.get(conv) === PROJ_C) return json(400, { error: { message: "unknown field" } });
@@ -159,6 +165,21 @@ ok(creates.length === 2 && creates[0].project_uuid === PROJ_B && !("project_uuid
 ok((await S(".card .err").count()) === 0, "no error shown; the answer arrived");
 const savedB = await stored(`margin:claude:${CONV_B}`);
 ok(savedB && savedB.sideProject && savedB.sideProject.name === "Chemistry", "reads the project from `project: {uuid, name}` too");
+// ...and the note says so: it can't see the Project's files. That chat isn't kept as the
+// Project's side chat (it used to be, so every later note in that course went outside it too).
+{
+  const hint = await S(".card .hint.outside").first().innerText().catch(() => "");
+  ok(/outside your Project “Chemistry”/.test(hint), `the note says it was answered outside the Project (${hint.slice(0, 80)})`);
+  const shared = (await sw.evaluate(() => chrome.storage.local.get("sideChats"))).sideChats || {};
+  ok(!Object.keys(shared).some((k) => k.startsWith(PROJ_B_)) && !savedB.sideConvId, `the outside chat isn't saved for the Project (${JSON.stringify(Object.keys(shared))}, ${savedB.sideConvId})`);
+  creates.length = 0;
+  listChats = true;
+  await openClaude(CONV_B);
+  await askAbout(claudeLine(), "Why are the constants zero?", "clamps");
+  listChats = false;
+  ok(creates.some((c) => c.project_uuid === PROJ_B), `next time the chat is opened, the Project is tried again (${JSON.stringify(creates.map((c) => c.project_uuid || "none"))})`);
+  ok(!creates.some((c) => !c.project_uuid), "...and refused again, the outside side chat is reused, not made again");
+}
 
 // (c) claude.ai fallback helper asks on the project's page, and the bubble links to that chat
 await openClaude(CONV_C);

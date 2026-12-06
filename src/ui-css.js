@@ -445,6 +445,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.composer > .quote:empty { display: none; }
 .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .hint { font-size: 11.5px; color: var(--faint); }
+.hint.outside { margin: 4px 0 2px; line-height: 1.45; color: var(--muted); }
 .hint a, .link { color: var(--muted); text-decoration: none; cursor: pointer; background: none; border: 0; font: inherit; font-size: 11.5px; padding: 0; }
 .compose .row .link { color: var(--quiet, var(--faint)); }
 .link:hover, .compose .row .link:hover { color: var(--accent); }
