@@ -17,6 +17,12 @@ This folder is Margin's memory: what we're building, why, what's broken, and wha
 
 What users see changing is in [CHANGELOG.md](../../CHANGELOG.md); how the code fits together is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
+## Add an idea or a bug in ten seconds
+
+Open a [new issue](https://github.com/fakitson/Margin/issues/new/choose) and pick **Idea** or **Something doesn't work**. A title is enough, and it works from the GitHub phone app. Claude Code sorts it into the right file at the start of its next session and closes it with a link. You can also tell a Claude Project chat, or edit the files directly.
+
+**Quick views:** [ideas to sort](https://github.com/fakitson/Margin/issues?q=is%3Aissue+is%3Aopen+label%3Aidea) · [waiting for your decision](https://github.com/fakitson/Margin/issues?q=is%3Aopen+label%3Aneeds-decision) · [agent tasks handed out](https://github.com/fakitson/Margin/issues?q=is%3Aissue+is%3Aopen+label%3Aagent-task) · [open pull requests](https://github.com/fakitson/Margin/pulls)
+
 **Statuses:** Inbox · Proposed · Planned · In progress · In review · Completed · Deferred · Blocked. *Proposed* means not approved yet.
 
 You can edit any of these files straight on GitHub.

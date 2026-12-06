@@ -1,0 +1,23 @@
+name: Agent task
+description: (For Claude Code) one task handed to an executor agent
+title: "T?: "
+labels: [agent-task]
+body:
+  - type: input
+    id: prompt
+    attributes:
+      label: Prompt file
+      description: The full prompt the agent gets, in docs/product/plans/agent-prompts/.
+      placeholder: docs/product/plans/agent-prompts/T7.md
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent
+      description: Which agent has it, and its branch (or "patch file").
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: The acceptance checks from the prompt, briefly. The agent's pull request says "Closes #<this issue>". Claude Code reviews, reruns the tests and merges; an agent saying "done" isn't proof.

@@ -1,11 +1,12 @@
 name: Idea
-description: Something that would make studying with Margin better
+description: Something that would make Margin better. A title is enough.
 labels: [idea]
 body:
+  - type: markdown
+    attributes:
+      value: "Just the title is fine. Claude Code sorts new ideas into [IDEAS.md](https://github.com/fakitson/Margin/blob/main/docs/product/IDEAS.md) at the start of its next session, and closes this with a link to where it went."
   - type: textarea
     id: idea
     attributes:
-      label: What would you like Margin to do?
-      description: And what are you studying when you'd use it? Real examples help most.
-    validations:
-      required: true
+      label: More detail (optional)
+      description: What should Margin do, and when would you use it? Real examples, screenshots or a voice-note transcript all help.
