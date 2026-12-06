@@ -9,7 +9,7 @@ This folder is Margin's memory: what we're building, why, what's broken, and wha
 | [PRODUCT_PHILOSOPHY.md](PRODUCT_PHILOSOPHY.md) | What Margin is for, who it's for, how it should feel |
 | [PRODUCT_ROADMAP.md](PRODUCT_ROADMAP.md) | Releases and big pieces of work, and where each one stands |
 | [DEVELOPMENT_BACKLOG.md](DEVELOPMENT_BACKLOG.md) | Approved work, ready to build or being built |
-| [IDEAS.md](IDEAS.md) | Good ideas that aren't approved yet |
+| [IDEAS.md](IDEAS.md) | Next steps in order (batched), then maybe, parked and dropped ideas |
 | [BUG_REPORTS.md](BUG_REPORTS.md) | Bugs, how to see them, and how they were fixed |
 | [DECISIONS.md](DECISIONS.md) | Choices we made, and why |
 | [plans/](plans/) | Development plans |
