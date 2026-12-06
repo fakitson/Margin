@@ -30,7 +30,7 @@ The AI gives you 40 lines and line 6 makes no sense. In a normal chat you'd past
 - **Double-click any line** of an answer (an equation, a sentence, some code) and ask. The answer appears right beside that line, and your place in the chat stays put.
 - **Select a few words** and click **✎ Ask Margin**.
 - **Follow up** inside the note, or tap *Simpler* or *More detail*. Tap 📌 to keep a note on screen as you scroll.
-- **Test me:** under an answer worth checking, tap *Test me* for one quick multiple-choice question about what you asked. Tap your answer; get it right and the note turns green.
+- **Test me:** under an answer worth checking, tap *Test me* for one quick multiple-choice question about what you asked. Tap your answer; get it right and the note turns green. Each new question fits how you're doing: right answers make the next one harder, and "give me another one" gets you a fresh question.
 - **It remembers what you find hard:** a new note knows which of your notes you struggled with, in this chat and your others on the same subject, and makes the link when your question connects to one.
 - **Study sheet:** one tap in your notes list puts a chat's notes on one printable page. Margin works out by itself **where you got stuck** (you kept asking about it, said you didn't get it, got a test wrong) and puts that first, then the **★ key ideas**, judged from the whole conversation. Print it, or save it as a PDF.
 - **No clutter:** Margin asks in a few side chats, not a new chat each time. Settings → Claude tidies away leftovers from older versions in one tap.
@@ -41,7 +41,8 @@ Every note knows the whole conversation, so it answers in context.
 ### More, if you want it (Settings)
 
 - **Study tools,** each one its own switch, all off until you turn it on: notes you colour from red to green; *Revise*, which brings your Test me questions back, spaced out over days; and flashcards in one tap for Anki, the free flashcard app, with the steps to open them.
-- **Any website:** highlight text on any page, or double-click a word you don't know, and ask Margin. It reads the whole page, so it knows what it is (a news story, a job ad, a recipe) and which section you're in. Or summarise an article in one tap. Off until you turn it on.
+- **Any website:** highlight text on any page, or double-click a word you don't know, and ask Margin. It reads the whole page, so it knows what it is (a news story, a job ad, a recipe) and which section you're in. One tap summarises what you're reading, and the button names it: *Summarise this article*, *…this email*, *…this recipe*. Off until you turn it on.
+- **Pictures too:** on a website, double-click any picture (a photo, a chart, a diagram) to ask about it. The AI sees the picture itself.
 
 ## Who it's for
 
