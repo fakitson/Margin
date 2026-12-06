@@ -308,6 +308,17 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   nA = await storedNote(id.B);
   ok(nA.mode === "pin" && nA.scr && Math.abs(nA.scr.y - p0.y) <= 1, "3. pin mode and screen position saved");
   await shot("flow-pinned");
+  // at rest, a pinned note's lit pin sits beside its title, not over the end of it (it used to
+  // fade out the last word, and the "?")
+  await page.mouse.move(5, 5);
+  await wait(300);
+  const clash = await card(id.B).evaluate((c) => {
+    const t = c.querySelector(".title"), pin = c.querySelector('.hbs [data-act="pin"]');
+    const textEnd = t.getBoundingClientRect().right - parseFloat(getComputedStyle(t).paddingRight);
+    const fade = getComputedStyle(c.querySelector(".hbs")).backgroundImage;
+    return { textEnd: Math.round(textEnd), pinLeft: Math.round(pin.getBoundingClientRect().left), fade };
+  });
+  ok(clash.textEnd <= clash.pinLeft && clash.fade === "none", "3. a pinned note's pin doesn't cover the end of its title", JSON.stringify(clash));
   // drag a pinned note: stays pinned at the new spot
   const t = await box(card(id.B).locator(".title"));
   await dragFrom(t.x + 20, t.y + t.height / 2, -900, 200);

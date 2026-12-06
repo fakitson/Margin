@@ -2,6 +2,8 @@
 
 ## Next release
 
+**A pinned note's title is whole again.** Its pin sat over the end of the title, fading out the last word (and the question mark). The title now wraps before the pin.
+
 ## v1.1.0
 
 **Less prompting, more focus.** Margin 1.1 keeps up with you: double-click is instant, you can ask about any picture on a website, Summarise knows what you're reading, and Test me adjusts to how you're doing.
