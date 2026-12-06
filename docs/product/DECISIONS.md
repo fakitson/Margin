@@ -1,18 +1,31 @@
 # Decisions
 
-Product decisions Fakitson has made, newest first. To change one, add a new entry that replaces it; don't delete the old one.
+Significant product and technical choices, newest first.
 
-| # | Date | Decision | Why |
-|---|---|---|---|
-| D-12 | 2026-12-05 | Adopt the **MARGIN Development Architecture v1**: GitHub is the source of truth, Claude Project is the thinking partner, Claude Code is the Chief Architect, executor agents build on branches, Notion is optional. | Less prompting, more focus for the Product Owner; nothing important lives only in a chat. |
-| D-11 | 2026-12-04 | **Study tools are off by default** (Colours, Test me and Revise, Flashcards, each its own switch). Simple / Study modes removed; *Simpler* is a button under every answer. | Margin does one thing well; nothing quizzes you unless you asked. |
-| D-10 | 2026-12-03 | Margin is for **studying and for quick questions** about one line, on any chatbot. Not aimed at developers. | That is where linear chats hurt most. |
-| D-9 | 2026-12-03 | **Answers first, design second:** speed, reliability and answer quality come before new design work. Hover highlight must feel instant. | Answer quality is the biggest bottleneck. |
-| D-8 | 2026-12-03 | **Double-click** takes the whole line; **drag-select** asks about exactly the selected text. | Predictable: you get what you pointed at. |
-| D-7 | 2026-12-03 | Turning Margin **off** stops the hover highlight and new notes only. **Saved notes never hide**; they close only with ✕. | Notes are the user's work. |
-| D-6 | 2026-12-03 | Notes stay in the browser, sync through the browser login and can go to a backup folder. A **Margin cloud account only after Margin is validated.** | No account, no server, as long as possible. |
-| D-5 | 2026-12-03 | **Safari is the very last step**, after Margin is finished and on the Chrome Web Store. | Costs a Mac, Xcode and a paid Apple account; small payoff until then. |
-| D-4 | 2026-12-03 | Brand: orange pixel-art note logo, the ✎ pencil stays in the page, button text **"Ask Margin"**. Marketing is funny and smart. | |
-| D-3 | 2026-12-03 | On ChatGPT and Gemini, the chat goes along as **inline text**, not a faked file upload. | Faking a file paste is too fragile. |
-| D-2 | 2026-12-02 | **Don't claim "first".** Position on study, double-click, free and open source, Claude + ChatGPT + Gemini. | Similar extensions exist. |
-| D-1 | 2026-12-02 | Goal is to **go viral, not to sell.** Margin is a free, open-source browser extension on top of Claude.ai and ChatGPT using the user's **own login, subscription and chat history**: no API key, one-click install. Chrome Web Store publishing parked for later. | Zero inconvenience spreads fastest. |
+| Date | Decision | Why |
+| --- | --- | --- |
+| 2026-12-06 | Claude Code did tasks T1–T6 itself rather than wait for the executor agents. | The Product Owner's agents are out for about two days; the work was ready to do. |
+| 2026-12-06 | A new note's first Test me question can start one step from course level, based on your Test me answers on the same subject in your other chats over the last 30 days. Never more than one step. | Start where you are, without guessing too much from other chats. |
+| 2026-12-06 | Don't change the claude.ai picture upload order until it's been checked on the real site (B9 waits for B1). | The research points one way, but changing it blind could make things worse. |
+| 2026-12-05 | Adopt the [development architecture](DEVELOPMENT_ARCHITECTURE.md): GitHub is the source of truth, Notion is optional, Claude Code leads and reviews, executor agents build on their own branches. | Keep the records durable and the Product Owner focused on the product. |
+| 2026-12-05 | Motto: **Less prompting, more focus.** | Sums up what Margin is for. |
+| 2026-12-05 | Test me difficulty: each right answer a step harder (up to exam-hard), one wrong the same level, two wrong in a row a step easier. Starts at course level. | Keep testing at the edge of what you know, without discouraging. |
+| 2026-12-05 | Test me is a button under answers worth testing, never automatic, no setting needed; typing "test me" works too. | It's useful enough to always be one tap away, and annoying if it pushes itself. |
+| 2026-12-05 | Pictures go to the AI only when you ask about one, and never from bank, login or payment pages. | Privacy: nothing is sent without asking. |
+| 2026-12-05 | Website questions send the whole page's text with your part marked (except on bank, login and payment pages, which send only the paragraph). | So answers fit the page, like answers in a chat know the chat. |
+| 2026-12-05 | Websites get their own buttons (*Explain simply*, *Why does it matter?*, *Is that true?*); no Test me or Examples there. | Reading a page isn't studying a chat. |
+| 2026-12-05 | Examples removed everywhere. | It crowded the quick questions off the edge. |
+| 2026-12-05 | No hover highlight bar on websites; double-clicking a word asks about it. | Don't interrupt browsing. |
+| 2026-12-05 | Screenshots for reviews stay out of the repository. | Keep the repo light. |
+| 2026-12-04 | Release by bumping `manifest.json` on `main`; the workflow publishes. Pull requests into `main` are squash-merged; Claude may merge without asking, in batches. | Simple, repeatable releases. |
+| 2026-12-04 | Study tools (colours, Test me and Revise, flashcards) are off until you turn them on. Simple and Study modes removed; *Simpler* is a button under every answer. | Margin does one thing well; nothing quizzes you unless you asked. |
+| 2026-12-03 | Margin is for studying **and** quick questions about one line, on any chatbot; not aimed at developers. | That is where long linear chats hurt most. |
+| 2026-12-03 | Answers first: speed, reliability and answer quality before new design work. Hover highlight must feel instant. | Answer quality is the biggest bottleneck. |
+| 2026-12-03 | Double-click takes the whole line; drag-select asks about exactly the selected text. | You get what you pointed at. |
+| 2026-12-03 | Turning Margin off stops the hover highlight and new notes only. Saved notes never hide; they close only with ✕. | Notes are your work. |
+| 2026-12-03 | Notes stay in the browser, sync with the browser login and can go to a backup folder. A Margin cloud account only after Margin is validated. | No account and no server for as long as possible. |
+| 2026-12-03 | Safari is the very last step, after the Chrome Web Store. | It needs a Mac, Xcode and a paid Apple account. |
+| 2026-12-03 | Orange pixel-art note logo; the ✎ pencil stays on the page; button text "Ask Margin". Marketing is funny and smart. | |
+| 2026-12-03 | On ChatGPT and Gemini the chat goes along as text, not as a faked file upload. | Faking a file paste is too fragile. |
+| 2026-12-02 | Goal: go viral, not sell. A free, open-source browser extension, one-click install. Never claim to be "first". | Zero inconvenience spreads fastest; similar extensions exist. |
+| Earlier | Margin uses your own login on each site: no API key, no account, no server. | Free for users, nothing to set up, private. |

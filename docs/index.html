@@ -26,6 +26,7 @@
   .hero { text-align: center; padding: 40px 0 24px; }
   h1 { font: 600 clamp(32px, 6vw, 56px)/1.08 Georgia, "Times New Roman", serif; letter-spacing: -.02em; margin: 0 0 16px; }
   h1 em { color: var(--accent); font-style: italic; }
+  .motto { color: var(--accent, #c8461b); font-weight: 600; letter-spacing: .02em; font-size: 15px; margin: 0 0 10px; }
   .sub { color: var(--muted); font-size: clamp(17px, 2.4vw, 20px); max-width: 620px; margin: 0 auto 28px; }
   .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
   .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--paper); }
@@ -61,6 +62,7 @@
   </nav>
 
   <div class="hero">
+    <p class="motto">Less prompting, more focus.</p>
     <h1>Stuck on <em>one line</em>?<br>Ask about just that line.</h1>
     <p class="sub">Double-click any line of a Claude, ChatGPT or Gemini answer. A short answer pops up right beside it, instead of another wall of text at the bottom of the chat.</p>
     <div class="cta">
@@ -68,14 +70,14 @@
       <a class="btn" href="https://github.com/fakitson/margin">★ Star on GitHub</a>
     </div>
     <p class="small">Free and open source · No API key · Works with your own Claude, ChatGPT or Gemini login</p>
-    <div class="demo"><video src="demo.mp4" autoplay muted loop playsinline aria-label="Margin demo: double-click a line and ask about it, ask about another line at once, select words and ask, mark notes red to green, do the same on ChatGPT, highlight text on a news site and ask, summarise the article in one tap, and keep your notes synced and backed up"></video></div>
+    <div class="demo"><video src="demo.mp4" autoplay muted loop playsinline aria-label="Margin demo: double-click a line and ask about it, then Test me: a wrong answer, give me another one, a right answer that turns the note green; then on a news site: highlight and ask, double-click a word, double-click a picture and ask about it, and summarise the article in one tap"></video></div>
   </div>
 
   <div class="grid">
     <div class="card"><h3>Ask about exactly one line</h3><p>An equation, a step, a list item. No more pasting quotes into the chat box and explaining which line you mean.</p></div>
-    <div class="card"><h3>Short answers, in place</h3><p>Answers land right next to the line, short and to the point. Follow up, make it simpler, or tap <b>Test me</b> for one quick multiple-choice question.</p></div>
+    <div class="card"><h3>Short answers, in place</h3><p>Answers land right next to the line, short and to the point. Follow up, make it simpler, or tap <b>Test me</b> for one quick multiple-choice question. Get it right and the next one is harder; say “give me another one” for a fresh one.</p></div>
     <div class="card"><h3>Work from red to green</h3><p>Tick each note red, amber or green as you go, then clear up every red one with a single question. A notes list finds, sorts and exports them all.</p></div>
-    <div class="card"><h3>On any website, too</h3><p>Highlight anything on a news site, a job ad or the terms you'll never read, or double-click a word you don't know, and ask. Margin reads the whole page, so it knows what you're looking at. Or tap <b>Summarise</b> by the headline (or press Alt+Shift+S) for the whole article in three bullets.</p></div>
+    <div class="card"><h3>On any website, too</h3><p>Highlight anything on a news site, a job ad or the terms you'll never read, or double-click a word you don't know, and ask. Double-click a photo or chart to ask about the picture itself. Margin reads the whole page, so it knows what you're looking at. Or tap <b>Summarise this article</b> (or email, recipe, job ad…) by the headline, or press Alt+Shift+S.</p></div>
     <div class="card"><h3>Your notes come with you</h3><p>Notes follow your browser login to your other computers, like bookmarks. Pick a backup folder and Margin keeps them there as text files, sorted by colour and subject.</p></div>
     <div class="card"><h3>Zero setup</h3><p>No account, no key, no server. Margin uses the Claude, ChatGPT or Gemini login you already have. Install it and double-click a line.</p></div>
   </div>
@@ -96,7 +98,7 @@
     <details><summary>Is it really free? Do I need an API key?</summary><p>Free and open source. No API key: questions go through your normal claude.ai, chatgpt.com or gemini.google.com login, like typing them yourself, so they count toward your normal usage.</p></details>
     <details><summary>Where do the answers go?</summary><p>On Claude, into one shared side chat in your own history, "✎ Margin notes", each note its own branch, so your chat list doesn't fill up. Inside the same Project as your chat, if it's in one. (While it's busy answering, a spare, "✎ Margin notes 2", takes the next question.) On ChatGPT, into a temporary chat that isn't saved (or a saved one, if your chat is in a project or you switch that on). On Gemini, into a new Gemini chat, which is saved in your Gemini activity. Your main chat is never changed.</p></details>
     <details><summary>Does my data go anywhere else?</summary><p>There's no Margin server. Your notes are saved in your browser and, with sync on, in your own browser account (Chrome or Edge sync, like your bookmarks) so they reach your other computers; you can turn that off in Settings. The only other request Margin makes is checking GitHub for a newer version twice a day.</p></details>
-    <details><summary>What does it see on other websites?</summary><p>Nothing until you say yes: the browser asks first. Then, only when you tap Ask, Margin sends the text you highlighted, the page's text around it (so the answer fits the page), and the page's title and address (without anything after <code>?</code>) to your own Claude, ChatGPT or Gemini. It never offers itself on banking, payment or sign-in pages. Say no and right-click → Ask Margin still works, one page at a time.</p></details>
+    <details><summary>What does it see on other websites?</summary><p>Nothing until you say yes: the browser asks first. Then, only when you tap Ask, Margin sends the text you highlighted, the page's text (so the answer fits the page), the page's title and address (without anything after <code>?</code>), and, if you asked about a picture, that picture, to your own Claude, ChatGPT or Gemini. It never offers itself on banking, payment or sign-in pages. Say no and right-click → Ask Margin still works, one page at a time.</p></details>
     <details><summary>Why a zip instead of the Chrome Web Store?</summary><p>Store listings take a while. Until then the zip install takes about a minute, and Margin tells you when a new version is out.</p></details>
     <details><summary>Something doesn't work.</summary><p><a href="https://github.com/fakitson/margin/issues/new">Open an issue</a>. The toolbar popup has a "Report a problem" link that fills in your version for you.</p></details>
   </section>

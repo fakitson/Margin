@@ -1,5 +1,27 @@
 # Changelog
 
+## Next release
+
+## v1.1.0
+
+**Less prompting, more focus.** Margin 1.1 keeps up with you: double-click is instant, you can ask about any picture on a website, Summarise knows what you're reading, and Test me adjusts to how you're doing.
+
+**Double-click opens the question box instantly.** It appears as you press the second time, ready to type in, with no blue word selection flashing first and no slow fade-in, even in a very long chat.
+
+**Ask about any picture.** Double-click a photo, chart or diagram on a website (or right-click it → *Ask Margin about this picture*) and press Enter: the AI now sees the picture itself and answers in a note beside it, with the picture at the top. No more screenshotting it into a chat.
+
+**Summarise knows what you're reading.** The button says *Summarise this article*, *…this email*, *…this recipe*, *…this job ad*, *…this paper* or *…this thread*, and the summary covers what matters for that kind of page (an email ends with what it asks of you). It no longer shows on search pages or a site's front page. Right-click → *Summarise this … with Margin* still works on any page.
+
+**Test me keeps up with you.** Right after a test question, "give me another one", "one more", "again" or "a harder one" asks a new test question with answers to tap, aimed at what you got wrong, never an explanation of the last one. Asked some other way, the AI knows you were testing yourself, and a question it writes shows with answers to tap. Each new question also fits how you're doing: get one right and the next is a step harder (up to exam-hard), get one wrong and the next stays at that level, get two wrong in a row and it gets a little easier. It starts at the level of your course, or a step either side if you've been getting that subject right (or wrong) in your other chats this month.
+
+**Ask about one symbol.** Selecting a single character, or one symbol in a formula, now shows *Ask Margin* (it used to need two or more).
+
+**A lighter, softer highlight.** Noted text now gets an airy tint that deepens gently to a fine hairline, with rounded ends, and brightens a little when you point at it.
+
+- **Flashcards, explained:** after *Flashcards ↓*, your notes list says what Anki is (a free flashcard app) and how to open the file, in three short steps; the *?* beside it brings them back. Cards land in a *Margin* deck, a sub-deck per subject.
+
+**Your notes come back when you open a chat again**, beside their lines, even on formulas (including boxed ones) and in long chats that take a while to load; a note whose line is gone says so in your notes list, and clicking it shows the note.
+
 ## v1.0.0
 
 **Margin 1.0 knows more, so you talk less and study more.** Notes now remember what you've found hard, see more of your chat, and on websites read the whole page. *Test me* turns any answer into one quick question you tap to answer.

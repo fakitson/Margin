@@ -41,6 +41,11 @@
   async function askIn(convId, opts) {
     sending.set(convId, (sending.get(convId) || 0) + 1);
     try {
+      // a question about a picture: the picture is uploaded first and the message points to it
+      if (opts.picture) {
+        const { picture, ...rest } = opts;
+        opts = { ...rest, files: await picture(convId) };
+      }
       return await withModel({ ...opts, convId });
     } catch (e) {
       if (e.status === 409) busyUntil.set(convId, Date.now() + 20000);
@@ -93,9 +98,19 @@
         post({ text: t });
       }
     };
+    // (uploaded once per side chat tried: the upload may belong to that chat, so another chat
+    // can't point to it)
+    const uploaded = new Map();
+    const picture =
+      m.image && m.image.data
+        ? (convId) => {
+            if (!uploaded.has(convId)) uploaded.set(convId, API.uploadFile(m.image, convId).then((id) => [id]));
+            return uploaded.get(convId);
+          }
+        : null;
     try {
       let res;
-      const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText });
+      const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText, ...(picture ? { picture } : {}) });
       if (m.convId && m.parentUuid) {
         // a follow-up continues the note's own branch; if that chat is busy, wait for it a little
         for (let i = 0; ; i++) {
@@ -119,7 +134,7 @@
       if (!res.text) throw Object.assign(new Error("empty answer"), { status: 502 });
       post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null });
     } catch (e) {
-      post({ error: String((e && e.message) || e), status: (e && e.status) || 0 });
+      post({ error: String((e && e.message) || e), status: (e && e.status) || 0, ...(e && e.noUpload ? { noUpload: true } : {}) });
     }
   }
 

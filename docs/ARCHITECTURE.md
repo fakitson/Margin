@@ -1,0 +1,43 @@
+# Architecture
+
+Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). No server, no API key: it uses the user's own login on each AI site. The file-by-file map is in [CONTRIBUTING.md](../CONTRIBUTING.md#where-things-are); this page covers how the parts fit together.
+
+## The parts
+
+| Part | Runs in | Job |
+| --- | --- | --- |
+| `src/content.js` (+ `study.js`, `notes-bar.js`, `ui-css.js`, `claude-api.js`) | claude.ai, chatgpt.com, gemini.google.com tabs | Finds answer lines, double-click / selection, notes beside lines, Test me, Revise, the notes list. Builds each note's prompt from the chat. |
+| `src/page.js` | Any other website, only if allowed (or one page after right-click) | Ask Margin on highlighted text, a word or a picture; Summarise; website notes. |
+| `src/background.js` | Service worker | Right-click menu, routes website questions, opens and reuses helper tabs, downloads pictures, update check. |
+| `src/helper.js` | A background tab of ChatGPT, Gemini or claude.ai | Types the question (and pastes a picture) like a person, reads the answer as it streams. |
+| `src/claude-proxy.js` | A claude.ai tab | Answers website questions through claude.ai's web API (`claude-api.js`). |
+| `src/popup.*`, `src/sheet.*` | Extension pages | Settings and help; the printable study sheet. |
+| `src/vault.js` | Content script | Sync across computers (browser sync) and the optional backup folder. |
+
+## How a question travels
+
+- **Claude chats:** `content.js` → claude.ai's own web API with the user's session. All notes in a chat share one hidden side chat ("✎ Margin notes", one per Project); each note is its own branch, and follow-ups continue it.
+- **ChatGPT / Gemini chats:** `content.js` → `background.js` → a helper tab typing into the site. Each note keeps its own chat there; if that chat is gone, the whole note is sent again.
+- **Websites:** `page.js` → `background.js` → a claude.ai tab (`claude-proxy.js`) or a helper tab. The prompt carries the page's text with your part marked, the headings above it, facts the page gives about itself (JSON-LD, site, author, date), and pictures as `[Picture: alt — caption]`. Bank, login and payment pages send only the paragraph, and never pictures.
+
+## What a note knows
+
+The chat (long chats trimmed with an outline, never silently cut), Claude's artifacts, pictures and PDFs you uploaded, your earlier notes in this chat, and what you found hard in other chats on the same subject.
+
+## Storage (`chrome.storage.local`)
+
+| Key | What |
+| --- | --- |
+| `margin:<site>:<chat>` | A chat's notes: `{ notes, chatTitle, url, updated }` |
+| `margin-web:<origin + path>` | A web page's notes |
+| `studyPick`, `web`, `everywhereActive`, `pageOff`, `summaryChip`, … | Settings |
+
+Notes also sync through the browser (newest first, within the 100 KB sync limit) and, if chosen, to a backup folder as Markdown.
+
+## Tests
+
+End-to-end tests in real Chromium (Playwright) against offline copies of each site (`test/mock-*.html`), plus unit tests. `npm test` runs everything; CI runs each suite as its own job. The list is in [CONTRIBUTING.md](../CONTRIBUTING.md#tests).
+
+## Releases
+
+Bump `version` in `manifest.json` and merge into `main`: `.github/workflows/release.yml` builds `margin.zip` and `margin-firefox.zip` and publishes a release whose notes start with that version's CHANGELOG section.
