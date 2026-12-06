@@ -318,6 +318,17 @@ svg.wires .mk.on .u { opacity: .56; }
 .mc-opt.wrong { border-color: #d6443a; background: color-mix(in srgb, #d6443a 9%, var(--paper)); }
 .mc-opt.wrong .mc-k { background: #d6443a; color: #fff; }
 .mc-opt.dim { opacity: .55; }
+.a.check.skip { border-left: 2.5px solid var(--line); padding-left: 9px; color: var(--muted); }
+/* under a test question: how hard (one tap) and Not now, quiet until you point at them */
+.mc-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 7px 0 0; font-weight: 400; }
+.tlv { display: inline-flex; padding: 2px; border-radius: 999px; background: var(--chip); }
+.tlv button, .mc-skip {
+  font: inherit; font-size: 11.5px; line-height: 1; height: 22px; padding: 0 9px; border: 0; border-radius: 999px; cursor: pointer;
+  color: var(--muted); background: none; transition: color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.tlv button:hover, .mc-skip:hover { color: var(--ink); }
+.tlv button.on { color: var(--ink); background: var(--paper); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); cursor: default; }
+.mc-skip:hover { background: var(--chip); }
 .more button:hover, .chips button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 .meta .model, .meta .by {
   font: inherit; color: inherit; background: none; border: 0; padding: 0 6px; margin: 0 -6px 0 -6px; height: 20px; border-radius: 999px;

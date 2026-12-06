@@ -2,6 +2,8 @@
 
 ## Next release
 
+**Test me is optional, and you pick how hard.** Under each test question there's now *Not now*: the question is put aside with its answer shown, and nothing is marked, so the note keeps its colour. Typing "pass", "not now" or "no thanks" does the same (before, it was marked *Not quite* and the note turned red). Beside it, *Easy*, *Course* and *Exam* swap the question for one at that level in one tap; later questions carry on from there, and your next note on the same subject starts there too.
+
 **Formulas on websites are typeset.** Ask about a formula on Wikipedia, in lecture notes or in a paper, and the note shows it properly, as in the chats, instead of raw code like `\frac{a}{b}`. The maths typesetting loads only on a page where a note has a formula, so other pages stay as light as before, and websites still can't tell Margin is there.
 
 **Notes in a Claude Project stay in it.** If claude.ai once wouldn't let Margin start its side chat inside your Project, every later note in that Project was quietly answered outside it, without the Project's files. Now that note says so, and Margin tries the Project again the next time you open the chat.

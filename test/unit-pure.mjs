@@ -270,6 +270,12 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(lvl([other("Statistics", [true, true])], "") === 0, "subjectStep: a note without a subject: course level");
   const first = vm.runInContext(`otherNotes = ${JSON.stringify([other("Statistics", [true, true])])}; const r = quizStep({ subject: "Statistics", tests: [] }); otherNotes = []; r`, cs);
   ok(first === 1, "quizStep: a note's first question starts at your level for its subject");
+  const from = (step, at, oks) => vm.runInContext(`quizStep({ tests: ${JSON.stringify(oks.map((ok) => ({ ok })))}, testFrom: ${JSON.stringify({ step, at, when: Date.now(), subject: "statistics" })} })`, cs);
+  ok(from(3, 2, [false, false]) === 3 && from(-1, 0, []) === -1, "quizStep: a level you picked (Exam, Easy) is where the questions are, whatever came before");
+  ok(from(-1, 1, [false, true]) === 0 && from(3, 0, [false, false]) === 2, "quizStep: after a pick, the ladder carries on from it");
+  const picked = (when, subject = "statistics", id = "x") => ({ n: { id, subject: "Statistics", tests: [{ ok: true, at: Date.now() }, { ok: true, at: Date.now() }], testFrom: { step: -1, at: 0, when, subject } } });
+  ok(lvl([picked(Date.now() - day)]) === -1 && lvl([other("Statistics", [true, true, true]), picked(Date.now() - day)]) === -1, "subjectStep: a new note starts at the level you last picked on the subject");
+  ok(lvl([picked(Date.now() - 31 * day)]) !== -1 && lvl([picked(Date.now(), "biology")]) === 1 && lvl([picked(Date.now(), "statistics", "me")]) === 0, "subjectStep: ...not if it's over 30 days old, another subject, or this note's own pick");
 }
 
 // "Report a problem" opens GitHub's bug form with the version and a short browser name filled in

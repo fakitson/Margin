@@ -828,6 +828,50 @@ if (!record) {
     ok(/We were just doing test questions/.test(p) && (await newCard.locator(".mc-opt[data-pick]").count()) === 4 && !/Answer:|Why:/.test(shown), "...asked in your own words, the AI knows you were testing yourself, and its question shows with options to tap", shown.slice(0, 200));
     await newCard.locator('.mc-opt[data-pick="B"]').click();
     await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
+    // Test me is optional: "Not now" puts a question aside, and nothing turns red or amber
+    const accent = () => newCard.evaluate((c) => c.style.getPropertyValue("--accent"));
+    const askTest = async () => {
+      await field.fill("quiz me");
+      await page.keyboard.press("Enter");
+      await newCard.locator(".mc-opt[data-pick]").first().waitFor({ timeout: 8000 }).catch(() => {});
+    };
+    await askTest();
+    const levels = await newCard.locator(".mc-foot .tlv button").allInnerTexts();
+    ok(levels.join(",") === "Easy,Course,Exam" && (await newCard.locator(".mc-foot .tlv button.on").count()) === 1 && (await newCard.locator(".mc-foot .mc-skip").innerText()) === "Not now", "Test me: under the question, the level in one tap (Easy, Course, Exam) and Not now", levels.join(","));
+    await shot("9-test-me-levels");
+    let colour = await accent();
+    let asked = bodies.length;
+    await newCard.locator(".mc-skip").click();
+    await newCard.locator(".a.check.skip").waitFor({ timeout: 3000 }).catch(() => {});
+    ok((await newCard.locator(".a.check.skip").count()) === 1 && /Skipped\. It was B\)/.test(await newCard.locator(".a.check.skip").innerText()) && bodies.length === asked, "Not now: the question is put aside with its answer shown, and nothing is sent to the AI");
+    ok((await accent()) === colour && (await newCard.locator(".mc-opt[data-pick], .mc-foot").count()) === 0 && (await field.getAttribute("placeholder")) === "Follow up…", "...the note keeps its colour (skipping isn't struggling), and the box is for follow-ups again", `${colour} -> ${await accent()}`);
+    await askTest();
+    colour = await accent();
+    asked = bodies.length;
+    for (const said of ["no thanks"]) {
+      await field.fill(said);
+      await page.keyboard.press("Enter");
+    }
+    await newCard.locator(".a.check.skip").last().waitFor({ timeout: 3000 }).catch(() => {});
+    ok(bodies.length === asked && (await newCard.locator(".a").last().getAttribute("class")).includes("skip") && (await accent()) === colour && !(await newCard.locator(".a.check.no").count()), "...typing \"no thanks\" under a question skips it too, never marked Not quite", await newCard.locator(".a").last().innerText());
+    // the level in one tap: a new question at that level replaces the waiting one, and later ones carry on from it
+    await askTest();
+    ok(/I picked nothing \(I skipped it\)/.test(bodies[bodies.length - 1].prompt) && !/I picked -/.test(bodies[bodies.length - 1].prompt), "...and the AI hears you skipped it, not that you got it wrong", bodies[bodies.length - 1].prompt.slice(0, 200));
+    const on = await newCard.locator(".tlv button.on").innerText();
+    const pick = on === "Exam" ? "Easy" : "Exam";
+    asked = bodies.length;
+    await newCard.locator(".tlv button", { hasText: pick }).click();
+    await newCard.locator(".tlv button.on", { hasText: pick }).waitFor({ timeout: 8000 }).catch(() => {});
+    p = bodies[bodies.length - 1].prompt;
+    ok(bodies.length === asked + 1 && (pick === "Exam" ? /Make it exam-hard/ : /Make it a little easier/).test(p) && (await newCard.locator(".q.quiz").last().innerText()) === `Test me · ${pick}`, `Tap ${pick}: a new question at that level`, (p.match(/Make it [^.(]*/) || [""])[0]);
+    ok((await newCard.locator(".mc-opt[data-pick]").count()) === 4 && (await newCard.locator(".a.quiz").count()) === 1 && (await newCard.locator(".tlv button.on").innerText()) === pick, "...it takes the waiting question's place, and shows as the level you're at");
+    await newCard.locator('.mc-opt[data-pick="B"]').click();
+    await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
+    await askTest();
+    p = bodies[bodies.length - 1].prompt;
+    ok((pick === "Exam" ? /Make it exam-hard/ : /Make it (a little easier|at the level of my course)/).test(p), "...and the next question carries on from the level you picked", (p.match(/Make it [^.(]*/) || [""])[0]);
+    await newCard.locator('.mc-opt[data-pick="B"]').click();
+    await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
   }
 
   // Revise: one tap in the notes list tests you on every note that's due, one after another
