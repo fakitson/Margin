@@ -4,6 +4,8 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-06 | **"Chats are messy. Notes matter. Margin keeps the notes."** Margin organises your notes for you (folders by course and topic, across all chatbots); your highlight is what makes something worth keeping, not an AI guess. | Finding things again in chat history is a real pain; chats should stay free and messy. |
+| 2026-12-06 | Next steps added: *Share my findings* (annotated summary for groupmates) and *Read a note big* (easy expand, Esc to shrink). Auto-expand while an answer arrives stays a maybe. | Group work wastes time reading whole chats; long derivations need room; Margin must never break your flow. |
 | 2026-12-06 | **Margin makes Claude, ChatGPT and Gemini smarter; it doesn't replace them.** It collects what you highlight and feeds it back to the main chat (*Send to chat*). No study system built inside Margin. | What you choose to highlight is the most valuable input; the main chat is already good at planning and teaching. |
 | 2026-12-06 | IDEAS.md is ordered: numbered next steps in batches, then Maybe, Parked, Dropped, Done. Claude Code keeps it current after every change. | One page everyone reads to stay on the same page; GitHub `main` is the source of truth. |
 | 2026-12-06 | A 🔥 streak counter in the top right is a must-have. | No chatbot has one, and it makes people feel good. |

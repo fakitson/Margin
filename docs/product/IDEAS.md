@@ -2,6 +2,10 @@
 
 **Margin doesn't replace Claude, ChatGPT or Gemini. It makes them smarter.** The lines you highlight are the most valuable thing in a chat, because you chose them. Margin makes collecting them effortless, then hands them back to the main chat ("Send to chat"), which is already good at planning and teaching. Margin does not build its own study system.
 
+**Chats are messy. Notes matter. Margin keeps the notes.** Chats come and go and are naturally unorganised, which is fine: random questions are normal. Margin keeps the page visually neat, keeps what you marked as worth keeping, and makes it easy to find again.
+
+**The moment Margin is for (Dec 6):** you're working through a past paper or problem set (often a PDF) with worked solutions from the chatbot. Problem 3 has 10 steps and you're stuck on step 4. Asking in the main chat drags it into pages about step 4, and you drift away from problem 3. Asking in Margin keeps the main chat on problem 3, and it never stops your flow: like raising your hand in a tutorial and carrying on working while you wait.
+
 **This file is the shared page between the Product Owner, the Claude Project (ideas) and Claude Code (building). `main` is the source of truth.** Claude Code keeps it up to date after every change, without waiting for anyone:
 
 - Set the **Status** when work starts (*In progress*) and when it ships (*Completed*, with the version or PR). Built items stay in the list so everyone can see they're done.
@@ -12,7 +16,7 @@ New ideas can come in as [issues](README.md#add-an-idea-or-a-bug-in-ten-seconds)
 
 ## A. Next steps (decided)
 
-Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other and can be built at the same time; batch 1 matters most. Claude Code can re-batch them where the code says otherwise, and says why here.
+Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other and can be built at the same time; batch 1 matters most. Batch 4 is new (Dec 6, late): step 10 goes with step 1, steps 11 and 12 can run alongside anything. Claude Code can re-batch them where the code says otherwise, and says why here.
 
 ### Batch 1: Feed it back to the main chat
 
@@ -36,6 +40,14 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 | 6 | **Test me stays fully optional.** Skipping it never turns a note red or amber. | Completed (PR on branch `claude/kind-bohr-brnvle`, next release) | Dec 6. People skip to save time; that isn't struggling. |
 | 7 | **Pick the Test me level in one tap** (easy / course / exam), no friction. | Completed (same PR, next release) | Dec 6, "very useful and a no-brainer". Was *Choose a Test me level up front*. The automatic ladder keeps working from the level you pick. |
 
+### Batch 4: Notes matter
+
+| # | Next step | Status | Notes |
+| --- | --- | --- | --- |
+| 10 | **Notes organised for you.** Automatic folders by course, then topic, with no setup. All your notes in one place across Claude, ChatGPT and Gemini, still there long after the chat is gone. | Planned | Dec 6. The pain: in ChatGPT and Claude it's hard to find individual chats, notes and the things you want to memorise; even a Project's files are hard to see. Your highlight *is* the signal that something is worth keeping: Margin doesn't guess what's noteworthy. Builds on step 1 (topic grouping) and the subject Margin already gives each note, so build them together. |
+| 11 | **Share my findings.** One tap turns a chat's notes into a short annotated summary (the line, your question, the key answer), as a link or .md, for groupmates. | Planned | Dec 6, from a friend's group project: everyone shared 2-hour Claude chats, and the others had to scroll through all of them instead of reading the main findings. Read a page, not a book. Also spreads Margin: every summary shows it to a whole group. Can run in parallel with batch 1. |
+| 12 | **Read a note big.** A clear, easy expand for long answers like derivations, and **Esc** shrinks it back. | Planned | Dec 6, a friend's devil's advocate: most people prefer reading explanations across the whole screen, and a small note is hard for a long derivation. A *Make it bigger* button already exists (560 px wide), but the Product Owner zoomed the browser instead, so it may be too hidden or not big enough. Make it obvious and properly readable; opening and closing must be effortless. Small and independent. |
+
 ### Checks
 
 | # | Next step | Status | Notes |
@@ -56,6 +68,8 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 | **Ask both:** one note answered by Claude and ChatGPT side by side, with disagreements flagged | Inbox | Dec 6. The Product Owner: interesting, but not sure how useful it is. Costs two message limits. |
 | **Flashcards from your most-asked concepts,** not only from saved notes | Inbox | Dec 3. Anki flashcards from notes and ★ key ideas already exist. |
 | **Course and problem-set spaces** | Inbox | Dec 1, the original Margin idea. Mostly covered by Claude/ChatGPT Projects (step 8) and topic grouping (step 1). |
+| **Group folder:** everyone in a group project drops their findings into one shared folder (e.g. *Insulating the room*) and Margin merges them into one overview; a spider diagram could be one view of it | Inbox | Dec 6. Start from *Share my findings* (step 11); a clean list first, the diagram only if people want it. |
+| **Auto-expand a note when the answer starts arriving** (not while it's thinking); a setting, off by default | Inbox | Dec 6, a friend's idea. The Product Owner worries it breaks your flow: the point of Margin is that you keep reading while the answer comes. Leave it until *Read a note big* (step 12) has been tried. |
 
 ## C. Parked
 
@@ -88,5 +102,6 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 
 ## Risks and observations
 
+- **Small notes vs long explanations (Dec 6, a friend):** most people would rather read an explanation across the whole screen; a long derivation in a small note is hard to read. Answered by *Read a note big* (step 12) and by keeping notes short.
 - **ChatGPT could build this in.** It already has "Ask ChatGPT" on selected text and branching, and an OpenAI forum request (Dec 1 2026) asks for side chats and notes for learning. Claude has nothing like it yet.
 - **Competitors (Dec 2 scan):** Offthread, Claudemot, LumiNote, Popup, Side Notes, Bubble. The idea isn't unique any more, but none had more than about 50 users. Margin's edge: studying, double-click, free and open source, Claude + ChatGPT + Gemini.
