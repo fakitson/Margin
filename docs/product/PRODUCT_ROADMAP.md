@@ -1,16 +1,17 @@
 # Product roadmap
 
-_Last updated: 2026-12-06_
+_Last updated: 2026-12-06 (after the Dec 6 decisions in IDEAS.md)_
 
 | Release / initiative | Status | What it is |
 | --- | --- | --- |
 | **v1.0.0** | Completed (released 2026-12-05) | Test me with tap-to-answer, memory of what you found hard, websites read the whole page, double-click a word, highlighter-style noted text. [Release](https://github.com/fakitson/Margin/releases/tag/v1.0.0) |
 | **v1.1.0** | Completed (released 2026-12-06) | Instant double-click, ask about any picture on a website, smarter Summarise, Test me that keeps up, adjusts its difficulty and starts at your level for the subject, one-symbol questions, lighter highlight, flashcards explained, notes come back after reopening a chat. [Release](https://github.com/fakitson/Margin/releases/tag/v1.1.0) |
 | Check the new features on the real sites | Planned | The Product Owner's [checklist](plans/real-site-checklist.md) (backlog B10): picture upload on claude.ai, pictures in ChatGPT and Gemini, email Summarise in Gmail/Outlook, notes coming back in long real chats. |
-| Project files as context | Proposed | Use the files you added to a Claude or ChatGPT Project when answering. |
-| "Review my notes on X" | Proposed (was pencilled in for 1.2) | One button that goes through your notes on a subject. |
-| Snip any part of the screen | Proposed | Drag a box around anything (Google Lens style) and ask about it. |
-| Chrome Web Store | Proposed | So people can install and update without unzipping. |
-| MCP / paid ideas | Deferred | Exposing notes to other tools, and making money. "Unimportant for now." |
+| **Next release (1.1.1)** | In review | Notes stay in your Project, formulas on websites, whole pinned titles, quicker bug reports ([#40](https://github.com/fakitson/Margin/pull/40)). Waits for the real-site checks ([#35](https://github.com/fakitson/Margin/issues/35)) so their fixes go out together. |
+| Batch 1: Feed it back to the main chat | Planned | Group notes lightly by topic, *Send to chat*, use your data as well as possible ([IDEAS](IDEAS.md#batch-1-feed-it-back-to-the-main-chat) steps 1–3). Matters most. |
+| Batch 2: Make people feel good | Planned | 🔥 streak counter and one shareable achievement card ([IDEAS](IDEAS.md#batch-2-make-people-feel-good-and-share-it) steps 4–5). |
+| Batch 3: Test me, no pressure | Planned | Skipping never colours a note; pick the level in one tap ([IDEAS](IDEAS.md#batch-3-test-me-no-pressure) steps 6–7). |
+| Chrome Web Store and Edge Add-ons | Planned, last | Once Margin is fully ready ([IDEAS](IDEAS.md#final-step) step 9). |
+| Maybe, parked and dropped ideas | — | In [IDEAS.md](IDEAS.md) sections B, C and Dropped. |
 
 How a release happens: bump the version in `manifest.json`, merge into `main`, and the release workflow builds the zips and publishes the release with that version's CHANGELOG section.
