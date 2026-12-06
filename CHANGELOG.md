@@ -2,6 +2,8 @@
 
 ## Next release
 
+**Formulas on websites are typeset.** Ask about a formula on Wikipedia, in lecture notes or in a paper, and the note shows it properly, as in the chats, instead of raw code like `\frac{a}{b}`. The maths typesetting loads only on a page where a note has a formula, so other pages stay as light as before, and websites still can't tell Margin is there.
+
 **A pinned note's title is whole again.** Its pin sat over the end of the title, fading out the last word (and the question mark). The title now wraps before the pin.
 
 **Report a problem opens a short form** with your Margin version and browser already filled in.
