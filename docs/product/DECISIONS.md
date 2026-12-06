@@ -18,4 +18,14 @@ Significant product and technical choices, newest first.
 | 2026-12-05 | No hover highlight bar on websites; double-clicking a word asks about it. | Don't interrupt browsing. |
 | 2026-12-05 | Screenshots for reviews stay out of the repository. | Keep the repo light. |
 | 2026-12-04 | Release by bumping `manifest.json` on `main`; the workflow publishes. Pull requests into `main` are squash-merged; Claude may merge without asking, in batches. | Simple, repeatable releases. |
+| 2026-12-04 | Study tools (colours, Test me and Revise, flashcards) are off until you turn them on. Simple and Study modes removed; *Simpler* is a button under every answer. | Margin does one thing well; nothing quizzes you unless you asked. |
+| 2026-12-03 | Margin is for studying **and** quick questions about one line, on any chatbot; not aimed at developers. | That is where long linear chats hurt most. |
+| 2026-12-03 | Answers first: speed, reliability and answer quality before new design work. Hover highlight must feel instant. | Answer quality is the biggest bottleneck. |
+| 2026-12-03 | Double-click takes the whole line; drag-select asks about exactly the selected text. | You get what you pointed at. |
+| 2026-12-03 | Turning Margin off stops the hover highlight and new notes only. Saved notes never hide; they close only with ✕. | Notes are your work. |
+| 2026-12-03 | Notes stay in the browser, sync with the browser login and can go to a backup folder. A Margin cloud account only after Margin is validated. | No account and no server for as long as possible. |
+| 2026-12-03 | Safari is the very last step, after the Chrome Web Store. | It needs a Mac, Xcode and a paid Apple account. |
+| 2026-12-03 | Orange pixel-art note logo; the ✎ pencil stays on the page; button text "Ask Margin". Marketing is funny and smart. | |
+| 2026-12-03 | On ChatGPT and Gemini the chat goes along as text, not as a faked file upload. | Faking a file paste is too fragile. |
+| 2026-12-02 | Goal: go viral, not sell. A free, open-source browser extension, one-click install. Never claim to be "first". | Zero inconvenience spreads fastest; similar extensions exist. |
 | Earlier | Margin uses your own login on each site: no API key, no account, no server. | Free for users, nothing to set up, private. |
