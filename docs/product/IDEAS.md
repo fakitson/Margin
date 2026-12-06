@@ -1,6 +1,12 @@
 # Ideas
 
-Worthwhile ideas that are **not approved yet**. Moving one into the [backlog](DEVELOPMENT_BACKLOG.md) is the Product Owner's decision. Ideas that get built leave this list; they're in the backlog and the [CHANGELOG](../../CHANGELOG.md). New ideas can come in as [issues](README.md#add-an-idea-or-a-bug-in-ten-seconds).
+Ideas for Margin and where each one stands. Moving one into the [backlog](DEVELOPMENT_BACKLOG.md) is the Product Owner's decision. New ideas can come in as [issues](README.md#add-an-idea-or-a-bug-in-ten-seconds).
+
+**This file is the shared page between the Product Owner, the Claude Project (ideas) and Claude Code (building). `main` is the source of truth.** Claude Code keeps it up to date after every change, without waiting for anyone:
+
+- Set the **Status** when work starts (*In progress*) and when it ships (*Completed*, with the version or PR). Built ideas stay in the list so everyone can see they're done.
+- When the Product Owner refines or changes an idea while building, edit its row to match, so the file says what was really decided.
+- Commit those edits to `main` along with the work.
 
 | Idea | Status | Notes |
 | --- | --- | --- |
