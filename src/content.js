@@ -1949,13 +1949,30 @@ const __marginMain = () => {
   // step harder, one wrong answer the same level again, two wrong in a row a step easier.
   // It starts at the level of your course. (Asking "a harder one" or "an easier one" moves it too.)
   function quizStep(note, nudge = 0) {
-    let step = 0;
+    const tests = (note && note.tests) || [];
+    // a note's first question starts where you are on its subject (your other notes)
+    let step = tests.length ? 0 : subjectStep(note, otherNotes);
     let wrong = 0;
-    for (const t of (note && note.tests) || []) {
+    for (const t of tests) {
       if (t.ok) [step, wrong] = [Math.min(step + 1, 3), 0];
       else if (++wrong >= 2) [step, wrong] = [Math.max(step - 1, -2), 0];
     }
     return Math.max(-2, Math.min(3, step + nudge));
+  }
+  // Your level on a subject: your Test me answers in other notes on it over the last 30 days,
+  // run through the same ladder, kept within a step of course level.
+  function subjectStep(note, others) {
+    const subject = String((note && note.subject) || "").trim().toLowerCase();
+    if (!subject) return 0;
+    const since = Date.now() - 30 * 864e5;
+    const tests = (others || [])
+      .map((o) => o.n)
+      .filter((n) => n && n !== note && (!note.id || n.id !== note.id) && String(n.subject || "").trim().toLowerCase() === subject)
+      .flatMap((n) => n.tests || [])
+      .filter((t) => t && t.at >= since)
+      .sort((a, b) => a.at - b.at);
+    if (!tests.length) return 0;
+    return Math.max(-1, Math.min(1, quizStep({ tests })));
   }
   const STEP_WORDS = {
     "-2": "clearly easier than my course level: one basic step, the simplest case",

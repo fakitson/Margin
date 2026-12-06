@@ -27,7 +27,7 @@ const ANSWERS = [
   [/come from|minus|negative|sign/i, "It's the **sign convention**: sagging-positive moment. The piece right of the cut is pulled down by $P$, which bends the beam so its top is in tension (hogging), so the moment is negative.\n\nThe lever arm is $(L - x)$ because that's how far the cut is from the load.\n\n**Note title:** Why the moment is negative"],
   [/why.*zero|C_?1|constants|why\?/i, "Because the wall clamps the beam. At $x = 0$ it can't move ($v(0)=0$) and can't rotate ($v'(0)=0$).\n\nPlug $x=0$ into the slope equation: every term with $x$ vanishes, leaving $C_1 = 0$. Same trick on $v$ gives $C_2 = 0$.\n\nImportance: key"],
   [/simpl|intuit/i, "Think of it as: **bending stiffness resists curvature**. $EI$ large → the beam barely curves. The moment $M(x)$ is how hard the load is trying to bend the beam at each point, biggest at the wall.\n\nNote title: Sign of the bending moment, simply"],
-  [/8|eight|double/i, "Since $\\delta \\propto L^3$: $(2L)^3 = 8L^3$. Length enters three times: once in the lever arm, twice through integrating curvature into deflection."],
+  [/8|eight|double/i, "Since $\\delta \\propto L^3$: $(2L)^3 = 8L^3$. Length enters three times: once in the lever arm, twice through integrating curvature into deflection.\n\nSubject: Mechanics\nNote title: Why the length enters three times"],
 ];
 const answerFor = (prompt) => {
   if (/^Give each of these study notes a title/.test(prompt)) return "1. Why both integration constants vanish";
@@ -119,8 +119,18 @@ await ctx.route("https://claude.ai/**", async (route) => {
   return route.fulfill({ contentType: "text/html", body: rewrite(fs.readFileSync(path.join(here, "mock-claude.html"), "utf8")) });
 });
 
-const ok = (cond, msg) => {
+// Remove a chat's notes this test made up, here and from sync (else the next sync brings it back)
+const forget = (sw, key) =>
+  sw.evaluate(async (key) => {
+    await chrome.storage.local.remove(key);
+    const all = await chrome.storage.sync.get(null);
+    const ids = Object.keys(all).filter((k) => all[k] && all[k].k === key);
+    await chrome.storage.sync.remove(ids.flatMap((id) => [id, ...Array.from({ length: all[id].c || 1 }, (_, i) => `${id}_${i}`)]));
+    await chrome.storage.local.remove(key);
+  }, key);
+const ok = (cond, msg, detail) => {
   console.log(`${cond ? "PASS" : "FAIL"}  ${msg}`);
+  if (!cond && detail !== undefined) console.log(`      ${String(detail).slice(0, 400)}`);
   if (!cond) process.exitCode = 1;
 };
 // a fresh install opens a welcome tab; check it, then close it so the test page is in front
@@ -239,7 +249,7 @@ ok(refusedFiles.length === 1 && JSON.stringify((bodies[1] || {}).files || []) ==
   ok(/<my_earlier_notes>[\s\S]*Why the moment is negative[\s\S]*minus sign/.test(p1), "and the notes you already made in this chat (so it builds on them)");
   const hard = (String(sent0.prompt || "").match(/<what_i_have_found_hard>([\s\S]*?)<\/what_i_have_found_hard>/) || [])[1] || "";
   ok(/Integration by parts \(Calculus\): I said I didn't get it, I asked 2 more questions/.test(hard) && !/Easy thing/.test(hard) && /otherwise ignore this list/.test(hard), "memory: the note knows what you found hard in your other chats (not what you got)", hard);
-  await ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())).evaluate(() => chrome.storage.local.remove("margin:chatgpt:other-chat"));
+  await forget(ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())), "margin:chatgpt:other-chat");
   ok(/Start with the answer/.test(p1) && /language my question is in/.test(p1) && /never mention being an AI/.test(p1) && /don't hedge or second-guess/.test(p1), "answers first, in your language, without hedging or AI talk");
   ok(p1.trimEnd().split("\n").slice(-1)[0].includes('"Note title:"') && !/<my_earlier_notes>/.test(String(sent0.prompt)), "the title request stays last; the first note has no earlier notes");
 }
@@ -751,11 +761,21 @@ if (!record) {
 
   // Test me: one multiple-choice question about the note; tap an answer, the note's colour follows at once
   {
+    // you've been getting Mechanics right in another chat: this note's first question starts a step harder
+    const sw = ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url()));
+    const right = (n) => Array.from({ length: n }, (_, i) => ({ at: Date.now() - 864e5 + i * 1000, ok: true }));
+    await sw.evaluate((notes) => chrome.storage.local.set({ "margin:chatgpt:level-chat": { notes, chatTitle: "Statics", updated: Date.now() } }), [
+      { id: "l1", title: "Moments about a point", subject: "mechanics", turns: [{ q: "why", a: "An answer." }], tests: right(3) },
+    ]);
+    await page.waitForTimeout(3400); // (Margin re-reads your other notes 3 s after a change)
     await newCard.locator(".foot input").click();
     await newCard.locator('[data-act="quiz"]').click();
     await newCard.locator(".mc-opt").first().waitFor({ timeout: 8000 });
     await newCard.locator('.foot input:not([disabled])').waitFor({ timeout: 8000 });
     const qp = bodies[bodies.length - 1].prompt;
+    await forget(sw, "margin:chatgpt:level-chat");
+    await page.waitForTimeout(3400); // (so Margin forgets it again)
+    ok(/Make it a step harder than typical course questions/.test(qp), "Test me starts at your level: right answers on the subject in another chat make a new note's first question a step harder", (qp.match(/Make it [^.(]*/) || [""])[0]);
     const qText = await newCard.locator(".a.quiz").innerText();
     ok(/Test me on this part/.test(qp) && /multiple-choice/.test(qp) && !/fresh "Note title:"/.test(qp) && qText.includes("half"), "Test me: the note asks you one multiple-choice question about this part");
     ok((await newCard.locator(".mc-opt").count()) === 4 && !/Answer:|Why:|propto/.test(qText), "...with four answers to tap, and the right one isn't given away", qText);
@@ -845,13 +865,17 @@ if (!record) {
   {
     const sw = ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url()));
     const badge = () => sw.evaluate(() => chrome.action.getBadgeText({}));
+    // the count updates a moment after a change: wait (up to 6 s) for the expected count, then check
+    const badgeIs = async (want) => {
+      for (let i = 0; i < 60 && (await badge()) !== want; i++) await page.waitForTimeout(100);
+      return badge();
+    };
     await page.waitForTimeout(2500);
-    ok((await badge()) === "", `icon: no count when nothing is due ("${await badge()}")`);
+    ok((await badgeIs("")) === "", `icon: no count when nothing is due ("${await badge()}")`);
     if (await newCard.evaluate((c) => c.classList.contains("folded"))) await newCard.locator('[data-act="fold"]').click();
     await page.waitForTimeout(300);
     await newCard.locator('.lv [data-lv="focus"]').evaluate((b) => b.click()); // (it sits below this window's edge)
-    await page.waitForTimeout(2800);
-    ok((await badge()) === "1", `icon: a red note shows as 1 to revise ("${await badge()}")`);
+    ok((await badgeIs("1")) === "1", `icon: a red note shows as 1 to revise ("${await badge()}")`, await sw.evaluate(async () => JSON.stringify(Object.entries(await chrome.storage.local.get(null)).map(([k, v]) => [k, v && v.notes ? v.notes.map((n) => n.level || "-") : typeof v === "object" ? JSON.stringify(v).slice(0, 80) : v]).filter(([k]) => /margin:|studyPick|dueBadge/.test(k)))) + " after updateBadge: " + await sw.evaluate(async () => (await updateBadge(), chrome.action.getBadgeText({}))).catch((e) => e.message));
     const extId = sw.url().split("/")[2];
     const pop = await ctx.newPage();
     await pop.goto(`chrome-extension://${extId}/src/popup.html`);
@@ -870,8 +894,7 @@ if (!record) {
     await page.keyboard.press("Enter");
     await newCard.locator('[data-act="rev-next"]').waitFor({ state: "attached", timeout: 10000 });
     await newCard.locator('[data-act="rev-next"]').evaluate((b) => b.click());
-    await page.waitForTimeout(2800);
-    ok((await badge()) === "", "icon: and the count clears once it's revised");
+    ok((await badgeIs("")) === "", "icon: and the count clears once it's revised");
   }
 
   // drag ✎ to the top-left; it stays there after a reload

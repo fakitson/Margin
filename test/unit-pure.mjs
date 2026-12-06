@@ -67,7 +67,9 @@ const MARK = MARK_SRC && JSON.parse(MARK_SRC);
 ok(!!MARK, "content.js still has its answer MARK");
 const cs = vm.createContext({ URLSearchParams });
 vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("quoteAt")}\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
-${cut("quizStep")}`, cs);
+${cut("quizStep")}
+${cut("subjectStep")}
+var otherNotes = [];`, cs);
 const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("({ transcriptMd, claudeKey, mcOf, quoteAt, quizShown })", cs);
 
 {
@@ -252,4 +254,20 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(step([false, false]) === -1 && step([false, false, false, false]) === -2, "quizStep: two wrong in a row: a step easier (and again after two more)");
   ok(step([true, true, false]) === 2 && step([true, true, false, false]) === 1, "quizStep: after climbing, one slip keeps the level, two bring it down a step");
   ok(step([true], 1) === 2 && step([], -1) === -1 && step([true, true, true], 1) === 3, "quizStep: \"a harder one\" / \"an easier one\" moves it a step, within the range");
+}
+
+// Test me's first question on a new note starts at your level for its subject
+{
+  const day = 864e5;
+  const now = Date.now();
+  const other = (subject, oks, ago = day) => ({ key: "margin:chatgpt:other", n: { id: Math.random(), subject, tests: oks.map((ok, i) => ({ at: now - ago + i * 1000, ok })) } });
+  const lvl = (others, subject = "Statistics") => vm.runInContext(`subjectStep(${JSON.stringify({ id: "me", subject })}, ${JSON.stringify(others)})`, cs);
+  ok(lvl([]) === 0, "subjectStep: no other notes: course level");
+  ok(lvl([other("Statistics", [true, true, true])]) === 1, "subjectStep: right answers on the subject elsewhere: a step harder, no more");
+  ok(lvl([other(" statistics ", [false, false, false, false])]) === -1, "subjectStep: wrong answers on the subject elsewhere: a step easier, no more");
+  ok(lvl([other("Biology", [true, true, true])]) === 0, "subjectStep: another subject only: course level");
+  ok(lvl([other("Statistics", [true, true, true], 31 * day)]) === 0, "subjectStep: answers older than 30 days don't count");
+  ok(lvl([other("Statistics", [true, true])], "") === 0, "subjectStep: a note without a subject: course level");
+  const first = vm.runInContext(`otherNotes = ${JSON.stringify([other("Statistics", [true, true])])}; const r = quizStep({ subject: "Statistics", tests: [] }); otherNotes = []; r`, cs);
+  ok(first === 1, "quizStep: a note's first question starts at your level for its subject");
 }
