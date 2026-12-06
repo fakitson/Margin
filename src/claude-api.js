@@ -94,12 +94,18 @@
   }
 
   // projectUuid: put the new chat in that Claude Project. If claude.ai refuses
-  // that (4xx), make it outside the project instead: an answer matters more than tidiness.
+  // that (4xx), use one outside the project instead (the one of that name you already have,
+  // with reuse): an answer matters more than tidiness.
   // reuse: if you already have a chat of that name there, that one (see findConversation).
-  async function createConversation(name, { projectUuid, reuse } = {}) {
+  // detail: answer { id, inProject } instead of just the id, so the caller can tell.
+  async function createConversation(name, { projectUuid, reuse, detail } = {}) {
+    const id = await createConversation0(name, { projectUuid, reuse });
+    return detail ? id : id.id;
+  }
+  async function createConversation0(name, { projectUuid, reuse }) {
     if (reuse) {
       const had = await findConversation(name, projectUuid);
-      if (had) return had;
+      if (had) return { id: had, inProject: !!projectUuid };
     }
     const org = await getOrgId();
     const make = (project) => {
@@ -116,12 +122,13 @@
           return conv.uuid || uuid;
         });
     };
-    if (!projectUuid) return make(null);
+    if (!projectUuid) return { id: await make(null), inProject: false };
     try {
-      return await make(projectUuid);
+      return { id: await make(projectUuid), inProject: true };
     } catch (e) {
-      if (e.status >= 400 && e.status < 500) return make(null);
-      throw e;
+      if (!(e.status >= 400 && e.status < 500)) throw e;
+      const had = reuse ? await findConversation(name, null) : null;
+      return { id: had || (await make(null)), inProject: false };
     }
   }
 

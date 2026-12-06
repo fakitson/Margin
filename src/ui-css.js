@@ -145,8 +145,10 @@ svg.wires .mk.on .u { opacity: .56; }
 }
 .card:hover .hbs, .card:focus-within .hbs { opacity: 1; }
 .hbs .hb { pointer-events: auto; } /* (the fade itself lets clicks through to the title) */
-/* a pinned note shows its lit pin at rest, and nothing else */
-.card.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; }
+/* a pinned note shows its lit pin at rest, and nothing else: its title always leaves room for the
+   pin (so nothing reflows on hover), and at rest there's no fade over the end of the title */
+.card.pinned .title { padding-right: 24px; }
+.card.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding-left: 0; }
 .card.pinned:not(:hover):not(:focus-within) .hbs .hb:not(.on) { display: none; }
 .hb {
   flex: none; border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
@@ -443,6 +445,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.composer > .quote:empty { display: none; }
 .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .hint { font-size: 11.5px; color: var(--faint); }
+.hint.outside { margin: 4px 0 2px; line-height: 1.45; color: var(--muted); }
 .hint a, .link { color: var(--muted); text-decoration: none; cursor: pointer; background: none; border: 0; font: inherit; font-size: 11.5px; padding: 0; }
 .compose .row .link { color: var(--quiet, var(--faint)); }
 .link:hover, .compose .row .link:hover { color: var(--accent); }

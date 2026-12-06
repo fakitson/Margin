@@ -193,10 +193,12 @@ async function run(variant, w, h, dark) {
   await page.mouse.move(hb.x + 40, hb.y + hb.height / 2);
   await page.waitForTimeout(300);
   await shot("note-hover");
-  await card.locator(".dot").click();
-  await page.waitForTimeout(300);
-  await shot("palette");
-  await page.keyboard.press("Escape");
+  if (await card.locator(".dot").isVisible()) { // (the dot only shows with Study tools on)
+    await card.locator(".dot").click();
+    await page.waitForTimeout(300);
+    await shot("palette");
+    await page.keyboard.press("Escape");
+  }
 
   // second note via a chip
   const bc = page.locator(".font-claude-response p", { hasText: "no deflection and no slope" });

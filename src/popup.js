@@ -280,11 +280,19 @@ if (location.hash === "#keep") {
   setTimeout(() => k.classList.remove("flash"), 1600);
 }
 
+// "Report a problem": GitHub's bug form, with the version and browser already filled in
+function issueLink(version, ua) {
+  const m = [/(Edg)\/(\d+)/, /(OPR)\/(\d+)/, /(Firefox)\/(\d+)/, /(Chrome)\/(\d+)/].map((r) => r.exec(ua || "")).find(Boolean);
+  const browser = m ? `${{ Edg: "Edge", OPR: "Opera" }[m[1]] || m[1]} ${m[2]}` : "";
+  const q = new URLSearchParams({ template: "bug.yml", version: `v${version}` });
+  if (browser) q.set("browser", browser);
+  return `https://github.com/fakitson/margin/issues/new?${q}`;
+}
+
 chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {
   if (!s) return;
   $("ver").textContent = `v${s.version}`;
-  const body = `Margin v${s.version}\nBrowser: ${navigator.userAgent}\n\nWhat happened:\n`;
-  $("issue").href = `https://github.com/fakitson/margin/issues/new?body=${encodeURIComponent(body)}`;
+  $("issue").href = issueLink(s.version, navigator.userAgent);
   if (s.updateAvailable) {
     const u = $("upd");
     u.style.display = "block";

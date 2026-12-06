@@ -1014,6 +1014,38 @@ async function fetchPicture(src) {
     bmp.close();
   }
 }
+// Formulas in website notes: KaTeX goes into a page only once a note there has a formula, into
+// Margin's own space (the page can't see it). Its style and fonts go along as data, so the page
+// itself never loads Margin's files (they aren't open to websites, which can't tell Margin is there).
+let mathKit = null;
+async function mathFiles() {
+  if (mathKit) return mathKit;
+  const file = (f) => fetch(chrome.runtime.getURL(`vendor/katex/${f}`));
+  const css = await (await file("katex.min.css")).text();
+  const fonts = [];
+  for (const rule of css.match(/@font-face\{[^}]*\}/g) || []) {
+    const family = /font-family:\s*([^;]+)/.exec(rule);
+    const name = /fonts\/([\w-]+\.woff2)/.exec(rule);
+    if (!family || !name) continue;
+    const b = await (await file(`fonts/${name[1]}`)).blob();
+    fonts.push({
+      family: family[1].trim().replace(/["']/g, ""),
+      style: (/font-style:\s*([^;]+)/.exec(rule) || [0, "normal"])[1].trim(),
+      weight: (/font-weight:\s*([^;]+)/.exec(rule) || [0, "400"])[1].trim(),
+      data: (await dataUrlOf(b)).split(",")[1],
+    });
+  }
+  return (mathKit = { css: css.replace(/@font-face\{[^}]*\}/g, ""), fonts });
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || msg.type !== "page-math" || !sender.tab) return;
+  chrome.scripting
+    .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js"] })
+    .then(mathFiles)
+    .then(reply, (e) => reply({ error: String((e && e.message) || e) }));
+  return true;
+});
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "page-picture" || !sender.tab) return;
   fetchPicture(msg.src).then(reply, (e) => reply({ error: String((e && e.message) || e) }));

@@ -166,7 +166,9 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
           return;
         }
         const mine = b.prompt.match(/My answer: (.*)/);
-        const text = (b.files || []).length
+        const text = /My question about that part: FORMULA/.test(b.prompt)
+          ? "A mortgage's monthly payment is\n\n$$M = P\\,\\frac{r(1+r)^n}{(1+r)^n - 1}$$\n\nso a lower rate $r$ makes $M$ smaller. A deposit of $5 and $10 stays money.\n\nSubject: Economics\nNote title: The mortgage payment formula"
+          : (b.files || []).length
           ? "I can see the picture: fishing boats in a harbour at dusk, with the sun low over the water.\n\nSubject: History\nNote title: The old harbour at dusk"
           : /Test me on this part/.test(b.prompt)
           ? "Why might an inverted yield curve make people expect the central bank to **cut** rates?\nA) Long rates are high\nB) Markets expect a slowdown\nC) Banks lend more\nAnswer: B\nWhy: An inverted curve means markets see slower growth ahead."
@@ -362,6 +364,45 @@ ok(/My question about that part: Explain this simply/.test(bodies[bodies.length 
 {
   const labels = await M(".card").first().locator(".more button").allInnerTexts();
   ok(labels.join("|") === "Simpler|Background|Is that true?" && (await M('[data-act="quiz"]').count()) === 0, `website notes get reading buttons, no Test me (${labels.join(", ")})`);
+}
+
+// Formulas in a website note are typeset, as in the chats. KaTeX goes into the page only once a
+// note there has a formula, into Margin's own space (the page can't see it), and its fonts are
+// handed over as data, so the page never loads (or can detect) Margin's files.
+{
+  const katexIn = () => sw.evaluate(async () => {
+    const [t] = await chrome.tabs.query({ url: "https://news.example/*" });
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => typeof katex });
+    return r.result;
+  });
+  ok((await katexIn()) === "undefined", "maths: nothing extra is loaded on a page until a note has a formula");
+  ok(/write it in LaTeX as \\\(\.\.\.\\\) inline/.test(bodies[0].prompt), "maths: website questions ask for formulas in delimiters every site keeps");
+  const extReqs = [];
+  page.on("request", (r) => r.url().startsWith("chrome-extension://") && extReqs.push(r.url()));
+  await dragSelect("Mortgage rates have already started", "article p:nth-of-type(4)");
+  await M(".pill .ask").click();
+  await M(".card .field input").last().fill("FORMULA for this?");
+  await page.keyboard.press("Enter");
+  const mcard = M(".card").last();
+  await mcard.locator(".a .katex-display").waitFor({ timeout: 30000 }).catch(async () => console.log("DIAG maths:", await mcard.innerText().catch(() => "?")));
+  await page.waitForTimeout(600);
+  const m = await mcard.evaluate((c) => ({
+    display: c.querySelectorAll(".a .katex-display").length,
+    inline: c.querySelectorAll(".a .katex").length,
+    raw: [...c.querySelectorAll(".a .tex-src")].map((e) => e.textContent),
+    text: c.querySelector(".a").innerText,
+    font: getComputedStyle(c.querySelector(".a .katex")).fontFamily,
+  }));
+  ok(m.display === 1 && m.inline >= 3 && !m.raw.length, `maths: the formula is typeset, display and inline (${JSON.stringify({ ...m, text: undefined })})`);
+  ok(m.text.includes("$5 and $10"), "maths: prices stay prices");
+  ok(await page.evaluate(() => document.fonts.check("16px KaTeX_Main") && document.fonts.check("italic 16px KaTeX_Math") && [...document.fonts].some((f) => f.family.replace(/"/g, "") === "KaTeX_Main" && f.status === "loaded")), "maths: KaTeX's own fonts are in use");
+  ok(!extReqs.length && (await page.evaluate(() => typeof window.katex)) === "undefined", `maths: the page itself never loads Margin's files or sees KaTeX (${extReqs.slice(0, 2)})`);
+  ok((await katexIn()) === "object", "maths: ...it's loaded once a note needs it");
+  await mcard.evaluate((c) => c.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  await shot(page, "4b-maths");
+  await mcard.locator('[data-act="del"]').click();
+  await page.waitForTimeout(300);
 }
 
 // A word you don't know: double-click it, and one tap (or Enter) asks what it means here

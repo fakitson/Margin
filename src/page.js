@@ -164,6 +164,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .a code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--chip); padding: 1px 4px; border-radius: 4px; }
 .a pre { background: var(--chip); padding: 8px 10px; border-radius: 8px; overflow: auto; } .a pre code { background: none; padding: 0; }
 .a strong { font-weight: 650; }
+.a .katex { font-size: 1.08em; overflow-wrap: normal; }
+.a .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; scrollbar-width: thin; }
+.a .tex-src { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.root.math-wait .a .tex-src { color: transparent; }
 .skel { display: grid; gap: 7px; padding: 4px 0 2px; }
 .skel i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--chip) 25%, color-mix(in srgb, var(--chip) 40%, var(--paper)) 50%, var(--chip) 75%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
 .skel i:nth-child(2) { width: 86%; } .skel i:nth-child(3) { width: 58%; }
@@ -220,15 +224,85 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   };
   const SKELETON = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
 
-  // Light, safe Markdown: everything is escaped first, then a few marks become tags.
-  function renderMd(src) {
-    const blocks = String(src || "").replace(/\r/g, "").split(/\n{2,}/);
-    const inline = (t) =>
-      esc(t)
+  // ---------- formulas: typeset with KaTeX, as in the chats ----------
+  // The same formula finder as the chat notes (src/content.js; a unit check keeps them in step):
+  // $$…$$ and \[…\] (display), \(…\) and $…$ (inline, Pandoc's rule, so "$5 and $10" stay
+  // prices), and a bare \begin{aligned}…\end{aligned}.
+  const MATH_RE = new RegExp(
+    [
+      /(?<!\\)\$\$([\s\S]+?)\$\$/.source,
+      /(?<!\\)\\\[([\s\S]+?)\\\]/.source,
+      /(?<!\\)\\\(([\s\S]+?)\\\)/.source,
+      /(?<!\\)\$(?=[^\s$])((?:\\[\s\S]|[^$\\\n]|\n(?![ \t]*\n))+?)(?<=[^\s\\])\$(?!\d)/.source,
+      /(\\begin\{((?:aligned|align|alignat|gather|gathered|equation|cases|split|multline|[pbBvV]?matrix)\*?)\}[\s\S]*?\\end\{\6\})/.source,
+    ].join("|"),
+    "g"
+  );
+  // KaTeX isn't put on every page you visit: only once a note on this page has a formula. Margin
+  // puts it into its own space (the page can't see it) and hands over its style and fonts as data,
+  // so the page never loads Margin's files. Until then (or if it can't), a formula shows as its TeX.
+  let mathState = ""; // "" · "loading" · "ready" · "failed"
+  function tex(t, display, src) {
+    if (window.katex) {
+      try {
+        const x = String(t).trim().replace(/\\(begin|end)\{(align|alignat|equation|gather|multline)\}/g, "\\$1{$2*}");
+        return window.katex.renderToString(x, { displayMode: display || /\\begin\{(?:align|alignat|gather|equation|multline)\*?\}/.test(x), output: "html", strict: "ignore", throwOnError: false });
+      } catch {}
+    } else if (!mathState) setTimeout(loadMath);
+    return `<span class="tex-src">${esc(src)}</span>`;
+  }
+  function loadMath() {
+    if (mathState) return;
+    mathState = "loading";
+    root.classList.add("math-wait");
+    chrome.runtime
+      .sendMessage({ type: "page-math" })
+      .then((r) => {
+        if (!r || !r.css || !window.katex) throw new Error("no maths");
+        const k = new CSSStyleSheet();
+        k.replaceSync(r.css);
+        shadow.adoptedStyleSheets = [k, ...shadow.adoptedStyleSheets]; // (Margin's own styles come after, and win)
+        const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        for (const f of r.fonts || []) {
+          try {
+            document.fonts.add(new FontFace(f.family, bytes(f.data), { style: f.style, weight: f.weight }));
+          } catch {}
+        }
+        mathState = "ready";
+      })
+      .catch(() => (mathState = "failed"))
+      .finally(() => {
+        root.classList.remove("math-wait");
+        for (const n of notes) if (n.turns.some((t) => t.a && /\$|\\[[(]|\\begin\{/.test(t.a))) render(n);
+      });
+  }
+  // While an answer streams in, a formula that isn't closed yet is held back, so raw TeX never flashes up.
+  function holdOpenMath(text) {
+    const done = text.replace(MATH_RE, (m) => " ".repeat(m.length));
+    let open = done.search(/(?<!\\)\$\$|(?<!\\)\\[[(]|\\begin\{/);
+    if (open < 0) {
+      const at = done.lastIndexOf("\n") + 1;
+      const i = done.slice(at).search(/(?<![\\$])\$(?=[^\s$\d])(?=[^$\n]*[\\^_{])[^$\n]*$/);
+      if (i >= 0) open = at + i;
+    }
+    return open < 0 ? text : text.slice(0, open);
+  }
+
+  // Light, safe Markdown: everything is escaped first, then a few marks become tags (formulas are
+  // typeset first and put back at the end, so their HTML is never touched).
+  function renderMd(src, live) {
+    if (live) src = holdOpenMath(String(src || ""));
+    const blocks = String(src || "").replace(/\r/g, "").replace(/\u0000/g, "").split(/\n{2,}/);
+    const inline = (t) => {
+      const math = [];
+      t = t.replace(MATH_RE, (m, dd, sq, rd, d, env) => `\u0000${math.push(tex(dd ?? sq ?? rd ?? d ?? env, dd != null || sq != null || env != null, m)) - 1}\u0000`);
+      return esc(t)
         .replace(/`([^`\n]+)`/g, "<code>$1</code>")
         .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
         .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g, "$1<em>$2</em>")
-        .replace(/\n/g, "<br>");
+        .replace(/\n/g, "<br>")
+        .replace(/\u0000(\d+)\u0000/g, (_, i) => math[i]);
+    };
     const out = [];
     for (const b of blocks) {
       if (!b.trim()) continue;
@@ -325,7 +399,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       "Explain it thoroughly, step by step, with a small example if it helps (up to about 300 words). No preamble and no recap.",
     ],
   };
-  const rules = () => RULES.study[Math.max(0, Math.min(2, defaultLen))];
+  // Formulas, when there are any: delimiters that every engine keeps (chatgpt.com's Markdown eats
+  // the backslashes in $…$) and that the note typesets.
+  const MATH_ASK = "If you write a formula, write it in LaTeX as \\(...\\) inline and \\[...\\] on its own line (never $), with balanced braces, never in a code block.";
+  const rules = () => `${RULES.study[Math.max(0, Math.min(2, defaultLen))]} ${MATH_ASK}`;
   // The whole page, as text: the article if there is one, else the main part, else everything.
   // The page's main text (its article or main part, else the whole page), tidied
   // Pictures are in it too, where they sit, as "[Picture: its description — its caption]", so the
@@ -649,7 +726,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const last = note.turns[note.turns.length - 1];
     if (streamingOnly) {
       const a = card.querySelector(".turns .a:last-child");
-      if (a) a.innerHTML = last && last.a ? renderMd(last.a) : SKELETON;
+      if (a) a.innerHTML = last && last.a ? renderMd(last.a, note.busy) : SKELETON;
       return layoutSoon();
     }
     const asking = !note.turns.length; // the question box, before anything is asked

@@ -271,3 +271,33 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const first = vm.runInContext(`otherNotes = ${JSON.stringify([other("Statistics", [true, true])])}; const r = quizStep({ subject: "Statistics", tests: [] }); otherNotes = []; r`, cs);
   ok(first === 1, "quizStep: a note's first question starts at your level for its subject");
 }
+
+// "Report a problem" opens GitHub's bug form with the version and a short browser name filled in
+{
+  const pop = read("src/popup.js");
+  const start = pop.indexOf("function issueLink(");
+  ok(start >= 0, "popup: issueLink exists");
+  let i = pop.indexOf("{", start), d = 0;
+  for (; i < pop.length; i++) { if (pop[i] === "{") d++; else if (pop[i] === "}" && --d === 0) break; }
+  const issueLink = vm.runInNewContext(`(${pop.slice(start, i + 1)})`, { URLSearchParams });
+  const chrome = issueLink("1.1.0", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+  const u = new URL(chrome);
+  ok(u.pathname === "/fakitson/margin/issues/new" && u.searchParams.get("template") === "bug.yml", "popup: the report link opens the bug form", chrome);
+  ok(u.searchParams.get("version") === "v1.1.0" && u.searchParams.get("browser") === "Chrome 131", "popup: version and browser are filled in", chrome);
+  const edge = new URL(issueLink("1.1.0", "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70"));
+  ok(edge.searchParams.get("browser") === "Edge 131", "popup: Edge is named Edge, not Chrome");
+  ok(!new URL(issueLink("1.1.0", "")).searchParams.has("browser"), "popup: an unknown browser is left for you to fill in");
+  const form = read(".github/ISSUE_TEMPLATE/bug.yml");
+  ok(/id: version\b/.test(form) && /id: browser\b/.test(form), "popup: the bug form has the fields the link fills in");
+}
+
+// Website notes find formulas exactly as chat notes do (src/page.js keeps its own copy)
+{
+  const mathRe = (f) => {
+    const s = read(f);
+    const i = s.indexOf("const MATH_RE = new RegExp(");
+    const j = s.indexOf('"g"', i);
+    return i < 0 || j < 0 ? null : vm.runInNewContext(`(${s.slice(i + "const MATH_RE = ".length, j)}"g"))`).source;
+  };
+  ok(mathRe("src/content.js") && mathRe("src/content.js") === mathRe("src/page.js"), "maths: website notes and chat notes find formulas the same way");
+}
