@@ -332,9 +332,9 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   let u = null;
   for (const d of [1, 2, 3]) u = U.add(u, { screens: 2.5, words: 12 }, at(2026, 12, d));
   ok(U.streak(u, at(2026, 12, 3)) === 3 && U.streak(u, at(2026, 12, 4)) === 3 && U.streak(u, at(2026, 12, 5)) === 0, "usage: days in a row; it lasts until the end of the next day, then starts again");
-  ok(u.asked === 3 && u.screens === 7.5 && u.words === 36 && u.days.length === 3, "usage: questions, screens and words add up; a day counts once");
+  ok(u.asked === 3 && u.screens === 15 && u.words === 36 && u.days.length === 3, "usage: questions, screens (down and back) and words add up; a day counts once");
   u = U.add(u, { screens: 500, words: 5000 }, at(2026, 12, 3, 18));
-  ok(u.screens === 37.5 && u.words === 436 && u.days.length === 3, "usage: one question never counts more than 30 screens or 400 words");
+  ok(u.screens === 75 && u.words === 436 && u.days.length === 3, "usage: one question never counts more than 30 screens each way, or 400 words");
   ok(JSON.stringify(U.proud(u, at(2026, 12, 3))) === '{"key":"streak-3","kind":"streak","n":3}', "usage: a 3-day streak is a proud moment, the day it happens");
   ok(U.proud(u, at(2026, 12, 6)) === null, "usage: ...but never brought up days later");
   ok(U.proud(U.seen(u, "streak-3"), at(2026, 12, 3)) === null, "usage: once seen, never again");
@@ -342,7 +342,7 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   for (let i = 0; i < 25; i++) v = U.add(v, {}, at(2026, 12, 10));
   ok(U.proud(v, at(2026, 12, 10)).key === "asked-25" && U.streak(v, at(2026, 12, 10)) === 1, "usage: 25 questions is a proud moment too");
   const l = U.cardLines(u, U.proud(u, at(2026, 12, 3)), at(2026, 12, 3));
-  ok(l.head === "🔥 3 days in a row" && l.lead === "37 screens of scrolling saved" && l.back === "436 words I didn't have to retype" && l.foot === "4 questions asked", "usage: the card says it plainly, numbers rounded down", JSON.stringify(l));
-  ok(U.cardText(u, null, at(2026, 12, 3)).startsWith("🔥 3 days in a row with Margin: 37 screens of scrolling saved"), "usage: ...and as text to paste anywhere");
+  ok(l.head === "🔥 3 days in a row" && l.lead === "75 screens of scrolling saved" && l.back === "436 words I didn't have to retype" && l.foot === "4 questions asked", "usage: the card says it plainly, numbers rounded down", JSON.stringify(l));
+  ok(U.cardText(u, null, at(2026, 12, 3)).startsWith("🔥 3 days in a row with Margin: 75 screens of scrolling saved"), "usage: ...and as text to paste anywhere");
   ok(U.streak(null) === 0 && U.proud({ days: "x", reached: 3 }) === null && U.add({ asked: "x" }, {}).asked === 1, "usage: a missing or damaged counter starts again, never breaks");
 }

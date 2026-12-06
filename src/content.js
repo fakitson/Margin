@@ -5162,7 +5162,7 @@ ${followRule(note)}`;
     });
     btn("Copy text", "", () => navigator.clipboard.writeText(USAGE.cardText(usage, moment)).then(copied("Text"), failed));
     btn("Done", "mcard-done", close);
-    card.append(pic, h("p", "mcard-note", "Only on this device. Margin counts the questions you asked beside the line, how far you'd have scrolled for each answer, and the words it quoted for you."), acts);
+    card.append(pic, h("p", "mcard-note", "Only on this device. Margin counts the questions you asked beside the line, how far you'd have scrolled down to each answer and back, and the words it quoted for you."), acts);
     wrap.appendChild(card);
     wrap.addEventListener("click", (e) => e.target === wrap && close());
     addEventListener("keydown", onKey, true);
