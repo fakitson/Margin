@@ -88,7 +88,9 @@ const PICS = {
   "/img/icon-share.png": png(24, 24, () => [120, 120, 120]),
 };
 const uploads = []; // pictures uploaded to the stand-in claude.ai: { path, type, size }
-let uploadMode = "ok"; // "ok", "newer" (only the /api/organizations/… upload works), "broken" (none works)
+let pasteMode = "ok"; // "slow": ChatGPT shows a pasted picture only after 4.5 s
+let uploadMode = "ok"; // "ok", "newer" (only the /api/organizations/… upload works), "perchat" (only the per-chat one), "broken" (none works)
+let busyOnce = false; // the next answer asked for gets "busy" (409), like a side chat answering in another tab
 const bodies = [];
 let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
@@ -115,10 +117,11 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       if (/\/upload(-file)?$/.test(p) && req.method === "POST") {
         const size = Buffer.concat(bytes).length;
         const type = (raw.match(/name="file"[^\r\n]*\r\nContent-Type: (image\/[\w+.-]+)/i) || [])[1] || "";
-        const works = uploadMode === "ok" || (uploadMode === "newer" && p === "/api/organizations/org-1/upload");
-        uploads.push({ path: p, type, size, ok: works, org: /name="orgUuid"/.test(raw) });
+        const works = uploadMode === "ok" || (uploadMode === "newer" && p === "/api/organizations/org-1/upload") || (uploadMode === "perchat" && p.endsWith("/wiggle/upload-file"));
+        const id = `f1e5a7e0-0000-4000-8000-${String(uploads.length + 1).padStart(12, "0")}`;
+        uploads.push({ path: p, type, size, ok: works, org: /name="orgUuid"/.test(raw), id });
         if (!works) return json(404, { error: { type: "not_found", message: "Not found" } });
-        return json(200, { success: true, file_uuid: `f1e5a7e0-0000-4000-8000-${String(uploads.length).padStart(12, "0")}`, file_kind: "image", file_name: "picture" });
+        return json(200, { success: true, file_uuid: id, file_kind: "image", file_name: "picture" });
       }
       if (p.startsWith("/__mock/")) {
         const f = path.join(src, "vendor/katex", path.basename(p));
@@ -148,7 +151,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         if (apiBroken) return json(400, { error: { message: "unknown field" } });
         // like claude.ai: one answer at a time per chat; a second one meanwhile gets 409
         const conv = p.split("/").slice(-2)[0];
-        if (inflight.has(conv)) return json(409, { error: { type: "conflict", message: "A response is already being generated" } });
+        if (inflight.has(conv) || busyOnce) return (busyOnce = false), json(409, { error: { type: "conflict", message: "A response is already being generated" } });
         inflight.add(conv);
         res.on("finish", () => inflight.delete(conv));
         const b = JSON.parse(raw);
@@ -191,7 +194,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         return res.end(fs.readFileSync(f));
       }
       res.writeHead(200, { "content-type": "text/html" });
-      return res.end(fs.readFileSync(path.join(here, "mock-chatgpt.html")));
+      const gpt = fs.readFileSync(path.join(here, "mock-chatgpt.html"), "utf8");
+      return res.end(pasteMode === "slow" ? gpt.replace("<head>", "<head><script>window.__slowPaste = true</script>") : gpt);
     }
     res.writeHead(200, { "content-type": "text/html" });
     res.end(fs.readFileSync(path.join(here, p.startsWith("/jobs/") ? "mock-job.html" : p.includes("harbour") ? "mock-pictures.html" : "mock-article.html")));
@@ -485,6 +489,9 @@ ok((await M(".sumchip").count()) === 0, "summary chip: never on a sign-in page")
 await page.goto("https://news.example/2026/12/rates");
 await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
 ok((await M(".sumchip .ask").innerText().catch(() => "")).trim() === "Summarise this article", "summary chip: on a news story it says \"Summarise this article\"");
+await page.goto("https://news.example/2026/12/rates?s=09&q=share");
+await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
+ok((await M(".sumchip .ask").innerText().catch(() => "")).trim() === "Summarise this article", "summary chip: still there on a story opened from a shared link (?s=…&q=…)");
 for (const [url, what] of [["https://www.google.com/", "Google's front page"], ["https://www.google.com/search?q=interest+rates", "a Google search"], ["https://news.example/search?q=rates", "a site's search results"], ["https://news.example/", "a site's front page"]]) {
   await page.goto(url);
   await page.waitForTimeout(1800);
@@ -493,6 +500,35 @@ for (const [url, what] of [["https://www.google.com/", "Google's front page"], [
 await page.goto("https://news.example/jobs/data-analyst");
 await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
 ok((await M(".sumchip .ask").innerText().catch(() => "")).trim() === "Summarise this job ad", "summary chip: on a job ad it says \"Summarise this job ad\"");
+// the right-click menu names the page before you right-click (Chrome builds the menu as it opens:
+// changing it on the right-click itself comes too late)
+{
+  await sw.evaluate(() => {
+    globalThis.__menuTitles = [];
+    if (globalThis.__menuHooked) return;
+    globalThis.__menuHooked = true;
+    const update = chrome.contextMenus.update.bind(chrome.contextMenus);
+    chrome.contextMenus.update = (id, props, cb) => {
+      if (id === "summarise" && props && props.title) globalThis.__menuTitles.push(props.title);
+      return update(id, props, cb);
+    };
+  });
+  const menuTitle = async (url) => {
+    await page.goto(url);
+    for (let i = 0; i < 30; i++) {
+      await page.waitForTimeout(100);
+      const t = await sw.evaluate(() => globalThis.__menuTitles.at(-1) || "");
+      if (t && i > 12) return t;
+    }
+    return sw.evaluate(() => globalThis.__menuTitles.at(-1) || "");
+  };
+  const onArticle = await menuTitle("https://news.example/2026/12/rates");
+  const onJob = await menuTitle("https://news.example/jobs/data-analyst");
+  const onSearch = await menuTitle("https://www.google.com/search?q=interest+rates");
+  ok(onArticle === "Summarise this article with Margin" && onJob === "Summarise this job ad with Margin" && onSearch === "Summarise this page with Margin", `right-click menu: names the page as soon as it's open, before any right-click (${onArticle} / ${onJob} / ${onSearch})`);
+  await page.goto("https://news.example/jobs/data-analyst"); // (back to the job ad for the next checks)
+  await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
+}
 {
   const before = bodies.length;
   await M(".sumchip .ask").click();
@@ -916,6 +952,8 @@ async function pictureTests() {
     return { x: b.x + b.width / 2, y: b.y + b.height / 2, b };
   };
   const openPicture = async (sel) => {
+    await page.locator(sel).first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
     const at = await center(sel);
     await page.mouse.dblclick(at.x, at.y);
     await M(".pill .ask").waitFor({ timeout: 3000 }).catch(() => {});
@@ -1001,6 +1039,11 @@ async function pictureTests() {
   const tried = uploads.slice(up);
   const cbody = bodies[sent] || { prompt: "" };
   ok(tried.length === 2 && !tried[0].ok && tried[1].path === "/api/organizations/org-1/upload" && tried[1].ok && tried[1].type === "image/png", `a chart (SVG) goes as a picture; if claude.ai's upload has moved, the next known place is tried (${tried.map((t) => `${t.path} ${t.ok}`).join(", ")})`);
+  {
+    const mark = cbody.prompt.indexOf("⟦[Picture: Population of the harbour city");
+    const around = mark < 0 ? "" : cbody.prompt.slice(Math.max(0, mark - 60), mark + 200);
+    ok(/How the city grew\s*$/.test(around.slice(0, around.indexOf("⟦"))) && /Planners expect/.test(around), `...marked where it sits: right after the heading above it, before the next paragraph (${JSON.stringify(around.slice(0, 120))})`);
+  }
   ok((cbody.files || []).length === 1 && /Words in it: .*1900.*2020.*480k/.test(cbody.prompt) && /My question about the picture: What does this chart show, and what's the main takeaway\?/.test(cbody.prompt), "...the question points to it, with the chart's own words; Enter on its own asks what it shows and the takeaway");
   uploadMode = "ok";
 
@@ -1047,6 +1090,26 @@ async function pictureTests() {
     ok((await M(".card").count()) === 0 && /doesn't send pictures/.test(await M(".toast").innerText().catch(() => "")), "...and right-click there says Margin doesn't send pictures from such pages");
   }
 
+  // only claude.ai's per-chat upload works, and the first side chat tried is busy: the picture
+  // is uploaded again for the chat that answers (an upload belongs to its chat)
+  uploadMode = "perchat";
+  await page.goto(harbourUrl);
+  await ready();
+  {
+    const sent = bodies.length;
+    const up = uploads.length;
+    busyOnce = true;
+    const { card } = await openPicture("#photo");
+    await card.locator(".field input").press("Enter");
+    await card.locator('.a:has-text("I can see the picture")').waitFor({ timeout: 60000 }).catch(diag(card));
+    const b = bodies.slice(sent).find((x) => (x.files || []).length) || {};
+    const mine = uploads.slice(up).find((u) => u.ok && u.id === (b.files || [])[0]);
+    ok(!!mine && mine.path.includes(`/conversations/${b.conv}/`), `a busy side chat: the picture goes to the chat that answers, uploaded for that chat (${(b.files || [])[0]} from ${mine && mine.path}; asked in ${b.conv})`);
+    busyOnce = false;
+    await card.locator('[data-act="del"]').click().catch(() => {});
+  }
+  uploadMode = "ok";
+
   // claude.ai won't take the picture anywhere: the question is typed into its tab, and the
   // note says plainly that it couldn't send the picture
   uploadMode = "broken";
@@ -1074,5 +1137,26 @@ async function pictureTests() {
     const t =await card.locator(".a").innerText().catch(() => "");
     ok(/I can see the picture you pasted \(image\/(png|jpeg)\)/.test(t) && (await card.locator(".nopic").count()) === 0, `ChatGPT: the picture is pasted into its chat box and goes with the question once it's ready (${t.slice(0, 80)})`);
   }
+  // a slow connection: the pasted picture takes 4.5 s to show; Margin waits for it rather than
+  // also putting it in another way (the picture would go twice)
+  pasteMode = "slow";
+  // (helper tabs already open, or warmed up for the next question, loaded the normal page)
+  await sw.evaluate(async () => {
+    const ids = Object.values((await chrome.storage.session.get("helpers")).helpers || {}).map((x) => x.workerTabId).filter((x) => x != null);
+    for (const t of (await chrome.tabs.query({})).filter((t) => ids.includes(t.id))) await chrome.tabs.remove(t.id).catch(() => {});
+  });
+  await page.goto(harbourUrl);
+  await ready();
+  {
+    const { card } = await openPicture("#photo");
+    await card.locator(".field input").press("Enter");
+    await card.locator('.a:has-text("I can see the picture you pasted")').waitFor({ timeout: 60000 }).catch(diag(card));
+    await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(diag(card));
+    const t = await card.locator(".a").innerText().catch(() => "");
+    await page.waitForTimeout(2500); // (a second copy, put in late, would show up by now)
+    const left = await Promise.all(ctx.pages().filter((p) => p.url().includes("chatgpt.com")).map((p) => p.evaluate(() => (window.__slowPaste ? window.__attached.length : -1)).catch(() => -1)));
+    ok(left.includes(0) && !left.some((n) => n > 0) && /I can see the picture you pasted \(image\/(png|jpeg)\):/.test(t), `ChatGPT, slow to show a pasted picture: it goes once, and no second copy is left in the chat box (${t.slice(0, 60)}; left behind: ${left.filter((n) => n >= 0)})`);
+  }
+  pasteMode = "ok";
   await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
 }

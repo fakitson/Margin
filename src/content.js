@@ -990,13 +990,13 @@ const __marginMain = () => {
   let openedAt = 0;
   const lineTextCache = new WeakMap();
   const lineTextNow = (el) => {
-    // (a line whose text kept its length is taken as unchanged: lines of earlier answers
-    // aren't copied and read again every time the page changes)
-    const n = el.textContent.length;
+    // (a line whose raw text is the same is taken as unchanged: lines of earlier answers aren't
+    // read again, formulas and all, every time the page changes; comparing is cheap)
+    const raw = el.textContent;
     const c = lineTextCache.get(el);
-    if (c && (c.gen === domGen || c.n === n)) return c.t;
+    if (c && (c.gen === domGen || c.raw === raw)) return c.t;
     const t = lineText(el);
-    lineTextCache.set(el, { gen: domGen, n, t });
+    lineTextCache.set(el, { gen: domGen, raw, t });
     return t;
   };
   // An answer's text without spaces, for a quick check before looking at its lines one by one.

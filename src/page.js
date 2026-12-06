@@ -1344,8 +1344,20 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       acceptNode: (n) => (n.parentElement && n.parentElement.closest("script, style, noscript, template, margin-page") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
     });
     tw.currentNode = el;
+    // (text from two different blocks, like a paragraph and the heading after it, gets a space
+    // between, as in the page's text; text split inside one block, like Mar<b>gin</b>, doesn't)
+    const blockOf = (n) => {
+      for (let e = n.parentElement; e && e !== within; e = e.parentElement) if (!/^inline/.test(getComputedStyle(e).display)) return e;
+      return within;
+    };
     let s = "";
-    for (let n = tw.previousNode(); n && s.replace(/\s/g, "").length < 60; n = tw.previousNode()) if (n.parentElement.getClientRects().length) s = n.data + s;
+    let after = null; // the block of the text just after this one
+    for (let n = tw.previousNode(); n && s.replace(/\s/g, "").length < 60; n = tw.previousNode()) {
+      if (!n.parentElement.getClientRects().length) continue;
+      const b = blockOf(n);
+      s = n.data + (after && b !== after ? " " : "") + s;
+      after = b;
+    }
     return norm(s).slice(-80);
   }
   function withPictures(within, text, mark) {
@@ -1670,7 +1682,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     }
     // a search page, or a site's front page: a list of other pages, nothing to summarise
     if (SEARCH_HOST.test(host) && (/^\/(search|webhp|results|html|s)?\/?$/i.test(path) || /[?&](q|p|query|text|wd)=/.test(location.search))) return null;
-    if (/^\/(search|results)\b/i.test(path) || /[?&](q|query|search|s)=[^&]/.test(location.search)) return null;
+    // (a search term counts at the site's root, like WordPress's /?s=…, or under a search path:
+    // an article shared with ?s=… or ?q=… is still an article)
+    if (/^\/(search|results)\b/i.test(path) || ((/^\/?$/.test(path) || /search/i.test(path)) && /[?&](q|query|search|s)=[^&]/.test(location.search))) return null;
     const types = ldTypes();
     const has = (re) => [...types].some((t) => re.test(t));
     const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
@@ -1748,14 +1762,33 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     chip.style.top = `${Math.round(scrollY + at.top + (at.height - 28) / 2)}px`;
   }
   setInterval(placeChip, 1200);
-  // right-click: the menu says what it would summarise
-  addEventListener("contextmenu", () => {
+  // The right-click menu says what it would summarise. Chrome builds the menu as it opens, too
+  // soon to change it then: so the word is sent ahead, whenever this tab comes to the front, on
+  // the right button's press, and when the page changes (the menu is shared by every tab).
+  let menuMemo = { at: 0, url: "", word: "page" };
+  let menuSent = "";
+  const menuWord = () => {
+    if (Date.now() - menuMemo.at < 2000 && menuMemo.url === location.href) return menuMemo.word;
     let word = "page";
     try {
       word = (!sensitive() && pageKind() || { word: "page" }).word;
     } catch {}
+    menuMemo = { at: Date.now(), url: location.href, word };
+    return word;
+  };
+  const tellMenu = (always) => {
+    if (document.visibilityState !== "visible") return;
+    const word = menuWord();
+    if (!always && word === menuSent) return;
+    menuSent = word;
     chrome.runtime.sendMessage({ type: "menu-word", word }).catch(() => {});
-  }, true);
+  };
+  addEventListener("focus", () => tellMenu(true));
+  document.addEventListener("visibilitychange", () => tellMenu(true));
+  addEventListener("mousedown", (e) => e.button === 2 && tellMenu(true), true);
+  addEventListener("contextmenu", () => tellMenu(false), true);
+  setInterval(() => document.hasFocus() && tellMenu(false), 3000);
+  setTimeout(() => document.hasFocus() && tellMenu(true), 800);
   addEventListener("resize", () => chip && placeChip(), { passive: true });
 
   readSettings().then(async () => {

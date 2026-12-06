@@ -72,7 +72,12 @@ const loadState = chrome.storage.session
   .catch(() => {});
 const saveState = () => chrome.storage.session.set({ helpers: state }).catch(() => {});
 // (a picture being asked about isn't kept: too big for this storage, and only needed to send)
-const saveJobs = () => chrome.storage.session.set({ jobs: Object.fromEntries([...active].map(([id, j]) => [id, j.data.image ? { ...j.data, image: null } : j.data])) }).catch(() => {});
+// (a picture is too big to keep: a job picked up after a restart has lost it, and knows which
+// line of its question to swap so the AI isn't told to look at a picture that isn't there)
+const saveJobs = () =>
+  chrome.storage.session
+    .set({ jobs: Object.fromEntries([...active].map(([id, j]) => [id, j.data.image ? { ...j.data, image: null, picSwap: Array.isArray(j.data.image.swap) ? j.data.image.swap : null } : j.data])) })
+    .catch(() => {});
 
 function readyFor(tabId) {
   let r = ready.get(tabId);
@@ -317,8 +322,17 @@ function runJob(d, pickedUp) {
         lastHeard = Date.now();
       }
     };
+    // the picture didn't come through a restart: the question says so, and so does the note
+    const pictureLost = () => {
+      const pic = !d.image && Array.isArray(d.picSwap) ? d.picSwap : null;
+      if (!pic) return;
+      d.fullPrompt = d.fullPrompt.split(pic[0]).join(pic[1]);
+      d.picSwap = null;
+      relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, noPicture: true });
+    };
     const retry = async (why) => {
       d.retried = true;
+      pictureLost();
       saveJobs();
       if (await restart(d.url, why)) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.fullPrompt, wantUrl: !isTemporary(d.url), image: d.image || null });
     };
@@ -331,6 +345,7 @@ function runJob(d, pickedUp) {
           // ChatGPT's chat box wouldn't send: open the question as a link instead, which ChatGPT sends by itself.
           const sep = d.url.includes("?") ? "&" : "?";
           // (a link can't carry a picture: the question says so, and so does the note)
+          pictureLost();
           const pic = d.image && Array.isArray(d.image.swap) ? d.image.swap : null;
           if (pic) relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, noPicture: true });
           const q = fitForUrl(pic ? d.fullPrompt.split(pic[0]).join(pic[1]) : d.fullPrompt);

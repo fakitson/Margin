@@ -30,7 +30,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # What's new: this version's section of CHANGELOG.md, then how to install
+          # (no section for this version yet: the "## Next release" section is what's being released)
           awk -v h="## ${{ steps.v.outputs.tag }}" '$0 == h {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || awk '$0 == "## Next release" {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
           [ -s notes.md ] && printf '\n---\n\n' >> notes.md
           printf '%s\n' "**Install:** download \`margin.zip\` below and unzip it. Open \`chrome://extensions\` (or \`edge://extensions\`), turn on Developer mode, click **Load unpacked** and pick the folder. Then open a chat on claude.ai or chatgpt.com, double-click any line of an answer.
 

@@ -105,10 +105,27 @@ document.addEventListener('paste', (e) => {
     const spin = document.createElement('div'); spin.className = 'animate-spin';
     spin.style.cssText = 'width:12px;height:12px;margin:20px;border:2px solid #999;border-radius:50%';
     chip.appendChild(spin);
-    setTimeout(() => { const form = document.querySelector('form'); form.insertBefore(chip, form.firstChild); }, 200);
-    setTimeout(() => { chip.removeAttribute('aria-busy'); spin.remove(); window.__attached.push({ name: f.name, type: f.type, size: f.size }); }, 900);
+    // (window.__slowPaste: a slow connection, the chip shows only after 4.5 s)
+    const late = window.__slowPaste ? 4300 : 0;
+    setTimeout(() => { const form = document.querySelector('form'); form.insertBefore(chip, form.firstChild); }, 200 + late);
+    setTimeout(() => { chip.removeAttribute('aria-busy'); spin.remove(); window.__attached.push({ name: f.name, type: f.type, size: f.size }); }, 900 + late);
   }
 });
+// ChatGPT's own "add photos and files" input: a picture put in it shows at once
+{
+  const input = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true });
+  input.addEventListener('change', () => {
+    for (const f of input.files || []) {
+      const chip = document.createElement('div');
+      chip.setAttribute('data-testid', 'attachment-chip');
+      chip.style.cssText = 'display:inline-block;margin:0 0 6px 24px;width:56px;height:56px;border-radius:12px;background:#ddd';
+      const form = document.querySelector('form'); form.insertBefore(chip, form.firstChild);
+      window.__attached.push({ name: f.name, type: f.type, size: f.size });
+    }
+  });
+  document.addEventListener('DOMContentLoaded', () => document.querySelector('form').appendChild(input));
+  if (document.readyState !== 'loading') document.querySelector('form').appendChild(input);
+}
 // fake model: answers whatever is typed, streaming, with a stop button meanwhile
 // (a question containing STUCKSEND is never sent from the chat box, like a composer that ignores us)
 function doSend(q) {
@@ -144,7 +161,7 @@ function doSend(q) {
   // the pictures that were ready when it was sent go with it (their chips leave the chat box)
   const pics = window.__attached; window.__attached = []; window.__sentPictures = pics;
   document.querySelectorAll('[data-testid="attachment-chip"]').forEach((c) => c.remove());
-  const reply = pics.length ? `<p>I can see the picture you pasted (${pics[0].type}): fishing boats in a harbour at dusk.</p>` : rich ? RICH : /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
+  const reply = pics.length ? `<p>I can see the picture you pasted (${pics[0].type})${pics.length > 1 ? ` and ${pics.length - 1} more` : ''}: fishing boats in a harbour at dusk.</p>` : rich ? RICH : /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
     ? '<p>Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$. For odd $n$ it is $2$, giving <strong>$b_n = 4/(n\\pi)$</strong>.</p>'
     : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
   const { turn, body } = addTurn();

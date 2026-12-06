@@ -592,15 +592,27 @@
           return "drop";
         },
       ];
-      for (const way of ways) {
-        const how = way();
-        if (!how) continue;
-        if (!(await waitFor(() => (attachedCount(scope) > before ? "shown" : null), 3500, 100))) continue;
+      // (something already busy-looking in the box isn't our upload: only new ones are waited for)
+      const busyBefore = new Set([...scope.querySelectorAll(UPLOADING)].filter(visible));
+      const uploaded = async (how) => {
         // shown: now wait for it to finish uploading (at most 25 s)
         await pause(150);
-        await waitFor(() => ([...scope.querySelectorAll(UPLOADING)].some(visible) ? null : "done"), 25000, 150);
+        await waitFor(() => ([...scope.querySelectorAll(UPLOADING)].some((el) => visible(el) && !busyBefore.has(el)) ? null : "done"), 25000, 150);
         return how;
+      };
+      let tried = null;
+      for (const way of ways) {
+        // a slow earlier try that shows up now counts: never put the picture in twice
+        if (tried && attachedCount(scope) > before) return uploaded(tried);
+        const how = way();
+        if (!how) continue;
+        tried = how;
+        // (the paste, which usually works, is given longer: trying the next way too soon could
+        // put the picture in twice)
+        if (await waitFor(() => (attachedCount(scope) > before ? "shown" : null), how === "paste" ? 6000 : 3500, 100)) return uploaded(how);
       }
+      // the last try, given a little longer
+      if (tried && (await waitFor(() => (attachedCount(scope) > before ? "shown" : null), 1500, 100))) return uploaded(tried);
       return null;
     }
 

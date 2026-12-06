@@ -98,9 +98,16 @@
         post({ text: t });
       }
     };
-    // (uploaded once, however many side chats it takes to find a free one)
-    let uploaded = null;
-    const picture = m.image && m.image.data ? (convId) => (uploaded = uploaded || API.uploadFile(m.image, convId).then((id) => [id])) : null;
+    // (uploaded once per side chat tried: the upload may belong to that chat, so another chat
+    // can't point to it)
+    const uploaded = new Map();
+    const picture =
+      m.image && m.image.data
+        ? (convId) => {
+            if (!uploaded.has(convId)) uploaded.set(convId, API.uploadFile(m.image, convId).then((id) => [id]));
+            return uploaded.get(convId);
+          }
+        : null;
     try {
       let res;
       const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText, ...(picture ? { picture } : {}) });
