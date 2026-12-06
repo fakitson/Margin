@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: What's planned and what's been decided
+    url: https://github.com/fakitson/Margin/tree/main/docs/product
+    about: The roadmap, backlog, ideas and decisions.

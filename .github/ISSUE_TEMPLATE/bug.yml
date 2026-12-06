@@ -7,26 +7,22 @@ body:
     attributes:
       label: Margin version
       description: Click Margin's icon in the toolbar; the version is at the top right.
-      placeholder: v0.8.0
-    validations:
-      required: true
+      placeholder: v1.1.0
   - type: dropdown
     id: site
     attributes:
       label: Where?
-      options: [claude.ai, chatgpt.com, both]
-    validations:
-      required: true
+      options: [claude.ai, chatgpt.com, gemini.google.com, another website, everywhere]
   - type: input
     id: browser
     attributes:
       label: Browser
-      placeholder: Chrome 131 / Edge / Brave / Firefox
+      placeholder: Chrome / Edge / Brave / Firefox
   - type: textarea
     id: what
     attributes:
       label: What happened?
-      description: What you did, what you expected, what you saw. The exact text of any error in the bubble helps a lot.
+      description: What you did, what you expected, what you saw. The exact text of any error in the bubble, or a screenshot, helps a lot.
     validations:
       required: true
   - type: textarea

@@ -6,6 +6,7 @@ Each file is one **complete prompt**: paste the whole file into one agent. It in
 
 1. **P0 (pilot) first, with each new agent.** It changes no product code and takes about 15 minutes. It shows whether the agent can download the code, run the tests and push a branch. If it can't push, it makes a `.patch` file instead: keep that file.
 2. Then hand out the tasks. One agent per task. They can run at the same time; Claude Code merges their branches afterwards.
+3. Each task handed out gets an issue labelled `agent-task` (the **Agent task** form) that links its prompt and names the agent. The agent's pull request says `Closes #N`. [Open agent tasks](https://github.com/fakitson/Margin/issues?q=is%3Aissue+is%3Aopen+label%3Aagent-task) shows who has what.
 
 **Status (2026-12-06):** Claude Code did T1–T6 itself while the agents were unavailable. Don't hand those out again. P0 is still the way to try a new agent; new tasks will be added here as files.
 
@@ -27,4 +28,4 @@ Each file is one **complete prompt**: paste the whole file into one agent. It in
 
 ## Not for agents yet
 
-These need your go-ahead first: snipping part of the screen (Lens-style), Project files as context, a "Review my notes on X" button, and releasing 1.1. Claude Code does the release.
+These need your go-ahead first: snipping part of the screen (Lens-style), Project files as context, and a "Review my notes on X" button. Releases are done by Claude Code (1.1 went out on 2026-12-06).
