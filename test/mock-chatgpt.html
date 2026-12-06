@@ -161,7 +161,7 @@ function doSend(q) {
   // the pictures that were ready when it was sent go with it (their chips leave the chat box)
   const pics = window.__attached; window.__attached = []; window.__sentPictures = pics;
   document.querySelectorAll('[data-testid="attachment-chip"]').forEach((c) => c.remove());
-  const reply = pics.length ? `<p>I can see the picture you pasted (${pics[0].type})${pics.length > 1 ? ` and ${pics.length - 1} more` : ''}: fishing boats in a harbour at dusk.</p>` : rich ? RICH : /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
+  const reply = pics.length ? `<p>I can see the picture you pasted (${pics[0].type})${pics.length > 1 ? ` and ${pics.length - 1} more` : ''}: fishing boats in a harbour at dusk.</p>` : rich ? RICH : /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split(/Now:|My question about that part:/).pop())
     ? '<p>Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$. For odd $n$ it is $2$, giving <strong>$b_n = 4/(n\\pi)$</strong>.</p>'
     : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
   const { turn, body } = addTurn();
