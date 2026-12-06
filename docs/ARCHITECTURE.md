@@ -13,6 +13,7 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 | `src/claude-proxy.js` | A claude.ai tab | Answers website questions through claude.ai's web API (`claude-api.js`). |
 | `src/popup.*`, `src/sheet.*` | Extension pages | Settings and help; the printable study sheet. |
 | `src/vault.js` | Content script | Sync across computers (browser sync) and the optional backup folder. |
+| `src/usage.js` | Chats, popup, service worker | The usage counter on this device only (days, questions, screens of scrolling saved, words quoted): the 🔥 streak and the share card. Only `background.js` writes it. |
 
 ## How a question travels
 

@@ -308,6 +308,32 @@ if (!record) {
   ok(/^Here's what I got stuck on/.test(box) && /1\. Why both integration constants vanish|1\. Why/.test(box) && /Why it's hard for me: I said I didn't get it/.test(box) && /What I was told:/.test(box) && /Finish with one quick question/.test(box) && bodies.length === sent, "Send to chat: what you got stuck on, and why, lands in the chat box as one prompt (not sent)", box.slice(0, 400));
   await page.locator(".ProseMirror").evaluate((e) => (e.textContent = ""));
 }
+// 🔥 your streak and, at a proud moment, a card to share (counted on this device only)
+if (!record) {
+  const sw = ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url()));
+  const got = await sw.evaluate(() => chrome.storage.local.get("usage").then((r) => r.usage));
+  ok(got && got.asked >= 3 && got.words > 5 && got.days.length === 1 && Number.isFinite(got.screens), "usage: each question beside the line is counted (questions, words quoted, scrolling), on this device", JSON.stringify(got));
+  const day = (ago) => {
+    const d = new Date(Date.now() - ago * 864e5);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  await sw.evaluate((u) => chrome.storage.local.set({ usage: u }), { ...got, days: [day(1), day(0)] });
+  await S(".mb-pill").click();
+  await S(".mb-streak").waitFor({ timeout: 3000 }).catch(() => {});
+  ok((await S(".mb-streak").innerText()) === "🔥 2" && !(await S(".mb-notice").isVisible()), "🔥 2 days in a row, top right of your notes (and nothing to share yet)");
+  await sw.evaluate((u) => chrome.storage.local.set({ usage: u }), { ...got, days: [day(2), day(1), day(0)], reached: { "streak-3": day(0) } });
+  await S(".mb-notice").waitFor({ timeout: 3000 }).catch(() => {});
+  ok(/3 days in a row/.test(await S(".mb-notice").innerText()) && !(await S(".mb-badge").isVisible()), "a proud moment: one quiet line in your notes, no badge on the pill", await S(".mb-notice").innerText().catch(() => ""));
+  await S(".mb-notice-act").click();
+  await S(".mcard canvas").waitFor({ timeout: 3000 }).catch(() => {});
+  await shot("12-share-card");
+  const seen = await sw.evaluate(() => chrome.storage.local.get("usage").then((r) => r.usage.seen || []));
+  ok((await S(".mcard canvas").count()) === 1 && /🔥 3 days in a row with Margin/.test(await S(".mcard canvas").getAttribute("aria-label")) && seen.includes("streak-3"), "Share: the card shows, and that moment is never brought up again");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  ok(!(await S(".mcard-wrap").count()) && !(await S(".mb-notice").isVisible().catch(() => false)), "Esc puts the card away");
+  await sw.evaluate((u) => chrome.storage.local.set({ usage: u }), got);
+}
 // Study tools are off until you turn them on: then the colours appear at once.
 // Test me is always offered under an answer (never started by itself), except on a detail.
 {
@@ -946,8 +972,18 @@ if (!record) {
     await newCard.locator('.lv [data-lv="focus"]').evaluate((b) => b.click()); // (it sits below this window's edge)
     ok((await badgeIs("1")) === "1", `icon: a red note shows as 1 to revise ("${await badge()}")`, await sw.evaluate(async () => JSON.stringify(Object.entries(await chrome.storage.local.get(null)).map(([k, v]) => [k, v && v.notes ? v.notes.map((n) => n.level || "-") : typeof v === "object" ? JSON.stringify(v).slice(0, 80) : v]).filter(([k]) => /margin:|studyPick|dueBadge/.test(k)))) + " after updateBadge: " + await sw.evaluate(async () => (await updateBadge(), chrome.action.getBadgeText({}))).catch((e) => e.message));
     const extId = sw.url().split("/")[2];
+    const was = await sw.evaluate(() => chrome.storage.local.get("usage").then((r) => r.usage));
+    const today = new Date();
+    const dk = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    await sw.evaluate((u) => chrome.storage.local.set({ usage: u }), { ...was, days: [dk(new Date(Date.now() - 864e5)), dk(today)] });
     const pop = await ctx.newPage();
     await pop.goto(`chrome-extension://${extId}/src/popup.html`);
+    await pop.locator("#streak:not(.hide)").waitFor({ timeout: 3000 }).catch(() => {});
+    const streakText = await pop.locator("#streak").innerText().catch(() => "");
+    await pop.locator("#streak").click().catch(() => {});
+    ok(streakText === "🔥 2" && (await pop.locator("#share:not(.hide) canvas").count()) === 1, `popup: 🔥 2 top right; tap it for the card to share (${streakText})`);
+    await pop.locator("#streak").click().catch(() => {});
+    await sw.evaluate((u) => chrome.storage.local.set({ usage: u }), was);
     await pop.locator("#revise:not(.hide) button.row").first().waitFor({ timeout: 5000 }).catch(() => {});
     const rowText = await pop.locator("#revise button.row").first().innerText().catch(() => "");
     await pop.screenshot({ path: path.join(out, "10-popup-revise.png") });
