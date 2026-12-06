@@ -294,6 +294,7 @@ const __marginMain = () => {
     _find() {
       // If the site marks its answers, trust only those. The structural guess is a
       // fallback for when the markers disappear (it can swallow the sidebar otherwise).
+      const before = this._msgs;
       const known = this._top(this.KNOWN);
       this._guessed = !known.length;
       this._gen = domGen;
@@ -313,6 +314,9 @@ const __marginMain = () => {
           this._once = null;
         }
       }
+      // which answers are on the page changed (a chat loading, older turns coming in): _ver
+      // moves on, so notes whose line wasn't found are looked for again at once
+      if (!before || before.length !== out.length || out.some((m, i) => m !== before[i])) this._ver = (this._ver || 0) + 1;
       this._msgs = out;
       this._set = new Set(out);
       return out;
@@ -524,7 +528,7 @@ const __marginMain = () => {
         f.appendChild(a.cloneNode(true));
         mathToTex(f);
         const formula = norm(f.textContent);
-        if (picked && formula && norm(r.toString()) !== norm(a.textContent)) return `“${picked}” in ${formula}`;
+        if (picked && formula && picked !== formula && norm(r.toString()) !== norm(a.textContent)) return `“${picked}” in ${formula}`;
       }
       if (a) r.setStartBefore(a);
       if (b) r.setEndAfter(b);
@@ -963,35 +967,180 @@ const __marginMain = () => {
 
   // ---------- anchors ----------
   const anchorCache = new Map(); // note id -> element
-  const anchorMiss = new Map(); // note id -> { gen, t } when last not found
+  const anchorMiss = new Map(); // note id -> { gen, ver, t, n } when last not found
+  const hiddenLook = new Map(); // note id -> when its line, found but not shown, was last looked for elsewhere
+  // Notes whose line isn't on the page (a few seconds after the chat opened): the notes
+  // list says so, and opening one there shows it on screen anyway.
+  const lostIds = new Set();
+  let lostTimer = 0;
+  function setLost(note, lost) {
+    if (lost && performance.now() - openedAt < 3000) {
+      if (!lostTimer) lostTimer = setTimeout(() => ((lostTimer = 0), schedule()), 3000 - (performance.now() - openedAt) + 50);
+      return;
+    }
+    if (lost === lostIds.has(note.id)) return;
+    if (lost) lostIds.add(note.id);
+    else lostIds.delete(note.id);
+    barSoon();
+  }
   let missTimer = 0;
-  function findAnchor(note) {
+  // While a chat is opening (its turns come in, older ones above, its formulas typeset
+  // seconds later) a note whose line isn't there yet is looked for again often.
+  let settleUntil = 0;
+  let openedAt = 0;
+  const lineTextCache = new WeakMap();
+  const lineTextNow = (el) => {
+    // (a line whose raw text is the same is taken as unchanged: lines of earlier answers aren't
+    // read again, formulas and all, every time the page changes; comparing is cheap)
+    const raw = el.textContent;
+    const c = lineTextCache.get(el);
+    if (c && (c.gen === domGen || c.raw === raw)) return c.t;
+    const t = lineText(el);
+    lineTextCache.set(el, { gen: domGen, raw, t });
+    return t;
+  };
+  // An answer's text without spaces, for a quick check before looking at its lines one by one.
+  const looseCache = new WeakMap();
+  const looseText = (msg) => {
+    const c = looseCache.get(msg);
+    if (c && c.gen === domGen) return c.t;
+    const t = looseLine(msg.textContent);
+    looseCache.set(msg, { gen: domGen, t });
+    return t;
+  };
+  // Lines that are the note's line, in one format or another (exact, cut short, spaced differently).
+  function exactLine(note, msg, probe) {
+    if (probe.length >= 8 && !looseText(msg).includes(probe)) return null;
+    const lines = linesOf(msg);
+    const shown = (pred) => {
+      let first = null;
+      for (const l of lines) if (pred(l)) {
+        if (l.getClientRects().length) return l; // (a copy the site keeps hidden is a last resort)
+        first = first || l;
+      }
+      return first;
+    };
+    const loose = looseLine(note.lineText);
+    return shown((l) => lineTextNow(l) === note.lineText) || shown((l) => lineTextNow(l).startsWith(note.lineText.slice(0, 60))) || shown((l) => looseLine(lineTextNow(l)) === loose);
+  }
+  // The same line drawn a little differently: a formula's TeX spaced or sized differently
+  // (\dfrac or \frac, \left( or (, \, or nothing), or the line split from or joined with
+  // the text next to it (a display formula that was part of its paragraph when the note
+  // was made). The line that shares the most with the note's line, if it shares enough.
+  const texKey = (t) =>
+    String(t || "")
+      .replace(/\\(?:left|right|[bB]igg?)[lr]?(?![A-Za-z])\.?/g, "")
+      .replace(/\\(?:displaystyle|textstyle|scriptstyle|limits|nolimits)(?![A-Za-z])/g, "")
+      .replace(/\\[dt]frac(?![A-Za-z])/g, "\\frac")
+      .replace(/\\(?:q?quad)(?![A-Za-z])|\\[,;:!> ]/g, "")
+      .replace(/[\s|$​]/g, "");
+  function bigrams(s) {
+    const m = new Map();
+    for (let i = 0; i < s.length - 1; i++) {
+      const b = s.slice(i, i + 2);
+      m.set(b, (m.get(b) || 0) + 1);
+    }
+    return m;
+  }
+  // 0..1: one line inside the other (by how much of it), or nearly the same characters
+  // (pairs of characters in common); 0 when they don't share enough to be the same line
+  function likeness(a, aPairs, b) {
+    if (a === b) return 1;
+    const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+    if (s.length < 12) return 0; // too short to tell lines apart
+    if (l.includes(s)) return s.length / l.length;
+    if (s.length < l.length * 0.7) return 0;
+    let common = 0;
+    for (const [g, n] of bigrams(b)) common += Math.min(n, aPairs.get(g) || 0);
+    const d = (2 * common) / (a.length + b.length - 2);
+    return d >= 0.85 ? d : 0;
+  }
+  function closeLine(note, msgs) {
+    const key = texKey(note.lineText);
+    const pairs = bigrams(key);
+    const q = String(note.quote || "");
+    const qKey = q && !q.startsWith("“") && q !== note.lineText ? texKey(q) : "";
+    let best = null;
+    let score = 0;
+    msgs.forEach((m, mi) => {
+      for (const l of linesOf(m)) {
+        const k = texKey(lineTextNow(l));
+        let s = likeness(key, pairs, k);
+        if (s < 0.5 && qKey.length >= 12 && k.includes(qKey)) s = 0.5; // the words you selected are on this line
+        if (s < 0.5) continue;
+        if (mi === note.msgIndex) s += 0.01; // the same answer as before wins a tie
+        if (s > score) (best = l), (score = s);
+      }
+    });
+    return best;
+  }
+  function exactAnywhere(note, msgs) {
+    const probe = looseLine(note.lineText.split("$")[0]).slice(0, 20);
+    let el = msgs[note.msgIndex] && exactLine(note, msgs[note.msgIndex], probe);
+    if (!el) for (const m of msgs) if ((el = exactLine(note, m, probe))) break;
+    return el || null;
+  }
+  // (sets closeOnly when only a line like it was found)
+  function locate(note, force) {
+    const msgs = site.assistantMessages();
+    const el = exactAnywhere(note, msgs);
+    if (el) {
+      closeOnly.delete(note.id);
+      return el;
+    }
+    // reading every line of a long chat closely takes a while: at most every few seconds
+    // (while a reply streams the page changes all the time), and when other answers turn up
+    const last = closeAt.get(note.id);
+    const now = performance.now();
+    if (!force && last && last.ver === site._ver && now - last.t < 4000) return null;
+    closeAt.set(note.id, { t: now, ver: site._ver });
+    const near = closeLine(note, msgs);
+    if (near) closeOnly.set(note.id, site._ver);
+    return near;
+  }
+  const closeOnly = new Map(); // note id -> answers version, for notes placed by a line like theirs
+  const closeAt = new Map(); // note id -> { t, ver } when its line was last looked for closely
+  // force: look now (you asked for this note), whenever it was last looked for
+  function findAnchor(note, force) {
     const cached = anchorCache.get(note.id);
-    if (cached && cached.isConnected) return cached;
+    if (cached && cached.isConnected) {
+      const shown = cached.getClientRects().length > 0;
+      const close = closeOnly.get(note.id);
+      if (shown && (close === undefined || (close === site._ver && performance.now() > settleUntil))) return cached;
+      // Its line is on the page but not shown (the site keeps a hidden copy, or drew the
+      // answer again), or it was placed by a line like its own while the chat is still
+      // coming in: now and then, look for its own line, shown.
+      const t = hiddenLook.get(note.id) || 0;
+      if (!force && performance.now() - t < 1000) return cached;
+      hiddenLook.set(note.id, performance.now());
+      if (close !== undefined) closeOnly.set(note.id, site._ver);
+      const el = exactAnywhere(note, site.assistantMessages());
+      if (el && el.getClientRects().length) {
+        anchorCache.set(note.id, el);
+        closeOnly.delete(note.id);
+      }
+      return anchorCache.get(note.id);
+    }
     // A note whose line is gone (answer regenerated or edited) is looked for again at
     // most once a second: while a reply streams, the page changes on every token.
     const miss = anchorMiss.get(note.id);
-    if (miss && miss.gen === domGen) return null;
-    // and the longer it stays lost, the less often (1 s, 2 s, 4 s … up to 30 s)
-    const wait = miss ? Math.min(30000, 1000 * 2 ** miss.n) : 0;
-    if (miss && performance.now() - miss.t < wait) {
-      if (!missTimer) missTimer = setTimeout(() => ((missTimer = 0), schedule()), wait);
-      return null;
+    const ver = site._ver;
+    if (miss && !force) {
+      if (miss.gen === domGen) return null; // nothing changed since
+      // and the longer it stays lost, the less often (1 s, 2 s, 4 s, up to 8 s); but at once
+      // when other answers turn up, and often while the chat is opening
+      const now = performance.now();
+      const wait = miss.ver !== ver ? 0 : now < settleUntil ? 1000 : Math.min(8000, 1000 * 2 ** miss.n);
+      if (now - miss.t < wait) {
+        if (!missTimer) missTimer = setTimeout(() => ((missTimer = 0), schedule()), wait - (now - miss.t) + 20);
+        return null;
+      }
     }
-    const msgs = site.assistantMessages();
-    // quick check on the answer's whole text before looking at its lines one by one
-    const probe = note.lineText.split("$")[0].slice(0, 24).trim();
-    const tryMsg = (msg) => {
-      if (probe.length >= 8 && !norm(msg.textContent).includes(probe)) return null;
-      const lines = linesOf(msg);
-      return lines.find((l) => lineText(l) === note.lineText) || lines.find((l) => lineText(l).startsWith(note.lineText.slice(0, 60))) || lines.find((l) => looseLine(lineText(l)) === looseLine(note.lineText));
-    };
-    let el = msgs[note.msgIndex] && tryMsg(msgs[note.msgIndex]);
-    if (!el) for (const m of msgs) if ((el = tryMsg(m))) break;
+    const el = locate(note);
     if (el) {
       anchorCache.set(note.id, el);
       anchorMiss.delete(note.id);
-    } else anchorMiss.set(note.id, { gen: domGen, t: performance.now(), n: miss ? Math.min(miss.n + 1, 5) : 0 });
+    } else anchorMiss.set(note.id, { gen: domGen, ver, t: performance.now(), n: miss ? Math.min(miss.n + 1, 3) : 0 });
     return el || null;
   }
   const msgOfCache = new WeakMap();
@@ -1256,6 +1405,7 @@ const __marginMain = () => {
     }
     return hit;
   };
+  let pressAt = null; // where a press on the lit line went down (the highlight stays for it)
   let lastMove = null; // previous mousemove: x, y, time
   let speed = 0; // px/ms, smoothed
   let lastButtons = 0;
@@ -1268,12 +1418,17 @@ const __marginMain = () => {
       speed = recent ? speed * 0.4 + (Math.hypot(e.clientX - lastMove.x, e.clientY - lastMove.y) / Math.max(1, t - lastMove.t)) * 0.6 : 0;
       lastMove = { x: e.clientX, y: e.clientY, t };
       lastButtons = e.buttons;
+      // (a hand on the button shakes a little: that's still a click, not a drag)
+      if (pressAt && e.buttons === 1 && hoverLine && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) < 5 && !hoverOff(0)) return;
       if (hoverOff(e.buttons)) {
         underPointer = null;
+        setMarkHover(null);
         return (hoverLine || pendingHit) && dropHover();
       }
       const hit = hitAt(e);
       underPointer = hit;
+      // a line with a note: its mark brightens a little while the mouse is on it
+      setMarkHover(hit && noted(hit.el) ? hit.el : null);
       if (!hit) {
         if (!hoverLine) return pendingHit && dropHover();
         // still inside the answer (the gap between two lines)? a moment's grace; left the text? gone now
@@ -1310,7 +1465,7 @@ const __marginMain = () => {
     { passive: true, capture: true }
   );
   // the mouse left the window
-  document.addEventListener("mouseout", (e) => !e.relatedTarget && (hoverLine || pendingHit) && dropHover(), true);
+  document.addEventListener("mouseout", (e) => !e.relatedTarget && (setMarkHover(null), hoverLine || pendingHit) && dropHover(), true);
   // typing (in the chat box, say) puts the highlight away until you move the mouse again
   addEventListener(
     "keydown",
@@ -1326,7 +1481,11 @@ const __marginMain = () => {
       if (e.composedPath().includes(host)) return (downFromTyping = false);
       downFromTyping = noteFieldFocused() || composerTyped();
       if (downFromTyping) quietUntil = performance.now() + 600;
-      if (hoverLine || pendingHit) dropHover(); // a click or a drag: the highlight has done its job
+      // A press on the lit line may be the first half of a double-click: the highlight stays
+      // until the question box takes over from it (no blink in between). A drag puts it away.
+      pressAt = null;
+      if (e.button === 0 && hoverLine && underPointer && underPointer.el === hoverLine.el) pressAt = { x: e.clientX, y: e.clientY };
+      else if (hoverLine || pendingHit) dropHover(); // a click or a drag: the highlight has done its job
     },
     true
   );
@@ -1342,20 +1501,48 @@ const __marginMain = () => {
     c.addEventListener("animationend", () => c.classList.remove("flash"), { once: true });
     c.querySelector("textarea").focus({ preventScroll: true });
   }
+  // Double-click a line: the question box opens on the second press, not when the button
+  // comes back up (the dblclick event), so it's there as fast as a hand can double-click.
+  // The press is kept from selecting a word first (no flash of blue before the box) and
+  // from taking the focus away from the box. A dblclick without such a press (a touch
+  // screen, a synthetic event) still opens it.
+  let pressOpened = false; // the second press of this double-click already opened the box
+  function dblOnLine(e) {
+    if (retired || !convKey || hidden || e.composedPath().includes(host)) return null;
+    clearTimeout(lineClickTimer);
+    // you were writing a note: this click just closed it. Double-click again to ask.
+    if (performance.now() < quietUntil || noteFieldFocused()) return "quiet";
+    return hitAt(e);
+  }
+  function openFromDbl(hit) {
+    getSelection().removeAllRanges(); // a double-click selects a word; we don't want that here
+    hideChip();
+    if (openComposer(hit.el, hit.msg, lineText(hit.el)) === false) return;
+    hintUses++;
+    chrome.storage.local.set({ dblUses: hintUses }).catch(() => {});
+  }
+  window.addEventListener(
+    "mousedown",
+    (e) => {
+      if (e.detail !== 2) return;
+      pressOpened = false;
+      if (e.button !== 0) return;
+      const hit = dblOnLine(e);
+      if (!hit || hit === "quiet") return;
+      e.preventDefault();
+      pressOpened = true;
+      openFromDbl(hit);
+    },
+    true
+  );
   window.addEventListener(
     "dblclick",
     (e) => {
-      if (retired || !convKey || hidden || e.detail > 2 || e.composedPath().includes(host)) return;
-      clearTimeout(lineClickTimer);
-      // you were writing a note: this click just closed it. Double-click again to ask.
-      if (performance.now() < quietUntil || noteFieldFocused()) return composerTyped() && nudgeComposer();
-      const hit = hitAt(e);
-      if (!hit) return;
-      getSelection().removeAllRanges(); // a double-click selects a word; we don't want that here
-      hideChip();
-      if (openComposer(hit.el, hit.msg, lineText(hit.el)) === false) return;
-      hintUses++;
-      chrome.storage.local.set({ dblUses: hintUses }).catch(() => {});
+      if (pressOpened) return void (pressOpened = false);
+      if (e.detail > 2) return;
+      const hit = dblOnLine(e);
+      if (hit === "quiet") return composerTyped() && nudgeComposer();
+      if (hit) openFromDbl(hit);
     },
     true
   );
@@ -1365,7 +1552,7 @@ const __marginMain = () => {
     "click",
     (e) => {
       if (retired || !convKey || hidden || e.detail !== 1 || e.composedPath().includes(host)) return;
-      if (norm(String(getSelection())).length > 1) return; // you were selecting text
+      if (norm(String(getSelection())).length) return; // you were selecting text
       if (downFromTyping) return; // that click just closed the note you were writing in
       const hit = lineAt(e.target);
       if (!hit) return;
@@ -1448,7 +1635,7 @@ const __marginMain = () => {
     if (seq !== chipSeq) return;
     const sel = getSelection();
     const text = sel && norm(sel.toString());
-    if (!convKey || hidden || fromTyping || composerTyped() || !text || text.length < 2 || !sel.rangeCount) return hideChip();
+    if (!convKey || hidden || fromTyping || composerTyped() || !text || !sel.rangeCount) return hideChip(); // one symbol is enough to ask about
     const range = sel.getRangeAt(0);
     const start = range.startContainer;
     const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
@@ -1520,16 +1707,22 @@ const __marginMain = () => {
   }
   // New notes start unsorted, in Margin's own colour, until you say how well you get them.
   const nextColor = () => UNSORTED; // every note starts unsorted
+  // Work that can wait until the frame that shows what you did is on screen.
+  const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
   function openComposer(lineEl, msg, quote, part) {
     // claude.ai: fetch what the question will need while you type it
-    // (claude.ai's copy of the chat, the conversation doc, the side chat), so Enter sends at once
-    prepare(msg);
-    if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) {
-      API.getOrgId().catch(() => {});
-      ensureSideConversation().catch(() => {});
-    }
-    // ChatGPT, Gemini (and claude.ai when its API is down): load a fresh chat in the helper tab now
-    else if (viaHelper({}) && window.MarginHelper && window.MarginHelper.warm) window.MarginHelper.warm(helperProject());
+    // (claude.ai's copy of the chat, the conversation doc, the side chat), so Enter sends at once.
+    // Started just after the box is on screen: reading a long chat must not hold the box up.
+    afterPaint(() => {
+      if (retired) return;
+      prepare(msg);
+      if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) {
+        API.getOrgId().catch(() => {});
+        ensureSideConversation().catch(() => {});
+      }
+      // ChatGPT, Gemini (and claude.ai when its API is down): load a fresh chat in the helper tab now
+      else if (viaHelper({}) && window.MarginHelper && window.MarginHelper.warm) window.MarginHelper.warm(helperProject());
+    });
     // already writing a question? keep it: point at it instead of throwing your words away
     if (composerTyped()) return nudgeComposer(), false;
     if (!welcomed) doneWelcome(); // you found it
@@ -1582,9 +1775,14 @@ const __marginMain = () => {
     clip.appendChild(card);
     ro.observe(card);
     composer = { lineEl, msg, quote, part, card, accent };
-    schedule();
-    ta.focus();
-    setTimeout(() => ta.focus(), 0);
+    ta.focus({ preventScroll: true }); // type at once (focused first: the page is laid out once for both)
+    // placed, sized and its line marked right now, so the very next frame shows it all
+    // (not a frame later, and not first in the wrong place or at the wrong height)
+    cancelAnimationFrame(raf);
+    raf = 0;
+    markFocus();
+    layout();
+    setTimeout(() => composer && composer.card === card && ta.focus({ preventScroll: true }), 0);
   }
 
   function askInMainChat(quote, question) {
@@ -1747,8 +1945,55 @@ const __marginMain = () => {
   // "Test me" (Study tools): active recall in the note itself. One tap and the AI asks you one
   // multiple-choice question about this part; tap an answer and the note turns green (Got it)
   // or red (Focus) at once, with a line on why. (Typing an answer works too: the AI checks it.)
-  const QUIZ_ASK = () =>
-    `(Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and just the letter (like "Answer: B"), and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble. ${mathRule()} No "Note title:" line.)`;
+  // How hard the next Test me question is, from how you did on this note: each right answer a
+  // step harder, one wrong answer the same level again, two wrong in a row a step easier.
+  // It starts at the level of your course. (Asking "a harder one" or "an easier one" moves it too.)
+  function quizStep(note, nudge = 0) {
+    const tests = (note && note.tests) || [];
+    // a note's first question starts where you are on its subject (your other notes)
+    let step = tests.length ? 0 : subjectStep(note, otherNotes);
+    let wrong = 0;
+    for (const t of tests) {
+      if (t.ok) [step, wrong] = [Math.min(step + 1, 3), 0];
+      else if (++wrong >= 2) [step, wrong] = [Math.max(step - 1, -2), 0];
+    }
+    return Math.max(-2, Math.min(3, step + nudge));
+  }
+  // Your level on a subject: your Test me answers in other notes on it over the last 30 days,
+  // run through the same ladder, kept within a step of course level.
+  function subjectStep(note, others) {
+    const subject = String((note && note.subject) || "").trim().toLowerCase();
+    if (!subject) return 0;
+    const since = Date.now() - 30 * 864e5;
+    const tests = (others || [])
+      .map((o) => o.n)
+      .filter((n) => n && n !== note && (!note.id || n.id !== note.id) && String(n.subject || "").trim().toLowerCase() === subject)
+      .flatMap((n) => n.tests || [])
+      .filter((t) => t && t.at >= since)
+      .sort((a, b) => a.at - b.at);
+    if (!tests.length) return 0;
+    return Math.max(-1, Math.min(1, quizStep({ tests })));
+  }
+  const STEP_WORDS = {
+    "-2": "clearly easier than my course level: one basic step, the simplest case",
+    "-1": "a little easier than my course level",
+    0: "at the level of my course",
+    1: "a step harder than typical course questions",
+    2: "hard: combine it with a second idea, or use an unusual case",
+    3: "exam-hard: the hardest kind of question a good exam on this would ask",
+  };
+  const QUIZ_ASK = (note, nudge = 0) => {
+    // another round: a new question, aimed at what you missed last time, as hard as you're ready for
+    const asked = note ? note.turns.filter((t) => t.kind === "quiz" && t.a).length : 0;
+    const lastCheck = note ? [...note.turns].reverse().find((t) => t.kind === "check") : null;
+    const record = ((note && note.tests) || []).slice(-6).map((t) => (t.ok ? "right" : "wrong"));
+    const again = asked
+      ? `This is another round: ask a NEW question, not one you've asked me before${lastCheck && lastCheck.ok === false ? ", aimed at the point I got wrong last time, from a different angle" : ", on a different aspect or a step further"}. `
+      : "";
+    const level = `Make it ${STEP_WORDS[quizStep(note, nudge)]}${record.length ? ` (my answers so far on this part, oldest first: ${record.join(", ")})` : ""}, judging my course and level from our chat, and keep it about this part. `;
+    return `(${again}${level}Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. ${QUIZ_FORMAT} ${mathRule()} No "Note title:" line.)`;
+  };
+  const QUIZ_FORMAT = `Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and just the letter (like "Answer: B"), and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble.`;
   // A "Test me" answer, line by line, read the ways Claude, ChatGPT and Gemini really write a
   // multiple-choice question, not only the asked format: options as "A)", "A.", "(A)", "A:",
   // "**A)**", "- a)", or all on one line; the answer as "Answer: B", "**Correct answer:** (B) …",
@@ -2222,11 +2467,15 @@ const __marginMain = () => {
   const useApiCopy = () => site.name === "claude" && API && API.transcript && isChatId(convKey);
   // The page's messages in a few characters: it changes when a message is added, edited,
   // regenerated or still streaming, so the copies below know when they're out of date.
+  // (Reading every answer's text is slow on a long chat: kept until the page changes.)
+  let sigCache = { gen: -1, sig: "" };
   function domSig() {
+    if (sigCache.gen === domGen) return sigCache.sig;
     const a = site.assistantMessages();
     let n = 0;
     for (const m of a) n += (m.textContent || "").length;
-    return `${a.length}:${site.userMessages().length}:${n}`;
+    sigCache = { gen: domGen, sig: `${a.length}:${site.userMessages().length}:${n}` };
+    return sigCache.sig;
   }
   // claude.ai's own copy of the chat (with the text of files you attached). Fetched again
   // only when the page shows something new; otherwise the copy from before is reused.
@@ -2621,21 +2870,33 @@ const __marginMain = () => {
     jump(note.id);
     const rec = live.get(note.id);
     if (rec) rec.refocus = true;
-    followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK() });
+    followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note) });
   }
   const revisingNote = (n) => !!revising && revising.ids[revising.i] === n.id;
 
   // Typing "test me" (or "quiz me") is the same as tapping Test me
   const ASK_TEST = /^(please\s+)?(test|quiz|check)\s+(me|my understanding)(\s+on\s+(this|it|that))?(\s+please)?[.!?]*$/i;
+  // Right after a test question, "another one", "again", "next", "a harder one" means another
+  // test question, never an explanation. (Asking for an example, or why, is still a follow-up.)
+  const MORE_TEST =
+    /^(?:(?:ok(?:ay)?|cool|nice|great|hmm+|ah+|damn|ugh|thanks?|thank you|right)[,.!]*\s+)?(?:(?:can|could|would) (?:you|i)\s+|please\s+|pls\s+)?(?:(?:give|ask|send|get|have|hit|throw|try|do|make)\s+(?:me\s+)?(?:with\s+)?)?(?:an?\s+|one\s+)?(?:(?:another|new|different|next|harder|easier|tougher|trickier)(?:\s+(?:one|question|test|quiz|round))?(?:\s+(?:one|question|test|quiz))?|more(?:\s+(?:one|questions?|tests?|quiz(?:zes)?))|more)(?:\s+(?:please|pls))?[.!?]*$|^(?:(?:test|quiz|ask) me )?(?:again|skip|next)(?:\s+(?:please|pls))?[.!?]*$/i;
+  const inTest = (n) => !!lastTurn(n) && (lastTurn(n).kind === "quiz" || lastTurn(n).kind === "check");
+  function anotherTest(note, text) {
+    const t = norm(text);
+    if (!inTest(note) || !MORE_TEST.test(t) || /^(?:an?\s+|one\s+)?more[.!?]*$/i.test(t)) return null; // a bare "more" may mean more detail
+    return /\b(harder|tougher|trickier)\b/i.test(t) ? 1 : /\beasier\b/i.test(t) ? -1 : 0;
+  }
   // What you type under a "Test me" question is your answer; anywhere else, a follow-up.
   function answerOrAsk(note, text) {
+    const nudge = anotherTest(note, text);
+    if (nudge != null) return followUp(note, norm(text), { kind: "quiz", ask: QUIZ_ASK(note, nudge) });
     if (awaitingAnswer(note)) {
       const mc = mcOf(lastTurn(note).a);
       const k = mc && ((norm(text).match(/^\(?([a-e])\)?[.)]?$/i) || [])[1] || "").toUpperCase();
       if (k && mc.opts.some((o) => o.k === k)) return pickAnswer(note, k);
       return followUp(note, text, { kind: "check", ask: CHECK_ASK(text) });
     }
-    if (ASK_TEST.test(norm(text)) && !(revisingNote(note) && lastTurn(note).kind === "check")) return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK() });
+    if (ASK_TEST.test(norm(text)) && !(revisingNote(note) && lastTurn(note).kind === "check")) return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note) });
     return followUp(note, text);
   }
   async function followUp(note, question, extra) {
@@ -2831,7 +3092,14 @@ const __marginMain = () => {
       // answers you tapped (marked here, never sent): the AI hears of them with your next question
       const tapped = note.turns.filter((t) => t.local && !t.told && t !== turn);
       const told = tapped.length ? `(To your test question I picked ${tapped.map((t) => `${t.pick}: ${t.ok ? "right" : "wrong"}`).join(", then ")}.)\n\n` : "";
-      const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${turn.q}
+      // a question right after a test: the AI knows you were testing yourself, and if you're
+      // asking for another test question it answers in the test format (shown with options to tap)
+      const prev = note.turns[note.turns.length - 2];
+      if (!first && !turn.kind && prev && (prev.kind === "quiz" || prev.kind === "check")) turn.maybeQuiz = true;
+      const testing = turn.maybeQuiz
+        ? `(We were just doing test questions on this part${tapped.length ? "" : prev.kind === "check" && prev.ok != null ? `; I got the last one ${prev.ok ? "right" : "wrong"}` : ""}. Read my message in that light. If I'm asking for another test question, reply with ONLY a new one, different from before: ${QUIZ_FORMAT} No "Note title:" line then.)\n\n`
+        : "";
+      const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${testing}${turn.q}
 
 ${followRule(note)}`;
       if (viaHelper(note)) {
@@ -2901,6 +3169,8 @@ ${followRule(note)}`;
     }
     takeTitle(note, turn);
     note.busy = false;
+    if (turn.maybeQuiz && !note.error && (mcOf(turn.a) || {}).key) turn.kind = "quiz"; // the AI gave you another test question
+    delete turn.maybeQuiz;
     if (turn.kind === "check" && !note.error) {
       // your answer to "Test me" was checked: the note's colour follows
       turn.ok = verdict(turn.a);
@@ -3115,7 +3385,7 @@ ${followRule(note)}`;
           return `<div class="q quiz">${esc(t.q)}</div><div class="a quiz">${renderMd(mc.stem)}<div class="mc">${btns}</div></div>`;
         }
         if (t.kind === "check" && t.pick) return `<div class="a check${t.ok ? " ok" : " no"}">${renderMd(t.a)}</div>`;
-        const shown = t.kind === "quiz" ? quizShown(t.a, last && note.busy) : t.a;
+        const shown = t.kind === "quiz" || (t.maybeQuiz && mcOf(t.a)) ? quizShown(t.a, last && note.busy) : t.a;
         const a = shown ? renderMd(shown, last && note.busy) : last && note.busy ? SKELETON : "";
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
         return `<div class="q${tag}">${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
@@ -3223,7 +3493,7 @@ ${followRule(note)}`;
         if (!body || !lastA || !lastA.classList.contains("a")) return;
         const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
         const lt = note.turns[note.turns.length - 1];
-        const t = lt.kind === "quiz" ? quizShown(lt.a, true) : lt.a; // a Test me question never shows its answer early
+        const t = lt.kind === "quiz" || (lt.maybeQuiz && mcOf(lt.a)) ? quizShown(lt.a, true) : lt.a; // a Test me question never shows its answer early
         lastA.innerHTML = t ? renderMd(t, true) : SKELETON;
         if (atEnd) body.scrollTop = body.scrollHeight;
         barSoon();
@@ -3428,7 +3698,7 @@ ${followRule(note)}`;
       case "quiz":
         if (note.busy) return;
         rec.refocus = true; // the answer box is ready as soon as the question is
-        return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK() });
+        return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note) });
       case "copy": {
         const text = [`On: ${note.quote}`, ...note.turns.map((t) => `Q: ${t.q}\nA: ${t.a}`)].join("\n\n");
         navigator.clipboard.writeText(text).then(
@@ -3734,6 +4004,7 @@ ${followRule(note)}`;
           error: !!n.error,
           pinned: n.mode === "pin",
           hidden: n.state === "min",
+          lost: lostIds.has(n.id),
           focused: n.id === focusedId,
           due: quizOn && isDue(n),
           key: n.importance === "key",
@@ -3775,6 +4046,11 @@ ${followRule(note)}`;
         exportMarkdown: () => exportMarkdown(),
         exportAll: () => exportAll(),
         exportCards: () => exportCards(),
+        cardsHelpDone: () => {
+          // "Got it": after this, saving flashcards just says so (with a How? to see the steps again)
+          toastSeen.cardsHelp = 1;
+          chrome.storage.local.set({ toastSeen }).catch(() => {});
+        },
         studySheet: () => {
           // a printable page of this chat's notes, key ideas first (src/sheet.html)
           if (!convKey || !store.notes.some((n) => n.turns.some((t) => t.a))) return toast("No notes with answers in this chat yet.");
@@ -3843,7 +4119,8 @@ ${followRule(note)}`;
     saveSoon();
     const rec = live.get(note.id);
     if (rec) front(rec);
-    const a = findAnchor(note);
+    const a = findAnchor(note, true);
+    if (a) setLost(note, false);
     if (a) {
       a.scrollIntoView({ block: "start", behavior: "instant" });
       const sc = scrollerOf(a);
@@ -3857,7 +4134,20 @@ ${followRule(note)}`;
           const tr = tray && tray.getBoundingClientRect();
           if (cr && tr && cr.right > tr.left && cr.bottom > tr.top) bar.close();
         });
-    } else if (note.mode !== "pin") toast("That line isn't on the page right now. Scroll up to load it.", 3500);
+    } else if (note.mode !== "pin" && rec) {
+      // Its line isn't on the page (not loaded yet, or the answer changed since): the note
+      // is pinned on screen, so it never just vanishes. Put all back returns it to its line.
+      const w = Math.min(note.w || 340, innerWidth - 32);
+      const tray = barMount.querySelector(".mb-tray");
+      const tr = bar && bar.isOpen() && tray ? tray.getBoundingClientRect() : null;
+      const right = tr && tr.width ? tr.left - 16 : innerWidth - 24;
+      note.mode = "pin";
+      note.scr = { x: Math.round(Math.max(16, right - w)), y: Math.round(Math.max(72, innerHeight * 0.14)) };
+      renderNote(note);
+      saveSoon();
+      schedule();
+      toast("Its line isn't on the page right now, so the note is pinned here. Put all back returns it to its line.", 5000);
+    }
     if (rec) {
       rec.card.classList.remove("flash");
       void rec.card.offsetWidth;
@@ -4125,6 +4415,9 @@ ${followRule(note)}`;
   // "Flashcards": every note from every chat as a deck for Anki (File → Import), one card per
   // note: the front is what it's about, the back what you were told. Formulas stay formulas
   // (Anki's MathJax), and each card is tagged with its subject and how well you know it.
+  // The file's header lines set everything Anki's import asks (cards, deck, tags), so it's
+  // File → Import → Import: cards land in a "Margin" deck, one sub-deck per subject. Anki knows
+  // a card again by its front, so importing a newer file updates the cards you have, nothing doubles.
   const cardHtml = (t) =>
     String(t || "")
       .replace(/&/g, "&amp;")
@@ -4147,20 +4440,26 @@ ${followRule(note)}`;
         const front = `<b>${cardHtml(noteTitle(n))}</b>${n.quote ? `<br><br><i>${cardHtml(clip1(n.quote, 300))}</i>` : ""}`;
         const back = said.map((t, i) => (i ? `<b>${cardHtml(t.q)}</b><br>` : "") + cardHtml(t.a)).join("<hr>");
         const tags = ["Margin", tagOf(n.subject), levelOf(n) ? tagOf(levels[n.level].name) : "", tagOf(c.title).slice(0, 40)].filter(Boolean).join(" ");
-        rows.push(`${front}\t${back}\t${tags}`);
+        const sub = String(n.subject || "").replace(/[\t\r\n]|::/g, " ").replace(/\s+/g, " ").trim();
+        rows.push(`${front}\t${back}\t${tags}\t${sub ? `Margin::${sub}` : "Margin"}`);
       }
     if (!rows.length) return toast("No notes to make flashcards from yet."), 0;
-    const head = ["#separator:tab", "#html:true", "#notetype:Basic", "#deck:Margin", "#tags column:3"];
+    const head = ["#separator:tab", "#html:true", "#notetype:Basic", "#deck:Margin", "#tags column:3", "#deck column:4"];
     const file = new Blob([[...head, ...rows].join("\n")], { type: "text/plain;charset=utf-8" });
+    const name = `Margin flashcards ${new Date().toISOString().slice(0, 10)}.txt`;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(file);
-    a.download = `Margin flashcards ${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = name;
     document.documentElement.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-    toast(`${rows.length} flashcard${rows.length === 1 ? "" : "s"} saved. In Anki: File → Import, and pick the file.`, 6000);
-    return rows.length;
+    const count = rows.length;
+    const info = { count, file: name };
+    // the first times, the notes list shows what to do with the file, step by step (until you say Got it)
+    if (!toastSeen.cardsHelp && bar) return { ...info, help: true };
+    toast(`${count} flashcard${count === 1 ? "" : "s"} saved to Downloads. Open them in Anki: File → Import.`, 6000, bar && { label: "How?", run: () => bar.showCardsHelp(info) });
+    return info;
   }
 
   // ---------- layout ----------
@@ -4195,11 +4494,28 @@ ${followRule(note)}`;
   // margins where they can, so they don't cross text.
   const R = (v) => Math.round(v * 10) / 10;
   const wash = (r) => ({ x: r.left - 8, y: r.top - 3, w: r.width + 16, h: r.height + 6 });
-  // A line with a note is marked like a highlighter pen: a soft tint behind exactly
-  // the noted text (the words you drag-selected, or the whole line on a double-click)
-  // with a solid underline beneath it, in Claude orange (or the note's colour when
-  // colour-coding sorts it). One band per visual line, so it hugs the text.
-  const MARK_ORANGE = { light: "#d97757", dark: "#e3906f" };
+  // A line with a note is marked the way Apple Books or Notes mark a passage: an airy
+  // tint behind exactly the noted text (the words you drag-selected, or the whole line
+  // on a double-click) that deepens softly towards a fine hairline at its foot, in
+  // Claude orange (or the note's colour when colour-coding sorts it). One band per
+  // visual line, rounded and padded a touch, so it hugs the words. How strong each part
+  // is lives in the stylesheet (.mk), so the note you're on and the line under your
+  // mouse can glow a little brighter, with a short fade.
+  const MARK_ORANGE = { light: "#d97757", dark: "#f0a07e" };
+  // on a dark page a deep colour reads muddy as a faint tint: lift it towards white
+  const liftCache = new Map();
+  function lift(hex) {
+    let v = liftCache.get(hex);
+    if (!v) {
+      const n = parseInt(hex.slice(1), 16);
+      const ch = (c) => Math.round(c + (255 - c) * 0.36).toString(16).padStart(2, "0");
+      v = OK_COLOR.test(hex) ? `#${ch(n >> 16)}${ch((n >> 8) & 255)}${ch(n & 255)}` : hex;
+      liftCache.set(hex, v);
+    }
+    return v;
+  }
+  // one soft vertical gradient per colour, shared by every band in it
+  const markGrad = (c) => `<linearGradient id="mk${c.slice(1)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".42"/><stop offset=".72" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
   function textBands(el, range) {
     const box = el.getBoundingClientRect();
     const bands = [];
@@ -4225,11 +4541,17 @@ ${followRule(note)}`;
     return bands;
   }
   const markLeft = new WeakMap(); // where each line's mark starts, so a wire leaves from it
+  let markEls = []; // the line of each mark drawn (in order), so hovering one can brighten it
+  let markHover = null; // the noted line under the mouse
+  const markGrads = new Set(); // colours drawn this frame (each needs its gradient)
   function markFor(el, part, color, strong, dark) {
     markLeft.delete(el);
     if (color === UNSORTED) color = dark ? MARK_ORANGE.dark : MARK_ORANGE.light;
+    else if (dark) color = lift(color);
+    const cls = `mk${strong ? " on" : ""}${el === markHover ? " hv" : ""}`;
+    markEls.push(el);
     // a code block, table row or quote is a block: mark the block, not every row inside it
-    if (!part && el.matches(ATOMIC_SEL) && !el.matches(".katex-display")) return markSvg(el.getBoundingClientRect(), color, strong, dark);
+    if (!part && el.matches(ATOMIC_SEL) && !el.matches(".katex-display")) return markSvg(el.getBoundingClientRect(), color, cls);
     let range = part && partRange(el, part);
     if (!range) {
       range = document.createRange();
@@ -4241,28 +4563,36 @@ ${followRule(note)}`;
     } catch {
       bands = [];
     }
-    if (!bands.length) return markSvg(el.getBoundingClientRect(), color, strong, dark);
-    const fill = strong ? (dark ? 0.26 : 0.2) : dark ? 0.17 : 0.13;
-    const ink = strong ? 1 : dark ? 0.85 : 0.8;
+    if (!bands.length) return markSvg(el.getBoundingClientRect(), color, cls);
+    markGrads.add(color);
     markLeft.set(el, Math.min(...bands.map((b) => b.left)) - 2);
-    let out = "";
+    let out = `<g class="${cls}">`;
     for (const b of bands) {
       const x = b.left - 2, w = b.right - b.left + 4;
+      const y = b.top - 0.5, hh = b.bottom - b.top + 2;
+      const rx = Math.min(4.5, hh / 4);
       out +=
-        `<rect x="${R(x)}" y="${R(b.top - 1)}" width="${R(w)}" height="${R(b.bottom - b.top + 2)}" rx="3" fill="${color}" opacity="${fill}"/>` +
-        `<rect class="ul" x="${R(x)}" y="${R(b.bottom + 0.5)}" width="${R(w)}" height="2" rx="1" fill="${color}" opacity="${ink}"/>`;
+        `<rect class="t" x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${R(rx)}" fill="url(#mk${color.slice(1)})"/>` +
+        // a fine hairline along its foot, tucked inside the rounded ends
+        `<rect class="u" x="${R(x + rx - 1)}" y="${R(y + hh - 1)}" width="${R(Math.max(0, w - 2 * rx + 2))}" height="1" rx=".5" fill="${color}"/>`;
     }
-    return out;
+    return out + "</g>";
   }
-  // a block (code, table row, quote): the same tint as a box, underlined along its bottom
-  function markSvg(r, color, strong, dark) {
+  // a block (code, table row, quote): the same airy tint as a rounded box, with a hairline along its foot
+  function markSvg(r, color, cls) {
     const { x, y, w, h: hh } = wash(r);
     const rad = Math.min(10, hh / 2);
-    const fill = strong ? (dark ? 0.2 : 0.14) : dark ? 0.12 : 0.09;
     return (
-      `<rect x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${rad}" fill="${color}" opacity="${fill}"/>` +
-      `<rect class="ul" x="${R(x + rad)}" y="${R(y + hh + 1)}" width="${R(Math.max(0, w - 2 * rad))}" height="2" rx="1" fill="${color}" opacity="${strong ? 1 : 0.8}"/>`
+      `<g class="${cls}"><rect class="b" x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${rad}" fill="${color}"/>` +
+      `<rect class="u" x="${R(x + rad)}" y="${R(y + hh - 1)}" width="${R(Math.max(0, w - 2 * rad))}" height="1" rx=".5" fill="${color}"/></g>`
     );
+  }
+  // the mouse moved onto (or off) a noted line: brighten its mark, without redrawing anything
+  function setMarkHover(el) {
+    if (el === markHover) return;
+    markHover = el;
+    const gs = wires.querySelectorAll("g.mk");
+    for (let i = 0; i < gs.length; i++) gs[i].classList.toggle("hv", !!el && markEls[i] === el);
   }
   const wire = (d, x1, y1, color, strong) => `<path class="w${strong ? " on" : ""}" d="${d}" stroke="${color}"/><circle cx="${R(x1)}" cy="${R(y1)}" r="2.5" fill="${color}"${strong ? "" : ' opacity=".6"'}/>`;
   // an S-curve sideways, from the edge of a line to a note beside it
@@ -4323,6 +4653,7 @@ ${followRule(note)}`;
     // nothing on the page to place: skip the rest (this runs on every change while a reply streams)
     if (!store.notes.length && !composer && !spacers.size && !(flashEl && flashEl._el)) {
       if (wires._svg) wires.innerHTML = wires._svg = "";
+      markEls = [];
       return;
     }
 
@@ -4333,6 +4664,8 @@ ${followRule(note)}`;
     clip.style.clipPath = `inset(${vpTop}px 0 ${Math.max(0, innerHeight - vpBottom)}px 0)`;
 
     let svg = "";
+    markEls = [];
+    markGrads.clear();
     const dark = root.classList.contains("dark");
     const docked = [];
     const placed = [];
@@ -4344,6 +4677,7 @@ ${followRule(note)}`;
       if (rec.pin.textContent !== pinText) rec.pin.textContent = pinText;
       // (turning Margin off never hides notes: it's a notebook. Off only stops the hover highlight and new questions.)
       const el = findAnchor(note);
+      setLost(note, !el && !note.busy);
       if (!el && note.mode !== "pin") {
         show(rec.card, false);
         show(rec.pin, false);
@@ -4382,6 +4716,16 @@ ${followRule(note)}`;
     const gutterX = refRight + 28;
     const gutterW = Math.min(vp.right, innerWidth) - gutterX - 16;
     const wide = gutterW >= 240;
+    // A question box that just opened: measured now, at the width it gets below, so it lands
+    // in place in its first frame (in a narrow window, the gap under its line opens once, at
+    // the right height, instead of growing a frame later when the ResizeObserver reports).
+    const fresh = docked.find((it) => it.composer && !heights.has(it.rec.card));
+    if (fresh) {
+      const card = fresh.rec.card;
+      card.classList.toggle("inline", !wide);
+      setS(card, "width", `${Math.round(wide ? Math.max(220, Math.min(380, gutterW)) : Math.min(fresh.mr.width, 620) - 20)}px`);
+      heights.set(card, Math.round(card.offsetHeight));
+    }
 
     const groups = new Map(); // anchor -> items, for inline mode
     // Wide window: stack the docked notes down the margin without overlaps. The
@@ -4544,6 +4888,7 @@ ${followRule(note)}`;
       const { x, y, w, h: hh } = wash(flashEl._el.getBoundingClientRect());
       Object.assign(flashEl.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${hh}px` });
     }
+    if (markGrads.size) svg = `<defs>${[...markGrads].map(markGrad).join("")}</defs>${svg}`;
     if (wires._svg !== svg) {
       wires._svg = svg;
       wires.innerHTML = svg;
@@ -4833,6 +5178,11 @@ ${followRule(note)}`;
     for (const id of [...live.keys()]) destroyRec(id);
     anchorCache.clear();
     anchorMiss.clear();
+    closeOnly.clear();
+    hiddenLook.clear();
+    lostIds.clear();
+    openedAt = performance.now();
+    settleUntil = openedAt + 25000;
     contexts.clear();
     spacers.forEach((sp) => sp.remove());
     spacers.clear();

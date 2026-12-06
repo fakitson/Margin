@@ -1,0 +1,114 @@
+<!doctype html>
+<html data-mode="light">
+<head>
+<meta charset="utf-8">
+<title>Heat equation and Black-Scholes - Claude</title>
+<link rel="stylesheet" href="/__mock/katex.min.css">
+<script src="/__mock/katex.min.js"></script>
+<style>
+  /* A long math chat on a stand-in claude.ai page, only used to test Margin offline. */
+  html, body { margin: 0; height: 100%; background: #faf9f5; color: #29261b; font: 16px/1.65 Georgia, "Times New Roman", serif; }
+  .app { display: flex; height: 100%; }
+  .side { width: 220px; background: #f0eee6; padding: 18px 14px; font: 13px/1.5 system-ui, sans-serif; box-sizing: border-box; }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .scroll { flex: 1; overflow-y: auto; }
+  .col { max-width: 680px; margin: 0 auto; padding: 28px 24px 120px; }
+  [data-margin-user] { background: #efece3; border-radius: 12px; padding: 10px 14px; margin: 22px 0 22px auto; width: fit-content; max-width: 80%; font: 15px/1.5 system-ui, sans-serif; }
+  .font-claude-response p { margin: 8px 0; }
+  .composer { border-top: 1px solid #e5e1d6; padding: 14px; }
+  .composer div[contenteditable] { max-width: 640px; margin: 0 auto; background: #fff; border: 1px solid #ddd8ca; border-radius: 14px; padding: 12px 14px; min-height: 22px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="side"><b>Chats</b><div>Heat equation and Black-Scholes</div><div>Something else</div></div>
+  <div class="main">
+    <div class="scroll"><div class="col" id="col"></div></div>
+    <div class="composer"><div class="ProseMirror" contenteditable="true"></div></div>
+  </div>
+</div>
+<script>
+// Each turn: a question, then the answer as blocks: p (text with $inline$ math),
+// d (display math, bare span.katex-display), D (display math in a div, as some
+// renderers wrap it), t (a table: rows of cells).
+const filler = (n) => Array.from({ length: n }, (_, i) => ['p', `Step ${i + 1} of the argument: we keep track of how $u$ changes with $\\tau$ and with $x$, and nothing else changes.`]);
+const TURNS = [
+  ['How do I turn Black-Scholes into the heat equation?', [
+    ['p', 'Start from the Black-Scholes equation for $V(S, t)$ and change variables with $S = K e^{x}$ and $t = T - \\tau / (\\sigma^2/2)$.'],
+    ...filler(8),
+    ['p', 'With $k = 2r/\\sigma^2$ the equation becomes $v_\\tau = v_{xx} + (k-1) v_x - k v$.'],
+  ]],
+  ['Why does the substitution remove the first-derivative term?', [
+    ['p', 'Because we choose $\\alpha$ and $\\beta$ in $v = e^{\\alpha x + \\beta \\tau} u$ so that the $u_x$ and $u$ terms cancel.'],
+    ...filler(10),
+    ['d', '\\alpha = -\\frac{k-1}{2}, \\qquad \\beta = -\\frac{(k+1)^2}{4}'],
+  ]],
+  ['And what is the solution?', [
+    ['p', 'The heat kernel solves $u_\\tau = u_{xx}$ for a point source:'],
+    ['d', 'G(x,\\tau) = \\frac{1}{2\\pi}\\sqrt{\\frac{\\pi}{\\tau}}\\, e^{-x^2/(4\\tau)} = \\boxed{\\dfrac{1}{2\\sqrt{\\pi\\tau}}\\, e^{-x^2/(4\\tau)}}'],
+    ...filler(6),
+    ['p', 'Then $\\dfrac{(x-s)^2}{4\\tau} = \\dfrac{2\\tau y^2}{4\\tau} = \\dfrac{y^2}{2}$, and the prefactor becomes $\\frac{1}{\\sqrt{2\\pi}}$.'],
+    ['p', 'For a call the initial data is'],
+    ['D', '\\boxed{u_0(x) = \\left(e^{\\frac{k+1}{2}x} - e^{\\frac{k-1}{2}x}\\right)^+}'],
+    ['t', [['Quantity in the new variables', 'Meaning'], ['Initial condition at tau zero', '$u_0(x)$ above'], ['Solution for every later time', '$u(x, \\tau)$']]],
+    ...filler(4),
+  ]],
+];
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const K = (t, d) => katex.renderToString(t, { displayMode: d, throwOnError: false });
+const inl = (s) => esc(s).replace(/\$([^$]+)\$/g, (_, t) => K(t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'), false));
+function answerHtml(blocks) {
+  return blocks.map(([t, s]) => {
+    if (t === 'p') return `<p>${inl(s)}</p>`;
+    if (t === 'd') return K(s, true);
+    if (t === 'D') return `<div class="math math-display">${K(s, true)}</div>`;
+    if (t === 't') return `<table><tbody>${s.map((r) => `<tr>${r.map((c) => `<td>${inl(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  }).join('');
+}
+function turnNodes(i) {
+  const [q, blocks] = TURNS[i];
+  const t = document.createElement('template');
+  t.innerHTML = `<div data-margin-user>${esc(q)}</div><div data-is-streaming="false" data-turn="${i}"><div class="font-claude-response">${answerHtml(blocks)}</div></div>`;
+  return [...t.content.childNodes];
+}
+const col = document.getElementById('col');
+function renderAll() {
+  col.innerHTML = '';
+  TURNS.forEach((_, i) => col.append(...turnNodes(i)));
+}
+// How a long chat comes in when you open it again: nothing for a moment, then the newest
+// turn's frame, then the earlier ones above it, still empty; their text and formulas
+// arrive seconds later, into the answers already on the page.
+function renderSlowly() {
+  col.innerHTML = '';
+  const last = TURNS.length - 1;
+  const frame = (i) => {
+    const nodes = turnNodes(i);
+    nodes[1].firstChild.innerHTML = '<p>…</p>';
+    return nodes;
+  };
+  setTimeout(() => col.append(...frame(last)), 1800);
+  setTimeout(() => {
+    for (let i = last - 1; i >= 0; i--) col.prepend(...frame(i));
+  }, 3600);
+  setTimeout(() => {
+    col.querySelectorAll('[data-turn]').forEach((w) => (w.firstChild.innerHTML = answerHtml(TURNS[+w.dataset.turn][1])));
+    window.__typesetAt = performance.now();
+  }, 8500);
+}
+const CHAT = '/chat/22222222-3333-4444-8555-666666666666';
+if (!location.pathname.startsWith('/chat/')) history.replaceState(null, '', CHAT);
+if (location.pathname === CHAT && sessionStorage.getItem('slow') === '1') renderSlowly();
+else if (location.pathname === CHAT) renderAll();
+// leave for another chat and come back, without reloading the page (the site's own navigation)
+window.__leave = () => {
+  history.pushState(null, '', '/chat/99999999-3333-4444-8555-666666666666');
+  col.innerHTML = '<div data-margin-user>Something else</div><div data-is-streaming="false"><div class="font-claude-response"><p>A different chat, with different lines.</p></div></div>';
+};
+window.__back = () => {
+  history.pushState(null, '', CHAT);
+  renderSlowly();
+};
+</script>
+</body>
+</html>

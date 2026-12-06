@@ -4,6 +4,8 @@
 
 # Margin
 
+**Less prompting, more focus.**
+
 ### Stuck on one line? Double-click it.
 
 Ask Claude, ChatGPT or Gemini about **just that line** and get a short answer in the margin, not another wall of text.
@@ -28,7 +30,7 @@ The AI gives you 40 lines and line 6 makes no sense. In a normal chat you'd past
 - **Double-click any line** of an answer (an equation, a sentence, some code) and ask. The answer appears right beside that line, and your place in the chat stays put.
 - **Select a few words** and click **✎ Ask Margin**.
 - **Follow up** inside the note, or tap *Simpler* or *More detail*. Tap 📌 to keep a note on screen as you scroll.
-- **Test me:** under an answer worth checking, tap *Test me* for one quick multiple-choice question about what you asked. Tap your answer; get it right and the note turns green.
+- **Test me:** under an answer worth checking, tap *Test me* for one quick multiple-choice question about what you asked. Tap your answer; get it right and the note turns green. Each new question fits how you're doing: right answers make the next one harder, and "give me another one" gets you a fresh question.
 - **It remembers what you find hard:** a new note knows which of your notes you struggled with, in this chat and your others on the same subject, and makes the link when your question connects to one.
 - **Study sheet:** one tap in your notes list puts a chat's notes on one printable page. Margin works out by itself **where you got stuck** (you kept asking about it, said you didn't get it, got a test wrong) and puts that first, then the **★ key ideas**, judged from the whole conversation. Print it, or save it as a PDF.
 - **No clutter:** Margin asks in a few side chats, not a new chat each time. Settings → Claude tidies away leftovers from older versions in one tap.
@@ -38,8 +40,9 @@ Every note knows the whole conversation, so it answers in context.
 
 ### More, if you want it (Settings)
 
-- **Study tools,** each one its own switch, all off until you turn it on: notes you colour from red to green; *Revise*, which brings your Test me questions back, spaced out over days; and an Anki deck in one tap.
-- **Any website:** highlight text on any page, or double-click a word you don't know, and ask Margin. It reads the whole page, so it knows what it is (a news story, a job ad, a recipe) and which section you're in. Or summarise an article in one tap. Off until you turn it on.
+- **Study tools,** each one its own switch, all off until you turn it on: notes you colour from red to green; *Revise*, which brings your Test me questions back, spaced out over days; and flashcards in one tap for Anki, the free flashcard app, with the steps to open them.
+- **Any website:** highlight text on any page, or double-click a word you don't know, and ask Margin. It reads the whole page, so it knows what it is (a news story, a job ad, a recipe) and which section you're in. One tap summarises what you're reading, and the button names it: *Summarise this article*, *…this email*, *…this recipe*. Off until you turn it on.
+- **Pictures too:** on a website, double-click any picture (a photo, a chart, a diagram) to ask about it. The AI sees the picture itself.
 
 ## Who it's for
 
@@ -71,7 +74,7 @@ Margin tells you when there's an update. To update, unzip the new version over t
 - **It uses the sites' own pages, not an official API.** If a site changes its layout, Margin can break until it's fixed. [Tell us](../../issues) and it usually gets fixed fast.
 - **Questions count toward your normal usage**, the same as typing them yourself.
 - **Side chats go to your history.** On Claude, all your notes share one side chat, "✎ Margin notes" (one per Project), each note its own branch; while it's busy answering, a spare ("✎ Margin notes 2") takes the next question. On Gemini, every note is saved. On ChatGPT side chats are temporary by default. On ChatGPT and Gemini, Margin works in a background tab next to yours. ChatGPT only takes real key presses, so Margin presses Enter there for real; Chrome shows "Margin started debugging this browser" for a second when it does (that's the "debugger" permission, used for nothing else).
-- **On websites, Margin sends what you highlight**, the page's text around it (so the answer fits the page), and the page's title and address (minus anything after `?`), and only when you tap Ask. On banking, payment and sign-in pages it sends only the paragraph, never the rest of the page. It goes to your own assistant: Claude answers from a claude.ai tab (yours, or a background one Margin opens). Your browser will warn that Margin can "read and change data on websites"; that's what it takes to see a highlight, and it's off until you say yes.
+- **On websites, Margin sends what you highlight**, the page's text around it (so the answer fits the page), and the page's title and address (minus anything after `?`), and only when you tap Ask. A picture itself is sent only when you ask about that picture (otherwise only its caption and description go along, as text). On banking, payment and sign-in pages it sends only the paragraph, never the rest of the page, and never a picture. It goes to your own assistant: Claude answers from a claude.ai tab (yours, or a background one Margin opens). Your browser will warn that Margin can "read and change data on websites"; that's what it takes to see a highlight, and it's off until you say yes.
 - **Your notes stay yours.** They're saved in this browser and follow your browser login (Chrome or Edge sync) to your other computers, like bookmarks. Browsers give extensions only 100 KB for that, so your newest notes sync first. Turn it off in Settings. Want a copy you can hold? Pick a **backup folder** in Settings and Margin keeps it filled with plain `.md` files, sorted red, amber, green and by subject.
 - Not affiliated with Anthropic, OpenAI or Google.
 

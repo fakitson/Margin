@@ -74,6 +74,26 @@ const SITES = {
   gemini: { url: "https://gemini.google.com/app/1a2b3c4d5e6f7a8b", answer: "model-response", helper: (u) => /gemini\.google\.com\/app(\/[0-9a-f]{16})?$/.test(u) && !u.includes("1a2b3c4d") },
 };
 
+// Before a case that needs a fresh helper page (a login wall, a slow, broken or missing page):
+// close every helper tab Margin has open, warmed-up ones included. Margin warms a helper tab
+// while your mouse rests on a chat line; one warmed before the test switched pages would just
+// answer, and the broken page would never load (that made these checks fail about 1 run in 3).
+async function closeHelpers() {
+  const sw = ctx.serviceWorkers().filter((w) => w.url().includes("background.js")).at(-1);
+  for (let i = 0; i < 50; i++) {
+    const left = await sw
+      .evaluate(async () => {
+        const ids = Object.values((await chrome.storage.session.get("helpers")).helpers || {}).map((x) => x.workerTabId).filter((x) => x != null);
+        const tabs = (await chrome.tabs.query({})).filter((t) => ids.includes(t.id));
+        for (const t of tabs) await chrome.tabs.remove(t.id).catch(() => {});
+        return tabs.length;
+      })
+      .catch(() => 0);
+    if (!left) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 async function open(name) {
   const site = SITES[name];
   const page = await ctx.newPage();
@@ -131,7 +151,13 @@ async function open(name) {
     if (process.env.DBG) console.log("DBG", await ctx.serviceWorkers()[0].evaluate((t0) => { const l = (globalThis.__log || []).filter((x) => x[0] >= t0).map((x) => [x[0] - t0, x[1], x[2]]); globalThis.__log = []; return JSON.stringify(l); }, t0).catch((e) => e.message));
     return { first, done, error, text, card };
   }
-  const helperTab = () => ctx.pages().find((p) => p !== page && site.helper(p.url()));
+  // the helper tab that is answering: a warmed-up spare tab can sit beside it, so pick the
+  // one that was sent the question (reloading the spare would leave the answer untouched)
+  const helperTab = async (q) => {
+    const tabs = ctx.pages().filter((p) => p !== page && site.helper(p.url()));
+    if (q) for (const t of tabs) if (await t.evaluate((q) => String(window.__lastQ || "").includes(q), q).catch(() => false)) return t;
+    return tabs[0];
+  };
   return { page, S, ask, helperTab };
 }
 
@@ -228,7 +254,8 @@ if (timingOnly) {
     let reloadedAt = 0;
     const r2 = await ask("SLOWLY why do only odd n survive?", {
       onFirst: async () => {
-        const h = helperTab();
+        const h = await helperTab("SLOWLY why do only odd n survive?");
+        if (!h || !String(await h.evaluate(() => window.__lastQ || "").catch(() => "")).includes("SLOWLY")) console.log("      (the answering helper tab wasn't found)");
         reloadedAt = Date.now();
         await h.reload().catch(() => {});
       },
@@ -255,10 +282,12 @@ if (timingOnly) {
 
   // a login wall in the helper tab: said plainly, quickly
   helperPage = "login";
+  await closeHelpers();
   const l = await ask("Why do only odd n survive?");
   ok(/log in/i.test(l.error) && l.done < 12000, `a login wall says "log in" in ${l.done} ms: ${l.error.split("\n")[0].slice(0, 100)}`);
   // the helper page goes to another site (a sign-in page elsewhere, no connection)
   helperPage = "away";
+  await closeHelpers();
   const w = await ask("Why do only odd n survive?");
   ok(/didn.t open|log/i.test(w.error) && w.done < 15000, `a helper page that never opens is reported in ${w.done} ms: ${w.error.split("\n")[0].slice(0, 100)}`);
   helperPage = "chat";
@@ -282,6 +311,7 @@ if (timingOnly) {
   // You close the helper tab while its page is still loading: said at once (this used to
   // wait 40 s, then say "took too long to open").
   helperPage = "slow";
+  await closeHelpers();
   let closed = 0;
   const closeLoading = async () => {
     const n = await sw()
@@ -301,6 +331,7 @@ if (timingOnly) {
   // ChatGPT changed its page: no chat box anywhere. Said plainly (this used to take 35 s and
   // ask whether you're logged in).
   helperPage = "nobox";
+  await closeHelpers();
   const nb = await ask("Why do only odd n survive?", { wait: 60000 });
   ok(/couldn.t find the chat box/.test(nb.error) && !/logged in/.test(nb.error) && nb.done < 20000, `a helper page with no chat box is said in ${nb.done} ms: ${nb.error.split("\n")[0].slice(0, 120)}`);
   helperPage = "chat";

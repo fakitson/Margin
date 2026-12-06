@@ -475,6 +475,52 @@
     }));
   }
 
+  // Uploads a picture the way claude.ai's web app does when you paste one into its chat box,
+  // and returns the file's id, which a message then points to (send({ files: [id] })).
+  // image: { data: "data:image/…;base64,…", type, name }. claude.ai has moved this endpoint
+  // before, so a few known places are tried in turn (the one that worked is tried first next
+  // time): the long-standing /api/{org}/upload, the same under /api/organizations/, and the
+  // newer per-chat upload (needs the chat's id). Each answers with the file's id (file_uuid).
+  // Nothing worked: an error with noUpload, so the caller can paste the picture in by hand.
+  let uploadFirst = 0;
+  async function uploadFile(image, convId) {
+    const org = await getOrgId();
+    const [head, b64] = String((image && image.data) || "").split(",");
+    const bin = atob(b64 || "");
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const type = (image && image.type) || (head.match(/data:([^;,]+)/) || [])[1] || "image/png";
+    const blob = new Blob([u8], { type });
+    const name = (image && image.name) || `picture.${type === "image/jpeg" ? "jpg" : type.split("/")[1] || "png"}`;
+    const routes = [
+      { url: `/api/${org}/upload`, org: true },
+      { url: `/api/organizations/${org}/upload`, org: true },
+      ...(convId ? [{ url: `/api/organizations/${org}/conversations/${convId}/wiggle/upload-file` }] : []),
+    ];
+    const order = [...routes.slice(uploadFirst), ...routes.slice(0, uploadFirst)];
+    let last = null;
+    for (const r of order) {
+      try {
+        const form = new FormData();
+        form.append("file", blob, name);
+        if (r.org) form.append("orgUuid", org);
+        const res = await fetch(r.url, { method: "POST", credentials: "include", body: form });
+        const j = await json(res);
+        const f = (j && (j.file || j.data)) || {};
+        const id = j && (j.file_uuid || j.uuid || j.file_id || f.file_uuid || f.uuid);
+        if (id) {
+          uploadFirst = Math.max(0, routes.indexOf(r));
+          return String(id);
+        }
+        last = Object.assign(new Error("claude.ai didn't say which file it made"), { status: 502 });
+      } catch (e) {
+        if (e.status === 401 || e.status === 429) throw e; // logged out, or your limit: not the endpoint
+        last = e;
+      }
+    }
+    throw Object.assign(new Error(`claude.ai didn't take the picture${last ? ` (${last.message})` : ""}`), { status: 0, noUpload: true });
+  }
+
   async function renameConversation(convId, name) {
     const org = await getOrgId();
     await fetch(`/api/organizations/${org}/chat_conversations/${convId}`, {
@@ -512,5 +558,5 @@
     return true;
   }
 
-  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, findConversation, recentConversations, listConversations, deleteConversation, getConversation, projectOf, transcript, warm, send, renameConversation, ROOT_PARENT };
+  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, findConversation, recentConversations, listConversations, deleteConversation, getConversation, projectOf, transcript, warm, send, uploadFile, renameConversation, ROOT_PARENT };
 })();

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How the harbour city grew | The Daily Example</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* A plain stand-in for a news article with a photo, a chart and a small icon,
+     only used to test Margin's picture notes offline. */
+  body { margin: 0; font: 18px/1.6 Georgia, serif; color: #222; background: #fff; }
+  header { padding: 16px 24px; border-bottom: 1px solid #ddd; font: 700 20px system-ui; }
+  article { max-width: 640px; margin: 32px 0 0 120px; }
+  h1 { font-size: 34px; line-height: 1.2; }
+  figure { margin: 24px 0; }
+  figure img { display: block; width: 640px; height: 400px; border-radius: 4px; }
+  figcaption { font: 14px/1.4 system-ui, sans-serif; color: #666; margin-top: 8px; }
+  /* the chart is coloured by the page's own style sheet, like most charting libraries do */
+  .chart .bar { fill: #3b6ea5; }
+  .chart .bar.now { fill: #d9822b; }
+  .chart text { font: 12px system-ui, sans-serif; fill: #444; }
+  .chart .axis { stroke: #bbb; stroke-width: 1; }
+  .share { width: 24px; height: 24px; vertical-align: middle; margin-right: 6px; }
+</style>
+</head>
+<body>
+<header>The Daily Example</header>
+<article>
+  <h1>How the harbour city grew</h1>
+  <p id="intro">A century ago the harbour was the whole town: fishing boats, a fish market and a row of warehouses along the quay. Today it is a city of almost half a million people.</p>
+  <figure id="photo-fig">
+    <img id="photo" alt="Fishing boats in the old harbour at dusk" src="https://cdn.example/img/harbour-640.png" srcset="https://cdn.example/img/harbour-640.png?v=3 640w, https://cdn.example/img/harbour-1280.png?v=3 1280w" sizes="640px">
+    <figcaption>The old harbour at dusk, 1932.</figcaption>
+  </figure>
+  <p id="p2">The fishing fleet peaked in the 1950s. When the fish stocks collapsed, the warehouses became flats and offices, and the city began to grow inland.</p><h2 id="grew">How the city grew</h2><!-- (no space between: like a compact page) -->
+  <figure id="chart-fig">
+    <svg class="chart" width="560" height="240" viewBox="0 0 560 240" role="img" aria-label="Population of the harbour city, 1900 to 2020">
+      <title>Population of the harbour city, 1900 to 2020</title>
+      <line class="axis" x1="40" y1="200" x2="540" y2="200"></line>
+      <rect class="bar" x="60" y="180" width="60" height="20"></rect>
+      <rect class="bar" x="160" y="160" width="60" height="40"></rect>
+      <rect class="bar" x="260" y="120" width="60" height="80"></rect>
+      <rect class="bar" x="360" y="70" width="60" height="130"></rect>
+      <rect class="bar now" x="460" y="30" width="60" height="170"></rect>
+      <text x="90" y="220" text-anchor="middle">1900</text><text x="190" y="220" text-anchor="middle">1950</text><text x="290" y="220" text-anchor="middle">1980</text><text x="390" y="220" text-anchor="middle">2000</text><text x="490" y="220" text-anchor="middle">2020</text>
+      <text x="90" y="174" text-anchor="middle">40k</text><text x="490" y="24" text-anchor="middle">480k</text>
+    </svg>
+    <figcaption>Figure 2: Population, in thousands.</figcaption>
+  </figure>
+  <p id="p3">Planners expect the population to pass half a million by 2030, mostly in the new districts along the river.</p>
+  <p id="p4"><img class="share" alt="share" src="https://cdn.example/img/icon-share.png">Share this story with a friend who grew up by the sea.</p>
+</article>
+</body>
+</html>

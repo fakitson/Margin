@@ -236,6 +236,44 @@
 .mb-tool[hidden] { display: none; }
 .mb-export { margin-right: 4px; color: var(--focus); background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
 .mb-tool.mb-done { color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--chip)); }
+.mb-cards-how { width: 26px; padding: 0; font-weight: 650; }
+
+/* flashcards: what to do with the file, in three steps (until you say Got it) */
+.mb-ch {
+  flex: none; position: relative; margin: 10px 12px 4px; padding: 11px 14px 12px; border-radius: 14px;
+  background: color-mix(in srgb, var(--focus) 7%, var(--paper)); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--focus) 24%, transparent);
+  font-size: 12.5px; line-height: 1.45; color: var(--ink);
+}
+.mb-ch[hidden] { display: none; }
+/* while the steps show they have the list to themselves (✕ or Got it brings it back), and scroll on a short window */
+.mb-ch-on .mb-ch { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mb-ch-on .mb-search, .mb-ch-on .mb-list, .mb-ch-on .mb-nomatch, .mb-ch-on .mb-empty { display: none !important; }
+.mb-ch-on .mb-ch { margin-bottom: 12px; }
+.mb-ch-top { display: flex; align-items: center; gap: 8px; }
+.mb-ch-t { flex: 1; min-width: 0; font-weight: 650; font-size: 13.5px; letter-spacing: -.01em; }
+.mb-ch-x { flex: none; width: 24px; height: 24px; margin: -3px -7px -3px 0; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); transition: color .12s ease, background-color .12s ease; }
+.mb-ch-x:hover { background: var(--chip); color: var(--ink); }
+.mb-ch-what { margin: 2px 0 10px; color: var(--muted); }
+.mb-ch-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; counter-reset: mb-step; }
+.mb-ch-steps li { display: grid; grid-template-columns: 19px minmax(0, 1fr); column-gap: 9px; counter-increment: mb-step; }
+.mb-ch-steps li::before {
+  content: counter(mb-step); width: 19px; height: 19px; border-radius: 50%; margin-top: -.5px;
+  display: flex; align-items: center; justify-content: center; background: var(--focus); color: #fff; font-size: 11px; font-weight: 650;
+}
+.mb-ch b { font-weight: 600; }
+.mb-ch-file { font-weight: 600; overflow-wrap: anywhere; }
+.mb-ch a { color: var(--focus); font-weight: 600; text-decoration: none; border-radius: 4px; }
+.mb-ch a:hover { text-decoration: underline; }
+.mb-ch a:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 75%, transparent); outline-offset: 2px; }
+.mb-ch-more { margin: 10px 0 0; font-size: 11.5px; color: var(--muted); }
+.mb-ch-alt { margin: 4px 0 0; font-size: 11.5px; color: var(--muted); }
+.mb-ch-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+.mb-ch-ok, .mb-ch-save { height: 26px; padding: 0 13px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; transition: background-color .15s ease, transform .2s var(--spring); }
+.mb-bar .mb-ch-ok { background: var(--focus); color: #fff; }
+.mb-bar .mb-ch-ok:hover { background: color-mix(in srgb, var(--focus) 88%, #000); }
+.mb-bar .mb-ch-save { color: var(--focus); background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
+.mb-bar .mb-ch-save:hover { background: color-mix(in srgb, var(--focus) 16%, var(--chip)); }
+.mb-bar .mb-ch-ok:active, .mb-bar .mb-ch-save:active { transform: scale(.95); }
 
 .mb-list {
   overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; padding: 6px;
@@ -275,6 +313,7 @@
 }
 .mb-st-pin { font-size: 11px; }
 .mb-st-hidden { font-style: italic; }
+.mb-st-lost { font-style: italic; }
 .mb-hidden .mb-dot { background: transparent; border: 1.5px solid var(--mb-c); }
 .mb-hidden .mb-q, .mb-hidden .mb-quote { opacity: .6; }
 
@@ -353,6 +392,8 @@
       s = s.replace(KEEP_ARG, "$1");
     }
     s = s
+      // a box or style around more than one level of braces: just its content (\boxed{…} -> …, not "boxed…")
+      .replace(/\\(?:boxed|text(?:rm|bf|it|sf|tt)?|math(?:rm|bf|it|sf|tt|bb|cal|frak|scr)|operatorname\*?|boldsymbol|bm|mbox|overline|underline|widehat|widetilde)\s*(?=\{)/g, "")
       .replace(/\^\s*\{?\s*\\circ\s*\}?/g, "°") // 90^\circ -> 90°
       .replace(/\\begin\{[^{}]*\}(\{[^{}]*\})?|\\end\{[^{}]*\}/g, " ") // \begin{aligned} … \end{aligned}
       .replace(/\\\\(\[[^\]]*\])?/g, "; ") // line breaks in aligned / cases / matrices
@@ -364,7 +405,7 @@
       .replace(/\\[,;:> ]/g, " ")
       .replace(/\^\{([^{}]*)\}/g, (_, g) => script("^", SUP, g))
       .replace(/_\{([^{}]*)\}/g, (_, g) => script("_", SUB, g))
-      .replace(/\^([A-Za-z0-9])/g, (_, g) => script("^", SUP, g))
+      .replace(/\^([A-Za-z0-9+])/g, (_, g) => script("^", SUP, g)) // (x^+: the positive part)
       .replace(/_([A-Za-z0-9])/g, (_, g) => script("_", SUB, g))
       .replace(/(?<!\\)[{}]/g, "")
       .replace(/\\([A-Za-z]+)/g, (m, w) => (w in SYM ? SYM[w] : w))
@@ -458,12 +499,78 @@
     const copyBtn = button("mb-tool", "Copy all", "Copy this chat's notes as Markdown");
     const exportBtn = button("mb-tool mb-export", "Export", "Download all your notes, from every chat, as one Markdown (.md) file");
     exportBtn.hidden = !(opts.actions && opts.actions.exportAll);
-    const cardsBtn = button("mb-tool mb-cards", "Flashcards ↓", "Download your notes from every chat as flashcards for Anki (File → Import): one card per note");
+    const cardsBtn = button("mb-tool mb-cards", "Flashcards ↓", "Save your notes from every chat as flashcards for Anki, the free flashcard app: one card per note");
     cardsBtn.hidden = !(opts.actions && opts.actions.exportCards);
+    const cardsHow = button("mb-tool mb-cards-how", "?", "How do I use this?");
+    cardsHow.setAttribute("aria-label", "How do I use flashcards?");
+    cardsHow.hidden = cardsBtn.hidden;
     const sheetBtn = button("mb-tool mb-sheet", "Study sheet", "This chat's notes on one printable page: key ideas first, then what you're stuck on (print it, or save it as a PDF)");
     sheetBtn.hidden = !(opts.actions && opts.actions.studySheet);
     head.insertBefore(exportBtn, gearBtn); // it's about every chat, so it sits up top, not with this chat's tools
-    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn, sheetBtn, cardsBtn);
+    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn, sheetBtn, cardsBtn, cardsHow);
+
+    // Flashcards are for Anki, which most people have never heard of: once the file is saved,
+    // three short steps say what it is and what to do with the file. "Got it" puts them away for good
+    // (saving again then just says so); the ? beside the button brings them back.
+    const cardHelp = el("div", "mb-ch");
+    cardHelp.setAttribute("role", "group");
+    cardHelp.setAttribute("aria-label", "How to use your flashcards");
+    cardHelp.hidden = true;
+    const chTitle = el("span", "mb-ch-t");
+    chTitle.setAttribute("aria-live", "polite");
+    const chClose = button("mb-ch-x", null, "Close");
+    chClose.innerHTML = ICON.x;
+    chClose.setAttribute("aria-label", "Close");
+    const chTop = el("div", "mb-ch-top");
+    chTop.append(chTitle, chClose);
+    const chWhat = el("p", "mb-ch-what");
+    const chSteps = el("ol", "mb-ch-steps");
+    const link = (text, href) => {
+      const a = el("a", null, text);
+      a.href = href;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      return a;
+    };
+    const chMore = el("p", "mb-ch-more", "Phone: AnkiDroid (free), AnkiMobile on iPhone (paid), or AnkiWeb in a browser (free).");
+    const chAlt = el("p", "mb-ch-alt");
+    chAlt.append("No Anki? ", el("b", null, "Revise"), " does it right here: it tests you on notes when they're due.");
+    const chFoot = el("div", "mb-ch-foot");
+    const chSave = button("mb-ch-save", "Save flashcards ↓", "Save your notes from every chat as a flashcards file");
+    const chOk = button("mb-ch-ok", "Got it", "Don't show these steps again (the ? beside Flashcards brings them back)");
+    chFoot.append(chSave, chOk);
+    cardHelp.append(chTop, chWhat, chSteps, chMore, chAlt, chFoot);
+    let cardInfo = null; // the last file saved: { count, file }
+    function showCardsHelp(info) {
+      if (info && info.file) cardInfo = info;
+      const c = cardInfo;
+      chTitle.textContent = c ? `${c.count} flashcard${c.count === 1 ? "" : "s"} saved` : "Flashcards for Anki";
+      chWhat.textContent = `${c ? "They're for Anki," : "Anki is"} a free flashcard app that shows each card again just before you'd forget it.`;
+      chSteps.textContent = "";
+      const step = (...parts) => {
+        const li = el("li");
+        const span = el("span"); // one grid cell beside the number
+        span.append(...parts);
+        li.append(span);
+        return li;
+      };
+      const s1 = step(link("Get Anki", "https://apps.ankiweb.net"), ", free for your computer.");
+      const s2 = step("In Anki: ", el("b", null, "File → Import"), ", and pick ", ...(c ? [el("span", "mb-ch-file", c.file), " (in Downloads)."] : ["the ", el("span", "mb-ch-file", "Margin flashcards"), " file (in Downloads)."]));
+      const s3 = step("Click ", el("b", null, "Import"), ", then open the ", el("b", null, "Margin"), " deck and tap ", el("b", null, "Study Now"), ".");
+      chSteps.append(s1, s2, s3);
+      chSave.hidden = !!c;
+      cardHelp.hidden = false;
+      bar.classList.add("mb-ch-on");
+      if (!isOpen) setOpen(true);
+    }
+    function hideCardsHelp(done) {
+      if (cardHelp.hidden) return;
+      const back = focusInside() && cardHelp.contains(shadowRoot().activeElement);
+      cardHelp.hidden = true;
+      bar.classList.remove("mb-ch-on");
+      if (done) call("cardsHelpDone");
+      if (back) (cardsHow.hidden ? closeBtn : cardsHow).focus({ preventScroll: true });
+    }
 
     const searchBox = el("div", "mb-search");
     searchBox.innerHTML = ICON.search;
@@ -518,7 +625,7 @@
     trash.hidden = true;
     list.append(trash);
 
-    tray.append(noticeBox, head, searchBox, prog, tools, list, nomatch, empty);
+    tray.append(noticeBox, head, searchBox, prog, tools, cardHelp, list, nomatch, empty);
 
     const pill = button("mb-pill");
     pill.setAttribute("aria-expanded", "false");
@@ -867,7 +974,7 @@
 
     // ---- rendering ----
     const noteSig = (n) =>
-      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0].join("\u0001");
+      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0].join("\u0001");
 
     function makeRow(n) {
       const row = el("div", "mb-item");
@@ -908,7 +1015,7 @@
       text.children[1].textContent = quoteText;
       const asked = String(n.asked || "").replace(/\s+/g, " ").trim();
       main.title = [titleText, asked && asked !== titleText ? `You asked: ${asked}` : "", quoteText ? `On: “${quoteText}”` : ""].filter(Boolean).join("\n");
-      main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}. Jump to note`);
+      main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}${n.lost ? ", its line isn't on the page" : ""}. Jump to note`);
       if (n.focused) main.setAttribute("aria-current", "true");
       else main.removeAttribute("aria-current");
 
@@ -929,6 +1036,11 @@
         status.append(p);
       }
       if (n.hidden) status.append(el("span", "mb-st-hidden", "hidden"));
+      if (n.lost) {
+        const l = el("span", "mb-st-lost", "line not found");
+        l.title = "Its line isn't on the page right now. Click to see the note anyway.";
+        status.append(l);
+      }
 
       const tick = acts.children[0];
       const got = n.level === "got";
@@ -1205,6 +1317,8 @@
       } else {
         if (focusInside()) pill.focus({ preventScroll: true });
         clearSearch(); // the list opens complete next time
+        cardHelp.hidden = true; // and without the flashcard steps (they come back with the next file until you say Got it)
+        bar.classList.remove("mb-ch-on");
       }
     }
 
@@ -1320,7 +1434,17 @@
         copyBtn.classList.remove("mb-done");
       }, 1600);
     });
-    cardsBtn.addEventListener("click", () => call("exportCards"));
+    const saveCards = async () => {
+      const r = await call("exportCards");
+      if (r && r.count && (r.help || !cardHelp.hidden)) showCardsHelp(r); // (already open: now it names the file)
+      else if (r && r.count) cardInfo = r;
+      return r;
+    };
+    cardsBtn.addEventListener("click", saveCards);
+    chSave.addEventListener("click", saveCards);
+    cardsHow.addEventListener("click", () => (cardHelp.hidden ? showCardsHelp() : hideCardsHelp(false)));
+    chClose.addEventListener("click", () => hideCardsHelp(true));
+    chOk.addEventListener("click", () => hideCardsHelp(true));
     sheetBtn.addEventListener("click", () => call("studySheet"));
     let exportTimer = 0;
     exportBtn.addEventListener("click", async () => {
@@ -1475,6 +1599,7 @@
         if (quickOpen) renderQuick();
       },
       openSettings: () => setQuick(true),
+      showCardsHelp: (info) => showCardsHelp(info),
       destroy() {
         clearInterval(boxTimer);
         window.removeEventListener("keydown", onKey, true);
