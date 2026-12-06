@@ -2,6 +2,8 @@
 
 ## Next release
 
+**Read a note big.** A long answer, like a derivation, now offers **Read big** under it (and the ⤢ button in the note's corner does the same). The note opens in the middle of the screen, wide and in bigger type, over a soft shade. Follow-ups and Test me still work there. **Esc**, a click outside or the button puts it back beside its line.
+
 **🔥 Your streak, and a card to share.** Top right of your notes and of Margin's menu: how many days in a row you've used Margin. At a proud moment (3, 7, 14, 30… days in a row, or 25, 50, 100… questions) one quiet line in your notes offers a card to share: screens of scrolling saved (down to the answer and back up, each time you asked beside the line instead), words you didn't have to retype, your streak. Copy it as a picture or as text. It's counted on this device only and never sent anywhere; an old moment is never brought up later. Tap 🔥 any time to see the card.
 
 **Send to chat.** When Margin sees you got stuck on something (you said you didn't get it, kept asking about it, got a Test me wrong, or marked it red), the notes list offers **Send to chat**. One tap puts it all in the chat box as one prompt: each part you highlighted, what you asked, why it's hard for you, the test answers you missed and what you were already told, asking the chat to plan your revision around it. You check it, then send. It works without Colours. It replaces *Ask the chat* on Focus notes; the stuck list as a file is now in the list's tools.
