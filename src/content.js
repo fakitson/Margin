@@ -1949,9 +1949,12 @@ const __marginMain = () => {
   // step harder, one wrong answer the same level again, two wrong in a row a step easier.
   // It starts at the level of your course. (Asking "a harder one" or "an easier one" moves it too.)
   function quizStep(note, nudge = 0) {
-    const tests = (note && note.tests) || [];
+    let tests = (note && note.tests) || [];
     // a note's first question starts where you are on its subject (your other notes)
     let step = tests.length ? 0 : subjectStep(note, otherNotes);
+    // a level you picked (Easy, Course, Exam): the ladder carries on from there
+    const from = note && note.testFrom;
+    if (from && Number.isFinite(from.step)) [step, tests] = [from.step, tests.slice(from.at || 0)];
     let wrong = 0;
     for (const t of tests) {
       if (t.ok) [step, wrong] = [Math.min(step + 1, 3), 0];
@@ -1965,6 +1968,13 @@ const __marginMain = () => {
     const subject = String((note && note.subject) || "").trim().toLowerCase();
     if (!subject) return 0;
     const since = Date.now() - 30 * 864e5;
+    // the level you last picked on this subject, if you picked one, is where a new note starts
+    const picked = (others || [])
+      .filter((o) => o.n && o.n !== note && (!note.id || o.n.id !== note.id))
+      .map((o) => o.n.testFrom)
+      .filter((f) => f && Number.isFinite(f.step) && f.when >= since && f.subject === subject)
+      .sort((a, b) => b.when - a.when)[0];
+    if (picked) return picked.step;
     const tests = (others || [])
       .map((o) => o.n)
       .filter((n) => n && n !== note && (!note.id || n.id !== note.id) && String(n.subject || "").trim().toLowerCase() === subject)
@@ -1993,6 +2003,13 @@ const __marginMain = () => {
     const level = `Make it ${STEP_WORDS[quizStep(note, nudge)]}${record.length ? ` (my answers so far on this part, oldest first: ${record.join(", ")})` : ""}, judging my course and level from our chat, and keep it about this part. `;
     return `(${again}${level}Test me on this part with ONE multiple-choice question that checks whether I really understood what I asked about: make me apply it, predict what happens, or pick the right reason, never just recall a sentence from your explanation. ${QUIZ_FORMAT} ${mathRule()} No "Note title:" line.)`;
   };
+  // Test me levels you can pick in one tap; the ladder above moves on from the one you pick.
+  const TEST_LEVELS = [
+    { name: "Easy", step: -1 },
+    { name: "Course", step: 0 },
+    { name: "Exam", step: 3 },
+  ];
+  const levelBucket = (step) => (step <= -1 ? 0 : step >= 2 ? 2 : 1);
   const QUIZ_FORMAT = `Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and just the letter (like "Answer: B"), and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble.`;
   // A "Test me" answer, line by line, read the ways Claude, ChatGPT and Gemini really write a
   // multiple-choice question, not only the asked format: options as "A)", "A.", "(A)", "A:",
@@ -2255,6 +2272,26 @@ const __marginMain = () => {
     scoreTest(note, ok);
     renderNote(note);
     saveSoon();
+  }
+  // "Not now": the question is put aside, with its answer shown. Nothing is scored, so the note's
+  // colour and your level stay as they were: skipping to save time isn't struggling.
+  function skipTest(note, said = "Not now") {
+    if (!awaitingAnswer(note)) return;
+    const mc = mcOf(lastTurn(note).a);
+    const right = mc && mc.opts.find((x) => x.k === mc.key);
+    note.turns.push({ q: said, a: right ? `Skipped. It was ${right.k}) ${right.text}.${mc.why ? ` ${mc.why}` : ""}` : "Skipped.", kind: "check", ok: null, pick: "-", skipped: true, local: true });
+    renderNote(note);
+    saveSoon();
+  }
+  // Easy, Course or Exam, one tap: a new question at that level instead of this one, and later
+  // ones carry on from it (also where your next note on the subject starts).
+  function pickTestLevel(note, step) {
+    if (note.busy || !Number.isFinite(step)) return;
+    if (awaitingAnswer(note) && levelBucket(quizStep(note)) === levelBucket(step)) return;
+    if (awaitingAnswer(note)) note.turns.pop(); // the unanswered question makes way
+    note.testFrom = { step, at: (note.tests || []).length, when: Date.now(), subject: String(note.subject || "").trim().toLowerCase() };
+    const lv = TEST_LEVELS.find((l) => l.step === step);
+    followUp(note, `Test me · ${lv ? lv.name : "your level"}`, { kind: "quiz", ask: QUIZ_ASK(note) });
   }
   // How the check went: true (right), false (not quite), null (it answered a question instead)
   const verdict = (a) => {
@@ -2888,6 +2925,8 @@ const __marginMain = () => {
   // test question, never an explanation. (Asking for an example, or why, is still a follow-up.)
   const MORE_TEST =
     /^(?:(?:ok(?:ay)?|cool|nice|great|hmm+|ah+|damn|ugh|thanks?|thank you|right)[,.!]*\s+)?(?:(?:can|could|would) (?:you|i)\s+|please\s+|pls\s+)?(?:(?:give|ask|send|get|have|hit|throw|try|do|make)\s+(?:me\s+)?(?:with\s+)?)?(?:an?\s+|one\s+)?(?:(?:another|new|different|next|harder|easier|tougher|trickier)(?:\s+(?:one|question|test|quiz|round))?(?:\s+(?:one|question|test|quiz))?|more(?:\s+(?:one|questions?|tests?|quiz(?:zes)?))|more)(?:\s+(?:please|pls))?[.!?]*$|^(?:(?:test|quiz|ask) me )?(?:again|skip|next)(?:\s+(?:please|pls))?[.!?]*$/i;
+  // Under a test question, "not now", "pass", "no thanks"... skips it: never marked wrong (Test me is optional)
+  const SKIP_TEST = /^(?:(?:ok(?:ay)?|no|nah|nope|hmm+)[,.!]*\s+)?(?:not now|later|maybe later|pass|i'?ll pass|skip (?:it|this|this one|that|that one)|no thanks?|no thank you|nah|nope|stop|stop testing|enough|that'?s enough|i'?m (?:good|done)|done|no more|cancel|never ?mind|nvm)(?:\s+(?:please|pls|thanks?|thank you))?[.!]*$/i;
   const inTest = (n) => !!lastTurn(n) && (lastTurn(n).kind === "quiz" || lastTurn(n).kind === "check");
   function anotherTest(note, text) {
     const t = norm(text);
@@ -2898,6 +2937,7 @@ const __marginMain = () => {
   function answerOrAsk(note, text) {
     const nudge = anotherTest(note, text);
     if (nudge != null) return followUp(note, norm(text), { kind: "quiz", ask: QUIZ_ASK(note, nudge) });
+    if (awaitingAnswer(note) && SKIP_TEST.test(norm(text))) return skipTest(note, norm(text));
     if (awaitingAnswer(note)) {
       const mc = mcOf(lastTurn(note).a);
       const k = mc && ((norm(text).match(/^\(?([a-e])\)?[.)]?$/i) || [])[1] || "").toUpperCase();
@@ -3101,7 +3141,7 @@ const __marginMain = () => {
     try {
       // answers you tapped (marked here, never sent): the AI hears of them with your next question
       const tapped = note.turns.filter((t) => t.local && !t.told && t !== turn);
-      const told = tapped.length ? `(To your test question I picked ${tapped.map((t) => `${t.pick}: ${t.ok ? "right" : "wrong"}`).join(", then ")}.)\n\n` : "";
+      const told = tapped.length ? `(To your test question I picked ${tapped.map((t) => (t.skipped ? "nothing (I skipped it)" : `${t.pick}: ${t.ok ? "right" : "wrong"}`)).join(", then ")}.)\n\n` : "";
       // a question right after a test: the AI knows you were testing yourself, and if you're
       // asking for another test question it answers in the test format (shown with options to tap)
       const prev = note.turns[note.turns.length - 2];
@@ -3392,9 +3432,14 @@ ${followRule(note)}`;
               return `<button class="mc-opt${st}" ${pick ? "disabled" : `data-act="pick" data-pick="${o.k}"`}><span class="mc-k">${o.k}</span><span class="mc-t">${renderMd(o.text)}</span></button>`;
             })
             .join("");
-          return `<div class="q quiz">${esc(t.q)}</div><div class="a quiz">${renderMd(mc.stem)}<div class="mc">${btns}</div></div>`;
+          // while it waits for you: how hard (one tap) and Not now
+          const cur = levelBucket(quizStep(note));
+          const foot = pick
+            ? ""
+            : `<div class="mc-foot"><span class="tlv" role="group" aria-label="How hard">${TEST_LEVELS.map((l, j) => `<button data-act="tlevel" data-step="${l.step}"${j === cur ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'} title="${j === cur ? "This level" : `A new question, ${l.name.toLowerCase()} level`}">${l.name}</button>`).join("")}</span><button class="mc-skip" data-act="tskip" title="Put this question aside. Nothing is marked.">Not now</button></div>`;
+          return `<div class="q quiz">${esc(t.q)}</div><div class="a quiz">${renderMd(mc.stem)}<div class="mc">${btns}</div>${foot}</div>`;
         }
-        if (t.kind === "check" && t.pick) return `<div class="a check${t.ok ? " ok" : " no"}">${renderMd(t.a)}</div>`;
+        if (t.kind === "check" && t.pick) return `<div class="a check${t.ok === true ? " ok" : t.ok === false ? " no" : " skip"}">${renderMd(t.a)}</div>`;
         const shown = t.kind === "quiz" || (t.maybeQuiz && mcOf(t.a)) ? quizShown(t.a, last && note.busy) : t.a;
         const a = shown ? renderMd(shown, last && note.busy) : last && note.busy ? SKELETON : "";
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
@@ -3706,6 +3751,11 @@ ${followRule(note)}`;
       case "pick":
         rec.refocus = true;
         return pickAnswer(note, actEl.dataset.pick);
+      case "tlevel":
+        rec.refocus = true;
+        return pickTestLevel(note, Number(actEl.dataset.step));
+      case "tskip":
+        return skipTest(note);
       case "quiz":
         if (note.busy) return;
         rec.refocus = true; // the answer box is ready as soon as the question is
