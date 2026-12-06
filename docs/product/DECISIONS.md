@@ -4,6 +4,14 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-06 | **Margin makes Claude, ChatGPT and Gemini smarter; it doesn't replace them.** It collects what you highlight and feeds it back to the main chat (*Send to chat*). No study system built inside Margin. | What you choose to highlight is the most valuable input; the main chat is already good at planning and teaching. |
+| 2026-12-06 | IDEAS.md is ordered: numbered next steps in batches, then Maybe, Parked, Dropped, Done. Claude Code keeps it current after every change. | One page everyone reads to stay on the same page; GitHub `main` is the source of truth. |
+| 2026-12-06 | A 🔥 streak counter in the top right is a must-have. | No chatbot has one, and it makes people feel good. |
+| 2026-12-06 | One shareable achievement card, only at proud moments: lead with scrolling saved / focus kept, words of prompting saved as backup. Honest numbers. Friends later. | People share how good they are, not their notes; inflated numbers get called out. |
+| 2026-12-06 | No red-to-green or exam-ready stats. | Too subjective. |
+| 2026-12-06 | Test me stays fully optional; skipping it never turns a note red or amber. The level can be picked in one tap. | Skipping to save time isn't struggling; no friction. |
+| 2026-12-06 | No "tell Margin your course" setting. | Margin should know the course from the Project or the chat. |
+| 2026-12-06 | Domino study skill parked. Chrome Web Store is the final step, once Margin is fully ready. | Not the focus now. |
 | 2026-12-06 | Claude Code did tasks T1–T6 itself rather than wait for the executor agents. | The Product Owner's agents are out for about two days; the work was ready to do. |
 | 2026-12-06 | A new note's first Test me question can start one step from course level, based on your Test me answers on the same subject in your other chats over the last 30 days. Never more than one step. | Start where you are, without guessing too much from other chats. |
 | 2026-12-06 | Don't change the claude.ai picture upload order until it's been checked on the real site (B9 waits for B1). | The research points one way, but changing it blind could make things worse. |

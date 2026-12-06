@@ -1,38 +1,90 @@
-# Ideas
+# Ideas and next steps
 
-Ideas for Margin and where each one stands. Moving one into the [backlog](DEVELOPMENT_BACKLOG.md) is the Product Owner's decision. New ideas can come in as [issues](README.md#add-an-idea-or-a-bug-in-ten-seconds).
+**Margin doesn't replace Claude, ChatGPT or Gemini. It makes them smarter.** The lines you highlight are the most valuable thing in a chat, because you chose them. Margin makes collecting them effortless, then hands them back to the main chat ("Send to chat"), which is already good at planning and teaching. Margin does not build its own study system.
 
 **This file is the shared page between the Product Owner, the Claude Project (ideas) and Claude Code (building). `main` is the source of truth.** Claude Code keeps it up to date after every change, without waiting for anyone:
 
-- Set the **Status** when work starts (*In progress*) and when it ships (*Completed*, with the version or PR). Built ideas stay in the list so everyone can see they're done.
+- Set the **Status** when work starts (*In progress*) and when it ships (*Completed*, with the version or PR). Built items stay in the list so everyone can see they're done.
 - When the Product Owner refines or changes an idea while building, edit its row to match, so the file says what was really decided.
 - Commit those edits to `main` along with the work.
 
+New ideas can come in as [issues](README.md#add-an-idea-or-a-bug-in-ten-seconds). Statuses: Inbox · Proposed · Planned · In progress · In review · Completed · Deferred · Blocked.
+
+## A. Next steps (decided)
+
+Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other and can be built at the same time; batch 1 matters most. Claude Code can re-batch them where the code says otherwise, and says why here.
+
+### Batch 1: Feed it back to the main chat
+
+| # | Next step | Status | Notes |
+| --- | --- | --- | --- |
+| 1 | **Group notes lightly by topic.** Notes on the same thing (e.g. *Double integrals*) sit together in the notes list, without you sorting anything. | Planned | Dec 6. Takes over "Make a note?" suggestions and "Review my notes on X" (the Product Owner: "super smart and important", but think the execution through). Subjects per note already exist. Light: no folders to manage, no new screens. |
+| 2 | **Send to chat.** One tap puts the notes you got stuck on (for one topic or all) into the main chat box as a ready prompt, e.g. "Here's what I got stuck on: … Plan my revision around it." You check it and press Send; the main chat takes it from there. | Planned | Dec 6, the core of Margin: the main chat is good at planning, Margin gives it what you highlighted. Builds on what exists: *Ask about* Focus notes already fills the chat box, and *What I'm stuck on* downloads a .md, but both need Colours on. This should work for everyone, without colours, using *Where you got stuck* signals. Careful implementation. |
+| 3 | **Use your data as well as possible.** What you highlight, ask again, get wrong or skip should shape every answer and what Send to chat sends. | Planned | Dec 6, the Product Owner: "data in general has to be used as effectively as possible." Was *Smarter struggle data* (a friend's suggestion). Margin already uses your "found hard" notes. |
+
+### Batch 2: Make people feel good (and share it)
+
+| # | Next step | Status | Notes |
+| --- | --- | --- | --- |
+| 4 | **🔥 Streak counter, top right.** Days in a row you studied with Margin. | Planned | Dec 6, a must-have ("a HUNDRED percent"). No chatbot has one, and it makes people feel good. |
+| 5 | **One shareable achievement card,** shown only at proud moments, never nagging. Lead stat: **scrolling saved / focus kept**; backup: **words of prompting saved**. | Planned | Dec 6. Replaces "share a note as a picture" (people share how good they are, not their notes). Numbers must be honest, worked out from real use. Comparing with friends comes later. Streak and stats can share one usage counter, so build 4 and 5 together. |
+
+### Batch 3: Test me, no pressure
+
+| # | Next step | Status | Notes |
+| --- | --- | --- | --- |
+| 6 | **Test me stays fully optional.** Skipping it never turns a note red or amber. | Planned | Dec 6. People skip to save time; that isn't struggling. |
+| 7 | **Pick the Test me level in one tap** (easy / course / exam), no friction. | Planned | Dec 6, "very useful and a no-brainer". Was *Choose a Test me level up front*. The automatic ladder keeps working from the level you pick. |
+
+### Checks
+
+| # | Next step | Status | Notes |
+| --- | --- | --- | --- |
+| 8 | **Check on the real site that notes in a Claude Project answer from the Project's files.** | Planned | Check only. The Product Owner keeps one Project per course with the whole course in it, so notes must answer from inside it. Code check (Dec 6): the side chat is made inside the chat's Project; [#40](https://github.com/fakitson/Margin/pull/40) makes a refused Project visible and retries it. Remaining gaps: if the Project can't be read at all, the note goes outside quietly; Claude's background-tab fallback always asks outside any Project; Gemini and website notes never use one. ChatGPT asks inside its project. |
+
+### Final step
+
+| # | Next step | Status | Notes |
+| --- | --- | --- | --- |
+| 9 | **Chrome Web Store** (and Edge Add-ons, which is free) | Planned, last | Only once the product is fully ready. Not an idea, the final step. |
+
+## B. Maybe
+
 | Idea | Status | Notes |
 | --- | --- | --- |
-| **Project files as context:** when you're in a Claude or ChatGPT Project, notes also use the Project's files | Proposed | From the 1.0 vision ("project accessibility files"). Dec 6 code check (read only): on Claude the "✎ Margin notes" side chat is made inside the chat's Project, and on ChatGPT the background tab asks inside the project, so notes should already see the files. Gaps: ~~if claude.ai refuses, the side chat is made outside it without saying so~~ fixed in [#40](https://github.com/fakitson/Margin/pull/40): the note says so and the Project is tried again next time (if the Project can't be read at all, the note still goes outside it quietly); Claude's background-tab fallback always asks outside any Project; Gemini and website notes never use one. Not checked on the real site yet. The Product Owner keeps a Project per course with the whole course in it: notes must answer from inside it. |
-| **Tell Margin your course once:** course, level, notation, textbook, exam date; every note uses it | Proposed | Dec 6. The Product Owner: "very important", part of the main goal of Margin knowing you and being tailored to you. Could come from the course Project above instead of being typed. |
-| **Ask both:** one note answered by Claude and ChatGPT side by side, with disagreements flagged | Inbox | Dec 6. Only possible because Margin uses all your logins. The Product Owner: interesting, but not sure how useful it is. Costs two message limits. |
-| **Share a note as a picture:** the line, your question and the answer as a clean, branded card for group chats and social media | Proposed | Dec 6. Every share shows Margin, built for going viral. Nothing like it in Margin yet. |
-| **"Review my notes on X":** one button that goes through all your notes on a subject | Proposed | Was pencilled in for 1.2. |
-| **Snip the screen:** drag a box around any part of the screen and ask about it, like Google Lens | Proposed | The natural next step after double-clicking a picture. |
+| **Snip the screen:** drag a box around any part of the screen and ask about it, like Google Lens | Proposed | Only worth it if it works on lecture PDFs open in the browser; check that first. |
+| **Ask both:** one note answered by Claude and ChatGPT side by side, with disagreements flagged | Inbox | Dec 6. The Product Owner: interesting, but not sure how useful it is. Costs two message limits. |
+| **Flashcards from your most-asked concepts,** not only from saved notes | Inbox | Dec 3. Anki flashcards from notes and ★ key ideas already exist. |
+| **Course and problem-set spaces** | Inbox | Dec 1, the original Margin idea. Mostly covered by Claude/ChatGPT Projects (step 8) and topic grouping (step 1). |
+
+## C. Parked
+
+| Idea | Status | Notes |
+| --- | --- | --- |
+| **Study skill "Domino":** a funny, shareable `SKILL.md` with short numbered answers and a "first domino" trail | Deferred | Dec 6: "cool, but I don't see it right now. Park it." |
+| **Marketing:** many notes at once, titled, organised, pinned beside the line, on any chatbot; funny and smart; aimed at ChatGPT's one-at-a-time side chat | Deferred | Important, not the focus now. Must be study-specific. Tagline candidate (Dec 6): "Margin knows what you'll ask and the answer you want, so you just study." Don't claim "first". |
+| **Margin for older, non-technical AI users** ("install, allow, done") | Deferred | Dec 3. A marketing angle more than a feature; the *Simpler* button covers the product side. |
+| **Export to Notion** | Deferred | Markdown export and the backup folder work for importing by hand. |
+| **MCP that exposes your notes;** ways to make money | Deferred | "Unimportant for now." |
+| **Margin cloud account** | Deferred | Only after Margin is validated. Browser sync and the backup folder cover it. |
+| **See PDFs and desktop apps** through screenshots or screen sharing | Deferred | "Much later." See *Snip the screen*. |
+| **Firefox add-on listing** | Deferred | The Firefox build is experimental. |
+| **Safari** | Deferred | After the Chrome Web Store. Needs a Mac, Xcode and a paid Apple account. |
+
+## Dropped
+
+| Idea | Why |
+| --- | --- |
+| **Tell Margin your course once** | Dec 6: Margin should already know the course from the Project or the chat. |
+| **Red-to-green and exam-ready stats** | Dec 6: too subjective. |
+| **Share a note as a picture** | Dec 6: replaced by the achievement card (step 5). |
+
+## Done
+
+| Idea | Status | Notes |
+| --- | --- | --- |
 | **Level across notes:** remember how you do in Test me per subject, and start new questions at that level | Completed ([v1.1.0](https://github.com/fakitson/Margin/releases/tag/v1.1.0)) | Built as B8: a new note's first question starts up to one step from course level. |
 | **Right-click menu that always names the page** ("Summarise this email") | Completed ([v1.1.0](https://github.com/fakitson/Margin/releases/tag/v1.1.0)) | |
-| **Choose a Test me level** up front (easy / course / exam) | Proposed | The automatic ladder may make this unnecessary. |
-| **Smarter struggle data:** learn from what people find hard to tailor answers and prompts | Proposed | A friend's suggestion. Margin already uses your own "found hard" notes. |
-| **MCP that exposes your notes** to other AI tools; ways to make money | Deferred | "Unimportant for now." |
-| **Chrome Web Store listing** | Proposed | Easier install and automatic updates. Dec 6, the Product Owner: only once the product is fully ready. Edge Add-ons is free. |
-| **"Make a note?" suggestions:** when the same topic keeps coming up in your questions, offer to save a study note under that topic (e.g. *Double integrals*), grouped per course | Proposed | Dec 2. The lines people ask about show what's hard. Subjects per note, *Where you got stuck* and "remembers what you found hard" already exist; the suggestion itself doesn't. Probably behind Study tools so it never nags. |
-| **Course and problem-set spaces:** a course you can see and pick, problem sets grouping their chats, memory shared across them | Inbox | Dec 1, the original Margin idea. Partly there through subjects and memory across chats on the same subject. |
-| **See PDFs and desktop apps,** not just web pages, through screenshots or screen sharing | Deferred | Dec 3, "much later". Overlaps with *Snip the screen*. Margin's strength today is no own AI and no screen sharing. |
-| **Flashcards from your most-asked concepts,** not only from saved notes | Inbox | Dec 3. Anki flashcards from notes and ★ key ideas already exist. |
-| **Export to Notion** | Inbox | Dec 2. Claudemot and LumiNote do it. Markdown export and the backup folder already work for importing by hand. |
-| **Study skill "Domino":** one funny, shareable `SKILL.md` (claude.ai, Claude Code, ChatGPT custom instructions) with short numbered answers, a one-line "first domino" trail under each answer, and a `/notes` study sheet | Proposed | Dec 2, inspired by Caveman. People study prompt after prompt "like dominoes" and lose the first one. Proposal written, waiting for a go-ahead. Working name. |
-| **Margin for older, non-technical AI users** ("install, allow, done"; hate slop and scrolling) | Inbox | Dec 3. A Simple mode for them shipped in v0.20 and was removed in v0.29 (now the *Simpler* button). Open: a marketing angle, or its own setup? |
-| **Margin cloud account** | Deferred | Only after Margin is validated (Dec 3). Browser sync and the backup folder cover it until then. |
-| **Firefox add-on listing** | Deferred | The Firefox build is experimental; no competitors there yet (Dec 2 scan). |
-| **Safari** | Deferred | The very last step, after Margin is finished and on the Chrome Web Store. Needs a Mac, Xcode and a paid Apple developer account. |
-| **Marketing angle:** many notes at once, each titled, organised, colour-tracked, pinned beside the line, on any chatbot; funny and smart | Proposed | Dec 3. Aimed at ChatGPT's side chat (one at a time, unnamed, hard to find again). Don't claim "first". |
 
 ## Risks and observations
 
