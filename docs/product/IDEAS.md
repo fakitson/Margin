@@ -30,8 +30,8 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 
 | # | Next step | Status | Notes |
 | --- | --- | --- | --- |
-| 4 | **🔥 Streak counter, top right.** Days in a row you studied with Margin. | In review ([plan](plans/2026-12-06-batch-2-streak-and-card.md)) | Dec 6, a must-have ("a HUNDRED percent"). No chatbot has one, and it makes people feel good. |
-| 5 | **One shareable achievement card,** shown only at proud moments, never nagging. Lead stat: **scrolling saved / focus kept**; backup: **words of prompting saved**. | In review ([plan](plans/2026-12-06-batch-2-streak-and-card.md)) | Dec 6. Replaces "share a note as a picture" (people share how good they are, not their notes). Numbers must be honest, worked out from real use. Comparing with friends comes later. Streak and stats can share one usage counter, so build 4 and 5 together. |
+| 4 | **🔥 Streak counter, top right.** Days in a row you studied with Margin. | Completed ([#46](https://github.com/fakitson/margin/pull/46), next release; [plan](plans/2026-12-06-batch-2-streak-and-card.md)) | Dec 6, a must-have ("a HUNDRED percent"). No chatbot has one, and it makes people feel good. |
+| 5 | **One shareable achievement card,** shown only at proud moments, never nagging. Lead stat: **scrolling saved / focus kept**; backup: **words of prompting saved**. | Completed ([#46](https://github.com/fakitson/margin/pull/46), next release; [plan](plans/2026-12-06-batch-2-streak-and-card.md)) | Dec 6. Replaces "share a note as a picture" (people share how good they are, not their notes). Numbers must be honest, worked out from real use. Comparing with friends comes later. Streak and stats can share one usage counter, so build 4 and 5 together. |
 
 ### Batch 3: Test me, no pressure
 
