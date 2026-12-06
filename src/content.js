@@ -1870,10 +1870,12 @@ const __marginMain = () => {
   const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
   const SUBJECT_LINE = /^[\s>*_#-]*subject\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
   const IMPORTANCE_LINE = /^[\s>*_#-]*importance\s*[*_]*\s*[:：]\s*[*_"]*\s*(key|useful|detail)\b.*$/i;
+  const TOPIC_LINE = /^[\s>*_#-]*topic\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
   function splitTitle(text, streaming) {
     const lines = String(text || "").replace(/\s+$/, "").split("\n");
     // the "Importance: …" line, a few lines from the end (while streaming: held back as it comes)
     let importance = "";
+    let held = false; // a line on its way, held back while it streams
     for (let i = lines.length - 1; i >= 0 && i >= lines.length - 6; i--) {
       const m = lines[i].match(IMPORTANCE_LINE);
       if (m) {
@@ -1884,11 +1886,26 @@ const __marginMain = () => {
     }
     if (!importance && streaming && lines.length > 1) {
       const tail = lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").replace(/\s+/g, " ").toLowerCase();
-      if (tail && ("importance:".startsWith(tail) || /^importance\s*[:：]/.test(tail))) lines.pop();
+      if (tail && ("importance:".startsWith(tail) || /^importance\s*[:：]/.test(tail))) [held] = [true, lines.pop()];
     }
+    // the "Topic: …" line (what in the subject this is about), the same way
+    let topic = "";
+    for (let i = lines.length - 1; i > 0 && i >= lines.length - 6; i--) {
+      const m = lines[i].match(TOPIC_LINE);
+      if (m) {
+        topic = m[1].replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
+        lines.splice(i, 1);
+        break;
+      }
+    }
+    if (!topic && streaming && lines.length > 1) {
+      const tail = lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").replace(/\s+/g, " ").toLowerCase();
+      if (tail && ("topic:".startsWith(tail) || /^topic\s*[:：]/.test(tail))) [held] = [true, lines.pop()];
+    }
+    if (topic) topic = topic[0].toUpperCase() + topic.slice(1);
     let title = "";
     let subject = "";
-    let cut = false;
+    let cut = !!(importance || topic || held);
     let at = -1; // where the title line was
     for (let i = lines.length - 1; i >= 0 && i >= lines.length - 4; i--) {
       const m = lines[i].match(TITLE_LINE);
@@ -1922,15 +1939,15 @@ const __marginMain = () => {
     if (!/\s/.test(title)) title = ""; // one bare word says nothing: keep the note's last good title
     if (title) title = title[0].toUpperCase() + title.slice(1);
     if (subject) subject = subject[0].toUpperCase() + subject.slice(1);
-    if (importance) cut = true;
-    return { body: cut ? lines.join("\n") : String(text || ""), title, subject, importance };
+    return { body: cut ? lines.join("\n") : String(text || ""), title, subject, importance, topic };
   }
   function takeTitle(note, turn, streaming) {
-    const { body, title, subject, importance } = splitTitle(turn.a, streaming);
+    const { body, title, subject, importance, topic } = splitTitle(turn.a, streaming);
     turn.a = body;
     if (title && !turn.kind && !turn.ask) note.title = title; // a quiz never renames the note
     if (subject && !streaming) note.subject = subject;
     if (importance && !streaming && !note.importanceSet) note.importance = importance;
+    if (topic && !streaming && !note.topic && !turn.kind && !turn.ask) note.topic = topic; // a note keeps its first topic
   }
   // What a note is called: its generated title, or (older notes, or before the first answer)
   // the question as typed, tidied a little.
@@ -2315,8 +2332,14 @@ const __marginMain = () => {
   // separate from red/amber/green, which only you can know: how well you get it.
   const IMPORTANCE_ASK =
     ' Just before the "Subject:" line, on its own line, write "Importance:" and one word for how important this idea is to the whole topic, judged from our conversation: "key" (foundational: other parts build on it, it keeps coming up, or it is what an exam would test), "useful" (a real part of the method, not central) or "detail" (notation, the name of a symbol, a one-off fact).';
+  // The topic within the subject ("Double integrals"): your notes list groups notes on the same
+  // one together. The topics this chat already has are offered, so the same thing keeps its name.
+  const topicAsk = (note) => {
+    const known = [...new Set(store.notes.filter((n) => n !== note && n.topic).map((n) => String(n.topic).replace(/["\n]/g, "").slice(0, 40)))].slice(0, 30);
+    return ` Right after the "Importance:" line, on its own line, write "Topic:" and the specific topic this part is about, 1 to 4 words (for example "Double integrals", "Bending moment", "Offer and acceptance").${known.length ? ` If it's one of the topics already in this chat, use exactly that name: ${known.join("; ")}.` : ""}`;
+  };
   const withRules = (s, note) =>
-    s.replace(RULES_MARK, RULES_BY_LEN[lenOf(note)] + IMPORTANCE_ASK + subjectAsk());
+    s.replace(RULES_MARK, RULES_BY_LEN[lenOf(note)] + IMPORTANCE_ASK + topicAsk(note) + subjectAsk());
   let defaultLen = 1;
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
   // Study tools (Settings → Study tools): each one its own switch, all off until you turn it on.
@@ -4069,6 +4092,8 @@ ${followRule(note)}`;
           focused: n.id === focusedId,
           due: quizOn && isDue(n),
           key: n.importance === "key",
+          topic: n.topic || "",
+          stuck: isStuck(n),
         })),
       actions: {
         jump: (id) => jump(id),
@@ -4123,9 +4148,10 @@ ${followRule(note)}`;
           const n = byId(id);
           if (n) setLevel(n, lv);
         },
-        askFocus: () => askAboutFocus(),
+        askFocus: () => sendToChat(),
+        sendToChat: (topic) => sendToChat(topic),
         revise: () => startRevise(),
-        stuckFile: () => stuckFile(),
+        stuckFile: (topic) => stuckFile(topic),
         settleFocus: () => settleFocus(),
         clearGot: () => clearGot(),
         restore: (id) => restoreNote(id),
@@ -4305,53 +4331,79 @@ ${followRule(note)}`;
     t = String(t || "").replace(/\s+/g, " ").trim();
     return t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : t;
   };
-  function focusPrompt(notes) {
+  // Where you got stuck (Margin reads it from what you did; colours not needed): red, or you said you
+  // didn't get it, kept asking, or got a Test me wrong. Notes you've ticked off as Got it are done.
+  const isStuck = (n) => !!STUDY && levelOf(n) !== "got" && n.turns.some((t) => t.a) && STUDY.struggle(n).stuck;
+  const stuckNotes = (topic) => store.notes.filter((n) => isStuck(n) && (!topic || String(n.topic || "").toLowerCase() === String(topic).toLowerCase()));
+  // The test answers you got wrong on a note: what you picked, and what was right
+  function missed(n) {
+    const out = [];
+    n.turns.forEach((t, i) => {
+      if (t.kind !== "check" || t.ok !== false) return;
+      const q = n.turns[i - 1];
+      const mc = q && q.kind === "quiz" && mcOf(q.a);
+      const right = mc && mc.opts.find((o) => o.k === mc.key);
+      const mine = mc && mc.opts.find((o) => o.k === t.pick);
+      if (mc && right) out.push(`asked "${clip1(mc.stem, 140)}", I picked "${clip1(mine ? mine.text : t.q, 80)}" but it's "${clip1(right.text, 80)}"`);
+      else out.push(`I answered "${clip1(t.q, 100)}" and was told: ${clip1(t.a, 140)}`);
+    });
+    return out.slice(-2);
+  }
+  // Send to chat: what you got stuck on, as one ready prompt in the main chat box. The main chat is
+  // good at planning and teaching; Margin hands it what you highlighted and where you struggled.
+  function sendPrompt(notes, topic) {
+    const one = notes.length === 1;
     const out = [
-      notes.length === 1
-        ? "One part of your answers still isn't clear to me. Please clear it up properly."
-        : `${notes.length} parts of your answers still aren't clear to me. Please go through them one at a time, in this order.`,
-      "For each: explain it simply, fix any misunderstanding you can spot in my questions, and show how it connects to the rest of the problem. Keep each one focused.",
-      notes.length === 1 ? "" : "Then, if they're related, say in a sentence or two how they fit together.",
-      "Finish with one quick question per point so I can check I've really got it.",
+      `Here's what I got stuck on${topic ? ` in ${topic}` : ""}, from the parts of your answers I highlighted. ${one ? "Help me get it properly." : "Plan my revision around it."}`,
+      one
+        ? "Explain it simply, building on what I was already told rather than repeating it, fix any misunderstanding you can spot in my questions, and show how it connects to the rest."
+        : "Start with whatever the others build on. For each one: explain it simply, building on what I was already told rather than repeating it, fix any misunderstanding you can spot in my questions, and show how it connects to the rest.",
+      `Finish with one quick question ${one ? "" : "per point "}so I can check I've really got it.`,
       "",
-    ].filter((x, i) => x || i === 4);
+    ];
     notes.forEach((n, i) => {
-      const asks = n.turns.map((t) => clip1(t.q, 160)).filter(Boolean);
-      const last = n.turns[n.turns.length - 1];
+      const asks = n.turns.filter((t) => t.kind !== "quiz" && t.kind !== "check" && !t.local).map((t) => clip1(t.q, 160)).filter(Boolean);
+      const said = n.turns.filter((t) => t.a && t.kind !== "quiz" && t.kind !== "check");
+      const last = said[said.length - 1];
+      const why = STUDY ? firstPerson(STUDY.struggle(n).why) : "";
       out.push(
-        `${i + 1}. ${noteTitle(n)}`,
+        `${i + 1}. ${noteTitle(n)}${!topic && n.topic ? ` (${clip1(n.topic, 40)})` : ""}`,
         `   On: "${clip1(n.quote, 220)}"`,
-        `   I asked: ${asks.join(" / ")}`,
-        ...(last && last.a ? [`   What I was told: ${clip1(last.a, 260)}`] : []),
+        ...(asks.length ? [`   I asked: ${asks.join(" / ")}`] : []),
+        ...(why ? [`   Why it's hard for me: ${why}`] : []),
+        ...missed(n).map((m) => `   On a test question: ${m}`),
+        ...(n.askedAt ? ["   We went over this before and it still isn't clear."] : []),
+        ...(last ? [`   What I was told: ${clip1(last.a, 260)}`] : []),
         ""
       );
     });
     return out.join("\n").trim();
   }
-  function askAboutFocus() {
-    const list = store.notes.filter((n) => levelOf(n) === "focus");
-    if (!list.length) return toast(`Nothing marked ${levels.focus.name} yet.`);
-    if (!putInComposer(focusPrompt(list))) return;
+  function sendToChat(topic) {
+    const list = stuckNotes(topic);
+    if (!list.length) return toast(topic ? `Nothing stuck on ${topic}.` : "Nothing you got stuck on yet.");
+    if (!putInComposer(sendPrompt(list, topic))) return;
     const now = Date.now();
     list.forEach((n) => (n.askedAt = now));
     if (bar) bar.close();
     barSoon();
     saveSoon();
-    if (!inCode()) toast(`Your ${list.length} ${levels.focus.name} note${list.length === 1 ? " is" : "s are"} in the chat box. Check it, then send.`, 5000);
+    if (!inCode()) toast(`${list.length === 1 ? "What you got stuck on is" : `The ${list.length} things you got stuck on are`} in the chat box. Check it, then send.`, 5000);
   }
-  // The same, as a file: every Focus note in full (the line, your questions, what you were told so
+  // The same, as a file: every stuck note in full (the line, your questions, what you were told so
   // far), ending in a ready-made prompt. Drop it into this chat or any AI to get it all answered.
-  function stuckFile() {
-    const list = store.notes.filter((n) => levelOf(n) === "focus");
-    if (!list.length) return toast(`Nothing marked ${levels.focus.name} yet.`), 0;
+  function stuckFile(topic) {
+    const list = stuckNotes(topic);
+    if (!list.length) return toast("Nothing you got stuck on yet."), 0;
     const md = [
       `# What I'm stuck on · ${site.title()}`,
       "",
-      `_${list.length} part${list.length === 1 ? "" : "s"} I marked ${levels.focus.name} in Margin · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}_`,
+      `_${list.length} part${list.length === 1 ? "" : "s"} I got stuck on${topic ? ` in ${topic}` : ""}, from Margin · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}_`,
       "",
     ];
     list.forEach((n, i) => {
-      md.push(`## ${i + 1}. ${noteTitle(n)}`, "", `> ${String(n.quote || "").replace(/\n/g, "\n> ")}`, "");
+      const why = STUDY ? firstPerson(STUDY.struggle(n).why) : "";
+      md.push(`## ${i + 1}. ${noteTitle(n)}`, "", `> ${String(n.quote || "").replace(/\n/g, "\n> ")}`, "", ...(why ? [`_Why it's hard for me: ${why}._`, ""] : []));
       n.turns.forEach((t) => md.push(`**I asked:** ${t.q}`, "", t.a ? `**I was told:** ${t.a}` : "_(no answer yet)_", ""));
     });
     md.push(

@@ -24,8 +24,9 @@ const rewrite = (html) => {
 const CONV = "11111111-2222-4333-8444-555555555555";
 
 const ANSWERS = [
-  [/come from|minus|negative|sign/i, "It's the **sign convention**: sagging-positive moment. The piece right of the cut is pulled down by $P$, which bends the beam so its top is in tension (hogging), so the moment is negative.\n\nThe lever arm is $(L - x)$ because that's how far the cut is from the load.\n\n**Note title:** Why the moment is negative"],
-  [/why.*zero|C_?1|constants|why\?/i, "Because the wall clamps the beam. At $x = 0$ it can't move ($v(0)=0$) and can't rotate ($v'(0)=0$).\n\nPlug $x=0$ into the slope equation: every term with $x$ vanishes, leaving $C_1 = 0$. Same trick on $v$ gives $C_2 = 0$.\n\nImportance: key"],
+  [/still don'?t get it/i, "Picture the wall as a vice: it holds the beam's end flat and still, so both the height and the slope there are zero."],
+  [/come from|minus|negative|sign/i, "It's the **sign convention**: sagging-positive moment. The piece right of the cut is pulled down by $P$, which bends the beam so its top is in tension (hogging), so the moment is negative.\n\nThe lever arm is $(L - x)$ because that's how far the cut is from the load.\n\nTopic: Bending moment\n**Note title:** Why the moment is negative"],
+  [/why.*zero|C_?1|constants|why\?/i, "Because the wall clamps the beam. At $x = 0$ it can't move ($v(0)=0$) and can't rotate ($v'(0)=0$).\n\nPlug $x=0$ into the slope equation: every term with $x$ vanishes, leaving $C_1 = 0$. Same trick on $v$ gives $C_2 = 0$.\n\nImportance: key\nTopic: Boundary conditions"],
   [/simpl|intuit/i, "Think of it as: **bending stiffness resists curvature**. $EI$ large → the beam barely curves. The moment $M(x)$ is how hard the load is trying to bend the beam at each point, biggest at the wall.\n\nNote title: Sign of the bending moment, simply"],
   [/8|eight|double/i, "Since $\\delta \\propto L^3$: $(2L)^3 = 8L^3$. Length enters three times: once in the lever arm, twice through integrating curvature into deflection.\n\nSubject: Mechanics\nNote title: Why the length enters three times"],
 ];
@@ -283,6 +284,30 @@ await shot("4-notes");
 
 // 4) arrange the notes like a notebook: colour one, drag one, open the notes bar
 const second = S(".card").nth(1);
+// Send to chat, with no colours: Margin sees where you got stuck from what you did
+if (!record) {
+  ok(/write "Topic:"/.test((bodies[0] || {}).prompt || "") && !/Topic/.test(await S(".card").first().locator(".body").innerText()) && !/Topic/.test(await second.locator(".body").innerText()), "each note asks for its topic, and the Topic line never shows in the note");
+  await S(".mb-pill").click();
+  await page.waitForTimeout(400);
+  ok(JSON.stringify(await S(".mb-topic-name").allInnerTexts()) === '["Bending moment","Boundary conditions"]' && !(await S(".mb-send").isVisible()), `notes list: two topics, each under its label; nothing stuck yet, so no Send to chat (${await S(".mb-topic-name").allInnerTexts()})`);
+  await S(".mb-pill").click();
+  await bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  await second.locator(".foot input").click();
+  await page.keyboard.type("I still don't get it");
+  await page.keyboard.press("Enter");
+  await second.locator('.a:has-text("as a vice")').waitFor({ timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(400);
+  await S(".mb-pill").click();
+  await page.waitForTimeout(400);
+  ok((await S(".mb-send").isVisible()) && /Stuck on 1/.test(await S(".mb-prog-stuck").innerText()) && !(await S(".mb-prog-txt").isVisible()), "you said you didn't get it: Send to chat appears, with no colours on", await S(".mb-prog").innerText());
+  const sent = bodies.length;
+  await S(".mb-send").click();
+  await page.waitForTimeout(300);
+  const box = await page.locator(".ProseMirror").innerText();
+  ok(/^Here's what I got stuck on/.test(box) && /1\. Why both integration constants vanish|1\. Why/.test(box) && /Why it's hard for me: I said I didn't get it/.test(box) && /What I was told:/.test(box) && /Finish with one quick question/.test(box) && bodies.length === sent, "Send to chat: what you got stuck on, and why, lands in the chat box as one prompt (not sent)", box.slice(0, 400));
+  await page.locator(".ProseMirror").evaluate((e) => (e.textContent = ""));
+}
 // Study tools are off until you turn them on: then the colours appear at once.
 // Test me is always offered under an answer (never started by itself), except on a detail.
 {
@@ -391,15 +416,15 @@ if (!record) {
   }
 }
 if (!record) {
-  await S(".mb-sec-act.mb-ask").click();
+  await S(".mb-send").click();
   await page.waitForTimeout(300);
   const box = await page.locator(".ProseMirror").innerText();
-  ok(/aren't clear to me|isn't clear to me/.test(box) && box.includes("1. ") && box.includes("Finish with one quick question"), "Ask the chat: one tidy question about the Focus notes lands in the chat box (not sent)");
+  ok(/^Here's what I got stuck on/.test(box) && box.includes("1. ") && /Why it's hard for me: I marked it red, I said I didn't get it/.test(box) && box.includes("Finish with one quick question"), "Send to chat with Colours on: the red note, and every reason it's hard", box.slice(-700));
   await page.locator(".ProseMirror").evaluate((e) => (e.textContent = ""));
   await S(".mb-pill").click();
   await page.waitForTimeout(400);
   {
-    const [dl] = await Promise.all([page.waitForEvent("download"), S(".mb-sec-act.mb-stuck").click()]);
+    const [dl] = await Promise.all([page.waitForEvent("download"), S(".mb-stuck").click()]);
     const md = fs.readFileSync(await dl.path(), "utf8");
     ok(/^What I'm stuck on/.test(dl.suggestedFilename()) && /^# What I'm stuck on/.test(md) && /\*\*I asked:\*\*/.test(md) && /## Please help me with these/.test(md), "What I'm stuck on: one .md with every Focus note and a ready-made prompt");
   }
@@ -419,7 +444,7 @@ demoEnd = (Date.now() - t0) / 1000;
 ok(calls.filter((c) => c.startsWith("create:")).length === 1, `one side chat created in your account (${calls.find((c) => c.startsWith("create:"))})`);
 const completions = calls.filter((c) => c.startsWith("completion"));
 ok(calls.filter((c) => c === "titles").length === 1 && (await S(".card").nth(1).locator(".title").innerText()).trim() === "Why both integration constants vanish", "notes without a title get one in a single request when the list opens");
-ok(completions.length === 3, `3 questions sent through claude.ai (${completions.join(", ")})`);
+ok(completions.length === 4, `4 questions sent through claude.ai (${completions.join(", ")})`);
 {
   const keyCard = S(".card").filter({ hasText: "Why both integration constants vanish" });
   ok(/Importance:/.test(bodies[0].prompt) && /"key" \(foundational/.test(bodies[0].prompt), "importance: the AI is asked how important the idea is, from the conversation (always: the study sheet uses it)");

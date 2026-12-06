@@ -22,9 +22,9 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 
 | # | Next step | Status | Notes |
 | --- | --- | --- | --- |
-| 1 | **Group notes lightly by topic.** Notes on the same thing (e.g. *Double integrals*) sit together in the notes list, without you sorting anything. | Planned | Dec 6. Takes over "Make a note?" suggestions and "Review my notes on X" (the Product Owner: "super smart and important", but think the execution through). Subjects per note already exist. Light: no folders to manage, no new screens. |
-| 2 | **Send to chat.** One tap puts the notes you got stuck on (for one topic or all) into the main chat box as a ready prompt, e.g. "Here's what I got stuck on: … Plan my revision around it." You check it and press Send; the main chat takes it from there. | Planned | Dec 6, the core of Margin: the main chat is good at planning, Margin gives it what you highlighted. Builds on what exists: *Ask about* Focus notes already fills the chat box, and *What I'm stuck on* downloads a .md, but both need Colours on. This should work for everyone, without colours, using *Where you got stuck* signals. Careful implementation. |
-| 3 | **Use your data as well as possible.** What you highlight, ask again, get wrong or skip should shape every answer and what Send to chat sends. | Planned | Dec 6, the Product Owner: "data in general has to be used as effectively as possible." Was *Smarter struggle data* (a friend's suggestion). Margin already uses your "found hard" notes. |
+| 1 | **Group notes lightly by topic.** Notes on the same thing (e.g. *Double integrals*) sit together in the notes list, without you sorting anything. | In review (PR next, see [plan](plans/2026-12-06-batch-1-send-to-chat.md)) | Dec 6. Takes over "Make a note?" suggestions and "Review my notes on X" (the Product Owner: "super smart and important", but think the execution through). Subjects per note already exist. Light: no folders to manage, no new screens. |
+| 2 | **Send to chat.** One tap puts the notes you got stuck on (for one topic or all) into the main chat box as a ready prompt, e.g. "Here's what I got stuck on: … Plan my revision around it." You check it and press Send; the main chat takes it from there. | In review (PR next, see [plan](plans/2026-12-06-batch-1-send-to-chat.md)) | Dec 6, the core of Margin: the main chat is good at planning, Margin gives it what you highlighted. Builds on what exists: *Ask about* Focus notes already fills the chat box, and *What I'm stuck on* downloads a .md, but both need Colours on. This should work for everyone, without colours, using *Where you got stuck* signals. Careful implementation. |
+| 3 | **Use your data as well as possible.** What you highlight, ask again, get wrong or skip should shape every answer and what Send to chat sends. | In review (PR next, see [plan](plans/2026-12-06-batch-1-send-to-chat.md)) | Dec 6, the Product Owner: "data in general has to be used as effectively as possible." Was *Smarter struggle data* (a friend's suggestion). Margin already uses your "found hard" notes. |
 
 ### Batch 2: Make people feel good (and share it)
 
@@ -37,8 +37,8 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 
 | # | Next step | Status | Notes |
 | --- | --- | --- | --- |
-| 6 | **Test me stays fully optional.** Skipping it never turns a note red or amber. | Completed (PR on branch `claude/kind-bohr-brnvle`, next release) | Dec 6. People skip to save time; that isn't struggling. |
-| 7 | **Pick the Test me level in one tap** (easy / course / exam), no friction. | Completed (same PR, next release) | Dec 6, "very useful and a no-brainer". Was *Choose a Test me level up front*. The automatic ladder keeps working from the level you pick. |
+| 6 | **Test me stays fully optional.** Skipping it never turns a note red or amber. | Completed ([#42](https://github.com/fakitson/margin/pull/42), next release) | Dec 6. People skip to save time; that isn't struggling. |
+| 7 | **Pick the Test me level in one tap** (easy / course / exam), no friction. | Completed ([#42](https://github.com/fakitson/margin/pull/42), next release) | Dec 6, "very useful and a no-brainer". Was *Choose a Test me level up front*. The automatic ladder keeps working from the level you pick. |
 
 ### Batch 4: Notes matter
 

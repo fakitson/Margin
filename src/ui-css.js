@@ -564,6 +564,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 window.MarginCSS += `
 .root.nocolors .lv-row, .root.nocolors .head .dot { display: none !important; }
 .root.nocolors .ghost { height: 28px; }
-.root.nocolors .mb-prog, .root.nocolors .mb-sec-h, .root.nocolors .mb-tick, .root.nocolors .mb-sec-acts { display: none !important; }
+.root.nocolors .mb-prog:not(.mb-has-stuck), .root.nocolors .mb-prog-bar, .root.nocolors .mb-prog-txt, .root.nocolors .mb-revise, .root.nocolors .mb-prog-act, .root.nocolors .mb-sec-h, .root.nocolors .mb-tick, .root.nocolors .mb-sec-acts { display: none !important; }
+.root.nocolors .mb-has-stuck .mb-prog-stuck { display: inline !important; }
 .root.noquiz .mb-revise, .root.noquiz .mb-ch-alt, .root.nocards .mb-cards, .root.nocards .mb-cards-how, .root.nocards .mb-ch { display: none !important; }
 `;

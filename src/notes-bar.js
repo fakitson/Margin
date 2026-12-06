@@ -169,7 +169,22 @@
 .mb-prog-txt b { color: var(--ink); font-weight: 600; }
 .mb-allgreen .mb-prog-txt { color: var(--mb-got); font-weight: 600; }
 .mb-prog-act, .mb-revise { color: var(--focus); font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 10%, var(--chip)); white-space: nowrap; }
-.mb-prog-act[hidden], .mb-revise[hidden] { display: none; }
+.mb-prog-act[hidden], .mb-revise[hidden], .mb-send[hidden], .mb-prog-bar[hidden] { display: none; }
+.mb-send { color: #fff; font-weight: 600; font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--focus); white-space: nowrap; transition: transform .2s var(--spring), opacity .15s ease; }
+.mb-send:hover { opacity: .9; }
+.mb-bar .mb-send:active { transform: scale(.94); }
+.mb-send.mb-quiet { color: var(--muted); background: var(--chip); }
+.mb-prog-stuck { display: none; flex: 1; white-space: nowrap; }
+.mb-prog-stuck b { color: var(--ink); font-weight: 600; }
+.mb-prog.mb-plain .mb-prog-bar, .mb-prog.mb-plain .mb-prog-txt { display: none; }
+.mb-prog.mb-plain.mb-has-stuck .mb-prog-stuck { display: inline; }
+.mb-topic { display: flex; align-items: center; gap: 6px; min-height: 22px; padding: 8px 8px 2px 14px; font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .01em; }
+.mb-topic[hidden] { display: none; }
+.mb-topic-n { font-weight: 500; opacity: .7; font-variant-numeric: tabular-nums; }
+.mb-topic-send { margin-left: auto; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--focus); background: transparent; opacity: 0; transition: opacity .15s ease, background-color .15s ease; }
+.mb-topic:hover .mb-topic-send, .mb-topic-send:focus-visible { opacity: 1; }
+.mb-topic-send:hover { background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
+.mb-topic-send[hidden] { display: none; }
 /* sections by level (only once something is sorted) */
 .mb-sec[hidden] { display: none; }
 .mb-sec + .mb-sec { margin-top: 4px; }
@@ -480,7 +495,11 @@
     const progTxt = el("span", "mb-prog-txt");
     const progAct = button("mb-prog-act", "Export ↓", "Download all your notes as one Markdown (.md) file");
     const progRev = button("mb-revise", "Revise", "Test yourself on these notes, one at a time: red ones first, green ones when they're due again");
-    prog.append(progBar, progTxt, progRev, progAct);
+    // Send to chat: what you got stuck on, as one ready prompt in the main chat box (you check it, then send)
+    const progSend = button("mb-send", "Send to chat", "Put what you got stuck on into the chat box as one prompt, so the chat can plan your revision around it. You check it, then send");
+    progSend.hidden = true;
+    const progStuck = el("span", "mb-prog-stuck");
+    prog.append(progBar, progTxt, progStuck, progRev, progSend, progAct);
     prog.hidden = true;
     const gearBtn = button("mb-close mb-gear", null, "All settings");
     gearBtn.innerHTML = ICON.sliders;
@@ -507,7 +526,9 @@
     const sheetBtn = button("mb-tool mb-sheet", "Study sheet", "This chat's notes on one printable page: key ideas first, then what you're stuck on (print it, or save it as a PDF)");
     sheetBtn.hidden = !(opts.actions && opts.actions.studySheet);
     head.insertBefore(exportBtn, gearBtn); // it's about every chat, so it sits up top, not with this chat's tools
-    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn, sheetBtn, cardsBtn, cardsHow);
+    const stuckBtn = button("mb-tool mb-stuck", "Stuck list ↓", "Download what you got stuck on as a file, with a ready-made prompt: drop it into this chat or any AI");
+    stuckBtn.hidden = true;
+    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn, sheetBtn, stuckBtn, cardsBtn, cardsHow);
 
     // Flashcards are for Anki, which most people have never heard of: once the file is saved,
     // three short steps say what it is and what to do with the file. "Got it" puts them away for good
@@ -974,7 +995,7 @@
 
     // ---- rendering ----
     const noteSig = (n) =>
-      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0].join("\u0001");
+      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0, n.topic || "", n.stuck ? 1 : 0].join("\u0001");
 
     function makeRow(n) {
       const row = el("div", "mb-item");
@@ -1063,6 +1084,34 @@
       const hay = fold(`${note.title}\n${note.quote}\n${plain(note.quote)}\n${note.text || note.asked || ""}`);
       return words.every((w) => hay.includes(w));
     }
+    // A topic's label: its name, how many notes, and Send (to the chat) when some are stuck
+    const topicOf = (n) => String(n.topic || "").trim().toLowerCase();
+    const topicLabels = new Map();
+    function topicLabel(sec, k, g, keep) {
+      const id = `${sec}|${k}`;
+      keep.add(id);
+      let l = topicLabels.get(id);
+      if (!l) {
+        const e = el("div", "mb-topic");
+        e.append(el("span", "mb-topic-name"), el("span", "mb-topic-n"), button("mb-topic-send", "Send", ""));
+        l = { el: e, sig: null };
+        topicLabels.set(id, l);
+      }
+      const name = k ? g.name : "Other";
+      const stuck = k ? g.notes.filter((n) => n.stuck).length : 0;
+      const sig = `${name}|${g.notes.length}|${stuck}`;
+      if (sig !== l.sig) {
+        l.sig = sig;
+        const [nm, n, send] = l.el.children;
+        nm.textContent = name;
+        n.textContent = String(g.notes.length);
+        send.hidden = !stuck || !actions.sendToChat;
+        send.dataset.topic = name;
+        send.title = `Put what you got stuck on in ${name} (${stuck}) into the chat box as one prompt. You check it, then send`;
+        send.setAttribute("aria-label", `Send what you got stuck on in ${name} to the chat`);
+      }
+      return l.el;
+    }
     function applyFilter() {
       const words = fold(query).split(/\s+/).filter(Boolean);
       let shown = 0;
@@ -1070,7 +1119,18 @@
         row.hidden = !matches(note, words);
         if (!row.hidden) shown++;
       }
-      for (const { sec, rowsEl } of secs.values()) sec.hidden = !rowsEl.querySelector(".mb-item:not([hidden])");
+      for (const { sec, rowsEl } of secs.values()) {
+        sec.hidden = !rowsEl.querySelector(".mb-item:not([hidden])");
+        // a topic's label goes when none of its notes match
+        let label = null;
+        let any = false;
+        for (const c of [...rowsEl.children, null]) {
+          if (!c || c.classList.contains("mb-topic")) {
+            if (label) label.hidden = !any;
+            [label, any] = [c, false];
+          } else if (!c.hidden) any = true;
+        }
+      }
       nomatch.hidden = !(notes.length && !shown && words.length);
       if (!nomatch.hidden) nomatch.textContent = `No notes match “${query.trim()}”`;
     }
@@ -1138,15 +1198,39 @@
         }
       }
       // Each row in its level's section, in reading order, moving only the ones out of place.
+      // Once a chat has two or more topics, notes on the same topic sit together under a small
+      // label, in the order the topics came up (notes without one last, under Other).
       const secOf = (n) => (SECS.includes(n.level) ? n.level : "none");
+      const byTopic = new Set(notes.map(topicOf).filter(Boolean)).size >= 2;
+      bar.classList.toggle("mb-topics", byTopic);
+      const keep = new Set();
       for (const [key, S] of secs) {
+        const inSec = notes.filter((n) => secOf(n) === key);
+        const seq = [];
+        if (byTopic) {
+          const groups = new Map();
+          for (const n of inSec) {
+            const k = topicOf(n);
+            if (!groups.has(k)) groups.set(k, { name: n.topic, notes: [] });
+            groups.get(k).notes.push(n);
+          }
+          const order = [...groups.keys()].filter(Boolean).concat(groups.has("") ? [""] : []);
+          for (const k of order) {
+            const g = groups.get(k);
+            if (k || order.length > 1) seq.push(topicLabel(key, k, g, keep));
+            for (const n of g.notes) seq.push(rows.get(String(n.id)).row);
+          }
+        } else for (const n of inSec) seq.push(rows.get(String(n.id)).row);
         let cursor = S.rowsEl.firstElementChild;
-        for (const n of notes) {
-          if (secOf(n) !== key) continue;
-          const row = rows.get(String(n.id)).row;
-          if (row === cursor) cursor = cursor.nextElementSibling;
-          else S.rowsEl.insertBefore(row, cursor);
+        for (const e of seq) {
+          if (e === cursor) cursor = cursor.nextElementSibling;
+          else S.rowsEl.insertBefore(e, cursor);
         }
+      }
+      for (const [id, l] of topicLabels) {
+        if (keep.has(id)) continue;
+        l.el.remove();
+        topicLabels.delete(id);
       }
       renderSections();
       applyFilter();
@@ -1206,6 +1290,18 @@
       progRev.hidden = !due || !actions.revise;
       progRev.textContent = `Revise ${due}`;
       if (due && !sorted) prog.hidden = false;
+      // what you got stuck on (colours or not): one tap puts it in the chat box
+      const stuck = notes.filter((n) => n.stuck);
+      const sent = stuck.length && stuck.every((n) => n.askedAt);
+      progSend.hidden = !stuck.length || !actions.sendToChat;
+      progSend.textContent = sent ? "Send again" : "Send to chat";
+      progSend.classList.toggle("mb-quiet", !!sent);
+      stuckBtn.hidden = !stuck.length || !actions.stuckFile;
+      progStuck.textContent = "";
+      progStuck.append("Stuck on ", el("b", null, String(stuck.length)));
+      prog.classList.toggle("mb-has-stuck", !progSend.hidden);
+      prog.classList.toggle("mb-plain", !sorted);
+      if (!progSend.hidden) prog.hidden = false;
       progBar.title = SECS.filter((k) => c[k]).map((k) => `${c[k]} ${k === "none" ? "not sorted" : (L.find((l) => l.id === k) || {}).name || k}`).join(" · ");
     }
 
@@ -1223,18 +1319,10 @@
         if (sig === S.actSig) continue;
         S.actSig = sig;
         S.acts.textContent = "";
-        if (key === "focus" && inSec.length && actions.askFocus) {
-          if (asked && actions.settleFocus) {
-            const done = button("mb-sec-act mb-settle", `All ${((L.find((l) => l.id === "got") || {}).name || "got it").toLowerCase()} ✓`, "The main chat cleared them up: tick them all off");
-            S.acts.append(done);
-          }
-          const ask = button(`mb-sec-act mb-ask${asked ? " mb-quiet" : ""}`, asked ? "Ask again" : inSec.length === 1 ? "Ask the chat" : `Ask the chat about all ${inSec.length}`, "Put one clear question about these notes into the chat box, in order. You check it and send it");
-          S.acts.append(ask);
-          if (actions.stuckFile) {
-            const f = button("mb-sec-act mb-quiet mb-stuck", ".md ↓", "Download what you're stuck on as a file, with a ready-made prompt: drop it into this chat or any AI");
-            f.setAttribute("aria-label", "Download what you're stuck on as a Markdown file");
-            S.acts.append(f);
-          }
+        // (Send to chat, at the top, asks about these; after that, tick them all off in one tap)
+        if (key === "focus" && asked && actions.settleFocus) {
+          const done = button("mb-sec-act mb-settle", `All ${((L.find((l) => l.id === "got") || {}).name || "got it").toLowerCase()} ✓`, "The main chat cleared them up: tick them all off");
+          S.acts.append(done);
         }
         if (key === "got" && inSec.length && actions.clearGot) S.acts.append(button("mb-sec-act mb-quiet mb-clear-got", "Clear", "Move these notes to Recently deleted"));
       }
@@ -1338,12 +1426,13 @@
 
     progAct.addEventListener("click", () => call("exportAll"));
     progRev.addEventListener("click", () => call("revise"));
+    progSend.addEventListener("click", () => call("sendToChat"));
+    stuckBtn.addEventListener("click", () => call("stuckFile"));
     list.addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
-      if (b.classList.contains("mb-ask")) return call("askFocus");
+      if (b.classList.contains("mb-topic-send")) return call("sendToChat", b.dataset.topic);
       if (b.classList.contains("mb-settle")) return call("settleFocus");
-      if (b.classList.contains("mb-stuck")) return call("stuckFile");
       if (b.classList.contains("mb-clear-got")) {
         // two steps, though it can be undone: a whole group at once deserves a second look
         if (!b.classList.contains("mb-confirm")) {

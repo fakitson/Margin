@@ -2,6 +2,10 @@
 
 ## Next release
 
+**Send to chat.** When Margin sees you got stuck on something (you said you didn't get it, kept asking about it, got a Test me wrong, or marked it red), the notes list offers **Send to chat**. One tap puts it all in the chat box as one prompt: each part you highlighted, what you asked, why it's hard for you, the test answers you missed and what you were already told, asking the chat to plan your revision around it. You check it, then send. It works without Colours. It replaces *Ask the chat* on Focus notes; the stuck list as a file is now in the list's tools.
+
+**Notes on the same topic sit together.** Each note now gets a topic (like *Bending moment*), and once a chat has two or more, the notes list groups them under small labels, with nothing to sort. A topic you got stuck on has its own *Send*.
+
 **Test me is optional, and you pick how hard.** Under each test question there's now *Not now*: the question is put aside with its answer shown, and nothing is marked, so the note keeps its colour. Typing "pass", "not now" or "no thanks" does the same (before, it was marked *Not quite* and the note turned red). Beside it, *Easy*, *Course* and *Exam* swap the question for one at that level in one tap; later questions carry on from there, and your next note on the same subject starts there too.
 
 **Formulas on websites are typeset.** Ask about a formula on Wikipedia, in lecture notes or in a paper, and the note shows it properly, as in the chats, instead of raw code like `\frac{a}{b}`. The maths typesetting loads only on a page where a note has a formula, so other pages stay as light as before, and websites still can't tell Margin is there.

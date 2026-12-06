@@ -120,17 +120,22 @@ await page.evaluate(() => {
 ok(JSON.stringify(await ids()) === '["n1","n4","n2","n3","n5","n6","n7","n8"]', "sections in order: Focus, Review, not sorted, Got it");
 ok(JSON.stringify(await page.locator(".mb-sec:not([hidden]) .mb-sec-name").allInnerTexts()) === '["Focus","Review","Not sorted","Got it"]', "section headers name each level");
 ok((await page.locator(".mb-prog-txt").innerText()).includes("1 of 8"), `progress: 1 of 8 got it (${await page.locator(".mb-prog-txt").innerText()})`);
-ok(await page.locator(".mb-sec-act.mb-ask").isVisible(), "Focus offers to ask the chat about all of them");
+ok(!(await page.locator(".mb-send").isVisible()) && !(await page.locator(".mb-sec-act.mb-ask").count()), "nothing stuck: no Send to chat (and the Focus section has no separate Ask)");
+await page.evaluate(() => {
+  window.notes.forEach((n) => (n.stuck = n.level === "focus"));
+  window.bar.update();
+});
+ok((await page.locator(".mb-send").innerText()) === "Send to chat" && (await page.locator(".mb-stuck").isVisible()), "stuck notes: Send to chat at the top, and the stuck list as a file");
 await calls();
-await page.locator(".mb-sec-act.mb-ask").click();
-ok(JSON.stringify(await calls()) === '[["askFocus"]]', "Ask fires askFocus");
-ok(await page.locator(".mb-sec-act.mb-settle").isVisible(), "after asking: tick them all off in one tap");
+await page.locator(".mb-send").click();
+ok(JSON.stringify(await calls()) === '[["sendToChat"]]', "Send to chat fires sendToChat");
+ok(await page.locator(".mb-sec-act.mb-settle").isVisible() && (await page.locator(".mb-send").innerText()) === "Send again", "after sending: Send again, and tick them all off in one tap");
 await page.locator('.mb-item[data-id="n3"]').hover();
 await page.locator('.mb-item[data-id="n3"] .mb-tick').click();
 ok(JSON.stringify(await calls()) === '[["setLevel","n3","got"]]', "the row's ✓ ticks a note off");
 ok(JSON.stringify(await ids()).endsWith('"n3","n8"]'), "and it moves to Got it, in reading order");
 await page.evaluate(() => {
-  window.notes.forEach((n) => (n.level = "got"));
+  window.notes.forEach((n) => ((n.level = "got"), (n.stuck = false)));
   window.bar.update();
 });
 ok(await page.locator(".mb-prog-act").isVisible() && /All 8 green/.test(await page.locator(".mb-prog-txt").innerText()), "all green: says so and offers Export");
@@ -139,6 +144,35 @@ await page.evaluate(() => {
   window.trash = [{ id: "t1", title: "Old note about torque", quote: "x" }];
   window.bar.update();
 });
+// ---- topics: notes on the same thing sit together; Send to chat works without colours ----
+ok(!(await page.locator(".mb-topic").count()), "no topics yet: no topic labels");
+await page.evaluate(() => {
+  const t = { n1: "Bending moment", n2: "Boundary conditions", n4: "Bending moment", n8: "Boundary conditions" };
+  window.notes.forEach((n) => (n.topic = t[n.id] || ""));
+  window.bar.update();
+});
+ok(JSON.stringify(await ids()) === '["n1","n4","n2","n8","n3","n5","n6","n7"]' && JSON.stringify(await page.locator(".mb-topic:not([hidden]) .mb-topic-name").allInnerTexts()) === '["Bending moment","Boundary conditions","Other"]', `two topics: notes on the same topic sit together, in the order they came up, then Other (${(await ids()).join(",")})`);
+ok(!(await page.locator(".mb-send").isVisible()) && !(await page.locator(".mb-prog").isVisible()), "colours off and nothing stuck: no top row at all");
+await page.evaluate(() => {
+  window.notes.forEach((n) => (n.stuck = n.id === "n4" || n.id === "n2"));
+  window.bar.update();
+});
+ok((await page.locator(".mb-send").isVisible()) && /Stuck on 2/.test(await page.locator(".mb-prog-stuck").innerText()) && !(await page.locator(".mb-prog-bar").isVisible()) && !(await page.locator(".mb-prog-txt").isVisible()), `nothing sorted: Send to chat still shows, with how many you got stuck on (${await page.locator(".mb-prog").innerText()})`);
+await page.screenshot({ path: path.join(out, "bar-topics.png") });
+await calls();
+await page.locator(".mb-topic", { hasText: "Bending moment" }).hover();
+await page.locator(".mb-topic", { hasText: "Bending moment" }).locator(".mb-topic-send").click();
+ok(JSON.stringify(await calls()) === '[["sendToChat","Bending moment"]]' && !(await page.locator(".mb-topic", { hasText: "Other" }).locator(".mb-topic-send").isVisible()), "a topic with stuck notes: Send on its label sends just that topic");
+await page.locator(".mb-search input").fill("constants");
+await page.waitForTimeout(250);
+ok(JSON.stringify(await page.locator(".mb-topic:not([hidden]) .mb-topic-name").allInnerTexts()) === '["Boundary conditions"]', "search: a topic's label goes when none of its notes match");
+await page.locator(".mb-search input").fill("");
+await page.waitForTimeout(250);
+await page.evaluate(() => {
+  window.notes.forEach((n) => ((n.topic = ""), (n.stuck = false), (n.askedAt = 0)));
+  window.bar.update();
+});
+ok(!(await page.locator(".mb-topic").count()), "topics gone: the labels go too");
 // ---- recently deleted ----
 ok((await page.locator(".mb-trash-t").innerText()).includes("Recently deleted · 1"), "Recently deleted shows at the bottom");
 await page.locator(".mb-trash-t").click();
