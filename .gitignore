@@ -4,3 +4,5 @@ node_modules/
 .DS_Store
 dist/
 .claude/
+test/review/shots/
+test/review/timings.json
