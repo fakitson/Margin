@@ -3379,7 +3379,8 @@ ${followRule(note)}`;
   };
   const impHtml = (note) => (IMPORTANCE[note.importance] ? `<button class="imp ${note.importance}" data-act="imp" title="${esc(IMPORTANCE_TIP[note.importance])}">${note.importance === "key" ? "★ " : ""}${IMPORTANCE[note.importance]}</button> · ` : "");
   function metaHtml(note) {
-    return impHtml(note) + metaRest(note);
+    // a long answer offers to be read big (shown only when the note can't fit it: .card.long)
+    return impHtml(note) + metaRest(note) + `<span class="rb"> · <button class="read-big" data-act="expand" title="Read this note big, in the middle of the screen (Esc to shrink it back)">Read big</button></span>`;
   }
   function metaRest(note) {
     const len = lenHtml(lenOf(note), true);
@@ -3572,6 +3573,7 @@ ${followRule(note)}`;
     rec.pin.style.setProperty("--accent", colorOf(note)); // (a hidden note shows as a ring, a variable keeps that possible)
     card.classList.toggle("folded", note.state === "folded");
     card.classList.toggle("expanded", !!note.expanded);
+    card.classList.toggle("big", note.id === bigId);
     card.classList.toggle("free", note.mode === "free");
     card.classList.toggle("pinned", note.mode === "pin");
     card.classList.toggle("busy", !!note.busy);
@@ -3625,7 +3627,7 @@ ${followRule(note)}`;
         <div class="title" data-act="fold"><b>${esc(noteTitle(note))}</b></div>
         <div class="hbs">
         ${note.mode !== "dock" ? `<button class="hb" data-act="dock" title="Back beside its line" aria-label="Back beside its line">${ICON.dock}</button>` : ""}
-        <button class="hb" data-act="expand" title="${note.expanded ? "Make it smaller" : "Make it bigger"}" aria-label="${note.expanded ? "Make it smaller" : "Make it bigger"}">${note.expanded ? ICON.shrink : ICON.expand}</button>
+        <button class="hb" data-act="expand" title="${note.id === bigId ? "Back to small (Esc)" : "Read it big"}" aria-label="${note.id === bigId ? "Back to small" : "Read it big"}">${note.id === bigId || note.expanded ? ICON.shrink : ICON.expand}</button>
         <button class="hb${note.mode === "pin" ? " on" : ""}" data-act="pin" title="${note.mode === "pin" ? "Unpin (it goes back to scrolling with the answer)" : "Pin to the screen: it stays put while you scroll"}" aria-label="${note.mode === "pin" ? "Unpin" : "Pin"}" aria-pressed="${note.mode === "pin"}">${ICON.pin}</button>
         <button class="hb" data-act="min" title="Hide (it stays in your notes list, bottom right)" aria-label="Hide">${ICON.min}</button>
         <button class="hb" data-act="del" title="Delete this note" aria-label="Delete">${ICON.close}</button>
@@ -3664,6 +3666,8 @@ ${followRule(note)}`;
       b.scrollTop = b.scrollHeight;
     } else b.scrollTop = rec.bodyScroll || 0;
     applySize(note, rec);
+    // a long answer the note can't show whole offers Read big (in its caption)
+    card.classList.toggle("long", note.id !== bigId && b.scrollHeight > b.clientHeight + 24);
     if (h0) {
       const h1 = card.offsetHeight;
       if (rec.glide) rec.glide.cancel();
@@ -3726,6 +3730,9 @@ ${followRule(note)}`;
       case "model":
         return openModelMenu(note, actEl);
       case "expand": {
+        // Read big: the note in the middle of the screen, in bigger type; Esc or a click outside shrinks it.
+        // (Notes made bigger before this keep a "smaller" button that puts them back.)
+        if (!note.expanded) return note.id === bigId ? closeBig() : openBig(note);
         note.expanded = !note.expanded;
         note.w = note.h = null; // a fresh size, not the one you dragged to
         if (note.state !== "open") note.state = "open";
@@ -4771,6 +4778,46 @@ ${followRule(note)}`;
     }
   };
 
+  // ---------- read a note big ----------
+  // One note at a time, in the middle of the screen over a soft shade, in bigger type. Everything
+  // in it still works (follow-ups, Test me). Esc, a click on the shade or the button shrinks it back.
+  let bigId = null;
+  const shade = h("div", "big-shade");
+  shade.addEventListener("click", () => closeBig());
+  const bigKey = (e) => {
+    if (e.key !== "Escape" || !bigId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeBig();
+  };
+  function openBig(note) {
+    if (bigId) closeBig();
+    const rec = live.get(note.id);
+    if (!rec) return;
+    bigId = note.id;
+    focusedId = note.id;
+    rec.card.tabIndex = -1;
+    if (note.state !== "open") note.state = "open";
+    rec.bigFrom = rec.card.getBoundingClientRect();
+    root.append(shade, rec.card); // out of the clipped layer, over everything
+    shade.classList.remove("out");
+    addEventListener("keydown", bigKey, true);
+    renderNote(note);
+    rec.card.focus({ preventScroll: true });
+    saveSoon();
+  }
+  function closeBig() {
+    const id = bigId;
+    bigId = null;
+    removeEventListener("keydown", bigKey, true);
+    shade.classList.add("out");
+    setTimeout(() => !bigId && shade.remove(), 180);
+    const note = id && byId(id);
+    const rec = id && live.get(id);
+    if (rec) clip.appendChild(rec.card);
+    if (note) renderNote(note);
+    schedule();
+  }
   function layout() {
     raf = 0;
     if (retired) return;
@@ -4807,6 +4854,7 @@ ${followRule(note)}`;
       if (!rec) return;
       const pinText = String(i + 1);
       if (rec.pin.textContent !== pinText) rec.pin.textContent = pinText;
+      if (note.id === bigId) return show(rec.card, true); // read big: it stays in the middle of the screen
       // (turning Margin off never hides notes: it's a notebook. Off only stops the hover highlight and new questions.)
       const el = findAnchor(note);
       setLost(note, !el && !note.busy);

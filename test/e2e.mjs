@@ -923,6 +923,34 @@ if (!record) {
     ok((pick === "Exam" ? /Make it exam-hard/ : /Make it (a little easier|at the level of my course)/).test(p), "...and the next question carries on from the level you picked", (p.match(/Make it [^.(]*/) || [""])[0]);
     await newCard.locator('.mc-opt[data-pick="B"]').click();
     await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
+    // Read big: a long note offers it; the note opens in the middle of the screen in bigger type, Esc shrinks it back
+    {
+      await page.waitForTimeout(300);
+      const small = await newCard.boundingBox();
+      ok((await newCard.evaluate((c) => c.classList.contains("long"))) && (await newCard.locator(".meta .read-big").isVisible()), "Read big: a note too long to show whole offers it in its caption");
+      await newCard.locator(".meta .read-big").click();
+      await page.waitForTimeout(400);
+      const big = await newCard.boundingBox();
+      const vw = page.viewportSize().width;
+      const fs = await newCard.locator(".a").first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+      ok((await newCard.evaluate((c) => c.classList.contains("big"))) && big.width > small.width + 200 && Math.abs(big.x + big.width / 2 - vw / 2) < 4 && fs >= 16 && (await newCard.locator(".foot input").isVisible()), `...it opens in the middle of the screen, wide, in bigger type, and still takes follow-ups (${Math.round(big.width)}px, ${fs}px text)`);
+      const onTop = await newCard.evaluate((c) => {
+        const r = c.getBoundingClientRect();
+        const hit = c.getRootNode().elementFromPoint(r.left + r.width / 2, r.top + 40);
+        return !!hit && c.contains(hit);
+      });
+      ok(onTop, "...over the shade, not under it");
+      await shot("9b-read-big");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(400);
+      const back = await newCard.boundingBox();
+      ok(!(await newCard.evaluate((c) => c.classList.contains("big"))) && !(await S(".big-shade").count()) && back && Math.abs(back.width - small.width) < 4, "...Esc puts it back beside its line, the same size as before");
+      await newCard.locator('.hb[data-act="expand"]').evaluate((b) => b.click());
+      await page.waitForTimeout(300);
+      await S(".big-shade").click({ position: { x: 10, y: 10 } });
+      await page.waitForTimeout(400);
+      ok(!(await newCard.evaluate((c) => c.classList.contains("big"))), "...the button in its corner opens it too, and a click outside shrinks it");
+    }
   }
 
   // Revise: one tap in the notes list tests you on every note that's due, one after another
