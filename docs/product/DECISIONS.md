@@ -4,6 +4,9 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-06 | Claude Code did tasks T1–T6 itself rather than wait for the executor agents. | The Product Owner's agents are out for about two days; the work was ready to do. |
+| 2026-12-06 | A new note's first Test me question can start one step from course level, based on your Test me answers on the same subject in your other chats over the last 30 days. Never more than one step. | Start where you are, without guessing too much from other chats. |
+| 2026-12-06 | Don't change the claude.ai picture upload order until it's been checked on the real site (B9 waits for B1). | The research points one way, but changing it blind could make things worse. |
 | 2026-12-05 | Adopt the [development architecture](DEVELOPMENT_ARCHITECTURE.md): GitHub is the source of truth, Notion is optional, Claude Code leads and reviews, executor agents build on their own branches. | Keep the records durable and the Product Owner focused on the product. |
 | 2026-12-05 | Motto: **Less prompting, more focus.** | Sums up what Margin is for. |
 | 2026-12-05 | Test me difficulty: each right answer a step harder (up to exam-hard), one wrong the same level, two wrong in a row a step easier. Starts at course level. | Keep testing at the edge of what you know, without discouraging. |
