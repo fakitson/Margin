@@ -524,3 +524,91 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const accent = F.gather({ "margin:claude:x": { chatTitle: "x", notes: [note("e1", "Physique", T, { turns: [{ q: "Entropie?", a: "L'entropie (énergie)" }] })] } }, null);
   ok(F.search(accent, "energie").length === 1 && F.search(its, "thermodynamics entropy").length === 2 && F.search(its, "stats help").length === 2, "folders: ...in answers, folders, topics and chat names, accents or not");
 }
+
+// Sort my notes into … (src/sort.js, IDEAS step 10 part 4): the AI puts each note in one of the
+// names you type; what you keep is folder renames and moves, so no note is ever rewritten
+{
+  const g = vm.createContext({ Date, Math, Number, String, Array, Set, Map, Object, URL, JSON, RegExp });
+  for (const f of ["src/folders.js", "src/sort.js"]) vm.runInContext(read(f), g);
+  const { MarginSort: SO, MarginFolders: F } = vm.runInContext("({ MarginSort, MarginFolders })", g);
+  const T = Date.UTC(2026, 11, 7, 20, 0);
+  let t = 0;
+  const note = (id, subject, topic, title, extra = {}) => ({ id, subject, topic, title, createdAt: T - ++t * 1000, turns: [{ q: `What about ${title.toLowerCase()}?`, a: `An answer on ${title}.` }], ...extra });
+  const all = {
+    "margin:claude:thermo": { chatTitle: "Thermo lecture", url: "https://claude.ai/chat/thermo", updated: T, notes: [note("e1", "Physics", "Entropy", "Entropy as disorder"), note("e2", "Physics", "Entropy", "Second law"), note("h1", "Physics", "Heat engines", "Carnot efficiency")] },
+    "margin:claude:mech": { chatTitle: "Mechanics homework", url: "https://claude.ai/chat/mech", updated: T, notes: [note("t1", "Physics", "Torque", "Torque from a force"), note("t2", "Physics", "Torque", "Lever arm")] },
+    "margin:chatgpt:econ": { chatTitle: "Econ 101", url: "https://chatgpt.com/c/econ", updated: T, notes: [note("s1", "Economics", "Supply and demand", "Why demand slopes down"), note("s2", "Economics", "Supply and demand", "Market equilibrium"), note("x1", "Economics", "Elasticity", "Price elasticity")] },
+    "margin:gemini:heat": { chatTitle: "Heat transfer", url: "https://gemini.google.com/app/heat", updated: T, notes: [note("q1", "Heat", "", "Conduction"), note("q2", "Heat", "", "Convection")] },
+    "margin:claude:hist": { chatTitle: "Random", url: "https://claude.ai/chat/hist", updated: T, notes: [note("r1", "History", "", "The French Revolution")] },
+    "margin-web:https://example.com/momentum": { title: "Momentum explained", url: "https://example.com/momentum", updated: T, notes: [note("m1", "", "", "Momentum conservation")] },
+  };
+  const names = SO.courses("Thermodynamics, Microeconomics, Dynamics");
+  ok(names.join("|") === "Thermodynamics|Microeconomics|Dynamics", "sort: the names you type, split at commas", names);
+  ok(SO.courses(' thermodynamics ;  Statistics\nstatistics, , none, "Physics".', ["Thermodynamics"]).join("|") === "Thermodynamics|Statistics|Physics", "sort: ...each once, tidied, a folder you have spelled as it is when you type it in small letters");
+  ok(SO.courses("Heat and Mass Transfer, Signals and Systems").length === 2 && SO.courses(Array.from({ length: 30 }, (_, i) => `Course ${i}`).join(",")).length === SO.MAX, "sort: ...never split at “and” (courses have it in their names), at most 20");
+
+  const before = F.gather(all, null);
+  const lines = SO.groups(before);
+  ok(lines.length === 8, "sort: notes from one chat in one folder on one topic go on one line (12 notes, 8 lines)", lines.map((l) => l.text));
+  ok(lines.map((l) => l.text.match(/now in: ([^·]+)$/)[1]).join("|") === "Economics|Economics|Heat|History|Physics|Physics|Physics|no folder", "sort: ...folder by folder, notes without one last", lines.map((l) => l.text.match(/now in: ([^·]+)$/)[1]));
+  ok(/^2 notes: "Why demand slopes down"; "Market equilibrium" · from the chat "Econ 101" · topic: Supply and demand · now in: Economics$/.test(lines[1].text) && lines[1].refs.join() === "margin:chatgpt:econ#s1,margin:chatgpt:econ#s2", "sort: ...a line says its notes' titles, the chat, the topic and the folder now", lines[1].text);
+  ok(/^"Momentum conservation" · asked: "What about momentum conservation\?" · from a web page, "Momentum explained" · now in: no folder$/.test(lines[7].text), "sort: ...one note alone says what you asked too; a web page says so", lines[7].text);
+  {
+    const many = F.gather({ "margin:claude:x": { chatTitle: "X", notes: ["a", "b", "c", "d", "e"].map((id) => note(id, "Biology", "Cells", `Cell ${id}`)) } }, null);
+    ok(/^5 notes: "Cell \w"; "Cell \w"; "Cell \w" and 2 more · /.test(SO.groups(many)[0].text), "sort: ...a big group names three and counts the rest", SO.groups(many)[0].text);
+  }
+  const small = SO.chunks(lines, 250);
+  ok(small.length > 1 && small.flat().length === 8 && small.flat().every((l, i) => l === lines[i]) && small.every((c) => c.length === 1 || c.reduce((a, l) => a + l.text.length + 8, 0) <= 250), "sort: more than fits in one request goes in the next, in order", small.map((c) => c.length));
+  ok(SO.chunks(lines).length === 1, "sort: ...a usual number of notes is one request");
+  const pr = SO.prompt(names, lines);
+  ok(pr.startsWith("Sort my study notes into these folders: Thermodynamics, Microeconomics, Dynamics.") && /\n- 1: Thermodynamics\n- 2: none\n/.test(pr) && /\nMy notes:\n1\. "Price elasticity"/.test(pr) && /\n8\. "Momentum conservation"/.test(pr) && !/\n9\. /.test(pr), "sort: the request names your folders, shows how to answer, then the numbered lines", pr.slice(0, 300));
+
+  // the AI's answer, however it's written
+  const three = ["Thermodynamics", "Dynamics", "Physics 2"];
+  const ans = (txt, n = 4) => Object.fromEntries(SO.parse(txt, three, n));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  ok(same(ans("- 1: Thermodynamics\n- 2: dynamics\n- 3: none\n- 4: Physics 2"), { 1: "Thermodynamics", 2: "Dynamics", 3: "", 4: "Physics 2" }), "sort: reads the answer as asked (a name whatever its case, none)", ans("- 1: Thermodynamics\n- 2: dynamics\n- 3: none\n- 4: Physics 2"));
+  ok(same(ans("1: Thermodynamics 2: Dynamics 3: none"), { 1: "Thermodynamics", 2: "Dynamics", 3: "" }), "sort: ...lines run together into one (a chat site's page)");
+  ok(same(ans("**1:** Thermodynamics\n**2.** Dynamics\n```\n3) Thermodynamics\n```"), { 1: "Thermodynamics", 2: "Dynamics", 3: "Thermodynamics" }), "sort: ...numbers in bold, a code block");
+  ok(same(ans('1. "Entropy as disorder" → Thermodynamics\n2. Lever arm: Dynamics (it\'s about torque)'), { 1: "Thermodynamics", 2: "Dynamics" }), "sort: ...a line that says more around the name");
+  ok(same(ans("- 1: Thermodynamics\n- 1: Dynamics\n- 9: Dynamics\n- 2: Biology\n- 3: Dynamics or Thermodynamics?"), { 1: "Thermodynamics", 3: "Dynamics" }), "sort: ...the first answer for a number wins; a number it wasn't asked or a name you didn't give: left where it is");
+  ok(same(ans("Here you go:\n\n1. Thermodynamics\n2. none\n\nLet me know!", 2), { 1: "Thermodynamics", 2: "" }) && SO.parse("", three, 3).size === 0, "sort: ...words around the list don't matter");
+  ok(SO.covered(lines, new Map([[2, "Microeconomics"], [5, "Thermodynamics"]])) === 4, "sort: how many notes the lines answered so far hold");
+
+  // what Keep writes, and how it comes out
+  const answer = "- 1: Microeconomics\n- 2: Microeconomics\n- 3: Thermodynamics\n- 4: none\n- 5: Thermodynamics\n- 6: Thermodynamics\n- 7: Dynamics\n- 8: Dynamics";
+  const picks = {};
+  SO.parse(answer, names, lines.length).forEach((name, n) => lines[n - 1].refs.forEach((r) => (picks[r] = name)));
+  const p = SO.plan(all, null, names, picks);
+  ok(same(p.renames.map((r) => r.join(">")).sort(), ["Economics>Microeconomics", "Heat>Thermodynamics"]), "sort: a folder whose notes all go to one of your names is renamed to it", p.renames);
+  ok(same(p.moves.map((m) => `${m[1]}>${m[2]}`).sort(), ["e1>Thermodynamics", "e2>Thermodynamics", "h1>Thermodynamics", "m1>Dynamics", "t1>Dynamics", "t2>Dynamics"]), "sort: ...a folder that splits, and notes without one, move note by note", p.moves.map((m) => `${m[1]}>${m[2]}`));
+  const kept = SO.apply(null, p);
+  const after = F.gather(all, kept);
+  const where = (id, list = after) => list.find((it) => it.id === id).folder;
+  ok(same(F.list(after).map((x) => `${x.name}:${x.count}`), ["Dynamics:3", "History:1", "Microeconomics:3", "Thermodynamics:5"]), "sort: kept, your notes are in your folders (and one that fits none stays where it was)", F.list(after).map((x) => `${x.name}:${x.count}`));
+  ok(all["margin:claude:thermo"].notes[0].subject === "Physics" && !("folder" in all["margin:claude:thermo"].notes[0]), "sort: ...without a note being rewritten");
+  {
+    const more = { ...all, "margin:gemini:heat2": { chatTitle: "More heat", notes: [note("q3", "Heat", "", "Radiation")] }, "margin:chatgpt:econ2": { chatTitle: "Econ 102", notes: [note("s3", "economics", "", "Monopoly")] } };
+    ok(where("q3", F.gather(more, kept)) === "Thermodynamics" && where("s3", F.gather(more, kept)) === "Microeconomics", "sort: ...and new notes on a renamed folder's subject go to your folder too");
+  }
+  const res = SO.result(before, after, names);
+  ok(same(res.names.map((x) => [x.name, x.count, x.already, x.from]), [["Thermodynamics", 5, 0, [["Physics", 3], ["Heat", 2]]], ["Microeconomics", 3, 0, [["Economics", 3]]], ["Dynamics", 3, 0, [["Physics", 2], ["", 1]]]]) && same(res.stay, [["History", 1]]) && res.moved === 11 && res.total === 12, "sort: the preview says what goes where, from which folders, and what stays", res);
+  ok(res.names[2].moved.map((m) => `${m.it.id}<${m.from}`).sort().join() === "m1<,t1<Physics,t2<Physics", "sort: ...and which notes move, from where");
+  {
+    // a folder called like one of your names keeps its name (it isn't renamed away), and gets notes
+    const phys = SO.courses("Physics, Thermodynamics");
+    const pk = {};
+    for (const it of before) pk[`${it.key}#${it.id}`] = it.folder === "Physics" ? "Thermodynamics" : it.id === "m1" ? "Physics" : "";
+    const p2 = SO.plan(all, null, phys, pk);
+    const a2 = F.gather(all, SO.apply(null, p2));
+    ok(!p2.renames.some((r) => r[0] === "Physics") && where("e1", a2) === "Thermodynamics" && where("m1", a2) === "Physics", "sort: a folder already called like one of your names is never renamed away: it stays yours to fill", p2);
+  }
+  {
+    // an old rename of one of your names: undone (your name is a folder again), a note that fits none stays put
+    const f0 = F.rename(null, "Physics", "Science");
+    const pk = { "margin:claude:thermo#e1": "Physics", "margin:claude:thermo#e2": "" };
+    const a3 = F.gather(all, SO.apply(f0, SO.plan(all, f0, ["Physics"], pk)));
+    ok(where("e1", F.gather(all, f0)) === "Science" && where("e1", a3) === "Physics" && where("e2", a3) === "Science" && where("t1", a3) === "Science", "sort: one of your names you'd renamed before is a folder again; notes that fit none stay where they were", [where("e1", a3), where("e2", a3), where("t1", a3)]);
+  }
+  ok(same(SO.apply({ names: { x: "Y" }, moved: {} }, { courses: "nope", renames: [[1, 2], "x"], moves: [["javascript:1", "a", "B"], null] }), { names: { x: "Y" }, moved: {} }), "sort: a damaged plan changes nothing");
+}

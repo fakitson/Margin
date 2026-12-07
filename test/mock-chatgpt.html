@@ -161,7 +161,7 @@ function doSend(q) {
   // the pictures that were ready when it was sent go with it (their chips leave the chat box)
   const pics = window.__attached; window.__attached = []; window.__sentPictures = pics;
   document.querySelectorAll('[data-testid="attachment-chip"]').forEach((c) => c.remove());
-  const reply = /^These are my notes from a study session/.test(q) ? SESSION_NOTES : pics.length ? `<p>I can see the picture you pasted (${pics[0].type})${pics.length > 1 ? ` and ${pics.length - 1} more` : ''}: fishing boats in a harbour at dusk.</p>` : rich ? RICH : /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split(/Now:|My question about that part:/).pop())
+  const reply = /^These are my notes from a study session/.test(q) ? SESSION_NOTES : /^Sort my study notes into these folders:/.test(q) ? sortReply(q) : pics.length ? `<p>I can see the picture you pasted (${pics[0].type})${pics.length > 1 ? ` and ${pics.length - 1} more` : ''}: fishing boats in a harbour at dusk.</p>` : rich ? RICH : /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split(/Now:|My question about that part:/).pop())
     ? '<p>Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$. For odd $n$ it is $2$, giving <strong>$b_n = 4/(n\\pi)$</strong>.</p>'
     : '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
   const { turn, body } = addTurn();
@@ -180,6 +180,13 @@ const RICH = '<p>Here<span class="sr-only">ChatGPT said:</span> is code <span da
   + '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table><p>Done here.</p>';
 // Margin's session notes (IDEAS step 10 part 2): the site shows headings, which Margin reads back as bold lines
 const SESSION_NOTES = '<h2>Key ideas</h2><ul><li>Entropy only grows in an isolated system.</li></ul><h2>Entropy</h2><p>It measures how spread out energy is, $\\Delta S \\ge 0$.</p><p><strong>Stuck:</strong> why it can fall in one place: heat leaves to the surroundings.</p><h2>Check yourself</h2><ol><li>Can entropy ever fall?</li></ol><p>Subject: Thermodynamics</p>';
+// Margin's "Sort my notes into …" (IDEAS step 10 part 4): each numbered line put in a folder by its
+// words, the answer's lines run together in one paragraph (as a chat site may show them)
+const sortReply = (q) => {
+  const names = ((q.match(/Sort my study notes into these folders: ([^.]+)\./) || [])[1] || '').split(', ');
+  const pick = (t) => (/entropy|second law|carnot|conduction|convection|radiation|heat/i.test(t) ? 'Thermodynamics' : /demand|equilibrium|elasticity|econ/i.test(t) ? 'Microeconomics' : /torque|lever|momentum/i.test(t) ? 'Dynamics' : 'none');
+  return '<p>' + [...q.matchAll(/(\d+)\. (.*?now in: (?:no folder|[A-Z][a-z]+))/g)].map((m) => `${m[1]}: ${names.includes(pick(m[2])) ? pick(m[2]) : 'none'}`).join(' ') + '</p>';
+};
 // the question itself (Margin's prompt also carries the chat and other notes)
 const asked = (q) => q.split('My question about that part:').pop();
 // The real site sends from the form: clicking its Send button does nothing on its own.

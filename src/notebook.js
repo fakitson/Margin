@@ -8,6 +8,7 @@
 const S = globalThis.MarginSessions;
 const F = globalThis.MarginFolders;
 const SN = globalThis.MarginSessionNotes;
+const SO = globalThis.MarginSort;
 const { esc, inline, md } = globalThis.MarginMd;
 const { said } = globalThis.MarginStudy;
 const $ = (id) => document.getElementById(id);
@@ -31,6 +32,9 @@ let lastNav = "";
 const opened = new Set(); // notes you read in full (Read more), by ref
 const openedMore = new Set(); // notes whose follow-up questions you opened, by ref
 const live = new Map(); // session id -> its session notes so far, while the AI writes them
+// "Sort my notes into …": what you typed, and how far the AI has got
+let sorting = { typed: "", busy: false, done: 0, total: 0, part: 1, parts: 1, engine: "", error: "" };
+let preview = null; // the AI's sort, shown before anything changes: { names, picks, engine, plan }
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const hostOf = (url) => {
@@ -76,17 +80,19 @@ function mdc(s, levels) {
 // ---------- where you are ----------
 function fromHash() {
   const p = new URLSearchParams(location.hash.slice(1));
+  if (p.has("sort")) return { kind: "sort" };
   if (p.get("session")) return { kind: "session", id: p.get("session") };
   if (p.has("folder")) return { kind: "folder", name: p.get("folder") };
   if (p.get("chat")) return { kind: "chat", key: p.get("chat") };
   return null;
 }
-const hashOf = (w) => (w.kind === "session" ? `#session=${w.id}` : w.kind === "folder" ? `#folder=${encodeURIComponent(w.name)}` : location.pathname);
+const hashOf = (w) => (w.kind === "session" ? `#session=${w.id}` : w.kind === "folder" ? `#folder=${encodeURIComponent(w.name)}` : w.kind === "sort" ? "#sort" : location.pathname);
 const findFolder = (name) => folders.find((f) => f.name === name) || folders.find((f) => f.name.toLowerCase() === String(name).toLowerCase());
 // What to show: what you asked for, while it's there; else the session that's on; else the folder of your newest note.
 function resolve(v) {
   if (query) return { kind: "search" };
   const w = want;
+  if (w && w.kind === "sort") return w;
   if (w && w.kind === "session" && v.list.some((s) => s.id === w.id)) return w;
   if (w && w.kind === "folder" && findFolder(w.name)) return { kind: "folder", name: findFolder(w.name).name };
   if (w && w.kind === "chat") {
@@ -126,6 +132,8 @@ function renderNav(v, cur) {
   const list = newestFirst(v);
   const few = allSessions ? list : list.slice(0, 6);
   $("newForm").hidden = !!v.active;
+  $("sortGo").hidden = !items.length;
+  $("sortGo").setAttribute("aria-current", String(cur.kind === "sort"));
   const sig = JSON.stringify([cur, folders.map((f) => [f.name, f.count]), v.active, few.map((s) => [s.id, s.name, s.notes.length, s.startedAt]), list.length]);
   if (sig === lastNav) return; // (unchanged: keep the list, and your place in it)
   lastNav = sig;
@@ -330,6 +338,129 @@ function searchView() {
   return { html: head + `<section class="topic">${list}</section>` + moreBtn(left), title: `“${query}”` };
 }
 
+// ---------- Sort my notes into … (src/sort.js) ----------
+// You type your courses; the AI you use most puts each note in one of them (or none); you see
+// where everything would go, on this page and in your folders, before anything changes; then
+// Keep or Undo. Nothing is written until you Keep it (the background writes it then).
+const aiName = () => (sorting.busy && SN.NAMES[sorting.engine]) || SN.NAMES[SN.engineFor(items.map((it) => ({ it })))] || "The AI";
+const sortSaid = () => `${aiName()} is sorting your notes…${sorting.done ? ` ${sorting.done} of ${sorting.total}` : ""}${sorting.parts > 1 ? ` (part ${sorting.part} of ${sorting.parts})` : ""}`;
+const sortPct = () => (sorting.total ? Math.min(100, Math.round((100 * sorting.done) / sorting.total)) : 0);
+function sortView() {
+  if (preview) return previewView();
+  const n = items.length;
+  const head = `<div class="kicker">Folders</div><h1 id="title">Sort my notes</h1><div class="meta">${n ? `Type your courses or subjects. ${esc(aiName())} puts each of your ${plural(n, "note")} in one of them, and you see where everything goes before anything changes.` : "You have no notes to sort yet."}</div>`;
+  if (!n) return { html: head, title: "Sort my notes" };
+  const busy = sorting.busy;
+  const form = `<form class="sort" id="sortForm"><input id="sortIn" type="text" maxlength="600" placeholder="Thermodynamics, Microeconomics, Dynamics" aria-label="The folders to sort your notes into, with commas between them" autocomplete="off" spellcheck="false"${busy ? " disabled" : ""}><button class="pill" id="sortRun" type="submit"${busy ? " disabled" : ""}>${busy ? "Sorting…" : sorting.error ? "Try again" : "Sort"}</button></form>`;
+  const below = busy
+    ? `<div class="sort-wait" role="status"><div class="bar"><i id="sortBar" style="width:${sortPct()}%"></i></div><span id="sortSaid">${esc(sortSaid())}</span></div>`
+    : `<div class="chips" id="chips" aria-live="polite"></div>${sorting.error ? `<p class="sort-err">Couldn't sort them: ${esc(sorting.error)}</p>` : ""}<p class="hint">Notes that fit none of them stay where they are. Your notes themselves never change.</p>`;
+  return { html: head + form + below, title: "Sort my notes" };
+}
+// Where everything would go: each of your names with how many notes and from where, then what stays
+function previewView() {
+  const res = SO.result(F.gather(all, all.folders), items, preview.names);
+  const from = (list) => list.map(([f, k]) => `${label(f)} (${k})`).join(", ");
+  const cards = res.names
+    .map((x) => {
+      const said = x.count ? [x.from.length ? `From ${from(x.from)}` : "", x.already ? `${x.already} already there` : ""].filter(Boolean).join(" · ") : "None of your notes go here.";
+      const list = x.moved.slice(0, 60).map(({ it, from: was }) => `<li><span>${esc(titleOf(it.note))}</span><small>from ${esc(label(was))}</small></li>`);
+      const more = x.moved.length > 60 ? `<li class="n">and ${x.moved.length - 60} more</li>` : "";
+      const see = x.moved.length ? `<details class="srt-more"><summary>See ${x.moved.length === 1 ? "it" : `the ${x.moved.length}`}</summary><ul>${list.join("")}${more}</ul></details>` : "";
+      return `<section class="srt"><div class="srt-h"><button class="srt-go" type="button" data-folder="${esc(x.name)}"${x.count ? "" : " disabled"}>${esc(x.name)}</button><span>${plural(x.count, "note")}</span></div><p>${esc(said)}</p>${see}</section>`;
+    })
+    .join("");
+  const stays = res.stay.reduce((a, [, k]) => a + k, 0);
+  const stay = stays ? `<section class="srt stay"><div class="srt-h"><b>Stay where they are</b><span>${plural(stays, "note")}</span></div><p>${esc(from(res.stay))}</p></section>` : "";
+  const head = `<div class="kicker">Sort my notes</div><h1 id="title">Your notes, sorted</h1><div class="meta">${res.moved ? `${res.moved} of ${plural(res.total, "note")} move.` : "Every note is where it goes already."} Nothing has changed yet: look through it, then Keep it or Undo.</div>`;
+  return { html: head + `<div class="sorted">${cards}${stay}</div>`, title: "Your notes, sorted" };
+}
+function wireSort(typing) {
+  for (const b of $("main").querySelectorAll(".srt-go")) b.onclick = () => go({ kind: "folder", name: (findFolder(b.dataset.folder) || { name: b.dataset.folder }).name });
+  const input = $("sortIn");
+  if (!input) return;
+  input.value = sorting.typed;
+  const chips = () => {
+    sorting.typed = input.value;
+    const names = SO.courses(input.value, folders.map((f) => f.name));
+    // (changed in place as you type: only a new name pops in)
+    const box = $("chips");
+    if (box && !names.length) box.textContent = "";
+    else if (box) {
+      const lead = box.querySelector("span") || box.appendChild(el("span"));
+      lead.textContent = names.length === 1 ? "Into one folder:" : `Into ${names.length} folders:`;
+      const bs = [...box.querySelectorAll("b")];
+      names.forEach((x, i) => (bs[i] ? bs[i].textContent !== x && (bs[i].textContent = x) : box.append(el("b", "", x))));
+      for (const b of bs.slice(names.length)) b.remove();
+    }
+    $("sortRun").disabled = !names.length;
+  };
+  input.oninput = chips;
+  chips();
+  $("sortForm").onsubmit = (e) => {
+    e.preventDefault();
+    startSort();
+  };
+  if (typing || (!sorting.busy && !sorting.typed)) {
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+}
+function startSort() {
+  const typed = $("sortIn").value;
+  if (!SO.courses(typed).length || sorting.busy) return;
+  sorting = { typed, busy: true, done: 0, total: items.length, part: 1, parts: 1, engine: "", error: "" };
+  render();
+  send({ type: "sort-notes", names: typed }).then((r) => {
+    sorting.busy = false;
+    if (!r || !r.ok) {
+      sorting.error = (r && r.error) || "Couldn't reach Margin. Reload this page and try again.";
+      return render();
+    }
+    preview = { names: r.names, picks: r.picks, engine: r.engine, plan: SO.plan(all, all.folders, r.names, r.picks) };
+    refresh();
+  });
+}
+// Keep: written by the background; Undo for a few seconds after
+function keepSort() {
+  if (!preview) return;
+  const { plan, names } = preview;
+  const before = F.clean(all.folders);
+  all.folders = SO.apply(all.folders, plan); // (shown at once; the background writes it)
+  preview = null;
+  sorting = { ...sorting, typed: "", error: "" };
+  const after = F.list(F.gather(all, all.folders));
+  const first = names.map((x) => after.find((f) => f.name.toLowerCase() === x.toLowerCase())).find(Boolean);
+  if (first) {
+    want = { kind: "folder", name: first.name };
+    history.replaceState(null, "", hashOf(want));
+  }
+  refresh();
+  scrollTo(0, 0);
+  send({ type: "folders-sort", plan }).then((r) => (!r || !r.ok) && load());
+  toast(`Your notes are sorted into ${plural(names.length, "folder")}.`, "Undo", () => {
+    all.folders = before;
+    refresh();
+    send({ type: "folders-restore", value: before });
+  });
+}
+// Undo, before anything changed: back as it was, your names still typed to change them
+function undoSort() {
+  if (!preview) return;
+  preview = null;
+  refresh();
+}
+$("pvKeep").onclick = keepSort;
+$("pvUndo").onclick = undoSort;
+$("sortGo").onclick = () => go({ kind: "sort" });
+// how far the AI has got (from the background), straight into the page
+chrome.runtime.onMessage.addListener((m) => {
+  if (!m || m.type !== "sort-progress" || !sorting.busy) return;
+  Object.assign(sorting, { done: m.done | 0, total: m.total | 0 || sorting.total, part: m.part | 0 || 1, parts: m.parts | 0 || 1, engine: typeof m.engine === "string" ? m.engine : sorting.engine });
+  if ($("sortBar")) $("sortBar").style.width = `${sortPct()}%`;
+  if ($("sortSaid")) $("sortSaid").textContent = sortSaid();
+});
+
 // ---------- nothing yet ----------
 function emptyView() {
   return {
@@ -351,10 +482,11 @@ function render() {
 }
 function renderMain(v, cur) {
   const main = $("main");
-  const shown = cur.kind === "search" ? searchView() : cur.kind === "folder" ? folderView(v, cur.name) : cur.kind === "session" ? sessionView(v, cur.id) : emptyView();
+  const shown = cur.kind === "search" ? searchView() : cur.kind === "folder" ? folderView(v, cur.name) : cur.kind === "session" ? sessionView(v, cur.id) : cur.kind === "sort" ? sortView() : emptyView();
   if (shown.html === lastHtml && main.firstChild) return; // (nothing new: leave the page as you're reading it)
   lastHtml = shown.html;
   const y = scrollY;
+  const typing = document.activeElement && document.activeElement.id === "sortIn";
   main.innerHTML = shown.html;
   scrollTo(0, y);
   document.title = shown.title ? `${shown.title} · Your notes · Margin` : "Your notes · Margin";
@@ -368,6 +500,7 @@ function renderMain(v, cur) {
   if ($("emptyForm")) $("emptyForm").onsubmit = (e) => startFrom(e, $("emptyName"));
   if (cur.kind === "folder") wireFolder(cur.name, shown.these);
   if (cur.kind === "session") wireSession(shown.s, shown.groups, shown.shown);
+  if (cur.kind === "sort") wireSort(typing);
 }
 // A long answer shows its first part, with Read more
 function fit() {
@@ -386,7 +519,7 @@ function copied(text, n) {
   );
 }
 function wireFolder(name, these) {
-  if ($("rename")) {
+  if ($("rename") && !preview) {
     $("rename").onclick = () => editTitle(name, "Folder name", 60, (to) => renameFolder(name, to));
     $("title").ondblclick = () => editTitle(name, "Folder name", 60, (to) => renameFolder(name, to));
   }
@@ -685,10 +818,14 @@ const wanted = (k) => k === "sessions" || k === "folders" || F.NOTE_KEY.test(k);
 function refresh() {
   sessions = S.clean(all.sessions);
   for (const id of [...live.keys()]) if (!writing((sessions.list.find((s) => s.id === id) || {}).summary)) live.delete(id); // (done: the notes themselves show)
-  items = F.gather(all, all.folders);
+  const shownFolders = preview ? SO.apply(all.folders, preview.plan) : all.folders; // (a sort you haven't kept yet: shown as if it were)
+  items = F.gather(all, shownFolders);
   byRef = new Map(items.map((it) => [refOf(it), it]));
   folders = F.list(items);
-  sessFolder = F.sessionFolders(sessions.list, items, all.folders);
+  sessFolder = F.sessionFolders(sessions.list, items, shownFolders);
+  document.body.classList.toggle("pv", !!preview);
+  $("pvBar").hidden = !preview;
+  if (preview) $("pvText").textContent = `Sorted into ${plural(preview.names.length, "folder")}. Nothing has changed yet.`;
   // a folder you picked for a session is there even before a note is in it
   for (const { name, picked } of sessFolder.values())
     if (picked && name && !folders.some((f) => f.name.toLowerCase() === name.toLowerCase())) folders.push({ name, count: 0, chats: 0, sites: [], newest: 0 });

@@ -1,5 +1,5 @@
 // Keeps your notes safe: sync across computers and the backup folder (src/vault.js).
-if (typeof importScripts === "function") importScripts("folders.js", "study.js", "session-notes.js", "vault.js", "usage.js", "sessions.js");
+if (typeof importScripts === "function") importScripts("folders.js", "sort.js", "study.js", "session-notes.js", "vault.js", "usage.js", "sessions.js");
 
 // Margin's background worker. When a site has to be asked "by hand" (always on
 // ChatGPT and Gemini; on claude.ai only if its private API fails), it keeps a helper tab
@@ -692,14 +692,69 @@ function foldersWrite(change) {
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const F = globalThis.MarginFolders;
-  if (!msg || !["folder-rename", "folder-move", "folders-restore"].includes(msg.type) || !F) return;
+  if (!msg || !["folder-rename", "folder-move", "folders-restore", "folders-sort"].includes(msg.type) || !F) return;
   if (!String(sender.url || "").startsWith(chrome.runtime.getURL("src/"))) return;
   const str = (x) => (typeof x === "string" ? x : "");
   const change =
-    msg.type === "folder-rename" ? (f) => F.rename(f, str(msg.from), str(msg.to)) : msg.type === "folder-move" ? (f) => F.move(f, str(msg.key), str(msg.id), str(msg.to)) : () => F.clean(msg.value); // (Undo: as it was)
+    msg.type === "folder-rename"
+      ? (f) => F.rename(f, str(msg.from), str(msg.to))
+      : msg.type === "folder-move"
+        ? (f) => F.move(f, str(msg.key), str(msg.id), str(msg.to))
+        : msg.type === "folders-sort"
+          ? (f) => globalThis.MarginSort.apply(f, msg.plan) // (Keep, after "Sort my notes into …")
+          : () => F.clean(msg.value); // (Undo: as it was)
   foldersWrite(change).then(reply);
   return true;
 });
+
+// "Sort my notes into …" (src/sort.js) on your notes page: the AI you use most puts each note in
+// one of the names you typed, a request at a time (a line per chat and topic), and the page shows
+// where everything would go before anything changes. Nothing is written here until you Keep it.
+let sorting = null; // { typed, run }: one at a time (asked again meanwhile with the same names: the same answer)
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || msg.type !== "sort-notes" || !globalThis.MarginSort) return;
+  if (!String(sender.url || "").startsWith(chrome.runtime.getURL("src/"))) return;
+  const typed = typeof msg.names === "string" ? msg.names : "";
+  if (sorting && sorting.typed !== typed) return void reply({ ok: false, error: "Margin is still sorting your notes into the folders you typed before. Try again in a moment." });
+  if (!sorting) {
+    const run = sortNotes(typed, sender.tab).finally(() => (sorting = null));
+    sorting = { typed, run };
+  }
+  sorting.run.then(reply, (e) => reply({ ok: false, error: String((e && e.message) || e) }));
+  return true;
+});
+async function sortNotes(typed, originTab) {
+  const SO = globalThis.MarginSort;
+  const F = globalThis.MarginFolders;
+  const all = await chrome.storage.local.get(null);
+  const items = F.gather(all, all.folders);
+  const names = SO.courses(typed, F.list(items).map((x) => x.name));
+  if (!names.length) return { ok: false, error: "Type the names of the folders you want, like Thermodynamics, Dynamics." };
+  if (!items.length) return { ok: false, error: "There are no notes to sort yet." };
+  const engine = globalThis.MarginSessionNotes.engineFor(items.map((it) => ({ it }))) || (await pageEngine());
+  const parts = SO.chunks(SO.groups(items));
+  const origin = originTab || { id: -1, windowId: undefined, index: 0 };
+  const picks = {};
+  let done = 0;
+  let told = 0;
+  const tell = (n, part) => chrome.runtime.sendMessage({ type: "sort-progress", done: n, total: items.length, part, parts: parts.length, engine }).catch(() => {});
+  tell(0, 1);
+  for (let i = 0; i < parts.length; i++) {
+    const lines = parts[i];
+    const onText = (text) => {
+      if (Date.now() - told < 250) return;
+      told = Date.now();
+      tell(done + SO.covered(lines, SO.parse(text, names, lines.length)), i + 1);
+    };
+    const res = await askForMe(SO.prompt(names, lines), engine, origin, `sort-${Date.now().toString(36)}-${i}`, onText);
+    const got = SO.parse(res.text, names, lines.length);
+    if (!got.size) throw new Error(`${NAMES[res.engine] || "The AI"} didn't say where your notes go. Try again.`);
+    got.forEach((name, n) => lines[n - 1].refs.forEach((ref) => (picks[ref] = name)));
+    done += lines.reduce((a, l) => a + l.refs.length, 0);
+    tell(done, i + 1);
+  }
+  return { ok: true, names, picks, engine };
+}
 
 // Your notes page (src/notebook.html): one tab, reused. "See all" in a chat or the menu opens it
 // on a session; "All notes" in a chat opens it on that chat's folder. It opens beside the chat you
