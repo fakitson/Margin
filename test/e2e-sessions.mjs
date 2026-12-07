@@ -264,7 +264,7 @@ ok((await S(".mb-sess-name").innerText()) === "Thermo ch. 5 (entropy)", "...and 
 await S('.mb-sess-act:has-text("End")').click();
 st = await until((v) => !v.active);
 ok(!st.active && st.list[0].endedAt > 0 && st.list[0].notes.length === 3, "End ends it and keeps every note", st.list[0]);
-ok(/Session ended\. Its 3 notes stay together/.test(await S(".toast").last().innerText()), "...and says where they are, with See all");
+ok(/Session ended: 3 notes from 3 chats\./.test(await S(".toast").last().innerText()) && (await S(".toast .toast-act").last().innerText()) === "Make session notes", "...says how many notes it kept, and offers its session notes", await S(".toast").last().innerText());
 ok((await S(".mb-sess-start").isVisible()) && (await S(".mb-bar.mb-in-session").count()) === 0, "the list offers a new session again");
 await nb.waitForTimeout(500);
 ok(/Session/.test(await nb.locator(".kicker").innerText()) && (await nb.locator("#resume").isVisible()), "the notes page shows it ended, with Continue it");

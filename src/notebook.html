@@ -160,6 +160,33 @@
   .forget:hover { color: var(--ink); text-decoration: underline; }
   .forget.sure { color: #c4372c; font-weight: 600; }
 
+  /* a session's session notes: the offer, then the notes themselves */
+  .sn { margin-top: 26px; padding: 18px 22px 16px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); }
+  .sn.offer { display: flex; align-items: center; gap: 18px; padding: 14px 16px 14px 18px; }
+  .sn-t { flex: 1; min-width: 0; }
+  .sn-t b, .sn-h b { display: block; font-size: 13.5px; font-weight: 650; }
+  .sn-t span { display: block; margin-top: 1px; color: var(--muted); font-size: 13px; }
+  .sn.err .sn-t span { color: #c4372c; }
+  .sn-h { display: flex; align-items: baseline; gap: 10px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: .5px solid var(--line); }
+  .sn-by { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .sn.making .sn-by { color: var(--focus); }
+  .sn-warn { margin: -4px 0 12px; color: var(--muted); font-size: 12.5px; }
+  .sn-body { font-size: 14.5px; line-height: 1.6; }
+  .sn-body h3 { margin: 18px 0 6px; font-size: 16px; letter-spacing: -.01em; }
+  .sn-body h3:first-child, .sn-body h4:first-child { margin-top: 0; }
+  .sn-body h4 { margin: 12px 0 4px; font-size: 14.5px; }
+  .sn-body li { margin: 2px 0; }
+  .sn.old .sn-body { opacity: .45; transition: opacity .3s ease; }
+  .sn-wait { display: grid; gap: 9px; padding: 4px 0 6px; }
+  .sn-wait i { display: block; height: 11px; border-radius: 6px; background: linear-gradient(90deg, var(--chip) 25%, color-mix(in srgb, var(--chip) 45%, var(--paper)) 50%, var(--chip) 75%); background-size: 200% 100%; animation: shine 1.4s ease-in-out infinite; }
+  .sn-wait i:nth-child(2) { width: 86%; }
+  .sn-wait i:nth-child(3) { width: 62%; }
+  @keyframes shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+  .sn-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+  .sn-acts .pill { height: 30px; font-size: 12.5px; }
+  h3.sub + .chat { margin-top: 8px; }
+  @media (max-width: 760px) { .sn.offer { flex-wrap: wrap; } }
+
   @media (max-width: 760px) {
     .app { grid-template-columns: 1fr; }
     aside { position: static; height: auto; border-right: 0; border-bottom: .5px solid var(--line); }
@@ -193,6 +220,7 @@
   <script src="md.js"></script>
   <script src="sessions.js"></script>
   <script src="folders.js"></script>
+  <script src="session-notes.js"></script>
   <script src="notebook.js"></script>
 </body>
 </html>

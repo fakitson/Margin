@@ -145,7 +145,7 @@
     return best ? best.name : "";
   }
   // Each session's folder: Map(id → { name, picked }) ("" = none yet). The one you picked; else the
-  // one its name points to; else the one most of its notes are in.
+  // one its name points to; else the one most of its notes are in; else the AI's pick.
   function sessionFolders(sessions, items, f0) {
     const f = clean(f0);
     const folders = list(items)
@@ -172,7 +172,9 @@
         if (fl) count.set(fl, (count.get(fl) || 0) + 1);
       }
       const top = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
-      out.set(s.id, { name: top ? top[0] : "", picked: false });
+      // (none of its notes has a subject: the one the AI picked with its session notes)
+      const ai = !top && s.summary && plain(s.summary.subject) ? named(f, s.summary.subject) : "";
+      out.set(s.id, { name: top ? top[0] : ai ? byLow.get(low(ai)) || ai : "", picked: false });
     }
     return out;
   }

@@ -379,6 +379,77 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   for (let i = 0; i < S.MAX + 5; i++) many = S.addNote(S.start(many, `S${i}`, T + i * 1000, `m${i}`), "active", A, T + i * 1000 + 1).v;
   ok(many.list.length === S.MAX && many.list[0].name === "S5" && many.active === `m${S.MAX + 4}`, "sessions: the newest 300 are kept");
   ok(S.when(T, T + 60e3).startsWith("Today, ") && S.when(T, T + 864e5).startsWith("Yesterday, "), "sessions: when it started, in plain words");
+
+  // its session notes (step 10 part 2)
+  let sv = S.setSummary(ended, "s1", { making: T + 2 * H, engine: "claude" });
+  ok(sv.list[0].summary.making === T + 2 * H && sv.list[0].summary.engine === "claude" && !sv.list[0].summary.text, "sessions: asking for its session notes marks them as being written");
+  sv = S.setSummary(sv, "s1", { text: "## Key ideas\n- One.", at: T + 2.1 * H, count: 3, subject: " Thermodynamics ", making: undefined });
+  const sum = sv.list[0].summary;
+  ok(sum.text === "## Key ideas\n- One." && sum.count === 3 && sum.subject === "Thermodynamics" && !sum.making && sum.engine === "claude", "sessions: ...then kept with it: the notes, who wrote them, how many notes they cover, their subject", sum);
+  ok(S.setSummary(sv, "s1", { making: T + 3 * H }).list[0].summary.text === sum.text, "sessions: made again, the ones it had stay until the new ones come");
+  ok(!S.setSummary(sv, "s1", null).list[0].summary && S.setSummary(sv, "nope", { text: "x" }).list[0].summary.text === sum.text, "sessions: they can be cleared; another session's can't be touched");
+  const lost = S.stopMaking(S.setSummary(ended, "s1", { making: T + 2 * H }), "It stopped.");
+  const kept = S.stopMaking(S.setSummary(sv, "s1", { making: T + 3 * H }), "It stopped.");
+  ok(lost.list[0].summary.error === "It stopped." && !lost.list[0].summary.making && kept.list[0].summary.text === sum.text && !kept.list[0].summary.making && !kept.list[0].summary.error, "sessions: notes still being written when Margin stopped: the reason (or the ones it had)");
+  const bad = S.clean({ list: [{ id: "a", notes: [A], summary: { text: 5, engine: "evil", count: -2, making: "soon", error: "x".repeat(900), cut: "yes" } }, { id: "b", notes: [A], summary: "nope" }] });
+  ok(JSON.stringify(bad.list[0].summary) === JSON.stringify({ error: "x".repeat(300) }) && !bad.list[1].summary, "sessions: damaged session notes are tidied or dropped, never break", bad.list[0].summary);
+}
+
+// Session notes (src/session-notes.js, IDEAS step 10 part 2): one request turns a session's notes
+// into notes to revise from
+{
+  const g = vm.createContext({ Date, Math, Number, String, Array, Set, Map, Object, URL, JSON });
+  for (const f of ["src/study.js", "src/folders.js", "src/session-notes.js", "src/md.js"]) vm.runInContext(read(f), g);
+  const { MarginSessionNotes: SN, MarginFolders: F, MarginMd } = vm.runInContext("({ MarginSessionNotes, MarginFolders, MarginMd })", g);
+  const T = Date.UTC(2026, 11, 7, 14, 0);
+  const all = {
+    "margin:claude:beam": {
+      chatTitle: "Beam bending",
+      notes: [
+        { id: "b1", title: "Why the slope is zero", quote: "no slope at the wall", level: "focus", createdAt: T - 30, turns: [{ q: "Why?", a: "The wall holds it level." }, { q: "I don't get it", a: "A shelf bracket can't tilt." }] },
+        { id: "b2", title: "Length cubed", topic: "Deflection", createdAt: T - 20, turns: [{ q: "Why the cube?", a: "Three integrations." }, { q: "Test me", a: "Q?", kind: "quiz" }] },
+      ],
+    },
+    "margin:chatgpt:gpt": { chatTitle: "Beam questions", notes: [{ id: "g1", title: "EI", createdAt: T - 10, turns: [{ q: "What is EI?", a: "Bending stiffness." }] }] },
+    "margin-web:https://example.com/b": { title: "Beams explained", notes: [{ id: "w1", title: "Cantilevers", engine: "ChatGPT", quote: "a cantilever", createdAt: T, turns: [{ q: "What is it?", a: "A beam held at one end." }] }] },
+  };
+  const items = F.gather(all, null);
+  const s = { id: "s1", name: "Beams revision", startedAt: T - 3600e3, notes: [["b2", "margin:claude:beam"], ["b1", "margin:claude:beam"], ["gone", "margin:claude:beam"], ["g1", "margin:chatgpt:gpt"], ["w1", "margin-web:https://example.com/b"]].map(([id, key]) => ({ id, key })) };
+  const list = SN.notesOf(s, items);
+  ok(list.map((x) => x.it.id).join() === "b2,b1,g1,w1", "session notes: the session's notes in the order you made them (deleted ones left out)", list.map((x) => x.it.id).join());
+  ok(SN.engineFor(list) === "chatgpt" && SN.engineFor(list.slice(0, 2)) === "claude" && SN.engineFor([]) === null, "session notes: written by the AI you used most (a web page counts for the AI that answered it)");
+  ok(SN.engineFor([list[0], list[2]]) === "chatgpt" && SN.engineFor([list[2], list[0]]) === "claude", "session notes: ...on a tie, the one you used last");
+  const p = SN.prompt(s, list, { day: "Mon Dec 07 2026" });
+  ok(p.startsWith('These are my notes from a study session, "Beams revision" (Mon Dec 07 2026).') && /## Key ideas/.test(p) && /\*\*Stuck:\*\*/.test(p) && /## Check yourself/.test(p) && /Subject: /.test(p) && /never \$/.test(p), "session notes: the request asks for key ideas, a part per topic, Stuck: parts, Check yourself, maths that survives, a subject");
+  ok(/### Note 2: Why the slope is zero \[STUCK: I marked it red, I said I didn't get it\]\nFrom: Beam bending \(Claude\)\nHighlighted: "no slope at the wall"\nQ: Why\?\nA: The wall holds it level\.\nQ: I don't get it/.test(p), "session notes: each note: where it's from, the line, every question and answer, and where you got stuck (and why)", p.match(/### Note 2[\s\S]{0,200}/)?.[0]);
+  ok(/### Note 1: Length cubed\nFrom: Beam bending \(Claude\) · Topic: Deflection\nQ: Why the cube\?\nA: Three integrations\.\n\n/.test(p) && !/Test me/.test(p), "session notes: ...its topic, and Test me questions left out", p.match(/### Note 1[\s\S]{0,160}/)?.[0]);
+  ok(/From: a web page, Beams explained/.test(p), "session notes: a web page's note says so");
+  {
+    const big = { "margin:claude:big": { chatTitle: "Big", notes: Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, title: `Note ${i}`, createdAt: T + i, turns: [{ q: `Q${i}?`, a: `${"word ".repeat(400)}end${i}` }] })) } };
+    const bl = SN.notesOf({ notes: Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, key: "margin:claude:big" })) }, F.gather(big, null));
+    const fit = SN.prompt({ name: "Big" }, bl, { budget: 12000 });
+    ok(fit.length < 14000 && /\[…\]/.test(fit) && (fit.match(/### Note/g) || []).length === 12, "session notes: a long session fits: long answers are cut first, every note kept", fit.length);
+    const tiny = SN.prompt({ name: "Big" }, bl, { budget: 2500 });
+    ok(/\(the last \d+; \d+ earlier ones are left out\)/.test(tiny) && /Note 11/.test(tiny) && !/### Note 1: Note 0\n/.test(tiny), "session notes: ...and if it must, its earliest notes are left out (and it says so)", tiny.slice(0, 120));
+  }
+  const parsed = SN.parse("Here are your session notes:\n\n# Beams\n\n## Key ideas\n- One.\n\n## Check yourself\n1. Why?\n\n---\n\n**Subject:** Mechanics.\n");
+  ok(parsed.text === "## Key ideas\n- One.\n\n## Check yourself\n1. Why?" && parsed.subject === "Mechanics", "session notes: the answer tidied: no opening words, title or closing rule; its subject taken off the last line", parsed);
+  const typed = SN.parse("**Key ideas**\n\n- One.\n\n**Stuck:**\nWhy it tilts.\n\n**Entropy**\nIt grows. **Mind the sign.**\n\nSubject: Thermodynamics");
+  ok(typed.text === "## Key ideas\n\n- One.\n\n**Stuck:**\nWhy it tilts.\n\n## Entropy\nIt grows. **Mind the sign.**" && typed.subject === "Thermodynamics", "session notes: headings read back from ChatGPT or Gemini as bold lines are headings again (Stuck: stays)", typed.text);
+  const plainOne = SN.parse("A long first paragraph that is really part of the notes.\n\nAnd another one.\n\n## Key ideas\n- Two.");
+  ok(plainOne.text.startsWith("A long first paragraph") && plainOne.subject === "", "session notes: ...but a real first paragraph stays, and no subject is no subject");
+  ok(SN.markdown({ name: "Beams revision" }, { text: "## Key ideas\n- One.", engine: "claude" }, "7 December 2026") === "# Beams revision\n\n_Session notes · 7 December 2026 · written by Claude_\n\n## Key ideas\n- One.\n", "session notes: as a Markdown file: the session's name, when, who wrote them");
+  const html = MarginMd.md("# A\n## B\n### C", { levels: true });
+  ok(html === "<h3>A</h3><h3>B</h3><h4>C</h4>" && MarginMd.md("## B") === "<h4>B</h4>", "session notes: their headings show as sections (answers keep small ones)", html);
+  const sf = F.sessionFolders(
+    [
+      { id: "x", name: "Friday", notes: [{ key: "margin:claude:beam", id: "b1" }], summary: { subject: "mechanics" } },
+      { id: "y", name: "Friday", notes: [{ key: "margin:claude:m", id: "m1" }], summary: { subject: "Economics" } },
+    ],
+    F.gather({ ...all, "margin:claude:m": { notes: [{ id: "m1", subject: "Mechanics", turns: [{ q: "q", a: "a" }] }] } }, null),
+    null
+  );
+  ok(sf.get("x").name === "Mechanics" && sf.get("y").name === "Mechanics", "session notes: the subject the AI picked files a session nothing else could (as an existing folder is spelled)", [...sf.values()]);
 }
 
 // Folders (src/folders.js, IDEAS step 10 part 3): a folder is a subject; your renames and moves are

@@ -14,6 +14,23 @@
   const str = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n);
   const time = (x) => (Number.isFinite(x) && x > 0 ? x : 0);
   const keyOk = (k) => typeof k === "string" && /^margin(-web)?:/.test(k) && k.length <= 1200;
+  const ENGINES = ["claude", "chatgpt", "gemini"];
+  // Its session notes (step 10 part 2, src/session-notes.js): { text, at, engine, count (notes they
+  // cover), subject (the AI's pick), cut (it stopped part way) }; making: when they were asked for,
+  // while they're being written; error: why they couldn't be made.
+  function cleanSummary(x) {
+    if (!x || typeof x !== "object") return null;
+    const out = {};
+    if (typeof x.text === "string" && x.text.trim()) out.text = x.text.trim().slice(0, 60000);
+    if (time(x.at)) out.at = x.at;
+    if (ENGINES.includes(x.engine)) out.engine = x.engine;
+    if (Number.isInteger(x.count) && x.count > 0) out.count = Math.min(x.count, MAX_NOTES);
+    if (str(x.subject, 60)) out.subject = str(x.subject, 60);
+    if (x.cut === true && out.text) out.cut = true;
+    if (time(x.making)) out.making = x.making;
+    if (typeof x.error === "string" && str(x.error, 300)) out.error = str(x.error, 300);
+    return out.text || out.making || out.error ? out : null;
+  }
   function cleanNote(n) {
     if (!n || typeof n.id !== "string" || !n.id || !keyOk(n.key)) return null;
     return { id: n.id.slice(0, 40), key: n.key, site: SITES.includes(n.site) ? n.site : "web", at: time(n.at) };
@@ -35,7 +52,8 @@
       notes: notes.slice(-MAX_NOTES),
     };
     if (typeof s.folder === "string" && str(s.folder, 60)) out.folder = str(s.folder, 60); // (step 10 part 3)
-    if (s.summary && typeof s.summary === "object") out.summary = s.summary; // (step 10 part 2)
+    const sum = cleanSummary(s.summary);
+    if (sum) out.summary = sum;
     return out;
   }
   function clean(v) {
@@ -138,6 +156,28 @@
     else if (s) delete s.folder;
     return v;
   }
+  // Its session notes: patch merges into them (a field set to undefined goes; null clears them all).
+  function setSummary(v0, id, patch) {
+    const v = clean(v0);
+    const s = find(v, id);
+    if (!s) return v;
+    const next = patch === null ? null : cleanSummary({ ...(s.summary || {}), ...patch });
+    if (next) s.summary = next;
+    else delete s.summary;
+    return v;
+  }
+  // Session notes still "being written" when the background part starts again were lost with it
+  // (it stopped: the browser closed, or Margin was updated): they can be asked for again.
+  function stopMaking(v0, why) {
+    const v = clean(v0);
+    for (const s of v.list) {
+      if (!s.summary || !s.summary.making) continue;
+      const next = cleanSummary({ ...s.summary, making: undefined, error: s.summary.text ? undefined : why });
+      if (next) s.summary = next;
+      else delete s.summary;
+    }
+    return v;
+  }
   // Forget a session (its notes stay in their chats).
   function forget(v0, id) {
     const v = clean(v0);
@@ -162,5 +202,5 @@
     const sameYear = d.getFullYear() === new Date(now).getFullYear();
     return `${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })}, ${hm}`;
   }
-  globalThis.MarginSessions = { IDLE, MAX, MAX_NOTES, clean, current, settle, start, end, resume, addNote, removeNote, rename, setFolder, forget, info, lastAt, closesAt, expired, when };
+  globalThis.MarginSessions = { IDLE, MAX, MAX_NOTES, clean, cleanSummary, current, settle, start, end, resume, addNote, removeNote, rename, setFolder, setSummary, stopMaking, forget, info, lastAt, closesAt, expired, when };
 })();
