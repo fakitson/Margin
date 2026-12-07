@@ -380,3 +380,76 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(many.list.length === S.MAX && many.list[0].name === "S5" && many.active === `m${S.MAX + 4}`, "sessions: the newest 300 are kept");
   ok(S.when(T, T + 60e3).startsWith("Today, ") && S.when(T, T + 864e5).startsWith("Yesterday, "), "sessions: when it started, in plain words");
 }
+
+// Folders (src/folders.js, IDEAS step 10 part 3): a folder is a subject; your renames and moves are
+// laid over the notes, which never change
+{
+  const F = (() => {
+    const g = vm.createContext({ Date, Math, Number, String, Array, Set, Map, Object, URL, JSON });
+    vm.runInContext(read("src/folders.js"), g);
+    return vm.runInContext("globalThis.MarginFolders", g);
+  })();
+  const T = Date.UTC(2026, 11, 7, 14, 0);
+  const note = (id, subject, at, extra = {}) => ({ id, subject, createdAt: at, title: `Note ${id}`, turns: [{ q: `Why ${id}?`, a: `Because of ${id}.` }], ...extra });
+  const all = {
+    "margin:claude:thermo-1": { chatTitle: "Thermo lecture 5", url: "https://claude.ai/chat/thermo-1", updated: T, notes: [note("a1", "Thermodynamics", T - 50, { topic: "Entropy" }), note("a2", "", T - 40, { topic: "Heat engines" }), note("a3", "Thermodynamics", T - 30, { topic: "Entropy" })] },
+    "margin:chatgpt:stats-1": { chatTitle: "Stats help", url: "https://chatgpt.com/c/stats-1", updated: T, notes: [note("b1", "statistics", T - 20), note("b2", "Statistics", T - 25)] },
+    "margin-web:https://example.com/rates": { title: "Interest rates explained", url: "https://example.com/rates", updated: T, notes: [note("w1", "Economics", T - 10), note("w2", "Economics", T - 5, { turns: [{ q: "Busy?", a: "" }] })] },
+    "margin:gemini:old-1": { chatTitle: "Old chat", url: "https://gemini.google.com/app/old-1", updated: T - 1e6, notes: [note("g1", "", T - 1e6)] },
+    sessions: { list: [] },
+  };
+  const its = F.gather(all, undefined);
+  const where = (list, id) => (list.find((it) => it.id === id) || {}).folder;
+  ok(its.length === 7 && its[0].id === "w1" && its.every((it, i) => !i || its[i - 1].at >= it.at), "folders: every answered note, newest first (one still waiting for its answer is left out)", its.map((it) => it.id).join());
+  ok(F.gather(all, undefined, { unanswered: true }).length === 8, "folders: ...the backup folder takes that one too");
+  ok(where(its, "a2") === "Thermodynamics", "folders: a note without a subject goes where most of its chat's notes are");
+  ok(where(its, "b1") === "statistics" && where(its, "b2") === "statistics", "folders: one folder whatever the case (on a tie, named as its newest note has it)");
+  {
+    const three = { "margin:claude:c": { notes: [note("x1", "organic chemistry", T), note("x2", "Organic chemistry", T - 1), note("x3", "Organic chemistry", T - 2)] } };
+    const m3 = F.move(null, "margin:claude:c", "x2", "Physics");
+    ok(where(F.gather(three, null), "x1") === "Organic chemistry" && where(F.gather(three, m3), "x1") === "Organic chemistry", "folders: ...else the spelling most of its notes have, even when one of them moves");
+  }
+  ok(where(its, "g1") === "", "folders: a note Margin couldn't give a subject is Not sorted");
+  const list = F.list(its);
+  ok(list.map((f) => `${f.name}:${f.count}`).join() === "Economics:1,statistics:2,Thermodynamics:3,:1", "folders: A to Z with how many notes, Not sorted last", list.map((f) => `${f.name}:${f.count}`).join());
+  ok(list.find((f) => f.name === "Thermodynamics").chats === 1 && list.find((f) => f.name === "Economics").sites.join() === "web", "folders: ...and how many chats, on which AIs");
+
+  let f = F.rename(null, "Thermodynamics", "Thermo");
+  ok(where(F.gather(all, f), "a1") === "Thermo" && where(F.gather(all, f), "a2") === "Thermo" && all["margin:claude:thermo-1"].notes[0].subject === "Thermodynamics", "folders: rename one: its notes follow, and no note is rewritten");
+  f = F.rename(f, "thermo", "Heat and Thermo");
+  ok(where(F.gather(all, f), "a3") === "Heat and Thermo", "folders: a rename of a rename follows through");
+  const merged = F.rename(f, "Heat and Thermo", "Economics");
+  ok(F.list(F.gather(all, merged)).find((x) => x.name === "Economics").count === 4, "folders: renamed to another folder's name, the two become one");
+  ok(where(F.gather(all, F.rename(null, "statistics", "Statistics")), "b1") === "Statistics", "folders: the name you choose wins over how notes spell it");
+
+  let m = F.move(null, "margin:claude:thermo-1", "a1", "Economics");
+  let moved = F.gather(all, m).find((it) => it.id === "a1");
+  ok(moved.folder === "Economics" && moved.moved && moved.home === "Thermodynamics", "folders: move one note by hand (and it knows where it came from)");
+  ok(where(F.gather(all, F.rename(m, "Economics", "Macro")), "a1") === "Macro", "folders: a moved note follows its new folder's rename");
+  ok(where(F.gather(all, F.move(m, "margin:claude:thermo-1", "a1", "")), "a1") === "Thermodynamics", "folders: ...and goes back where it belongs by itself");
+  ok(Object.keys(F.move(null, "javascript:alert(1)", "x", "Evil").moved).length === 0 && Object.keys(F.move(null, "margin:claude:c", "", "X").moved).length === 0, "folders: only real notes can be moved");
+  const junk = F.clean({ names: { "": "x", a: "", b: 3, ok: " Fine  name " }, moved: { nope: "X", "margin:claude:c#": "Y", "margin:claude:c#n1": "Z" } });
+  ok(JSON.stringify(junk) === JSON.stringify({ names: { b: "3", ok: "Fine name" }, moved: { "margin:claude:c#n1": "Z" } }) && JSON.stringify(F.clean(undefined)) === '{"names":{},"moved":{}}', "folders: missing or damaged data starts again, never breaks", JSON.stringify(junk));
+
+  const thermo = its.filter((it) => it.folder === "Thermodynamics");
+  const groups = F.byTopic(thermo);
+  ok(groups.map((g) => `${g.topic}:${g.items.map((it) => it.id).join("")}`).join() === "Entropy:a3a1,Heat engines:a2", "folders: notes on the same topic together, the newest topic first", groups.map((g) => `${g.topic}:${g.items.length}`).join());
+  ok(F.byTopic(its.filter((it) => it.folder === "statistics")).length === 1 && F.byTopic([]).length === 0, "folders: no topics to tell apart, one plain list");
+
+  const names = ["Thermodynamics", "Microeconomics", "Statistics", "Probability", "Economics"];
+  ok(F.nameMatch("Thermo Chapter 5", names) === "Thermodynamics" && F.nameMatch("Micro problem set 3", names) === "Microeconomics" && F.nameMatch("Stats revision", names) === "Statistics", "folders: a session's name points to its folder (Thermo → Thermodynamics)");
+  ok(F.nameMatch("Problem set", names) === "" && F.nameMatch("Studying for Friday", names) === "" && F.nameMatch("", names) === "", "folders: ...and to none when it doesn't");
+  const sess = [
+    { id: "s1", name: "Thermo Chapter 5", notes: [] },
+    { id: "s2", name: "Friday cram", notes: [{ key: "margin:chatgpt:stats-1", id: "b1" }, { key: "margin:chatgpt:stats-1", id: "b2" }, { key: "margin:claude:thermo-1", id: "a1" }] },
+    { id: "s3", name: "Thermo again", folder: "Economics", notes: [] },
+    { id: "s4", name: "Nothing yet", notes: [] },
+  ];
+  const sf = F.sessionFolders(sess, its, null);
+  ok(sf.get("s1").name === "Thermodynamics" && !sf.get("s1").picked && sf.get("s2").name === "statistics" && sf.get("s3").name === "Economics" && sf.get("s3").picked && sf.get("s4").name === "", "folders: a session's folder: the one you picked, else its name's, else most of its notes'");
+  ok(F.sessionFolder(sess[2], its, F.rename(null, "Economics", "Macro")).name === "Macro", "folders: ...and it follows a rename");
+
+  ok(F.search(its, "because a3").map((it) => it.id).join() === "a3" && F.search(its, "  ").length === 0, "folders: search finds notes with every word you typed");
+  const accent = F.gather({ "margin:claude:x": { chatTitle: "x", notes: [note("e1", "Physique", T, { turns: [{ q: "Entropie?", a: "L'entropie (énergie)" }] })] } }, null);
+  ok(F.search(accent, "energie").length === 1 && F.search(its, "thermodynamics entropy").length === 2 && F.search(its, "stats help").length === 2, "folders: ...in answers, folders, topics and chat names, accents or not");
+}

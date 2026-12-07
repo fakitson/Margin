@@ -1,5 +1,5 @@
 // Keeps your notes safe: sync across computers and the backup folder (src/vault.js).
-if (typeof importScripts === "function") importScripts("vault.js", "usage.js", "sessions.js");
+if (typeof importScripts === "function") importScripts("folders.js", "vault.js", "usage.js", "sessions.js");
 
 // Margin's background worker. When a site has to be asked "by hand" (always on
 // ChatGPT and Gemini; on claude.ai only if its private API fails), it keeps a helper tab
@@ -575,6 +575,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     sessionsWrite((v) => S.forget(v, msg.id)).then(sessionReply).then(reply);
     return true;
   }
+  // the folder a session belongs in, picked on your notes page ("" = let Margin guess it again)
+  if (msg.type === "session-folder" && typeof msg.id === "string") {
+    sessionsWrite((v) => S.setFolder(v, msg.id, String(msg.folder || ""))).then(sessionReply).then(reply);
+    return true;
+  }
   // a note into the session that's on (fresh), or back into its own one (brought back from Recently deleted)
   if (msg.type === "session-note" && NOTE_KEY.test(msg.key || "") && typeof msg.id === "string") {
     const note = { id: msg.id, key: msg.key, site: msg.site };
@@ -589,8 +594,36 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
 });
 
+// Your folders (src/folders.js): the folders you renamed and the notes you moved, laid over your
+// notes. Written here only, one change at a time, and only for Margin's own pages (your notes page).
+let foldersBusy = Promise.resolve();
+function foldersWrite(change) {
+  const F = globalThis.MarginFolders;
+  let out;
+  const run = async () => {
+    const r = await chrome.storage.local.get("folders");
+    const before = F.clean(r.folders);
+    const v = F.clean(change(F.clean(r.folders)));
+    if (sortedJson(v) !== sortedJson(before)) await chrome.storage.local.set({ folders: v });
+    out = { ok: true, before };
+  };
+  foldersBusy = foldersBusy.then(run, run);
+  return foldersBusy.then(() => out, () => ({ ok: false }));
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  const F = globalThis.MarginFolders;
+  if (!msg || !["folder-rename", "folder-move", "folders-restore"].includes(msg.type) || !F) return;
+  if (!String(sender.url || "").startsWith(chrome.runtime.getURL("src/"))) return;
+  const str = (x) => (typeof x === "string" ? x : "");
+  const change =
+    msg.type === "folder-rename" ? (f) => F.rename(f, str(msg.from), str(msg.to)) : msg.type === "folder-move" ? (f) => F.move(f, str(msg.key), str(msg.id), str(msg.to)) : () => F.clean(msg.value); // (Undo: as it was)
+  foldersWrite(change).then(reply);
+  return true;
+});
+
 // Your notes page (src/notebook.html): one tab, reused. "See all" in a chat or the menu opens it
-// on a session; it opens beside the chat you were in.
+// on a session; "All notes" in a chat opens it on that chat's folder. It opens beside the chat you
+// were in.
 async function openNotesPage(hash, sender) {
   const base = chrome.runtime.getURL("src/notebook.html");
   const url = hash ? `${base}#${hash}` : base;
@@ -606,7 +639,12 @@ async function openNotesPage(hash, sender) {
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "open-notes") return;
-  const hash = typeof msg.session === "string" && /^[\w-]{1,40}$/.test(msg.session) ? `session=${msg.session}` : "";
+  const hash =
+    typeof msg.session === "string" && /^[\w-]{1,40}$/.test(msg.session)
+      ? `session=${msg.session}`
+      : typeof msg.chat === "string" && NOTE_KEY.test(msg.chat) && msg.chat.length <= 1200
+        ? `chat=${encodeURIComponent(msg.chat)}`
+        : "";
   openNotesPage(hash, sender).then(() => reply(true), () => reply(false));
   return true;
 });

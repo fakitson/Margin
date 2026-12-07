@@ -191,6 +191,7 @@
 .mb-sess-act:hover { background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
 .mb-sess-act.mb-quiet { color: var(--muted); font-weight: 500; }
 .mb-sess-act.mb-quiet:hover { color: var(--ink); background: var(--chip); }
+.mb-sess-all { margin-left: auto; }
 .mb-sess-form { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .mb-sess-form input {
   flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 9px; background: var(--paper); color: var(--ink);
@@ -553,6 +554,9 @@
     const sessN = el("span", "mb-sess-n");
     const sessSee = button("mb-sess-act", "See all", "All this session's notes, from every chat, on one page");
     const sessEnd = button("mb-sess-act mb-quiet", "End", "End this session. Its notes stay where they are");
+    // your notes page, on this chat's folder (every note from every chat, by subject)
+    const sessAll = button("mb-sess-act mb-quiet mb-sess-all", "All notes", "Every note from every chat, in folders by subject, on your notes page");
+    sessAll.hidden = !actions.allNotes;
     const sessForm = el("form", "mb-sess-form");
     const sessIn = el("input");
     sessIn.type = "text";
@@ -564,7 +568,7 @@
     const sessGo = button("mb-sess-go", "Start");
     sessGo.type = "submit";
     sessForm.append(sessIn, sessGo);
-    sess.append(sessStart, sessDot, sessName, sessN, sessSee, sessEnd, sessForm);
+    sess.append(sessStart, sessDot, sessName, sessN, sessSee, sessEnd, sessAll, sessForm);
     let session = null; // { id, name, count, chats } while one is on
     let sessTyping = false;
     function renderSession() {
@@ -573,6 +577,7 @@
       sessStart.hidden = on || sessTyping;
       sessForm.hidden = on || !sessTyping;
       for (const e of [sessDot, sessName, sessN, sessSee, sessEnd]) e.hidden = !on;
+      sessAll.hidden = on || sessTyping || !actions.allNotes;
       pill.title = on ? `Margin notes for this ${label} chat · Session: ${session.name}` : `Margin notes for this ${label} chat`;
       if (!on) return;
       sessName.textContent = session.name;
@@ -607,6 +612,7 @@
       }, 120)
     );
     sessSee.addEventListener("click", () => call("seeSession", session && session.id));
+    sessAll.addEventListener("click", () => call("allNotes"));
     sessEnd.addEventListener("click", () => {
       const was = session;
       session = null;

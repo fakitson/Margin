@@ -512,7 +512,7 @@ chrome.storage.local.get("usage").then(({ usage }) => {
   $("shareText").onclick = () => navigator.clipboard.writeText(U.cardText(usage, null)).then(() => said("Copied."), () => said("Couldn't copy."));
 }).catch(() => {});
 
-// ---------- A study session (src/sessions.js, IDEAS step 10): start one, or see / end the one that's on ----------
+// ---------- Your notes (IDEAS step 10): your notes page, and a study session (src/sessions.js): start one, or see / end the one that's on ----------
 if ($("sess") && globalThis.MarginSessions && !document.body.classList.contains("welcome")) {
   const S = globalThis.MarginSessions;
   let on = null;
@@ -520,8 +520,8 @@ if ($("sess") && globalThis.MarginSessions && !document.body.classList.contains(
     on = S.current(v);
     $("sessOff").classList.toggle("hide", !!on);
     $("sessOn").classList.toggle("hide", !on);
-    $("sessPast").classList.toggle("hide", !S.clean(v).list.some((x) => x.endedAt));
     $("sess").classList.remove("hide");
+    $("allNotes").classList.remove("hide");
     if (!on) return;
     $("sessTitle").textContent = on.name;
     const n = on.notes.length;
@@ -538,8 +538,5 @@ if ($("sess") && globalThis.MarginSessions && !document.body.classList.contains(
   $("sessEnd").onclick = () => chrome.runtime.sendMessage({ type: "session-end" }).catch(() => {});
   const openNotes = (id) => chrome.runtime.sendMessage({ type: "open-notes", session: id }).then(() => !isPage && window.close(), () => {});
   $("sessSee").onclick = () => openNotes(on && on.id);
-  $("sessPast").onclick = (e) => {
-    e.preventDefault();
-    openNotes();
-  };
+  $("allNotes").onclick = () => openNotes(); // (your notes page: the session that's on, else your newest note's folder)
 }

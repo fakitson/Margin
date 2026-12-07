@@ -4198,6 +4198,7 @@ ${followRule(note)}`;
         startSession: (name) => startSession(name),
         endSession: (was) => endSession(was),
         seeSession: (id) => openNotes(id),
+        allNotes: () => chrome.runtime.sendMessage({ type: "open-notes", chat: convKey ? storageKey(convKey) : undefined }).catch(cantReach), // (on this chat's folder)
         setLevel: (id, lv) => {
           const n = byId(id);
           if (n) setLevel(n, lv);

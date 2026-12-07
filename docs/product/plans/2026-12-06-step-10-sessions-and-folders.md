@@ -47,6 +47,8 @@ Nothing is moved or rewritten: sessions and folders are a layer on top, so older
   - **Also:** search, the topic labels from step 1, and a link back to each line.
 - **You have the final say:** rename a folder, move a note or a session to another folder (`note.folder` / `session.folder` override the guess).
 
+**Built Dec 7** (as planned, with these details; see [DECISIONS](../DECISIONS.md)): one notes page, folders and sessions in one sidebar, plus search; opened from *Your notes* in the menu and *All notes* in a chat's notes list (on that chat's folder). A note's folder stays its subject inside a session too; the session is filed in a folder. Renames and moves are stored apart (`folders`), not on the note, so open chat tabs never overwrite them. Not yet: the study sheet for a folder or session, folders following you to other computers, and session notes (part 2) shown in a folder.
+
 ## Part 4: "Sort my notes into …"
 
 - On the Folders page, type your courses: *Thermodynamics, Microeconomics, Dynamics*.

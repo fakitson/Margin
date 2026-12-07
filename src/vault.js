@@ -219,37 +219,13 @@
   const noteTitle = (n) => plain(n.title) || plain(n.turns[0] && n.turns[0].q) || "Untitled note";
   const dateStr = (t) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
-  // Every note with what it needs for the files: its chat, subject and level.
+  // Every note with what it needs for the files: its chat, subject and level. The subject is the
+  // note's folder, as on your notes page (src/folders.js): your renames and moves included, one
+  // name whatever the case. Newest chats first, each chat's notes in order.
   function gather(all) {
-    const chats = [];
-    for (const [k, v] of Object.entries(all)) {
-      const m = k.match(NOTE_KEY);
-      const notes = m && cleanNotes(v);
-      if (!m || !notes.length) continue;
-      const web = !m[1];
-      chats.push({ k, site: web ? "web" : m[1], title: plain(v.chatTitle || v.title) || "Untitled chat", url: v.url || "", updated: v.updated || 0, notes });
-    }
-    chats.sort((a, b) => b.updated - a.updated);
-    const out = [];
-    for (const c of chats) {
-      // notes without a subject of their own (older ones) take the one most used in their chat
-      const count = {};
-      for (const n of c.notes) if (n.subject) count[plain(n.subject)] = (count[plain(n.subject)] || 0) + 1;
-      const main = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
-      for (const n of c.notes) out.push({ n, chat: c, subject: plain(n.subject) || (main && main[0]) || "", level: ["focus", "review", "got"].includes(n.level) ? n.level : "" });
-    }
-    return out;
-  }
-  // Subjects the same field shares, whatever the case ("statistics" and "Statistics")
-  function subjectNames(items) {
-    const names = new Map();
-    for (const it of items) {
-      if (!it.subject) continue;
-      const key = it.subject.toLowerCase();
-      if (!names.has(key)) names.set(key, it.subject);
-      it.subject = names.get(key);
-    }
-    return names;
+    const items = globalThis.MarginFolders.gather(all, all.folders, { unanswered: true });
+    items.sort((a, b) => b.chat.updated - a.chat.updated || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || a.i - b.i);
+    return items.map((it) => ({ n: it.note, chat: it.chat, subject: it.folder, level: ["focus", "review", "got"].includes(it.note.level) ? it.note.level : "" }));
   }
 
   function noteMd(it, depth, withSubject) {
@@ -270,7 +246,6 @@
   // Every file the folder should hold right now: { "path/name.md": text }
   function buildFiles(all, levelNames) {
     const items = gather(all);
-    subjectNames(items);
     const L = (id) => plain((levelNames[id] || {}).name) || LEVELS.find((x) => x.id === id).name;
     const files = {};
     const subjectOf = (it) => it.subject || OTHER;
@@ -379,13 +354,12 @@
     } catch {}
   };
 
-  // The subjects your notes have, for the next answers to reuse (works with or without a folder)
+  // The subjects your notes have (your folders, as you named them), for the next answers to reuse
+  // (works with or without a backup folder)
   async function noteSubjects(all) {
-    const items = gather(all);
-    const names = subjectNames(items);
-    const count = {};
-    for (const it of items) if (it.subject) count[it.subject] = (count[it.subject] || 0) + 1;
-    const list = [...names.values()].sort((a, b) => count[b] - count[a]).slice(0, 40);
+    const count = new Map();
+    for (const it of gather(all)) if (it.subject) count.set(it.subject, (count.get(it.subject) || 0) + 1);
+    const list = [...count.keys()].sort((a, b) => count.get(b) - count.get(a)).slice(0, 40);
     if (stable(list) !== stable(all.subjects || [])) await local.set({ subjects: list });
   }
 
@@ -447,7 +421,7 @@
       soonPush();
       soonBackup();
     }
-    if (ch.levels) soonBackup();
+    if (ch.levels || ch.folders) soonBackup();
     if (ch.syncOn && ch.syncOn.newValue !== false) runPush();
   });
   // Settings asks: "back up now" (after picking a folder or resuming), "sync now"
