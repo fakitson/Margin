@@ -1419,7 +1419,11 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (what) chrome.tabs.create({ url: chrome.runtime.getURL(`src/share.html#${encodeURIComponent(what)}`), index: sender.tab.index + 1, openerTabId: sender.tab.id }).catch(() => {});
 });
 // The study sheet (notes list → Study sheet): this chat's notes on one printable page, next to it.
+// From your notes page: a session's or a folder's, from every chat.
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (!msg || msg.type !== "open-sheet" || !sender.tab || !/^margin:(claude|chatgpt|gemini):/.test(msg.key || "")) return;
-  chrome.tabs.create({ url: chrome.runtime.getURL(`src/sheet.html#${encodeURIComponent(msg.key)}`), index: sender.tab.index + 1, openerTabId: sender.tab.id }).catch(() => {});
+  if (!msg || msg.type !== "open-sheet" || !sender.tab) return;
+  const ok = (s) => typeof s === "string" && s.length > 0 && s.length <= 1200;
+  const what = ok(msg.session) ? `session=${msg.session}` : ok(msg.folder) ? `folder=${msg.folder}` : /^margin:(claude|chatgpt|gemini):/.test(msg.key || "") ? msg.key : "";
+  if (!what) return;
+  chrome.tabs.create({ url: chrome.runtime.getURL(`src/sheet.html#${encodeURIComponent(what)}`), index: sender.tab.index + 1, openerTabId: sender.tab.id }).catch(() => {});
 });

@@ -1,7 +1,9 @@
 // Margin study sheet: one chat's notes on one printable page. First where you got stuck (Margin
 // sees it by itself, from how you asked), then the key ideas, then the rest; what you've got
 // and the details come last, kept short. Opened from the notes list; the chat is named in the
-// address (#margin:<site>:<chat>).
+// address (#margin:<site>:<chat>). A study session's or a folder's notes, from every chat, work
+// the same way (#session=<id>, #folder=<name>: your notes page → Study sheet), each note saying
+// which chat it's from.
 const { esc, inline, md } = globalThis.MarginMd; // (src/md.js)
 const SITES = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
 const LEVEL_DEFAULTS = { focus: { name: "Focus", color: "#d6443a" }, review: { name: "Review", color: "#e09a14" }, got: { name: "Got it", color: "#2e9c5a" } };
@@ -19,31 +21,65 @@ function noteHtml(n, color, brief, why) {
   const long = shown.reduce((sum, t) => sum + String(t.q || "").length + String(t.a || "").length, 0) > LONG;
   const body = shown.map((t, i) => `${i ? `<div class="fu">${esc(t.q)}</div>` : ""}<div class="a">${md(t.a)}</div>`).join("");
   const quote = n.quote ? `<div class="q" style="--c:${color}">${n.quote.length > 260 ? `${esc(n.quote.slice(0, 259))}…` : inline(n.quote)}</div>` : "";
-  return `<div class="note${brief ? " brief" : ""}${long ? " long" : ""}"><div class="t">${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${why && why.length ? `<div class="why">Margin noticed: ${esc(why.join(", "))}</div>` : ""}${quote}${body}</div>`;
+  const origin = n.origin ? `<div class="src">${esc(n.origin)}</div>` : "";
+  return `<div class="note${brief ? " brief" : ""}${long ? " long" : ""}"><div class="t">${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${origin}${why && why.length ? `<div class="why">Margin noticed: ${esc(why.join(", "))}</div>` : ""}${quote}${body}</div>`;
+}
+
+// What the sheet is of, from its address: { title, notes, from, url, subject, levels }. A
+// session's or a folder's notes come from every chat, in the order you made them, each with
+// where it's from (note.origin).
+async function load() {
+  let h = "";
+  try {
+    h = decodeURIComponent(location.hash.slice(1));
+  } catch {}
+  const [, what, name] = h.match(/^(session|folder)=(.+)$/) || [];
+  if (!what) {
+    const all = await chrome.storage.local.get([h, "levels"]);
+    const chat = all[h] || {};
+    const site = h.match(/^margin:(claude|chatgpt|gemini):/);
+    const url = /^https?:\/\//.test(chat.url || "") ? chat.url : "";
+    return { levels: all.levels, title: chat.chatTitle || chat.title || "your chat", notes: chat.notes || [], from: site ? `${SITES[site[1]]} chat` : url ? new URL(url).hostname.replace(/^www\./, "") : "", url };
+  }
+  const all = await chrome.storage.local.get(null);
+  const items = globalThis.MarginFolders.gather(all, all.folders);
+  let its = [];
+  let title = name;
+  if (what === "session") {
+    const s = globalThis.MarginSessions.clean(all.sessions).list.find((x) => x.id === name);
+    title = s ? s.name : "This session isn't here any more";
+    if (s) its = globalThis.MarginSessionNotes.notesOf(s, items).map((e) => e.it);
+  } else its = items.filter((it) => it.folder === name).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const aiOf = (it) => (it.chat.site === "web" ? String(it.note.engine || "") : SITES[it.chat.site] || "");
+  const place = (it) => (it.chat.site === "web" ? `${it.chat.title || "A web page"}${/^https?:/.test(it.chat.url || "") ? ` (${new URL(it.chat.url).hostname.replace(/^www\./, "")})` : ""}` : it.chat.title || "A chat");
+  const chats = new Set(its.map((it) => it.key)).size;
+  const ais = [...new Set(its.map(aiOf).filter(Boolean))];
+  return {
+    levels: all.levels,
+    title,
+    notes: its.map((it) => ({ ...it.note, origin: [aiOf(it), place(it)].filter(Boolean).join(" · ") })),
+    from: [chats > 1 ? `${chats} chats` : chats ? "1 chat" : "", ais.join(", ")].filter(Boolean).join(" with "),
+    url: "",
+    subject: what === "folder" ? "" : undefined, // a folder's sheet is named after it already
+  };
 }
 
 (async () => {
-  const key = decodeURIComponent(location.hash.slice(1));
-  const all = await chrome.storage.local.get([key, "levels"]);
-  const chat = all[key] || {};
+  const got = await load();
   const L = { ...LEVEL_DEFAULTS };
-  for (const id of Object.keys(L)) if (all.levels && all.levels[id] && all.levels[id].name) L[id] = { ...L[id], name: all.levels[id].name, color: all.levels[id].color || L[id].color };
+  for (const id of Object.keys(L)) if (got.levels && got.levels[id] && got.levels[id].name) L[id] = { ...L[id], name: got.levels[id].name, color: got.levels[id].color || L[id].color };
   // Website notes have no colours: there, the last Test me says whether you've got it.
   const lastTest = (n) => (Array.isArray(n.tests) && n.tests.length ? n.tests[n.tests.length - 1] : null);
-  const notes = (chat.notes || [])
-    .filter((n) => n && said(n).length)
-    .map((n) => (n.level || !lastTest(n) ? n : { ...n, level: lastTest(n).ok ? "got" : "focus" }));
-  const chatTitle = chat.chatTitle || chat.title || "your chat";
+  const notes = got.notes.filter((n) => n && said(n).length).map((n) => (n.level || !lastTest(n) ? n : { ...n, level: lastTest(n).ok ? "got" : "focus" }));
+  const chatTitle = got.title;
   document.title = `Study sheet · ${chatTitle}`;
   document.getElementById("title").textContent = `Study sheet · ${chatTitle}`;
   // Under the title: the subject (the one most notes have), where the notes come from, how many,
   // and the date; then the chat's or page's address, so a printed sheet leads back to it.
   const count = {};
   for (const n of notes) if (n.subject) count[n.subject] = (count[n.subject] || 0) + 1;
-  const subject = Object.keys(count).sort((a, b) => count[b] - count[a])[0] || "";
-  const site = key.match(/^margin:(claude|chatgpt|gemini):/);
-  const url = /^https?:\/\//.test(chat.url || "") ? chat.url : "";
-  const from = site ? `${SITES[site[1]]} chat` : url ? new URL(url).hostname.replace(/^www\./, "") : "";
+  const subject = got.subject !== undefined ? got.subject : Object.keys(count).sort((a, b) => count[b] - count[a])[0] || "";
+  const { url, from } = got;
   const date = new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
   document.getElementById("sub").textContent = [subject, from, `${notes.length} note${notes.length === 1 ? "" : "s"}`, date].filter(Boolean).join(" · ");
   if (url) {
