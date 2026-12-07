@@ -1,6 +1,6 @@
-// Fast checks of Margin's pure helpers, no browser: src/background.js (fitForUrl,
-// siteOf, cleanProject, newer) loaded in a vm with a stand-in `chrome`, and a few
-// functions from src/content.js (transcriptMd, claudeKey) cut out of the file by name
+// Fast checks of Margin's pure helpers, no browser: src/background.js (siteOf,
+// cleanProject, newer) loaded in a vm with a stand-in `chrome`, and a few functions
+// from src/content.js (transcriptMd, claudeKey) cut out of the file by name
 // (they live inside the content script's closure).
 // Run: node test/unit-pure.mjs
 import fs from "node:fs";
@@ -23,24 +23,10 @@ const stub = new Proxy(function () {}, {
 });
 const bg = vm.createContext({ chrome: stub, console, setTimeout, clearTimeout, fetch: () => Promise.reject(new Error("offline")), URL, URLSearchParams, encodeURIComponent });
 vm.runInContext(read("src/background.js"), bg, { filename: "background.js" });
-const { fitForUrl, siteOf, cleanProject, newer, isTemporary } = vm.runInContext("({ fitForUrl, siteOf, cleanProject, newer, isTemporary })", bg);
+const { siteOf, cleanProject, newer, isTemporary } = vm.runInContext("({ siteOf, cleanProject, newer, isTemporary })", bg);
+// (no ?q= link any more: ChatGPT only fills the chat box from one when you're logged in)
+ok(vm.runInContext("typeof fitForUrl", bg) === "undefined", "background: the ?q= link fallback is gone");
 
-{
-  const short = "Why is the sky blue?";
-  ok(fitForUrl(short) === short, "fitForUrl: a short question is left alone");
-  const msgs = Array.from({ length: 40 }, (_, i) => `## ${i % 2 ? "You" : "Me"}${i === 25 ? "  ← THE ANSWER MY QUESTION IS ABOUT" : ""}\n\n${`message ${i} `.repeat(60)}`);
-  const prompt = `Context first.\n<conversation>\n${msgs.join("\n\n")}\n</conversation>\nMy question about that part: why?`;
-  const out = fitForUrl(prompt);
-  ok(encodeURIComponent(out).length <= 7000, "fitForUrl: a long prompt fits in a URL", encodeURIComponent(out).length);
-  ok(out.includes("THE ANSWER MY QUESTION IS ABOUT") && out.includes("message 25"), "fitForUrl: the marked answer is kept");
-  ok(out.includes("earlier messages left out") && !out.includes("message 3 "), "fitForUrl: other messages are dropped, and it says so");
-  ok(out.endsWith("My question about that part: why?"), "fitForUrl: the question itself survives");
-  const huge = fitForUrl("x".repeat(50000), 1000);
-  ok(encodeURIComponent(huge).length <= 1000 && huge.length > 200, "fitForUrl: a prompt with no conversation block is cut to fit");
-  const uni = fitForUrl("∫∑√ ".repeat(3000));
-  ok(encodeURIComponent(uni).length <= 7000, "fitForUrl: counts encoded length (non-ASCII text)");
-  ok(fitForUrl(undefined) === "", "fitForUrl: nothing in, nothing out");
-}
 ok(siteOf({ url: "https://chatgpt.com/c/1" }) === "chatgpt" && siteOf({ url: "https://gemini.google.com/app" }) === "gemini" && siteOf({ url: "https://claude.ai/chat/x" }) === "claude", "siteOf: tells the three sites apart");
 ok(siteOf({ url: "https://chatgpt.com.evil.example/" }) === "claude", "siteOf: a look-alike host is not chatgpt.com");
 ok(cleanProject("chatgpt", "g-p-abc123") === "g-p-abc123" && cleanProject("chatgpt", "g-p-../../x") === null, "cleanProject: only well-formed ChatGPT project ids");

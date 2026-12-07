@@ -23,6 +23,7 @@ execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyo
 // what the helper's fresh-chat address gets: the chat, a login wall, a trip to another site,
 // a page with no chat box, or the chat after a long wait
 let helperPage = "chat";
+const helperLoads = []; // every time a helper page (a fresh chat) is loaded
 const NOBOX = `<!doctype html><html><body><h1>Something new is coming</h1><p>We're updating ChatGPT. Check back soon.</p></body></html>`;
 const LOGIN = `<!doctype html><html><body><h1>Welcome back</h1><p>Log in or sign up to get smarter responses.</p><button>Log in</button> <button>Sign up for free</button></body></html>`;
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
@@ -35,6 +36,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     return res.end(fs.readFileSync(f));
   }
   const helperUrl = (host === "chatgpt.com" && u.pathname === "/" && u.searchParams.has("temporary-chat")) || (host === "gemini.google.com" && u.pathname === "/app");
+  if (helperUrl || u.searchParams.has("q")) helperLoads.push({ at: Date.now(), url: req.url });
   if (helperUrl && helperPage === "login") return res.writeHead(200, { "content-type": "text/html" }), res.end(LOGIN);
   if (helperUrl && helperPage === "away") return res.writeHead(302, { location: "https://login.margin-test.invalid/signin" }), res.end();
   // the site changed its page: no chat box anywhere (and no login wall either)
@@ -343,6 +345,54 @@ if (timingOnly) {
   ok(/cut off/.test(st.error) && st.text.trim().length > 0 && st.done > 40000 && st.done < 75000, `an answer that stalls keeps what arrived and says it was cut off, in ${st.done} ms: ${st.error.split("\n")[0].slice(0, 100)} / ${JSON.stringify(st.text.slice(0, 40))}`);
   const back = await ask("Why do only odd n survive?");
   ok(!back.error && /for even/.test(back.text), `and the next question works ${back.error}`);
+  await page.close();
+}
+// ---------------- ChatGPT slow to send, still starting up, or busy: sent once, never reloaded ----------------
+// What made ChatGPT notes slow and unreliable: Margin gave up on a send after 2.5 s and tried
+// other ways (so a slow ChatGPT could get the question twice), took an emptied chat box for a
+// sent question (a page still starting up swaps its box for an empty one: nothing was sent, and
+// the note waited 30 s for nothing), called a busy tab lost after 4 s and reloaded it, and in the
+// end reloaded the tab with a ?q= link, which only fills the box now.
+{
+  const { page, ask, helperTab } = await open("chatgpt");
+  // ask, giving the fresh chat time to load first (you typing), and count the ChatGPT pages
+  // loaded after Enter
+  const askIt = async (q) => {
+    const r = await ask(q, { typeMs: 1500 });
+    const enter = Date.now() - r.done - 50;
+    r.loads = helperLoads.filter((l) => l.at > enter).length;
+    const h = await helperTab(q.split(" ")[0]);
+    r.sent = h ? await h.evaluate(() => ({ sends: window.__sends || 0, shown: document.querySelectorAll("[data-user-message-bubble]").length })).catch(() => null) : null;
+    return r;
+  };
+
+  // the question shows up only 3 s after Enter: Margin waits for it instead of sending it again
+  const slow = await askIt("SLOWSEND why do only odd n survive?");
+  ok(!slow.error && /for even/.test(slow.text) && slow.sent && slow.sent.sends === 1 && slow.sent.shown === 1, `ChatGPT slow to take a question: it's sent once and answered (${slow.done} ms, ${JSON.stringify(slow.sent)}) ${slow.error}`);
+  ok(slow.loads === 0, `...without reloading the ChatGPT tab (${slow.loads})`);
+
+  // the first send only swaps the chat box for an empty one (a page still starting up): Margin
+  // sees nothing was sent, types the question again, and it's answered
+  const swap = await askIt("SWAPBOX why do only odd n survive?");
+  ok(!swap.error && /for even/.test(swap.text) && swap.sent && swap.sent.sends === 1 && swap.sent.shown === 1 && swap.done < 20000, `a chat box swapped mid-send: typed again, sent once, answered (${swap.done} ms, ${JSON.stringify(swap.sent)}) ${swap.error}`);
+  ok(swap.loads === 0, `...without reloading the ChatGPT tab (${swap.loads})`);
+
+  // the same chat box empties at once, but the question only shows up 10 s later: Margin takes
+  // it as sent and never types it a second time
+  const late = await askIt("LATESHOW why do only odd n survive?");
+  ok(!late.error && /for even/.test(late.text) && late.sent && late.sent.sends === 1 && late.sent.shown === 1, `a question that shows up only 10 s after it's sent: sent once, answered (${late.done} ms, ${JSON.stringify(late.sent)}) ${late.error}`);
+  ok(late.loads === 0, `...without reloading the ChatGPT tab (${late.loads})`);
+
+  // the page is busy for 6 s while it takes the question in: Margin waits for it (it used to
+  // call the tab lost after 4 s and reload it, losing the question, and then give up)
+  const busy = await askIt("BUSYPAGE why do only odd n survive?");
+  ok(!busy.error && /for even/.test(busy.text), `a ChatGPT tab busy for 6 s still answers (${busy.done} ms) ${busy.error}`);
+  ok(busy.loads === 0, `...without being reloaded (${busy.loads})`);
+  // Enter does nothing, but a real click on Send works: Margin clicks it, for real
+  const click = await askIt("CLICKONLY why do only odd n survive?");
+  const clicked = await (await helperTab("CLICKONLY")).evaluate(() => !!window.__realClick).catch(() => false);
+  ok(!click.error && /for even/.test(click.text) && clicked && click.sent && click.sent.sends === 1, `ChatGPT that ignores Enter: a real click on Send sends it (${click.done} ms) ${click.error}`);
+  ok(!helperLoads.some((l) => /[?&]q=/.test(l.url)), "no ?q= link, ever");
   await page.close();
 }
 {

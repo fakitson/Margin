@@ -108,6 +108,20 @@ try {
   await sleep(1200);
   ok(await page.evaluate(() => document.visibilityState === "visible" && document.hasFocus()), "your chat tab is in front, in a real window");
 
+  // Margin's background part: watch the "Margin" tab group and the ChatGPT tab while it works
+  const sw = (await json("/json")).find((t) => t.type === "service_worker" && /\/src\/background\.js$/.test(t.url));
+  const w = sw && (await attach(sw.webSocketDebuggerUrl));
+  const seenStates = [];
+  let watching = !!w;
+  const watch = (async () => {
+    while (watching) {
+      const r = await w.send("Runtime.evaluate", { expression: `(async () => { const out = []; for (const st of Object.values(state)) { if (st.workerTabId == null) continue; const t = await chrome.tabs.get(st.workerTabId).catch(() => null); if (!t) continue; const g = t.groupId >= 0 ? await chrome.tabGroups.get(t.groupId).catch(() => null) : null; out.push({ frozen: !!t.frozen, folded: g ? g.collapsed : null, busy: active.size }); } return out; })()`, returnByValue: true, awaitPromise: true }).catch(() => null);
+      const v = r && r.result && r.result.result && r.result.result.value;
+      if (v) seenStates.push(...v);
+      await sleep(150);
+    }
+  })();
+
   // double-click a line, ask (Margin's question box), Enter
   const at = await page.evaluate(() => {
     const p = [...document.querySelectorAll("div[data-response-body] p")].find((e) => e.textContent.includes("cosine coefficient"));
@@ -155,22 +169,52 @@ try {
   ok(seen.length > 0 && seen.every((s) => s.vis === "hidden"), `Margin's ChatGPT tab was a real background tab (${seen.map((s) => s.vis).join(", ") || "none"})`);
   ok(seen.some((s) => s.real), "...and the question went out with a real Enter");
   ok(await page.evaluate(() => document.visibilityState === "visible"), "your chat tab stayed in front");
-  // the "Margin" tab group was open while it answered (Chrome freezes a collapsed group's
-  // tabs), and folds up again once it's done
-  const sw = (await json("/json")).find((t) => t.type === "service_worker" && /\/src\/background\.js$/.test(t.url));
-  if (sw) {
-    const w = await attach(sw.webSocketDebuggerUrl);
+  // Chrome freezes the tabs of a folded tab group (nothing runs in them), which stopped ChatGPT
+  // part way through starting up or answering. The ChatGPT tab holds a lock that keeps it
+  // awake, so the "Margin" group stays folded all along: it doesn't open and close around
+  // every answer any more.
+  if (w) {
     // (wait for the whole answer: a background tab still runs its timers only about once a second)
     for (let i = 0; i < 60; i++) {
       const r = await w.send("Runtime.evaluate", { expression: "active.size", returnByValue: true });
       if (r.result && r.result.result && r.result.result.value === 0) break;
       await sleep(500);
     }
-    await sleep(2500);
+    await sleep(4000); // (the group folded, as you read the answer)
     const raw = await w.send("Runtime.evaluate", { expression: "chrome.tabGroups.query({ title: \"Margin\" }).then((g) => g.map((x) => x.collapsed))", returnByValue: true, awaitPromise: true });
     const groups = raw.result && raw.result.result && raw.result.result.value;
-    if (!(groups && groups[0])) console.log("DIAG awake:", JSON.stringify((await w.send("Runtime.evaluate", { expression: "JSON.stringify({ awake: [...awake], active: [...active.keys()], workers: Object.values(state).map((s) => s.workerTabId) })", returnByValue: true })).result.result.value));
-    ok(groups && groups.length === 1 && groups[0] === true, `...and the Margin tab group folds up again once it's done (${JSON.stringify(groups)})`);
+    ok(groups && groups.length === 1 && groups[0] === true, `the Margin tab group is folded (${JSON.stringify(groups)})`);
+    const answering = seenStates.filter((x) => x.busy);
+    ok(answering.length > 3 && answering.every((x) => x.folded === true), `...and stayed folded while ChatGPT answered (${answering.length} looks, ${answering.filter((x) => x.folded !== true).length} open)`);
+    ok(seenStates.length > 10 && seenStates.every((x) => !x.frozen), `...and the ChatGPT tab inside it was never frozen (${seenStates.filter((x) => x.frozen).length} of ${seenStates.length} looks)`);
+
+    // the next question, on another line, after the group has been folded a while
+    const at2 = await page.evaluate(() => {
+      const p = [...document.querySelectorAll("div[data-response-body] p")].find((e) => e.textContent.includes("Take the odd square wave"));
+      const r = p.getBoundingClientRect();
+      return { x: r.left + 60, y: r.top + r.height / 2 };
+    });
+    const mouse2 = (type, n) => page.send("Input.dispatchMouseEvent", { type, x: at2.x, y: at2.y, button: type === "mouseMoved" ? "none" : "left", clickCount: n });
+    await mouse2("mouseMoved", 0);
+    await sleep(300);
+    for (const n of [1, 2]) await mouse2("mousePressed", n), await mouse2("mouseReleased", n);
+    await until(() => !!document.querySelector("margin-notes")?.shadowRoot?.querySelector(".compose textarea"), 5000);
+    await sleep(1000);
+    await page.send("Input.insertText", { text: "REALKEYS and why is it odd?" });
+    await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...enter });
+    await page.send("Input.dispatchKeyEvent", { type: "char", ...enter, text: "\r" });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...enter });
+    const t1 = Date.now();
+    const second = await until(() => {
+      const cards = [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card")];
+      const c = cards[cards.length - 1];
+      const txt = c ? c.innerText : "";
+      return cards.length >= 2 && /for even/.test(txt) ? "answered" : /got stuck|took too long|didn't|stopped/.test(txt) ? txt.slice(0, 200) : null;
+    }, 60000);
+    ok(second === "answered", `a question after the group was folded is answered too (${((Date.now() - t1) / 1000).toFixed(1)} s) ${second === "answered" ? "" : second}`);
+    ok(seenStates.every((x) => !x.frozen) && seenStates.filter((x) => x.busy).every((x) => x.folded === true), "...with the ChatGPT tab awake and the group folded throughout");
+    watching = false;
+    await watch;
     w.close();
   } else ok(false, "found Margin's background part");
   page.close();

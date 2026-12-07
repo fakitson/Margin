@@ -103,5 +103,6 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 ## Risks and observations
 
 - **Small notes vs long explanations (Dec 6, a friend):** most people would rather read an explanation across the whole screen; a long derivation in a small note is hard to read. Answered by *Read a note big* (step 12) and by keeping notes short.
+- **ChatGPT resists automatic sending (Dec 7).** It ignores a Send click or an Enter that a script makes, and since 2025 a `chatgpt.com/?q=` link only fills in the box. Margin sends with a real key press through Chrome's debugger (the "started debugging" bar for a second). If ChatGPT ever blocks that too, ChatGPT notes stop working until there's another way. Claude and Gemini don't do this.
 - **ChatGPT could build this in.** It already has "Ask ChatGPT" on selected text and branching, and an OpenAI forum request (Dec 1 2026) asks for side chats and notes for learning. Claude has nothing like it yet.
 - **Competitors (Dec 2 scan):** Offthread, Claudemot, LumiNote, Popup, Side Notes, Bubble. The idea isn't unique any more, but none had more than about 50 users. Margin's edge: studying, double-click, free and open source, Claude + ChatGPT + Gemini.

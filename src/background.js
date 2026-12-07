@@ -60,9 +60,11 @@ const queues = new Map(); // slot -> promise
 // still delivers it to your page.
 const active = new Map();
 const pending = new Set(); // questions waiting in line
-// How long the helper tab may not answer Margin's taps before the question counts as lost
-// (the tab reloaded, went to another page, or crashed).
+// How long the helper tab may answer Margin's taps without having the question before it
+// counts as lost (the tab reloaded or went to another page), and how long it may not answer
+// at all (busy: a long question keeps a big chat page busy for a while; or crashed).
 const LOST_MS = 4000;
+const BUSY_MS = 20000;
 // You closed the helper tab (or its window) while it was asking. Try again opens a new one.
 const CLOSED = (name) => `The ${name} tab Margin asks in was closed before the answer came. Try again.`;
 
@@ -155,33 +157,6 @@ async function freshChat(st, url, originTab, force) {
   throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
 }
 
-// A question has to fit in a link for ?q=: keep the answer it's about (marked in the
-// conversation) and drop the rest of the conversation.
-function fitForUrl(prompt, limit = 7000) {
-  let p = String(prompt || "");
-  const fits = (x) => encodeURIComponent(x).length <= limit;
-  const m = p.match(/<conversation>\n([\s\S]*?)\n<\/conversation>/);
-  if (m && !fits(p)) {
-    const marked = m[1].split(/\n(?=## )/).find((x) => x.includes("← THE ANSWER")) || m[1].slice(-4000);
-    let keep = marked.length;
-    const make = (n) => p.replace(m[1], `[… earlier messages left out …]\n\n${marked.slice(0, n)}${n < marked.length ? " […]" : ""}`);
-    while (keep > 200 && !fits(make(keep))) keep = Math.floor(keep * 0.7);
-    p = make(keep);
-  }
-  // a website question: keep the page around the part you mean (marked ⟦…⟧), or drop the page
-  const pg = p.match(/<the_page>\n([\s\S]*?)\n<\/the_page>/);
-  if (pg && !fits(p)) {
-    const page = pg[1];
-    const at = Math.max(0, page.indexOf("⟦"));
-    let n = Math.min(page.length, 3000);
-    const make = (k) => p.replace(pg[0], k > 0 ? `<the_page>\n[…] ${page.slice(Math.max(0, at - Math.floor(k / 2)), at + Math.ceil(k / 2))} […]\n</the_page>` : "");
-    while (n > 200 && !fits(make(n))) n = Math.floor(n * 0.7);
-    p = fits(make(n)) ? make(n) : make(0);
-  }
-  while (!fits(p) && p.length > 200) p = p.slice(0, Math.floor(p.length * 0.85));
-  return p;
-}
-
 function relay(tabId, msg) {
   chrome.tabs.sendMessage(tabId, msg).catch(() => {});
 }
@@ -199,11 +174,12 @@ function chooseLane(slot, key) {
   if (free.length) return free.sort((a, b) => rank(a) - rank(b))[0];
   return lanes.sort((a, b) => (laneLoad.get(a) || 0) - (laneLoad.get(b) || 0))[0];
 }
-// Keep the helper tabs together in one small, collapsed "Margin" group (Chrome, Edge).
-// But Chrome freezes the tabs of a collapsed group: no timers, so ChatGPT stopped writing
-// its answer half-way until you looked. So the group is open while a helper tab is
-// answering, and folds up again a moment after the last answer is done.
-const awake = new Set(); // helper tabs answering right now
+// Keep the helper tabs together in one small, folded "Margin" group (Chrome, Edge).
+// Chrome freezes the tabs of a folded group (nothing runs: ChatGPT stopped part way through
+// starting up or answering), so each helper tab holds a lock that keeps it awake (helper.js)
+// and the group stays folded, even while it answers. A tab found frozen anyway opens the
+// group until its answer is done.
+const awake = new Set(); // helper tabs found frozen while answering
 let foldTimer = 0;
 function wakeGroups(open) {
   if (!chrome.tabGroups) return;
@@ -282,13 +258,10 @@ function runJob(d, pickedUp) {
     let lastHeard = Date.now();
     let reloading = false;
     const stopBeat = pickedUp ? heartbeat(d.origin.id, d.reqId) : () => {};
-    awake.add(d.workerTabId);
-    wakeGroups(true);
     const finish = (error) => {
       if (ended) return;
       ended = true;
-      awake.delete(d.workerTabId);
-      wakeGroups(false);
+      if (awake.delete(d.workerTabId)) wakeGroups(false);
       clearInterval(tick);
       clearTimeout(limit);
       stopBeat();
@@ -341,19 +314,6 @@ function runJob(d, pickedUp) {
       finish,
       onProgress(m) {
         lastHeard = Date.now();
-        if (m.needUrl) {
-          // ChatGPT's chat box wouldn't send: open the question as a link instead, which ChatGPT sends by itself.
-          const sep = d.url.includes("?") ? "&" : "?";
-          // (a link can't carry a picture: the question says so, and so does the note)
-          pictureLost();
-          const pic = d.image && Array.isArray(d.image.swap) ? d.image.swap : null;
-          if (pic) relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, noPicture: true });
-          const q = fitForUrl(pic ? d.fullPrompt.split(pic[0]).join(pic[1]) : d.fullPrompt);
-          restart(`${d.url}${sep}q=${encodeURIComponent(q)}`, `ChatGPT got stuck sending your question (${m.details})`, true).then(
-            (ok) => ok && relay(d.workerTabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: q, wantUrl: !isTemporary(d.url) })
-          );
-          return;
-        }
         if (m.error) {
           if (m.transient && !d.gotText && !d.retried) return void retry(m.error);
           return finish(m.error);
@@ -377,22 +337,29 @@ function runJob(d, pickedUp) {
       if (reloading) return void (lastHeard = Date.now());
       const r = await askTab(d.workerTabId, { type: "gpt-tick", reqId: d.reqId }, 1000);
       if (ended || reloading) return;
-      if (r && r.has) lastHeard = Date.now();
+      if (r && r.has) return void (lastHeard = Date.now());
+      const t = await chrome.tabs.get(d.workerTabId).catch(() => null);
+      if (ended || reloading) return;
+      // Frozen after all (the browser rests some background tabs; a helper tab holds a lock
+      // against that, see helper.js): open the "Margin" group, which wakes it, until it's done.
+      if (t && t.frozen && !awake.has(d.workerTabId)) {
+        awake.add(d.workerTabId);
+        wakeGroups(true);
+      }
       // (the tab now shows a chat of its own: the question went out before it could say so)
       // A full page load after the question went out is fine when it landed on the new chat's
       // own page (ChatGPT does this): the answer is being written there.
-      const onChat = r && !r.has && Date.now() - began > 1500 && /\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(((await chrome.tabs.get(d.workerTabId).catch(() => null)) || {}).url || "");
-      if (ended || reloading || (r && r.has)) return;
+      const onChat = r && !r.has && Date.now() - began > 1500 && /\/(c|chat|app)\/[0-9a-z-]{8,}/i.test((t && t.url) || "");
       if (onChat && (d.resumes || 0) < 3) {
         // pick the answer up there
         d.resumes = (d.resumes || 0) + 1;
         lastHeard = Date.now();
         saveJobs();
         relay(d.workerTabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true });
-      } else if (Date.now() - lastHeard > (d.sent && !r ? LOST_MS * 3 : LOST_MS)) {
-        // (the browser may have put the tab to sleep: unloaded to save memory, or frozen)
-        const t = await chrome.tabs.get(d.workerTabId).catch(() => null);
-        if (ended || reloading) return;
+      } else if (Date.now() - lastHeard > (r ? LOST_MS : BUSY_MS)) {
+        // The tab answered but doesn't have the question (it reloaded or went to another page):
+        // lost after a few seconds. It doesn't answer at all: it's busy or frozen, so it gets
+        // much longer (a busy page used to be reloaded, losing a question that was going out).
         if (!d.gotText && !d.retried) retry(`${name} lost your question`);
         else if (t && (t.discarded || t.frozen)) finish(`The browser put the ${name} tab to sleep before the answer was done. Try again.`);
         else finish(`The ${name} tab stopped answering before the answer was done (it reloaded or crashed). Try again.`);
