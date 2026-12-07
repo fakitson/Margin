@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share findings · Margin</title>
+<link rel="stylesheet" href="../vendor/katex/katex.min.css">
+<style>
+  /* Same tokens as your notes page (src/notebook.html), so it feels like one thing. */
+  :root {
+    --ink: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6;
+    --canvas: #f5f4f0; --paper: #fffefb; --chip: #ebe9e4; --line: rgba(0,0,0,.08);
+    --focus: #c96442; --key: #b7791f;
+    --shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.05);
+    --spring: cubic-bezier(.32,1.28,.54,1);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #f5f5f7; --muted: #a1a1a6; --faint: #6e6e73;
+      --canvas: #1f1e1c; --paper: #2a2927; --chip: #3a3936; --line: rgba(255,255,255,.10);
+      --focus: #e08a67; --key: #e0a84a;
+      --shadow: 0 0 0 .5px rgba(255,255,255,.08), 0 1px 3px rgba(0,0,0,.3);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--canvas); color: var(--ink);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased; letter-spacing: -.003em;
+  }
+  button { font: inherit; color: inherit; }
+  :focus { outline: none; }
+  :focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 75%, transparent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  .bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 12px 24px; background: color-mix(in srgb, var(--canvas) 86%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); border-bottom: .5px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 15px; letter-spacing: -.01em; }
+  .brand img { width: 22px; height: 22px; }
+  .tip { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+  .said { margin-left: auto; color: var(--muted); font-size: 12.5px; text-align: right; }
+  .pill { flex: none; height: 32px; padding: 0 15px; border: 0; border-radius: 999px; background: var(--chip); color: var(--ink); font-size: 13px; font-weight: 650; cursor: pointer; transition: transform .2s var(--spring), filter .15s ease; }
+  .pill:hover { filter: brightness(.97); }
+  .pill:active { transform: scale(.95); }
+  .pill.main { background: var(--focus); color: #fff; }
+  .pill.main:hover { filter: brightness(1.06); }
+  .pill:disabled { opacity: .45; cursor: default; filter: none; transform: none; }
+
+  .page { max-width: 760px; margin: 28px auto 80px; padding: 36px 44px 30px; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); }
+  #title { display: block; width: 100%; margin: 0; padding: 2px 6px; margin-left: -6px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 26px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
+  #title:hover { background: color-mix(in srgb, var(--chip) 55%, transparent); }
+  #title:focus { background: var(--canvas); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent); }
+  .sub { margin-top: 4px; color: var(--muted); font-size: 13px; }
+  .list { margin-top: 18px; }
+  .f { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 4px 10px; padding: 16px 0 16px; border-top: .5px solid var(--line); transition: opacity .2s ease; }
+  .tick { width: 20px; height: 20px; margin-top: 2px; border: 0; border-radius: 50%; background: var(--focus); color: #fff; cursor: pointer; display: grid; place-items: center; transition: transform .2s var(--spring), background-color .15s ease; }
+  .tick:active { transform: scale(.88); }
+  .tick svg { width: 12px; height: 12px; }
+  .f.off .tick { background: none; box-shadow: inset 0 0 0 1.5px var(--faint); }
+  .f.off .tick svg { visibility: hidden; }
+  .f.off .body { opacity: .38; }
+  .ft { font-weight: 650; font-size: 15.5px; letter-spacing: -.01em; }
+  .ft .n { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .ft .star { color: var(--key); }
+  .q { margin: 6px 0 8px; padding-left: 11px; border-left: 2px solid color-mix(in srgb, var(--focus) 40%, var(--line)); color: var(--muted); font-style: italic; font-size: 13px; overflow-wrap: anywhere; }
+  .ask { margin: 8px 0 3px; font-weight: 600; font-size: 13.5px; }
+  .a { overflow-wrap: anywhere; }
+  .a p { margin: 0 0 8px; }
+  .a ul, .a ol { margin: 0 0 8px; padding-left: 22px; }
+  .a code { background: var(--chip); border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
+  .a pre { background: var(--chip); border-radius: 9px; padding: 9px 11px; overflow-x: auto; font-size: 12.5px; }
+  .a pre code { background: none; padding: 0; }
+  .a h4 { font-size: 14px; margin: 10px 0 4px; }
+  .katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+  .whole { margin-top: 2px; border: 0; background: none; padding: 3px 0; color: var(--focus); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .whole:hover { text-decoration: underline; }
+  .foot { margin-top: 20px; padding-top: 14px; border-top: .5px solid var(--line); color: var(--faint); font-size: 12px; text-align: center; }
+  .foot a { color: inherit; }
+  .empty { padding: 40px 0 20px; color: var(--muted); text-align: center; }
+
+  @media (max-width: 760px) { .bar { flex-wrap: wrap; } .tip { display: none; } .page { margin: 0; border-radius: 0; padding: 26px 20px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  @media print {
+    :root { --ink: #1d1d1f; --muted: #6e6e73; --faint: #8e8e93; --paper: #fff; --chip: #f2efe9; --line: #e2ded6; color-scheme: light; }
+    body { background: #fff; }
+    .bar, .tick, .whole { display: none !important; }
+    .page { max-width: none; margin: 0; padding: 0; box-shadow: none; border-radius: 0; }
+    .f { grid-template-columns: minmax(0, 1fr); break-inside: avoid; }
+    .f.off { display: none; }
+    #title { padding: 0; margin: 0; }
+  }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div class="brand"><img src="../icons/32.png" srcset="../icons/32.png 1x, ../icons/128.png 2x" alt="">Share findings</div>
+    <span class="tip" id="tip">Untick anything you'd rather keep to yourself.</span>
+    <span class="said" id="said" role="status" aria-live="polite"></span>
+    <button class="pill main" id="copy" type="button" title="As text to paste in your group chat, or into a document">Copy</button>
+    <button class="pill" id="save" type="button" title="As a Markdown (.md) file in your Downloads">Save .md</button>
+    <button class="pill" id="print" type="button" title="Print it, or save it as a PDF">Print</button>
+  </div>
+  <main class="page" id="page">
+    <input id="title" type="text" maxlength="120" aria-label="Title" autocomplete="off" spellcheck="false">
+    <div class="sub" id="sub"></div>
+    <div class="list" id="list"></div>
+    <div class="foot">Made with <a href="https://fakitson.github.io/margin/" target="_blank" rel="noopener noreferrer">Margin</a>, notes beside your AI chats</div>
+  </main>
+  <script src="../vendor/katex/katex.min.js"></script>
+  <script src="study.js"></script>
+  <script src="md.js"></script>
+  <script src="sessions.js"></script>
+  <script src="folders.js"></script>
+  <script src="session-notes.js"></script>
+  <script src="findings.js"></script>
+  <script src="share.js"></script>
+</body>
+</html>

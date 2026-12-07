@@ -63,7 +63,7 @@ ok(
   `the Firefox build loads every script the background imports (${ffm.background.scripts.join(", ")})`
 );
 // pages the extension opens itself
-for (const f of ["src/popup.html", "src/notebook.html", "src/sheet.html"]) {
+for (const f of ["src/popup.html", "src/notebook.html", "src/sheet.html", "src/share.html"]) {
   const html = fs.readFileSync(path.join(root, f), "utf8");
   const refs = [...html.matchAll(/(?:src|href)="([^"#:]+)"/g)].map((x) => x[1]);
   const gone = refs.filter((r) => !fs.existsSync(path.resolve(path.dirname(path.join(root, f)), r)));

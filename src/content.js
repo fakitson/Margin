@@ -4191,6 +4191,12 @@ ${followRule(note)}`;
           save();
           chrome.runtime.sendMessage({ type: "open-sheet", key: storageKey(convKey) }).catch((e) => toast(isDeadContext(e) ? "Margin was updated. Reload this page first." : "Couldn't open the study sheet."));
         },
+        shareFindings: () => {
+          // this chat's notes as a short summary for others (src/share.html)
+          if (!convKey || !store.notes.some((n) => n.turns.some((t) => t.a))) return toast("No notes with answers in this chat yet.");
+          save();
+          chrome.runtime.sendMessage({ type: "open-share", key: storageKey(convKey) }).catch((e) => toast(isDeadContext(e) ? "Margin was updated. Reload this page first." : "Couldn't open Share."));
+        },
         opened: () => {
           backfillTitles();
           sessionsChanged(); // (a session may have closed by itself since)
