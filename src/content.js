@@ -5230,7 +5230,14 @@ ${followRule(note)}`;
       .then(() => {
         const n = (was && was.count) || 0;
         if (!n) return toast("Session ended.");
-        toast(`Session ended. Its ${n} note${n === 1 ? " stays" : "s stay"} together on your notes page.`, 7000, { label: "See all", run: () => openNotes(was.id) });
+        const chats = (was && was.chats) || 1;
+        // one quiet offer: its session notes (written while your notes page opens on it)
+        const make = () =>
+          chrome.runtime
+            .sendMessage({ type: "session-notes", id: was.id })
+            .then((r) => (openNotes(was.id), r && !r.ok && r.error && toast(r.error, 5000)))
+            .catch(cantReach);
+        toast(`Session ended: ${n} note${n === 1 ? "" : "s"}${chats > 1 ? ` from ${chats} chats` : ""}.`, 9000, { label: "Make session notes", run: make });
       })
       .catch((e) => (cantReach(e), sessionsChanged()));
   }

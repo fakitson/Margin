@@ -16,11 +16,13 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 | `src/usage.js` | Chats, popup, service worker | The usage counter on this device only (days, questions, screens of scrolling saved, words quoted): the 🔥 streak and the share card. Only `background.js` writes it. |
 | `src/sessions.js` | Chats, popup, notes page, service worker | Study sessions: which one is on, and which notes (`{ key, id }`) each one lists. A new note joins the one that's on; it closes 2 hours after its last note (the `session-close` alarm). Only `background.js` writes it, one change at a time. |
 | `src/folders.js` | Notes page, service worker | Folders: a note's folder is its subject (one without a subject takes its chat's most common one). Your renames and the notes you moved are kept apart in `folders` and laid over the notes, which are never rewritten for it; also each session's folder (the one you picked, else the one its name points to, else the one most of its notes are in). Only `background.js` writes `folders`, and only for Margin's own pages. |
+| `src/session-notes.js` | Notes page, service worker | Session notes (step 10 part 2): the request that turns a session's notes into one page (key ideas, a part per topic, **Stuck:** parts, *Check yourself*), which AI writes it (the one used most in the session), and tidying the answer. `background.js` asks (`session-notes` message), reads the answer itself (`askForMe`: `relay` hands a progress message with its id to it instead of a tab), saves it as the session's `summary`, and sends the text so far to the notes page (`session-notes-text`). |
 
 ## How a question travels
 
 - **Claude chats:** `content.js` → claude.ai's own web API with the user's session. All notes in a chat share one hidden side chat ("✎ Margin notes", one per Project); each note is its own branch, and follow-ups continue it.
 - **ChatGPT / Gemini chats:** `content.js` → `background.js` → a helper tab typing into the site. Each note keeps its own chat there; if that chat is gone, the whole note is sent again. Helper tabs sit in a folded "Margin" tab group and hold a Web Lock, so Chrome never freezes them. On ChatGPT the question is sent with a real Enter key press (`chrome.debugger`), then a real click on Send; it counts as sent only once it shows in the chat. There is no `?q=` link fallback.
+- **Session notes:** the notes page (or the chat where you ended the session) → `background.js`, which asks like a website question (`pageAsk`, with the AI picked for the session) and reads the answer itself; the notes page shows it arriving.
 - **Websites:** `page.js` → `background.js` → a claude.ai tab (`claude-proxy.js`) or a helper tab. The prompt carries the page's text with your part marked, the headings above it, facts the page gives about itself (JSON-LD, site, author, date), and pictures as `[Picture: alt — caption]`. Bank, login and payment pages send only the paragraph, and never pictures. Formulas in website notes are typeset with KaTeX, which `background.js` puts into the page's Margin space (and hands over its style and fonts as data) only once a note there has one: Margin's files stay closed to websites.
 
 ## What a note knows
@@ -33,7 +35,7 @@ The chat (long chats trimmed with an outline, never silently cut), Claude's arti
 | --- | --- |
 | `margin:<site>:<chat>` | A chat's notes: `{ notes, chatTitle, url, updated }` |
 | `margin-web:<origin + path>` | A web page's notes |
-| `sessions` | Study sessions: `{ active, list: [{ id, name, startedAt, lastNoteAt, endedAt, folder?, notes: [{ key, id, site, at }] }] }` (`folder`: one you picked). A note in one also carries `session: <id>`. Notes are never moved into a session: it only lists them. |
+| `sessions` | Study sessions: `{ active, list: [{ id, name, startedAt, lastNoteAt, endedAt, folder?, summary?, notes: [{ key, id, site, at }] }] }` (`folder`: one you picked; `summary`: its session notes `{ text, at, engine, count, subject?, cut? }`, or `making` / `error` while they're asked for). A note in one also carries `session: <id>`. Notes are never moved into a session: it only lists them. |
 | `folders` | Your folders: `{ names: { "<subject, lower case>": "Folder name" }, moved: { "<note key>#<note id>": "Folder name" } }`, the folders you renamed and the notes you moved by hand, laid over the notes' own subjects. |
 | `studyPick`, `web`, `everywhereActive`, `pageOff`, `summaryChip`, … | Settings |
 

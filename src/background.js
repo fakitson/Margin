@@ -1,5 +1,5 @@
 // Keeps your notes safe: sync across computers and the backup folder (src/vault.js).
-if (typeof importScripts === "function") importScripts("folders.js", "vault.js", "usage.js", "sessions.js");
+if (typeof importScripts === "function") importScripts("folders.js", "study.js", "session-notes.js", "vault.js", "usage.js", "sessions.js");
 
 // Margin's background worker. When a site has to be asked "by hand" (always on
 // ChatGPT and Gemini; on claude.ai only if its private API fails), it keeps a helper tab
@@ -157,7 +157,11 @@ async function freshChat(st, url, originTab, force) {
   throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
 }
 
+// Answers Margin asks for itself (session notes, see askForMe) are read here, not passed to a tab.
+const captures = new Map(); // reqId -> (progress) => void
 function relay(tabId, msg) {
+  const cap = msg && msg.type === "gpt-progress" && captures.get(msg.reqId);
+  if (cap) return void cap(msg);
   chrome.tabs.sendMessage(tabId, msg).catch(() => {});
 }
 
@@ -545,7 +549,9 @@ function sessionsWrite(change) {
 }
 if (globalThis.MarginSessions) {
   chrome.alarms.onAlarm.addListener((a) => a.name === "session-close" && sessionsWrite((v) => v));
-  sessionsWrite((v) => v); // (one that ran out of time while the browser was closed ends now)
+  // (one that ran out of time while the browser was closed ends now; session notes that were
+  // being written when this part last stopped were lost with it)
+  sessionsWrite((v) => globalThis.MarginSessions.stopMaking(v, "Margin stopped before your session notes were done. Try again."));
 }
 const NOTE_KEY = /^margin:(claude|chatgpt|gemini):.|^margin-web:https?:\/\/./;
 const sessionReply = (r) => {
@@ -592,7 +598,81 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     sessionsWrite((v) => S.removeNote(v, msg.key, msg.id)).then(() => reply({ ok: true }));
     return true;
   }
+  // "Make session notes" (your notes page, or the chat where you ended the session)
+  if (msg.type === "session-notes" && typeof msg.id === "string") {
+    makeSessionNotes(msg.id, sender.tab).then(reply, (e) => (writingNotes.delete(msg.id), reply({ ok: false, error: String((e && e.message) || e) })));
+    return true;
+  }
 });
+
+// ---------- session notes (src/session-notes.js) ----------
+// One request to the AI you used most in the session, the same way as a question on a website
+// (Claude through its web API, the others in a helper tab), the answer read here and saved with
+// the session. Your notes page shows it arriving (runtime message "session-notes-text").
+const writingNotes = new Map(); // session id -> its request
+async function makeSessionNotes(id, originTab) {
+  const S = globalThis.MarginSessions;
+  const SN = globalThis.MarginSessionNotes;
+  if (writingNotes.has(id)) return { ok: true }; // (asked twice: once is enough)
+  const reqId = `notes-${id}-${Date.now().toString(36)}`;
+  writingNotes.set(id, reqId);
+  const no = (error) => (writingNotes.delete(id), { ok: false, error });
+  const all = await chrome.storage.local.get(null);
+  const s = S.clean(all.sessions).list.find((x) => x.id === id);
+  if (!s) return no("That session isn't here any more.");
+  const list = SN.notesOf(s, globalThis.MarginFolders.gather(all, all.folders));
+  if (!list.length) return no("This session has no notes with an answer yet.");
+  const engine = SN.engineFor(list) || (await pageEngine());
+  await sessionsWrite((v) => S.setSummary(v, id, { making: Date.now(), engine, error: undefined }));
+  const [front] = originTab ? [] : await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+  const origin = originTab || front || { id: -1, windowId: undefined, index: 0 };
+  let told = 0;
+  const onText = (text) => {
+    if (Date.now() - told < 250) return;
+    told = Date.now();
+    chrome.runtime.sendMessage({ type: "session-notes-text", id, text }).catch(() => {});
+  };
+  (async () => {
+    try {
+      const res = await askForMe(SN.prompt(s, list), engine, origin, reqId, onText);
+      const { text, subject } = SN.parse(res.text);
+      if (!text) throw new Error(`${NAMES[res.engine] || "The AI"} sent back nothing to keep. Try again.`);
+      await sessionsWrite((v) => S.setSummary(v, id, { text, subject: subject || undefined, at: Date.now(), engine: res.engine, count: list.length, cut: res.cutOff || undefined, making: undefined, error: undefined }));
+    } catch (e) {
+      await sessionsWrite((v) => S.setSummary(v, id, { making: undefined, error: String((e && e.message) || e) }));
+    } finally {
+      writingNotes.delete(id);
+    }
+  })();
+  return { ok: true, engine };
+}
+// Ask an AI something for Margin itself, with no page waiting for the answer: the same routes as
+// a question on a website, the answer read here (relay hands it over). onText: the answer so far.
+function askForMe(prompt, engine, origin, reqId, onText) {
+  return new Promise((resolve, reject) => {
+    let ended = false;
+    let last = "";
+    // (an extension call now and then keeps this background part awake while the AI thinks)
+    const awake = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 15000);
+    const end = (fn, v) => {
+      if (ended) return;
+      ended = true;
+      clearInterval(awake);
+      captures.delete(reqId);
+      fn(v);
+    };
+    captures.set(reqId, (m) => {
+      if (m.error) return end(reject, new Error(m.error));
+      if (typeof m.text === "string" && m.text) last = m.text;
+      if (m.done) return end(resolve, { text: m.text || last, engine: m.engine || engine, cutOff: !!m.cutOff });
+      if (last) onText(last);
+    });
+    pageAsk({ reqId, key: `notes:${reqId}`, prompt, fullPrompt: prompt }, origin, engine, 300000).then(
+      () => end(reject, new Error("No answer came back. Try again.")), // (the answer, or why not, came first)
+      (e) => end(reject, e)
+    );
+  });
+}
 
 // Your folders (src/folders.js): the folders you renamed and the notes you moved, laid over your
 // notes. Written here only, one change at a time, and only for Margin's own pages (your notes page).
@@ -1018,7 +1098,7 @@ async function claudeTab(originTab, skip) {
   return st.workerTabId;
 }
 
-function askViaProxy(msg, originTab, tabId) {
+function askViaProxy(msg, originTab, tabId, ms = 180000) {
   return new Promise((resolve, reject) => {
     let done = false;
     const end = (fn, v) => {
@@ -1036,7 +1116,7 @@ function askViaProxy(msg, originTab, tabId) {
       if (m.done) end(resolve);
     };
     const gone = (id) => id === tabId && end(reject, Object.assign(new Error("tab closed"), { status: 0 }));
-    const timer = setTimeout(() => end(reject, Object.assign(new Error("timeout"), { status: 0 })), 180000);
+    const timer = setTimeout(() => end(reject, Object.assign(new Error("timeout"), { status: 0 })), ms);
     chrome.runtime.onMessage.addListener(listener);
     chrome.tabs.onRemoved.addListener(gone);
     toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
@@ -1067,15 +1147,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 let pageApiBrokenUntil = 0;
-async function pageAsk(msg, originTab) {
-  const engine = await pageEngine();
+// pick: the assistant to ask (else the one for websites); ms: how long Claude's web API may take
+async function pageAsk(msg, originTab, pick, ms) {
+  const engine = URLS[pick] ? pick : await pageEngine();
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
   if (engine === "claude" && Date.now() >= pageApiBrokenUntil) {
     let skip = null;
     for (let i = 0; i < 2; i++) {
       try {
         const tabId = await claudeTab(originTab, skip);
-        return await askViaProxy(msg, originTab, tabId);
+        return await askViaProxy(msg, originTab, tabId, ms);
       } catch (e) {
         if (e.status === 429) throw new Error("You've hit your Claude usage limit for now. Try again later.");
         if (e.status === 409) throw e; // every side chat is busy answering: not a broken API

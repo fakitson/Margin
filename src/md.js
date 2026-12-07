@@ -26,7 +26,8 @@
       .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>");
     return t.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[+i]);
   }
-  function md(src) {
+  // o.levels: "#" and "##" headings as <h3> (sections), deeper ones as <h4> (else every one is <h4>)
+  function md(src, o = {}) {
     const lines = String(src || "").replace(/\r/g, "").split("\n");
     const out = [];
     let para = [];
@@ -53,13 +54,14 @@
         out.push(math(m.join("\n"), true));
         continue;
       }
-      const h = l.match(/^\s*#{1,6}\s+(.*)$/);
+      const h = l.match(/^\s*(#{1,6})\s+(.*)$/);
       const ul = l.match(/^\s*[-*•]\s+(.*)$/);
       const ol = l.match(/^\s*\d+[.)]\s+(.*)$/);
       if (!l.trim()) flush();
       else if (h) {
         flush();
-        out.push(`<h4>${inline(h[1])}</h4>`);
+        const tag = o.levels && h[1].length <= 2 ? "h3" : "h4";
+        out.push(`<${tag}>${inline(h[2])}</${tag}>`);
       } else if (ul || ol) {
         const tag = ul ? "ul" : "ol";
         if (para.length || (list && list.tag !== tag)) flush();

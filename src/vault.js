@@ -257,6 +257,19 @@
     }
     const subjects = [...bySubject.keys()].sort((a, b) => (a === OTHER) - (b === OTHER) || a.localeCompare(b));
 
+    // the session notes Margin made for your study sessions (src/session-notes.js): one file each
+    const sessionFiles = {};
+    if (globalThis.MarginSessions && globalThis.MarginSessionNotes) {
+      const taken = new Set();
+      for (const s of globalThis.MarginSessions.clean(all.sessions).list) {
+        if (!s.summary || !s.summary.text) continue;
+        let name = `${fileName(s.name)} (${dateStr(s.startedAt || s.summary.at)})`;
+        while (taken.has(name.toLowerCase())) name += " 2";
+        taken.add(name.toLowerCase());
+        sessionFiles[`Session notes/${name}.md`] = globalThis.MarginSessionNotes.markdown(s, s.summary, dateStr(s.startedAt || s.summary.at));
+      }
+    }
+
     files["About this folder.md"] = [
       "# Your Margin notes",
       "",
@@ -268,6 +281,7 @@
       `- **2 ${L("review")}.md** — amber: worth another look.`,
       `- **3 ${L("got")}.md** — green: what you've got. Turn it into flashcards before an exam.`,
       "- **Subjects/** — every note again, one file per subject.",
+      ...(Object.keys(sessionFiles).length ? ["- **Session notes/** — the notes Margin made for your study sessions: the key ideas, each topic, and what you got stuck on."] : []),
       "",
       "## How to use it",
       "",
@@ -316,6 +330,7 @@
       used.add(name.toLowerCase());
       files[`Subjects/${name}.md`] = md.join("\n");
     }
+    Object.assign(files, sessionFiles);
     return { files, subjects: subjects.filter((s) => s !== OTHER) };
   }
 
@@ -421,7 +436,7 @@
       soonPush();
       soonBackup();
     }
-    if (ch.levels || ch.folders) soonBackup();
+    if (ch.levels || ch.folders || ch.sessions) soonBackup();
     if (ch.syncOn && ch.syncOn.newValue !== false) runPush();
   });
   // Settings asks: "back up now" (after picking a folder or resuming), "sync now"

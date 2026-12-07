@@ -7,6 +7,7 @@
 // (both written by the background worker, the only writer).
 const S = globalThis.MarginSessions;
 const F = globalThis.MarginFolders;
+const SN = globalThis.MarginSessionNotes;
 const { esc, inline, md } = globalThis.MarginMd;
 const { said } = globalThis.MarginStudy;
 const $ = (id) => document.getElementById(id);
@@ -29,6 +30,7 @@ let lastHtml = "";
 let lastNav = "";
 const opened = new Set(); // notes you read in full (Read more), by ref
 const openedMore = new Set(); // notes whose follow-up questions you opened, by ref
+const live = new Map(); // session id -> its session notes so far, while the AI writes them
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const hostOf = (url) => {
@@ -58,12 +60,14 @@ const newestFirst = (v) => [...v.list].sort((a, b) => b.startedAt - a.startedAt)
 const byName = (a, b) => (a.name === "") - (b.name === "") || a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 
 // An answer rendered once (maths typeset), then reused while the page updates
+// (levels: headings as sections, for session notes)
 const rendered = new Map();
-function mdc(s) {
-  let h = rendered.get(s);
+function mdc(s, levels) {
+  const k = levels ? `\u0001${s}` : s;
+  let h = rendered.get(k);
   if (h === undefined) {
-    h = md(s);
-    rendered.set(s, h);
+    h = md(s, { levels });
+    rendered.set(k, h);
     if (rendered.size > 2000) rendered.delete(rendered.keys().next().value);
   }
   return h;
@@ -195,7 +199,7 @@ function folderView(v, name) {
 <div class="acts">${name ? '<button class="pill soft" id="rename" type="button">Rename</button>' : ""}${these.length ? '<button class="pill soft" id="copy" type="button" title="All these notes as Markdown, to paste anywhere">Copy all</button>' : ""}<span class="said" id="said" role="status"></span></div>${name ? "" : '<p class="hint">Margin couldn\'t tell their subject. <b>Move to…</b> on a note puts it in a folder.</p>'}`;
   const cards = sess.length
     ? `<h3 class="sub">Sessions</h3><div class="cards">${sess
-        .map((s) => `<button class="card" type="button" data-session="${esc(s.id)}"><b>${v.active === s.id ? '<i class="dot"></i>' : ""}<span>${esc(s.name)}</span></b><small>${esc(S.when(s.startedAt))} · ${plural(s.notes.length, "note")}</small></button>`)
+        .map((s) => `<button class="card" type="button" data-session="${esc(s.id)}"><b>${v.active === s.id ? '<i class="dot"></i>' : ""}<span>${esc(s.name)}</span></b><small>${esc(S.when(s.startedAt))} · ${plural(s.notes.length, "note")}${s.summary && s.summary.text ? " · Session notes" : ""}</small></button>`)
         .join("")}</div>`
     : "";
   const groups = F.byTopic(these);
@@ -246,8 +250,10 @@ function sessionView(v, id) {
   const folderBtn = `<button class="pill soft" id="sfolder" type="button" title="${sf.picked ? "The folder you picked" : "Margin's guess, from its name and its notes"}">${sf.name ? `Folder: ${esc(sf.name)}` : "Pick a folder"}</button>`;
   const head = `<div class="kicker">${on ? '<i class="dot"></i>On now' : "Session"}</div><h1 id="title">${esc(s.name)}</h1><div class="meta">${esc(meta)}</div>
 <div class="acts">${on ? '<button class="pill soft" id="end" type="button" title="Its notes stay where they are">End session</button>' : '<button class="pill soft" id="resume" type="button" title="New notes go into it again">Continue it</button>'}<button class="pill soft" id="rename" type="button">Rename</button>${folderBtn}${shown ? '<button class="pill soft" id="copy" type="button" title="All these notes as Markdown, to paste anywhere">Copy all</button>' : ""}<span class="said" id="said" role="status"></span></div>`;
+  const card = notesCard(s, SN.notesOf(s, items).length);
   const body = groups.length
-    ? groups
+    ? (card.full ? '<h3 class="sub">From your chats</h3>' : "") +
+      groups
         .map((g) => {
           const url = /^https?:\/\//.test(g.chat.url) ? g.chat.url : "";
           return `<section class="chat"><div class="chat-h">${aiLabel(g.chat)}<span class="chat-t">${esc(g.chat.title)}</span>${url ? `<button class="link" type="button" data-key="${esc(g.key)}">Open ${g.chat.site === "web" ? "page" : "chat"}</button>` : ""}</div>${g.notes.map(({ it, at }) => noteHtml(it, { time: true, at })).join("")}</section>`;
@@ -255,8 +261,64 @@ function sessionView(v, id) {
         .join("")
     : `<div class="empty"><b>No notes yet</b>${on ? "Every note you make now, in any chat on Claude, ChatGPT or Gemini, comes here." : "This session has no notes left."}</div>`;
   const foot = `<div class="foot">${missing ? `<span>${plural(missing, "note")} deleted since.</span>` : ""}<button class="forget" id="forget" type="button">Remove this session</button></div>`;
-  return { html: head + body + foot, title: s.name, s, groups, shown };
+  return { html: head + card.html + body + foot, title: s.name, s, groups, shown };
 }
+
+// ---------- a session's session notes (src/session-notes.js) ----------
+// Offered once the session has notes; written by the AI you used most in it (arriving as you
+// watch); then shown above the notes, with Copy and Make them again. { html, full: notes shown }
+const SN_WAIT = 10 * 60e3; // asked for longer ago than this and still not here: it went wrong
+const writing = (sum) => !!(sum && sum.making && Date.now() - sum.making < SN_WAIT);
+// what has arrived so far, tidied like the finished notes ("Here are your notes:" alone: nothing yet)
+const so = (t) => {
+  const { text } = SN.parse(t);
+  return /^#{1,3}\s/m.test(text) || text.length > 240 ? md(text, { levels: true }) : "";
+};
+const longDay = (t) => new Date(t || Date.now()).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+function notesCard(s, count) {
+  const sum = s.summary || null;
+  if (!count && !(sum && sum.text)) return { html: "", full: false };
+  const busy = writing(sum);
+  const error = sum && !busy ? (sum.making ? "it took too long." : sum.error || "") : "";
+  if (!sum || (!sum.text && !busy)) {
+    // the offer (after a try that failed: why, and Try again)
+    const text = error ? `Couldn't make them: ${error}` : "One page from these notes: the key ideas, each topic in order, and what you got stuck on, explained again.";
+    return { html: `<section class="sn offer${error ? " err" : ""}" id="sn" data-id="${esc(s.id)}"><div class="sn-t"><b>Session notes</b><span>${esc(text)}</span></div><button class="pill" id="snMake" type="button">${error ? "Try again" : "Make session notes"}</button></section>`, full: false };
+  }
+  const name = SN.NAMES[sum.engine] || "";
+  const now = busy ? so(live.get(s.id) || "") : "";
+  const by = busy ? `${name || "The AI"} is writing them…` : `Written by ${name || "the AI"} · ${S.when(sum.at)}`;
+  const fresh = !busy && !error && !sum.cut && sum.count && count > sum.count ? count - sum.count : 0;
+  const warn = busy ? "" : error ? `Couldn't make them again: ${error}` : sum.cut ? "They stopped part way. Make them again to get the rest." : fresh ? `${plural(fresh, "new note")} since they were written.` : "";
+  const body = now || (sum.text ? mdc(sum.text, true) : '<div class="sn-wait" aria-hidden="true"><i></i><i></i><i></i></div>');
+  const acts = busy
+    ? ""
+    : `<div class="sn-acts"><button class="pill soft" id="snCopy" type="button" title="As Markdown, to paste anywhere">Copy</button><button class="pill soft" id="snMake" type="button" title="Write them again from the notes as they are now">${fresh ? "Update them" : "Make them again"}</button><span class="said" id="snSaid" role="status"></span></div>`;
+  return {
+    html: `<section class="sn${busy ? " making" : ""}${busy && !now && sum.text ? " old" : ""}" id="sn" data-id="${esc(s.id)}" aria-busy="${busy}"><div class="sn-h"><b>Session notes</b><span class="sn-by">${esc(by)}</span></div>${warn ? `<p class="sn-warn">${esc(warn)}</p>` : ""}<div class="sn-body a">${body}</div>${acts}</section>`,
+    full: true,
+  };
+}
+function makeNotes(s) {
+  all.sessions = S.setSummary(all.sessions, s.id, { making: Date.now(), engine: SN.engineFor(SN.notesOf(s, items)) || undefined, error: undefined }); // (shown at once; the background writes it)
+  live.delete(s.id);
+  refresh();
+  send({ type: "session-notes", id: s.id }).then((r) => {
+    if (r && r.ok) return;
+    load();
+    toast((r && r.error) || "Couldn't reach Margin. Reload this page and try again.");
+  });
+}
+// the notes as the AI writes them (from the background), into the card at once
+chrome.runtime.onMessage.addListener((m) => {
+  if (!m || m.type !== "session-notes-text" || typeof m.id !== "string" || typeof m.text !== "string") return;
+  live.set(m.id, m.text);
+  const card = $("sn");
+  const html = so(m.text);
+  if (!card || card.dataset.id !== m.id || !card.classList.contains("making") || !html) return;
+  card.classList.remove("old");
+  card.querySelector(".sn-body").innerHTML = html;
+});
 
 // ---------- search ----------
 function searchView() {
@@ -345,6 +407,13 @@ function wireSession(s, groups, shown) {
     openMenu(e.currentTarget, { title: "Folder for this session", current: sf.name, back: sf.picked ? "Let Margin choose" : "", onPick: (to) => pickSessionFolder(s, to) });
   };
   if ($("copy")) $("copy").onclick = () => copied(sessionMarkdown(s, groups), shown);
+  if ($("snMake")) $("snMake").onclick = () => makeNotes(s);
+  if ($("snCopy"))
+    $("snCopy").onclick = () =>
+      navigator.clipboard.writeText(SN.markdown(s, s.summary, longDay(s.startedAt))).then(
+        () => ($("snSaid").textContent = "Copied."),
+        () => ($("snSaid").textContent = "Couldn't copy.")
+      );
   const forget = $("forget");
   forget.onclick = () => {
     if (!forget.classList.contains("sure")) {
@@ -615,6 +684,7 @@ addEventListener("keydown", (e) => {
 const wanted = (k) => k === "sessions" || k === "folders" || F.NOTE_KEY.test(k);
 function refresh() {
   sessions = S.clean(all.sessions);
+  for (const id of [...live.keys()]) if (!writing((sessions.list.find((s) => s.id === id) || {}).summary)) live.delete(id); // (done: the notes themselves show)
   items = F.gather(all, all.folders);
   byRef = new Map(items.map((it) => [refOf(it), it]));
   folders = F.list(items);

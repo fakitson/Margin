@@ -38,6 +38,8 @@ Nothing is moved or rewritten: sessions and folders are a layer on top, so older
 - It goes through the same route as *Summarise* on websites (the AI you use, in the background).
 - The result is saved with the session (`summary`), shown on the session page, copyable, and written to the backup folder if you have one.
 
+**Built Dec 7** (as planned; see [DECISIONS](../DECISIONS.md)): *Make session notes* in the toast when you end a session in a chat, and on every session's page. The AI you used most in the session writes them; you watch them arrive. They're shown above the session's notes, with *Copy* and *Make them again* (*Update them* once there are newer notes); the old ones stay until the new ones arrive. A failure says why. The backup folder gets `Session notes/<name> (<date>).md`. The AI also names a subject, which files the session when nothing else can. Not yet: session notes in a folder's own view (its sessions are listed there, marked when they have notes), and *Send to chat* for a whole session.
+
 ## Part 3: folders and the Folders page
 
 - **A folder is a subject.** Notes already carry one. A session's folder is **guessed from its name**: *Thermo Chapter 5* matches the folder *Thermodynamics* when one exists, otherwise the AI picks it along with the session notes. You can change it on the session page.
