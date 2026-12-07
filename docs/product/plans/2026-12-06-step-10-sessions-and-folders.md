@@ -56,6 +56,8 @@ Nothing is moved or rewritten: sessions and folders are a layer on top, so older
 - On the Folders page, type your courses: *Thermodynamics, Microeconomics, Dynamics*.
 - The AI sorts your existing notes into them in one go. You see the result before anything changes (a preview with *Keep* / *Undo*).
 
+**Built Dec 7** (as planned, with these details; see [DECISIONS](../DECISIONS.md)): *Sort my notes into…* under the folders on your notes page. The names show as you type (split at commas). The AI you use most gets one line per chat, folder and topic, and answers a folder (or none) for each; the page shows how far it has got. The result shows before anything is written, on the page (each of your folders: how many notes, from where, which ones; what stays) and in the sidebar, with *Keep* and *Undo* at the bottom; Undo again after Keep. Kept: a folder whose notes all go to one name is renamed to it (new notes on its subject follow), the rest move one by one; no note is rewritten.
+
 ## What changes in what we built
 
 - **Notes list:** gains the session line; otherwise unchanged (it's still "this chat's notes").

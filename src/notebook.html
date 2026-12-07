@@ -187,6 +187,53 @@
   h3.sub + .chat { margin-top: 8px; }
   @media (max-width: 760px) { .sn.offer { flex-wrap: wrap; } }
 
+  /* Sort my notes into …: the names you type, how far the AI has got, then where everything goes */
+  .sort-go { display: block; margin-top: 6px; }
+  .sort-go[aria-current="true"] { color: var(--ink); }
+  .sort { display: flex; gap: 8px; max-width: 640px; margin: 20px 0 0; }
+  .sort input { flex: 1; min-width: 0; height: 40px; padding: 0 14px; border: 0; border-radius: 11px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; box-shadow: var(--shadow); }
+  .sort input::placeholder { color: var(--faint); }
+  .sort input:focus { box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent); }
+  .sort input:disabled { color: var(--muted); }
+  .sort .pill { height: 40px; padding: 0 20px; font-size: 13.5px; }
+  .pill:disabled { opacity: .45; cursor: default; filter: none; transform: none; }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 26px; margin: 12px 0 0; color: var(--muted); font-size: 12.5px; }
+  .chips span { margin-right: 2px; }
+  .chips b { height: 24px; line-height: 24px; padding: 0 10px; border-radius: 999px; background: var(--chip); color: var(--ink); font-weight: 600; animation: pop .16s var(--spring); }
+  .sort-wait { max-width: 640px; margin-top: 20px; }
+  .sort-wait .bar { height: 4px; border-radius: 2px; background: var(--chip); overflow: hidden; }
+  .sort-wait .bar i { display: block; height: 100%; min-width: 4%; border-radius: 2px; background: var(--focus); transition: width .4s ease; animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .55; } }
+  .sort-wait span { display: block; margin-top: 9px; color: var(--muted); font-size: 13px; }
+  .sort-err { margin: 12px 0 0; color: #c4372c; font-size: 13px; }
+  .sorted { display: grid; gap: 10px; max-width: 720px; margin-top: 24px; }
+  .srt { padding: 13px 18px 14px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); animation: pop .2s var(--spring) both; }
+  .srt.stay { background: color-mix(in srgb, var(--chip) 55%, transparent); box-shadow: none; }
+  .srt-h { display: flex; align-items: baseline; gap: 10px; }
+  .srt-h b, .srt-go { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+  .srt-go { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; }
+  .srt-go:not(:disabled):hover { color: var(--focus); }
+  .srt-go:disabled { cursor: default; }
+  .srt-h span { margin-left: auto; flex: none; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .srt p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .srt-more { margin-top: 6px; }
+  .srt-more summary { display: inline-block; cursor: pointer; color: var(--focus); font-size: 12.5px; font-weight: 600; list-style: none; padding: 2px 0; }
+  .srt-more summary::-webkit-details-marker { display: none; }
+  .srt-more ul { margin: 6px 0 0; padding: 0; list-style: none; }
+  .srt-more li { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; border-top: .5px solid var(--line); font-size: 13px; }
+  .srt-more li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srt-more li small { margin-left: auto; flex: none; color: var(--muted); font-size: 12px; }
+  .srt-more li.n { color: var(--muted); }
+  .pv-bar { position: fixed; left: 50%; bottom: 26px; z-index: 25; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 7px 7px 7px 18px; border-radius: 999px; background: var(--ink); color: var(--canvas); font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.22); transform: translateX(-50%); animation: up .22s var(--spring); }
+  .pv-bar span { margin-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pv-bar button { flex: none; height: 30px; padding: 0 15px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--canvas) 18%, transparent); color: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; transition: transform .2s var(--spring), filter .15s ease; }
+  .pv-bar button:active { transform: scale(.95); }
+  .pv-bar button.keep { background: var(--focus); color: #fff; }
+  .pv-bar button.keep:hover { filter: brightness(1.06); }
+  body.pv .toast { bottom: 84px; }
+  body.pv main { padding-bottom: 130px; }
+  body.pv .mv, body.pv #rename, body.pv #sfolder { display: none; }
+
   @media (max-width: 760px) {
     .app { grid-template-columns: 1fr; }
     aside { position: static; height: auto; border-right: 0; border-bottom: .5px solid var(--line); }
@@ -205,6 +252,7 @@
       </div>
       <h2>Folders</h2>
       <nav id="folders" aria-label="Folders"></nav>
+      <button class="s-all sort-go" id="sortGo" type="button" title="Type your courses: the AI puts each note in one of them, and you see it before anything changes" hidden>Sort my notes into…</button>
       <h2>Sessions</h2>
       <form class="new" id="newForm" hidden>
         <input id="newName" type="text" maxlength="80" placeholder="Name a new session" title="Like Thermo Chapter 5: every note you make until you end it comes together" aria-label="New session name" autocomplete="off" spellcheck="false">
@@ -214,12 +262,14 @@
     </aside>
     <main id="main"></main>
   </div>
+  <div class="pv-bar" id="pvBar" role="region" aria-label="Your notes, sorted" hidden><span id="pvText"></span><button id="pvUndo" type="button">Undo</button><button class="keep" id="pvKeep" type="button">Keep</button></div>
   <div class="toast" id="toast" role="status" hidden><span id="toastText"></span><button id="toastAct" type="button" hidden></button></div>
   <script src="../vendor/katex/katex.min.js"></script>
   <script src="study.js"></script>
   <script src="md.js"></script>
   <script src="sessions.js"></script>
   <script src="folders.js"></script>
+  <script src="sort.js"></script>
   <script src="session-notes.js"></script>
   <script src="notebook.js"></script>
 </body>

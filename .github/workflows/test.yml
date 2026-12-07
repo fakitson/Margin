@@ -60,6 +60,7 @@ jobs:
           - e2e-sessions.mjs
           - e2e-folders.mjs
           - e2e-session-notes.mjs
+          - e2e-sort.mjs
           - e2e-background.mjs
           - unit-render.mjs
     steps:
