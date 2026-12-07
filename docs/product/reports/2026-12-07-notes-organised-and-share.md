@@ -10,21 +10,21 @@ Batch 4 from [IDEAS](../IDEAS.md#batch-4-notes-matter) is built: step 10 (notes 
 | 10, part 3 | **Your notes, in folders.** One page with every note from every chat, in folders by subject, with search, *Move to…* and *Rename*. A session goes in the folder its name points to. | [#52](https://github.com/fakitson/margin/pull/52) |
 | 10, part 2 | **Session notes.** When a session ends, one page made from it by the AI you used most: key ideas, a part per topic, what you got stuck on explained again, questions to check yourself. | [#53](https://github.com/fakitson/margin/pull/53) |
 | 10, part 4 | **Sort my notes into …** Type your courses; the AI puts every note in one of them; you see where everything would go before anything changes, then *Keep* or *Undo*. | [#54](https://github.com/fakitson/margin/pull/54) |
+| 10, plan | **Study sheet for a session or a folder.** The printable study sheet (stuck first, key ideas, the rest) for a session's or a folder's notes from every chat, each saying which chat it's from. | [#57](https://github.com/fakitson/margin/pull/57) |
 | 11 | **Share my findings.** *Share* in a chat's notes list (or *Share findings* for a session or a folder) makes a short summary for your groupmates: each note's line, question and the key part of the answer. Untick what's private, then Copy, Save .md or Print. | [#56](https://github.com/fakitson/margin/pull/56) |
 
 How each part works, and why, is in [DECISIONS.md](../DECISIONS.md); the plan for step 10 is in [plans/2026-12-06-step-10-sessions-and-folders.md](../plans/2026-12-06-step-10-sessions-and-folders.md).
 
 ## How it was checked
 
-- **A browser suite for each part**, against our stand-ins for claude.ai and chatgpt.com: `e2e-sessions`, `e2e-folders`, `e2e-session-notes`, `e2e-sort` and `e2e-share`. They click through each feature as a person would. That includes a ChatGPT background tab doing the sorting, Claude's limit, Undo after Keep, and a copy pasted as plain text and as rich text.
+- **A browser suite for each part**, against our stand-ins for claude.ai and chatgpt.com: `e2e-sessions` (40 checks), `e2e-folders` (37), `e2e-session-notes` (32), `e2e-sort` (34) and `e2e-share` (38, with the session and folder study sheet). They click through each feature as a person would. That includes a ChatGPT background tab doing the sorting, Claude's limit, Undo after Keep, and a copy pasted as plain text and as rich text.
 - **Unit checks** for the logic with no page: which folder a note is in, the session-notes request, reading the AI's sorting answer, and how the key part of an answer is picked.
-- **The whole suite in CI** before every merge: 30 jobs, all green, on each of the five PRs.
+- **The whole suite in CI** before every merge: 29 jobs, then 30 with `e2e-share`, all green on each PR.
 
 ## What's left
 
 - **Share as a link.** Your idea said *as a link or .md*. A link needs somewhere for the summary to live, and that's your call: [#55](https://github.com/fakitson/margin/issues/55). My pick is a link that carries the summary inside it, opened by a page on Margin's website, with no server.
 - **Not built yet for step 10:**
-  - the study sheet for a folder or a session;
   - *Send to chat* with a whole session's stuck parts;
   - folders and sessions on your other computers. They stay on this device; the notes themselves sync as before.
 - **The real sites.** Session notes and sorting ask the AI the same way website questions do, and Share's copy has to be pasted into real apps. These are now C1–C4 in the [real-site checklist](../plans/real-site-checklist.md) ([#35](https://github.com/fakitson/margin/issues/35)), which now takes about 45 minutes.

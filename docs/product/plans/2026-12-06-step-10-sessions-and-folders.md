@@ -62,7 +62,7 @@ Nothing is moved or rewritten: sessions and folders are a layer on top, so older
 
 - **Notes list:** gains the session line; otherwise unchanged (it's still "this chat's notes").
 - **Send to chat:** can also send what you got stuck on in the whole session (it may span several chats).
-- **Study sheet:** also opens for a session or a folder, not only a chat.
+- **Study sheet:** also opens for a session or a folder, not only a chat. *Built Dec 7 ([#57](https://github.com/fakitson/margin/pull/57)): Study sheet on a session's or a folder's page; each note says which chat it's from.*
 - **Backup folder:** follows the same folder names, including your renames.
 - **Unchanged:** streak, share card, Test me and Revise.
 

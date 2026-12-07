@@ -2,7 +2,8 @@
 // folder's (your notes page → Share findings), as a short summary for people who weren't there:
 // for each note the line, the question and the key part of the answer. Untick what you'd rather
 // keep to yourself, give it a title, then Copy (rich text and plain text), Save .md or Print.
-// Made from what's saved, with no AI. Serves a stand-in claude.ai over local HTTPS.
+// Made from what's saved, with no AI. Also the study sheet for a session or a folder (step 10: it
+// used to be for one chat only), made the same way. Serves a stand-in claude.ai over local HTTPS.
 // Run: node test/e2e-share.mjs
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -228,7 +229,40 @@ await sp2.waitForSelector(".f");
 ok((await sp2.locator("#title").inputValue()) === "Mechanics" && /^From 2 chats and a web page with Claude, ChatGPT and Gemini · /.test(await sp2.locator("#sub").innerText()) && (await sp2.locator(".f").count()) === 4, "...the folder's notes from every chat, the same way", await sp2.locator("#sub").innerText());
 await sp2.close();
 
-// 11) A session that's gone: says so, nothing to do
+// 11) The study sheet for a session or a folder: its notes from every chat, where you got stuck
+// first, each saying which chat it's from
+const sheetOf = async (sheet) => {
+  await sheet.waitForSelector("h2", { timeout: 5000 }).catch(() => {});
+  return sheet.evaluate(() => [...document.querySelectorAll("h2")].map((h) => {
+    const notes = [];
+    for (let el = h.nextElementSibling; el && el.tagName !== "H2"; el = el.nextElementSibling) notes.push(`${el.querySelector(".t").textContent} (${(el.querySelector(".src") || {}).textContent || ""})`);
+    return `${h.firstChild.textContent.trim()}: ${notes.join(", ")}`;
+  }));
+};
+await nb.goto(`chrome-extension://${extId}/src/notebook.html#session=s-beams`);
+await nb.waitForSelector("main h1");
+ok(await nb.locator("#sheet").isVisible(), "a session on your notes page has Study sheet");
+next = ctx.waitForEvent("page", { timeout: 8000 }).catch(() => null);
+await nb.locator("#sheet").click();
+let sheet = await next;
+ok(!!sheet && sheet.url().endsWith(`/src/sheet.html#${encodeURIComponent("session=s-beams")}`), "...which opens the study sheet for the whole session", sheet && sheet.url());
+let parts = await sheetOf(sheet);
+ok((await sheet.locator("h1").innerText()) === "Study sheet · Beams revision" && /^Mechanics · 3 chats with Claude, ChatGPT, Gemini · 4 notes · /.test(await sheet.locator("#sub").innerText()), "...named after the session: its subject, its chats and AIs, how many notes", await sheet.locator("#sub").innerText());
+ok(parts.join(" | ") === "Where you got stuck: ★ Why the slope is zero (Claude · Beam bending) | Your notes: What EI means (ChatGPT · Beam questions), Why the deflection grows as L³ (Claude · Beam bending), Cantilevers (Gemini · Beams explained (example.com))", "...where you got stuck first, then the rest in the order you made them, each saying which chat it's from", parts);
+ok((await sheet.locator(".katex").count()) > 0, "...formulas typeset");
+await sheet.setViewportSize({ width: 1000, height: 1200 });
+await sheet.screenshot({ path: path.join(out, "sheet-session.png") });
+await sheet.close();
+await nb.goto(`chrome-extension://${extId}/src/notebook.html#folder=Mechanics`);
+await nb.waitForFunction(() => document.querySelector("main h1") && document.querySelector("main h1").textContent === "Mechanics");
+next = ctx.waitForEvent("page", { timeout: 8000 }).catch(() => null);
+await nb.locator("#sheet").click();
+sheet = await next;
+parts = await sheetOf(sheet);
+ok(!!sheet && (await sheet.locator("h1").innerText()) === "Study sheet · Mechanics" && /^3 chats with Claude, ChatGPT, Gemini · 4 notes · /.test(await sheet.locator("#sub").innerText()) && parts.length === 2 && /^Your notes: What EI means \(ChatGPT/.test(parts[1]), "a folder has Study sheet too: its notes from every chat, the same way", [await sheet.locator("#sub").innerText().catch(() => ""), ...parts]);
+await sheet.close();
+
+// 12) A session that's gone: says so, nothing to do
 const gone = await ctx.newPage();
 await gone.goto(`chrome-extension://${extId}/src/share.html#${encodeURIComponent("session=nope")}`);
 await gone.waitForSelector(".empty");
