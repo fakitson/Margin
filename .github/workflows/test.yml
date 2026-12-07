@@ -62,6 +62,7 @@ jobs:
           - e2e-session-notes.mjs
           - e2e-sort.mjs
           - e2e-share.mjs
+          - e2e-waiting.mjs
           - e2e-background.mjs
           - unit-render.mjs
     steps:

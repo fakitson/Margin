@@ -170,7 +170,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .root.math-wait .a .tex-src { color: transparent; }
 .skel { display: grid; gap: 7px; padding: 4px 0 2px; }
 .skel i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--chip) 25%, color-mix(in srgb, var(--chip) 40%, var(--paper)) 50%, var(--chip) 75%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
-.skel i:nth-child(2) { width: 86%; } .skel i:nth-child(3) { width: 58%; }
+.skel i:nth-of-type(2) { width: 86%; } .skel i:nth-of-type(3) { width: 58%; }
+.skel-say { font-size: 12px; line-height: 1.3; color: var(--muted); animation: say-in .5s var(--ease) both; }
+@keyframes say-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .meta { margin-top: 8px; color: var(--faint); font-size: 11.5px; }
 .err { margin-top: 6px; padding: 8px 10px; border-radius: 9px; background: color-mix(in srgb, #d6443a 10%, var(--paper)); font-size: 12.5px; }
@@ -204,7 +206,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: pop .26s var(--spring) both;
 }
 .toast button { color: var(--focus); font-weight: 650; }
-@media (prefers-reduced-motion: reduce) { .pill, .card, .toast, .ring { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pill, .card, .toast, .ring, .skel-say { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
 
   // ---------- small helpers ----------
@@ -222,7 +224,51 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     pin: svg('<path d="M10 2.5 13.5 6l-1.6.6-2.3 2.3.2 2.6-1.1 1.1L4.4 8.3l1.1-1.1 2.6.2 2.3-2.3z"/><path d="M6.2 10.2 2.75 13.65"/>'),
     photo: svg('<rect x="2.25" y="3" width="11.5" height="10" rx="2"/><circle cx="6" cy="6.6" r="1.15"/><path d="M13.6 10.6 10.4 7.6 4.2 13"/>', 22),
   };
-  const SKELETON = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
+  // While an answer is on its way: shimmer lines, and above them a few easy words that move on as
+  // it goes ("On it…", "Almost there…"), timed by how long this AI usually takes (waiting.js).
+  const WAIT = globalThis.MarginWaiting || null;
+  let waitTimes = {};
+  if (WAIT) {
+    chrome.storage.local.get(WAIT.KEY).then((r) => (waitTimes = r[WAIT.KEY] || {})).catch(() => {});
+    chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch[WAIT.KEY] && (waitTimes = ch[WAIT.KEY].newValue || {}));
+  }
+  const waits = new Map(); // note id -> { from, kind, engine, seed, said, got }
+  let waitTick = 0;
+  const sayNow = (w) => WAIT.say(w.kind, Date.now() - w.from, WAIT.usualFor(waitTimes, w.engine, w.kind), w.seed);
+  function startWait(note, turn) {
+    if (!WAIT) return;
+    const kind = WAIT.kindOf({ turnKind: turn.kind, q: turn.q, quote: note.quote, noteKind: note.kind, follow: note.turns.length > 1 });
+    const w = { from: Date.now(), kind, engine: `web-${String(engineName).toLowerCase()}`, seed: WAIT.seedOf(note.id) + note.turns.length, got: false };
+    w.said = sayNow(w);
+    waits.set(note.id, w);
+    if (!waitTick) waitTick = setInterval(tickWaits, 1000);
+  }
+  function firstWords(note) {
+    const w = waits.get(note.id);
+    if (!w || w.got) return;
+    w.got = true;
+    waitTimes = WAIT.learn(waitTimes, w.engine, Date.now() - w.from);
+    chrome.storage.local.set({ [WAIT.KEY]: waitTimes }).catch(() => {});
+  }
+  function tickWaits() {
+    if (!waits.size) return (clearInterval(waitTick), (waitTick = 0));
+    for (const [id, w] of waits) {
+      const said = sayNow(w);
+      if (said === w.said) continue;
+      w.said = said;
+      const rec = cards.get(id);
+      const el = rec && rec.card && rec.card.querySelector(".skel-say");
+      if (!el) continue;
+      const d = document.createElement("div");
+      d.className = "skel-say";
+      d.textContent = said;
+      el.replaceWith(d);
+    }
+  }
+  const skeleton = (note) => {
+    const w = waits.get(note.id);
+    return `<div class="skel" role="status" aria-label="Waiting for the answer"><div class="skel-say">${esc(w ? w.said : "One moment…")}</div><i></i><i></i><i></i></div>`;
+  };
 
   // ---------- formulas: typeset with KaTeX, as in the chats ----------
   // The same formula finder as the chat notes (src/content.js; a unit check keeps them in step):
@@ -677,6 +723,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const turn = note.turns[note.turns.length - 1];
     note.busy = true;
     note.error = null;
+    startWait(note, turn);
     render(note);
     // A picture note: the picture itself goes along (usually ready by now: it's fetched while
     // you type). A follow-up in the same claude.ai chat doesn't upload it again; it's there
@@ -699,6 +746,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         { key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule(note)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
         (t) => {
           turn.a = splitTitle(t, true).body;
+          if (turn.a) firstWords(note);
           render(note, true);
         }
       );
@@ -717,6 +765,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       note.error = String(e.message || e);
     }
     note.busy = false;
+    waits.delete(note.id);
     render(note);
     save();
   }
@@ -740,7 +789,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const last = note.turns[note.turns.length - 1];
     if (streamingOnly) {
       const a = card.querySelector(".turns .a:last-child");
-      if (a) a.innerHTML = last && last.a ? renderMd(last.a, note.busy) : SKELETON;
+      if (a && last && last.a) a.innerHTML = renderMd(last.a, note.busy);
+      else if (a && !a.querySelector(".skel")) a.innerHTML = skeleton(note);
       return layoutSoon();
     }
     const asking = !note.turns.length; // the question box, before anything is asked
@@ -761,7 +811,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? SKELETON : ""}</div>`;
+            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? skeleton(note) : ""}</div>`;
           })
           .join("")}</div>
         ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}

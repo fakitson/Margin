@@ -348,7 +348,9 @@
 .mb-status { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; transition: opacity .12s ease; }
 .mb-status:empty { display: none; }
 .mb-item:hover .mb-status, .mb-item:focus-within .mb-status { opacity: 0; }
-.mb-st-busy { display: inline-flex; align-items: center; gap: 5px; }
+.mb-st-busy { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.mb-say { max-width: 150px; overflow: hidden; text-overflow: ellipsis; animation: mb-say-in .4s ease both; }
+@keyframes mb-say-in { from { opacity: 0; } to { opacity: 1; } }
 .mb-spin { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line); border-top-color: var(--focus); animation: mb-spin .8s linear infinite; }
 @keyframes mb-spin { to { transform: rotate(360deg); } }
 .mb-st-err {
@@ -397,6 +399,7 @@
   .mb-tray, .mb-open .mb-tray, .mb-caret, .mb-main, .mb-acts, .mb-status { transition: none; }
   .mb-tray { transform: none; }
   .mb-spin, .mb-pulse { animation-duration: 2.4s; }
+  .mb-say { animation: none; }
 }
 `;
 
@@ -1107,7 +1110,7 @@
 
     // ---- rendering ----
     const noteSig = (n) =>
-      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0, n.topic || "", n.stuck ? 1 : 0].join("\u0001");
+      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? n.say || 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0, n.topic || "", n.stuck ? 1 : 0].join("\u0001");
 
     function makeRow(n) {
       const row = el("div", "mb-item");
@@ -1155,7 +1158,7 @@
       status.textContent = "";
       if (n.busy) {
         const b = el("span", "mb-st-busy");
-        b.append(el("span", "mb-spin"), document.createTextNode("thinking…"));
+        b.append(el("span", "mb-spin"), el("span", "mb-say", n.say || "Thinking…"));
         status.append(b);
       }
       if (n.error) {

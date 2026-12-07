@@ -102,7 +102,7 @@ ok(await page.locator('.mb-item[data-id="n3"]').evaluate((e) => e.classList.cont
 ok(await page.locator(".mb-count").innerText() === "· 8", "header: count");
 
 // ---- indicators ----
-ok((await page.locator('.mb-item[data-id="n5"] .mb-status').innerText()).includes("thinking…"), "status: busy shows thinking…");
+ok((await page.locator('.mb-item[data-id="n5"] .mb-status').innerText()).includes("Thinking…"), "status: busy shows Thinking…");
 ok((await page.locator('.mb-item[data-id="n7"] .mb-st-err').innerText()) === "!", "status: error shows !");
 ok((await page.locator('.mb-item[data-id="n7"] .mb-st-err').getAttribute("title")).includes("didn't answer"), "status: error message in tooltip");
 ok((await page.locator('.mb-item[data-id="n2"] .mb-status').innerText()).includes("📌"), "status: pinned shows 📌");

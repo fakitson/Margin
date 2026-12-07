@@ -3184,9 +3184,11 @@ const __marginMain = () => {
     const homeKey = convKey;
     note.busy = true;
     note.error = null;
+    startWait(note, turn);
     renderNote(note);
     const onText = (t) => {
       turn.a = t;
+      if (t) firstWords(note);
       takeTitle(note, turn, true);
       renderNote(note, true);
     };
@@ -3265,6 +3267,7 @@ ${followRule(note)}`;
       takeTitle(note, turn);
       if (e && e.cancelled) {
         note.busy = false; // the note was deleted (Undo brings it back ready for Try again)
+        waits.delete(note.id);
         if (!turn.a) note.error = "Stopped.";
         return;
       }
@@ -3272,6 +3275,7 @@ ${followRule(note)}`;
     }
     takeTitle(note, turn);
     note.busy = false;
+    waits.delete(note.id);
     if (turn.maybeQuiz && !note.error && (mcOf(turn.a) || {}).key) turn.kind = "quiz"; // the AI gave you another test question
     delete turn.maybeQuiz;
     if (turn.kind === "check" && !note.error) {
@@ -3324,7 +3328,57 @@ ${followRule(note)}`;
   const byId = (id) => store.notes.find((n) => n.id === id);
   const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (site.name === "claude" && !note.viaHelper && (note.convId || store.sideConvId) ? `/chat/${note.convId || store.sideConvId}` : null);
 
-  const SKELETON = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
+  // While an answer is on its way: shimmer lines, and above them a few easy words that move on as
+  // it goes ("On it…", "Thinking it through…", "Almost there…"), so you can tell roughly how far
+  // along it is. How long is usual is learnt from this AI's last answers (waiting.js).
+  const W = globalThis.MarginWaiting;
+  let waitTimes = {};
+  chrome.storage.local.get(W.KEY).then((r) => (waitTimes = r[W.KEY] || {})).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch[W.KEY] && (waitTimes = ch[W.KEY].newValue || {}));
+  const waits = new Map(); // note id -> { from, kind, engine, seed, said, got }
+  let waitTick = 0;
+  const engineOf = (note) => (site.name === "claude" ? (viaHelper(note) ? "claude-helper" : "claude") : site.name);
+  const sayNow = (w) => W.say(w.kind, Date.now() - w.from, W.usualFor(waitTimes, w.engine, w.kind), w.seed);
+  function startWait(note, turn) {
+    const kind = W.kindOf({ turnKind: turn.kind, quiz: turn.maybeQuiz, q: turn.q, quote: note.quote, follow: note.turns.length > 1 });
+    const w = { from: Date.now(), kind, engine: engineOf(note), seed: W.seedOf(note.id) + note.turns.length, got: false };
+    w.said = sayNow(w);
+    waits.set(note.id, w);
+    if (!waitTick) waitTick = setInterval(tickWaits, 1000);
+  }
+  // the first words came: remember how long that took, so "usual" fits this AI on this computer
+  function firstWords(note) {
+    const w = waits.get(note.id);
+    if (!w || w.got) return;
+    w.got = true;
+    waitTimes = W.learn(waitTimes, w.engine, Date.now() - w.from);
+    chrome.storage.local.set({ [W.KEY]: waitTimes }).catch(() => {});
+    barSoon();
+  }
+  function tickWaits() {
+    if (!waits.size) return (clearInterval(waitTick), (waitTick = 0));
+    let moved = false;
+    for (const [id, w] of waits) {
+      const said = sayNow(w);
+      if (said === w.said) continue;
+      w.said = said;
+      moved = true;
+      const rec = live.get(id);
+      const el = rec && rec.card.querySelector(".skel-say");
+      if (el) el.replaceWith(sayEl(said));
+    }
+    if (moved) barSoon();
+  }
+  function sayEl(said) {
+    const d = document.createElement("div");
+    d.className = "skel-say";
+    d.textContent = said;
+    return d;
+  }
+  const skeleton = (note) => {
+    const w = waits.get(note.id);
+    return `<div class="skel" role="status" aria-label="Waiting for the answer"><div class="skel-say">${esc(w ? w.said : "One moment…")}</div><i></i><i></i><i></i></div>`;
+  };
   // One set of line icons for every button on a note: same size, same stroke, no emoji.
   const svg = (d) => `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {
@@ -3495,7 +3549,7 @@ ${followRule(note)}`;
         }
         if (t.kind === "check" && t.pick) return `<div class="a check${t.ok === true ? " ok" : t.ok === false ? " no" : " skip"}">${renderMd(t.a)}</div>`;
         const shown = t.kind === "quiz" || (t.maybeQuiz && mcOf(t.a)) ? quizShown(t.a, last && note.busy) : t.a;
-        const a = shown ? renderMd(shown, last && note.busy) : last && note.busy ? SKELETON : "";
+        const a = shown ? renderMd(shown, last && note.busy) : last && note.busy ? skeleton(note) : "";
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
         return `<div class="q${tag}">${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
       })
@@ -3604,7 +3658,8 @@ ${followRule(note)}`;
         const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
         const lt = note.turns[note.turns.length - 1];
         const t = lt.kind === "quiz" || (lt.maybeQuiz && mcOf(lt.a)) ? quizShown(lt.a, true) : lt.a; // a Test me question never shows its answer early
-        lastA.innerHTML = t ? renderMd(t, true) : SKELETON;
+        if (t) lastA.innerHTML = renderMd(t, true);
+        else if (!lastA.querySelector(".skel")) lastA.innerHTML = skeleton(note);
         if (atEnd) body.scrollTop = body.scrollHeight;
         barSoon();
       });
@@ -4133,6 +4188,8 @@ ${followRule(note)}`;
           },
           quote: n.quote,
           busy: !!n.busy,
+          // what the notes list says while it waits ("Thinking it through…"), then "Writing…"
+          say: n.busy ? (waits.get(n.id) || {}).got ? "Writing…" : (waits.get(n.id) || {}).said || "" : "",
           error: !!n.error,
           pinned: n.mode === "pin",
           hidden: n.state === "min",

@@ -132,7 +132,8 @@ async function open(name) {
         await during();
       }
       const st = await card
-        .evaluate((c) => ({ text: (c.querySelector(".a") || {}).innerText || "", err: (c.querySelector(".err") || {}).innerText || "", open: !!c.querySelector(".foot input") && !c.querySelector(".foot input").disabled }))
+        // (the waiting words above the shimmer lines aren't the answer)
+        .evaluate((c) => ({ text: ((a) => (a && !a.querySelector(".skel") ? a.innerText : ""))(c.querySelector(".a")), err: (c.querySelector(".err") || {}).innerText || "", open: !!c.querySelector(".foot input") && !c.querySelector(".foot input").disabled }))
         .catch(() => ({}));
       if (!first && st.text && st.text.trim()) {
         first = Date.now() - t0;

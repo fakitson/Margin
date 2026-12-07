@@ -97,6 +97,7 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 
 | Idea | Status | Notes |
 | --- | --- | --- |
+| **Waiting words:** "when you send a prompt on margin, you know how some ai's (chatbots) say 'thinking, building..' etc. Can we please implement the same so that the user knows how long more or less there is left? But it does not have to sound 'complex', it can be chill and cool words. Can be funny even." | Completed ([#58](https://github.com/fakitson/margin/pull/58), next release) | Dec 7, the Product Owner. A note waiting for its answer says a few easy words above the shimmer lines that move on as it goes: what it's doing first (*Reading your line…*, *Doing the maths…*, *Writing you a question…*), then *Thinking it through…*, *Almost there…*, and if it's slow, *Taking its time…* or *Worth the wait, hopefully…*. Timed by how long each AI usually takes to start answering, learnt on your computer. The notes list says the same, then *Writing…*. Chats and websites. |
 | **Level across notes:** remember how you do in Test me per subject, and start new questions at that level | Completed ([v1.1.0](https://github.com/fakitson/Margin/releases/tag/v1.1.0)) | Built as B8: a new note's first question starts up to one step from course level. |
 | **Right-click menu that always names the page** ("Summarise this email") | Completed ([v1.1.0](https://github.com/fakitson/Margin/releases/tag/v1.1.0)) | |
 

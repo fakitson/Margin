@@ -1009,7 +1009,7 @@ const PAGE_SCRIPT = {
     "https://claude.ai/*", "https://*.claude.ai/*", "https://chatgpt.com/*", "https://*.chatgpt.com/*", "https://gemini.google.com/*",
     ...SENSITIVE_HOSTS.flatMap((h) => [`https://${h}/*`, `https://*.${h}/*`]),
   ],
-  js: ["src/page.js"],
+  js: ["src/waiting.js", "src/page.js"],
   runAt: "document_idle",
   allFrames: false,
   persistAcrossSessions: true,
@@ -1025,6 +1025,8 @@ async function syncEverywhere(injectOpenTabs) {
     chrome.storage.local.set({ everywhereActive: on }).catch(() => {});
     const reg = await chrome.scripting.getRegisteredContentScripts({ ids: [PAGE_SCRIPT.id] });
     if (on && !reg.length) await chrome.scripting.registerContentScripts([PAGE_SCRIPT]);
+    // registered by an older Margin with fewer files: bring the list up to date
+    if (on && reg.length && String(reg[0].js) !== String(PAGE_SCRIPT.js)) await chrome.scripting.updateContentScripts([{ id: PAGE_SCRIPT.id, js: PAGE_SCRIPT.js }]);
     if (!on && reg.length) await chrome.scripting.unregisterContentScripts({ ids: [PAGE_SCRIPT.id] });
     if (on && injectOpenTabs) {
       // tabs that were already open get it too, without a reload
@@ -1035,7 +1037,7 @@ async function syncEverywhere(injectOpenTabs) {
           host = new URL(t.url).hostname;
         } catch {}
         if (!t.url || CHAT_RE.test(t.url) || sensitive.test(host) || t.discarded) continue;
-        chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["src/page.js"] }).catch(() => {});
+        chrome.scripting.executeScript({ target: { tabId: t.id }, files: PAGE_SCRIPT.js }).catch(() => {});
       }
     }
     return on;
@@ -1090,7 +1092,7 @@ chrome.runtime.onStartup.addListener(() => {
 async function intoTab(tabId, frameId, msg) {
   if (!(await webOn())) return false; // Margin on websites is off
   try {
-    await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ["src/page.js"] });
+    await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: PAGE_SCRIPT.js });
   } catch {
     return false; // a page no extension may touch (the browser's own pages, the web store)
   }
