@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your notes · Margin</title>
+<link rel="stylesheet" href="../vendor/katex/katex.min.css">
+<style>
+  /* Same tokens as Margin's menu (src/popup.html), so it feels like one thing. */
+  :root {
+    --ink: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6;
+    --canvas: #f5f4f0; --paper: #fffefb; --chip: #ebe9e4; --line: rgba(0,0,0,.08);
+    --focus: #c96442; --on: #34c759; --key: #b7791f;
+    --shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.05);
+    --spring: cubic-bezier(.32,1.28,.54,1);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #f5f5f7; --muted: #a1a1a6; --faint: #6e6e73;
+      --canvas: #1f1e1c; --paper: #2a2927; --chip: #3a3936; --line: rgba(255,255,255,.10);
+      --focus: #e08a67; --on: #30d158; --key: #e0a84a;
+      --shadow: 0 0 0 .5px rgba(255,255,255,.08), 0 1px 3px rgba(0,0,0,.3);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--canvas); color: var(--ink);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased; letter-spacing: -.003em;
+  }
+  button { font: inherit; color: inherit; }
+  :focus { outline: none; }
+  :focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 75%, transparent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  .app { display: grid; grid-template-columns: 290px minmax(0, 1fr); min-height: 100vh; }
+  aside { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 22px 14px 30px; border-right: .5px solid var(--line); scrollbar-width: thin; }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 0 8px 18px; font-weight: 650; font-size: 15px; letter-spacing: -.01em; }
+  .brand img { width: 24px; height: 24px; }
+  aside h2 { margin: 14px 10px 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .new { display: flex; gap: 6px; margin: 0 2px 10px; }
+  .new input, .rename { flex: 1; min-width: 0; height: 32px; padding: 0 11px; border: 0; border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; box-shadow: var(--shadow); }
+  .new input::placeholder { color: var(--muted); }
+  .new input:focus, .rename:focus { box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent); }
+  .pill { flex: none; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--focus); color: #fff; font-size: 13px; font-weight: 650; cursor: pointer; transition: transform .2s var(--spring), filter .15s ease; }
+  .pill:hover { filter: brightness(1.06); }
+  .pill:active { transform: scale(.95); }
+  .pill.soft { background: var(--chip); color: var(--ink); }
+  .pill.soft:hover { filter: brightness(.97); }
+  .s-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 9px 11px 10px; border-radius: 11px; cursor: pointer; transition: background-color .15s ease; }
+  .s-item + .s-item { margin-top: 2px; }
+  .s-item:hover { background: color-mix(in srgb, var(--chip) 70%, transparent); }
+  .s-item[aria-current="true"] { background: var(--paper); box-shadow: var(--shadow); }
+  .s-name { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13.5px; }
+  .s-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--on); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 20%, transparent); }
+  .s-meta { color: var(--muted); font-size: 12px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s-none { padding: 4px 11px; color: var(--muted); font-size: 12.5px; }
+
+  main { padding: 36px 56px 90px; max-width: 900px; width: 100%; }
+  .kicker { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600; min-height: 18px; }
+  h1 { margin: 4px 0 6px; font-size: 28px; line-height: 1.2; letter-spacing: -.02em; font-weight: 700; overflow-wrap: anywhere; }
+  h1 .rename { width: 100%; height: 44px; font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 4px; }
+  .acts .pill { height: 30px; font-size: 12.5px; }
+  .said { align-self: center; color: var(--muted); font-size: 12.5px; }
+
+  .chat { margin-top: 30px; }
+  .chat-h { display: flex; align-items: baseline; gap: 9px; padding-bottom: 8px; border-bottom: .5px solid var(--line); }
+  .ai { flex: none; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--focus); }
+  .chat-t { min-width: 0; font-weight: 650; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link { flex: none; margin-left: auto; border: 0; background: none; padding: 2px 0; color: var(--focus); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .link:hover { text-decoration: underline; }
+  .note { padding: 18px 0 18px; border-bottom: .5px solid var(--line); scroll-margin-top: 20px; }
+  .note:last-child { border-bottom: 0; }
+  .nt { display: flex; align-items: baseline; gap: 10px; font-weight: 650; font-size: 15.5px; letter-spacing: -.01em; }
+  .nt span { min-width: 0; }
+  .nt .star { color: var(--key); flex: none; }
+  .nt time { margin-left: auto; flex: none; color: var(--faint); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .q { margin: 6px 0 10px; padding-left: 11px; border-left: 2px solid color-mix(in srgb, var(--focus) 40%, var(--line)); color: var(--muted); font-style: italic; font-size: 13px; overflow-wrap: anywhere; }
+  .ask { margin: 10px 0 3px; color: var(--muted); font-weight: 600; font-size: 13px; }
+  .a { overflow-wrap: anywhere; }
+  .a p { margin: 0 0 8px; }
+  .a ul, .a ol { margin: 0 0 8px; padding-left: 22px; }
+  .a code { background: var(--chip); border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
+  .a pre { background: var(--chip); border-radius: 9px; padding: 9px 11px; overflow-x: auto; font-size: 12.5px; }
+  .a pre code { background: none; padding: 0; }
+  .a h4 { font-size: 14px; margin: 10px 0 4px; }
+  .katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+  details.more { margin-top: 6px; }
+  details.more summary { cursor: pointer; color: var(--muted); font-size: 12.5px; font-weight: 600; list-style: none; padding: 3px 0; }
+  details.more summary::-webkit-details-marker { display: none; }
+  details.more summary::before { content: "›"; display: inline-block; width: 12px; transition: transform .2s ease; }
+  details.more[open] summary::before { transform: rotate(90deg); }
+  .go { margin-top: 6px; border: 0; background: none; padding: 3px 0; color: var(--focus); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .go:hover { text-decoration: underline; }
+  .gone { margin-top: 14px; color: var(--faint); font-size: 12.5px; }
+  .empty { margin: 70px auto 0; max-width: 440px; text-align: center; color: var(--muted); }
+  .empty b { display: block; margin-bottom: 6px; color: var(--ink); font-size: 17px; font-weight: 650; }
+  .empty .new { max-width: 380px; margin: 18px auto 0; }
+  .foot { margin-top: 40px; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; }
+  .forget { border: 0; background: none; padding: 3px 0; color: var(--muted); font-size: 12.5px; cursor: pointer; }
+  .forget:hover { color: var(--ink); text-decoration: underline; }
+  .forget.sure { color: #c4372c; font-weight: 600; }
+
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 1fr; }
+    aside { position: static; height: auto; border-right: 0; border-bottom: .5px solid var(--line); }
+    main { padding: 24px 18px 70px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <div class="brand"><img src="../icons/32.png" srcset="../icons/32.png 1x, ../icons/128.png 2x" alt="">Your notes</div>
+      <form class="new" id="newForm" hidden>
+        <input id="newName" type="text" maxlength="80" placeholder="New session, like Thermo Chapter 5" aria-label="New session name" autocomplete="off" spellcheck="false">
+        <button class="pill" type="submit">Start</button>
+      </form>
+      <h2>Sessions</h2>
+      <nav id="list" aria-label="Sessions"></nav>
+    </aside>
+    <main id="main"></main>
+  </div>
+  <script src="../vendor/katex/katex.min.js"></script>
+  <script src="study.js"></script>
+  <script src="md.js"></script>
+  <script src="sessions.js"></script>
+  <script src="notebook.js"></script>
+</body>
+</html>

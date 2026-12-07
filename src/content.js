@@ -2883,6 +2883,17 @@ const __marginMain = () => {
     const words = quote ? String(quote).trim().split(/\s+/).filter(Boolean).length : 0;
     chrome.runtime.sendMessage({ type: "usage-add", screens: Math.max(0, screens || 0), words }).catch(() => {});
   }
+  // A study session is on (src/sessions.js): a new note goes into it. The background keeps the
+  // session's list; if the session ended a moment ago, the note just isn't in one.
+  function joinSession(note) {
+    const s = sessionNow();
+    if (!s || !convKey) return;
+    note.session = s.id;
+    chrome.runtime
+      .sendMessage({ type: "session-note", sid: s.id, id: note.id, key: storageKey(convKey), site: site.name })
+      .then((r) => r && r.ok, () => false)
+      .then((ok) => !ok && note.session === s.id && (delete note.session, saveSoon()));
+  }
   async function ask(at, question, accent, len) {
     const note = {
       len: Number.isInteger(len) ? len : defaultLen,
@@ -2903,6 +2914,7 @@ const __marginMain = () => {
     anchorCache.set(note.id, at.lineEl);
     countUse(at.lineEl, at.quote);
     store.notes.push(note);
+    joinSession(note);
     focusedId = anchorId = note.id;
     note.busy = true;
     renderNote(note);
@@ -3878,6 +3890,7 @@ ${followRule(note)}`;
     if (focusedId === note.id) focusedId = null;
     note.busy = false;
     store.trash = [{ ...note, deletedAt: Date.now(), at: idx }, ...(store.trash || []).filter((t) => t.id !== note.id)].slice(0, TRASH_MAX);
+    if (note.session && convKey) chrome.runtime.sendMessage({ type: "session-unnote", key: storageKey(convKey), id: note.id }).catch(() => {}); // (out of its session too)
     saveSoon();
     schedule();
     barSoon();
@@ -3897,6 +3910,14 @@ ${followRule(note)}`;
     if (i < 0 || byId(id)) return;
     const [{ deletedAt, at, ...note }] = store.trash.splice(i, 1);
     store.notes.splice(Math.min(Number.isInteger(at) ? at : store.notes.length, store.notes.length), 0, note);
+    if (note.session && convKey) {
+      // back into its own session (if it's still kept)
+      const sid = note.session;
+      chrome.runtime
+        .sendMessage({ type: "session-note", sid, id: note.id, key: storageKey(convKey), site: site.name, fresh: false })
+        .then((r) => r && r.ok, () => true)
+        .then((ok) => !ok && note.session === sid && (delete note.session, saveSoon()));
+    }
     renderNote(note);
     schedule();
     barSoon();
@@ -4170,7 +4191,13 @@ ${followRule(note)}`;
           save();
           chrome.runtime.sendMessage({ type: "open-sheet", key: storageKey(convKey) }).catch((e) => toast(isDeadContext(e) ? "Margin was updated. Reload this page first." : "Couldn't open the study sheet."));
         },
-        opened: () => backfillTitles(),
+        opened: () => {
+          backfillTitles();
+          sessionsChanged(); // (a session may have closed by itself since)
+        },
+        startSession: (name) => startSession(name),
+        endSession: (was) => endSession(was),
+        seeSession: (id) => openNotes(id),
         setLevel: (id, lv) => {
           const n = byId(id);
           if (n) setLevel(n, lv);
@@ -5174,6 +5201,38 @@ ${followRule(note)}`;
   };
   chrome.storage.local.get("usage").then((r) => ((usage = r.usage || null), usageChanged())).catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.usage && ((usage = ch.usage.newValue || null), usageChanged()));
+
+  // A study session (src/sessions.js, IDEAS step 10): the one that's on shows in your notes list
+  // (● its name · its notes · See all · End), and every new note goes into it.
+  const SESS = globalThis.MarginSessions;
+  let sessions = null;
+  function sessionNow() {
+    return SESS ? SESS.current(sessions) : null;
+  }
+  function sessionsChanged() {
+    if (bar && bar.setSession && SESS) bar.setSession(SESS.info(sessions));
+  }
+  chrome.storage.local.get("sessions").then((r) => ((sessions = r.sessions || null), sessionsChanged())).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.sessions && ((sessions = ch.sessions.newValue || null), sessionsChanged()));
+  const cantReach = (e) => toast(isDeadContext(e) ? "Margin was updated. Reload this page first." : "Couldn't reach Margin. Try again.", 4000);
+  // your notes page (src/notebook.html), on a session
+  const openNotes = (id) => chrome.runtime.sendMessage({ type: "open-notes", session: id || undefined }).catch(cantReach);
+  function startSession(name) {
+    chrome.runtime
+      .sendMessage({ type: "session-start", name })
+      .then((r) => bar && r && r.session && bar.setSession(r.session))
+      .catch((e) => (cantReach(e), sessionsChanged()));
+  }
+  function endSession(was) {
+    chrome.runtime
+      .sendMessage({ type: "session-end" })
+      .then(() => {
+        const n = (was && was.count) || 0;
+        if (!n) return toast("Session ended.");
+        toast(`Session ended. Its ${n} note${n === 1 ? " stays" : "s stay"} together on your notes page.`, 7000, { label: "See all", run: () => openNotes(was.id) });
+      })
+      .catch((e) => (cantReach(e), sessionsChanged()));
+  }
   function openCard(moment) {
     if (!USAGE) return;
     if (moment) chrome.runtime.sendMessage({ type: "usage-seen", key: moment.key }).catch(() => {});
@@ -5436,6 +5495,7 @@ ${followRule(note)}`;
       store = loaded;
       store.notes.forEach((n) => renderNote(n));
       reviseIfAsked(k);
+      jumpIfAsked(k);
     }
     if (bar) bar.update();
     schedule();
@@ -5451,6 +5511,26 @@ ${followRule(note)}`;
     if (!m || m.type !== "margin-revise" || !convKey || m.key !== storageKey(convKey)) return;
     reply({ here: true });
     reviseIfAsked(convKey);
+  });
+  // Your notes page opened a note ("Show in chat"): once the chat's lines are in, the note opens
+  // beside its line (pinned in view if the line can't be found).
+  async function jumpIfAsked(k) {
+    const { jumpOnOpen: j } = await chrome.storage.local.get("jumpOnOpen").catch(() => ({}));
+    if (!j || j.key !== storageKey(k) || Date.now() - j.at > 120000) return;
+    chrome.storage.local.remove("jumpOnOpen").catch(() => {});
+    const t0 = Date.now();
+    const go = () => {
+      const n = convKey === k && byId(j.id);
+      if (!n) return;
+      if (findAnchor(n, true) || Date.now() - t0 > 8000) return jump(n.id);
+      setTimeout(go, 400);
+    };
+    setTimeout(go, 300);
+  }
+  chrome.runtime.onMessage.addListener((m, _s, reply) => {
+    if (!m || m.type !== "margin-jump" || !convKey || m.key !== storageKey(convKey)) return;
+    reply({ here: true });
+    jumpIfAsked(convKey);
   });
   // Another tab of the same chat changed its notes: pick them up when you come back.
   chrome.storage.onChanged.addListener((ch, area) => {

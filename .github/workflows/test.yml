@@ -57,6 +57,7 @@ jobs:
           - e2e-perf.mjs
           - e2e-web.mjs
           - e2e-vault.mjs
+          - e2e-sessions.mjs
           - e2e-background.mjs
           - unit-render.mjs
     steps:

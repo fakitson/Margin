@@ -657,8 +657,22 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       : [["Why is this picture here: what does it show that the text around it doesn't?", "Why it's here"], [READ_Q, "Read the text"]];
   const BACKGROUND_Q ="Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
 
+  // A study session is on (src/sessions.js, kept by the background): a new note on a website goes
+  // into it too, when you ask its first question.
+  function joinSession(note) {
+    chrome.runtime
+      .sendMessage({ type: "session-note", sid: "active", id: note.id, key: pageKey(), site: "web" })
+      .then((r) => {
+        if (!r || !r.ok) return;
+        if (!notes.includes(note)) return chrome.runtime.sendMessage({ type: "session-unnote", key: pageKey(), id: note.id }); // (deleted meanwhile)
+        note.session = r.id;
+        save();
+      })
+      .catch(() => {});
+  }
   async function run(note, q, extra) {
     const first = note.turns.length === 0;
+    if (first && !note.session) joinSession(note);
     note.turns.push({ q, a: "", ...(extra || {}) });
     const turn = note.turns[note.turns.length - 1];
     note.busy = true;
@@ -882,6 +896,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     picData.delete(note.id); // (the picture's bytes: fetched again if you undo and ask)
     if (!note.turns.length) return; // a question box you closed: nothing to undo
     save();
+    const key = pageKey();
+    if (note.session) chrome.runtime.sendMessage({ type: "session-unnote", key, id: note.id }).catch(() => {}); // (out of its session too)
     clearTimeout(undoTimer);
     toast("Note deleted", 5000, "Undo", () => {
       notes.splice(Math.min(i, notes.length), 0, note);
@@ -889,6 +905,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       anchor(note);
       render(note);
       save();
+      if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
     });
   }
 

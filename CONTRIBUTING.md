@@ -18,6 +18,8 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 | `src/page.js` | Ask Margin on any other website: the button, notes beside the text, saved per page |
 | `src/claude-proxy.js` | Runs in a claude.ai tab and answers website questions through `claude-api.js` |
 | `src/popup.*` | Toolbar popup |
+| `src/sessions.js`, `src/notebook.*` | Study sessions (start, notes join, end) and your notes page, which shows a session's notes from every chat |
+| `src/md.js` | Answers as HTML (Markdown and maths), for the study sheet and the notes page |
 | `src/ui-css.js` | Styles (inside a shadow root) |
 
 When claude.ai, ChatGPT or Gemini change their pages, the fix is almost always in the selectors at the top of `src/content.js` (`site`) or `src/helper.js` (`SITE`).
@@ -38,6 +40,7 @@ node test/e2e-markup.mjs          # ChatGPT and Gemini with all their markup ren
 node test/e2e-perf.mjs            # a 200-message chat: hover and streaming stay cheap
 node test/e2e-web.mjs             # Ask Margin on a stand-in news site, Simple mode, welcome page
 node test/e2e-vault.mjs           # sync across computers and the backup folder
+node test/e2e-sessions.mjs        # study sessions: notes from several chats together, See all, Show in chat, End, closing by itself
 npm run test:fast                 # syntax + manifest + unit tests + two quick browser suites (~1 min)
 npm test                          # everything, one after another
 ```

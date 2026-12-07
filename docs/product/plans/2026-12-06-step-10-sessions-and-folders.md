@@ -69,6 +69,8 @@ Nothing is moved or rewritten: sessions and folders are a layer on top, so older
 
 ## Questions for the Product Owner (proposals in bold)
 
+Decided Dec 7 with these proposals (the Product Owner's go: "do everything"); see [DECISIONS](../DECISIONS.md). Part 1 as built also: a session only lists its notes; one ended with no notes is dropped; an ended one can be picked up again (*Continue it*); sessions stay on this device for now.
+
 1. Auto-close after **2 hours** with no new note?
 2. Notes made **outside** a session: they still go into their subject's folder, just not into a session. **Yes.**
 3. Should *Start a session* also be offered by Margin itself, e.g. after your third note in 10 minutes ("Studying something? Start a session")? **No**, to start with: you say what a session is.

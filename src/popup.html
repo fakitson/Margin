@@ -186,6 +186,17 @@
   .btns button[hidden] { display: none; }
   .state { display: block; margin-top: 6px; font-size: 12px; font-weight: 500; }
   .state.warn { color: var(--focus); }
+  /* a study session (IDEAS step 10) */
+  .sess-row { display: flex; gap: 6px; }
+  .sess-row input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--chip); color: var(--ink); font: inherit; font-size: 13px; }
+  .sess-row input::placeholder { color: var(--muted); }
+  .sess-row input:focus { outline: none; background: var(--paper); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent); }
+  .sess-row .go { flex: none; height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: #c96442; color: #fff; font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+  .sess-row .go:hover { filter: brightness(1.06); }
+  .sess-t { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+  .sess-t b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+  .sess-t .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--on); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 22%, transparent); }
+  #sessOn .hint { margin-top: 3px; }
   #keep.flash .card { box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 60%, transparent); transition: box-shadow .4s ease; }
   @media (prefers-reduced-motion: reduce) { .seg .thumb, input[type=checkbox], input[type=checkbox]::after { transition: none; } }
 </style>
@@ -209,6 +220,21 @@
   <main>
     <button class="summ hide" id="summ">✎ Summarise this page</button>
     <button class="sheet-here hide" id="sheetHere" title="This page's notes on one printable page">Study sheet for this page</button>
+
+    <section class="group hide" id="sess">
+      <h2>Study session</h2>
+      <div class="card">
+        <form class="block" id="sessOff">
+          <div class="sess-row"><input id="sessName" type="text" maxlength="80" placeholder="Name it, like Thermo Chapter 5" aria-label="Session name" autocomplete="off" spellcheck="false"><button class="go" type="submit">Start</button></div>
+          <small class="hint">Every note you make after that, in any chat on any AI, goes into it until you end it, or after 2 hours without a new note. <a href="#" id="sessPast" class="hide">Past sessions</a></small>
+        </form>
+        <div class="block hide" id="sessOn">
+          <div class="sess-t"><span class="dot" aria-hidden="true"></span><b id="sessTitle"></b></div>
+          <small class="hint" id="sessMeta"></small>
+          <div class="btns"><button type="button" class="main" id="sessSee">See all</button><button type="button" id="sessEnd">End session</button></div>
+        </div>
+      </div>
+    </section>
 
     <section class="group quiz-only hide" id="revise">
       <h2 id="reviseHead">To revise</h2>
@@ -333,6 +359,7 @@
         <ul class="how">
           <li><b>Double-click</b> any line of an answer to ask about it</li>
           <li>Or select some words, or press <kbd>Alt</kbd> <kbd>Q</kbd></li>
+          <li><b>Start a session</b> (top of your notes list, or here): every note you make after that, in any chat, comes together on one page</li>
           <li><b>Study sheet</b> in your notes list: one printable page, starting with where you got stuck</li>
           <li><b>Test me</b> under an answer: one quick question, tap your answer, and the note turns green when you've got it. Say “give me another one” for more</li>
           <li class="quiz-only"><b>Revise</b> in your notes list goes through all that's due</li>
@@ -349,6 +376,7 @@
     <a id="issue" href="https://github.com/fakitson/margin/issues/new/choose" target="_blank">Report a problem</a>
   </footer>
   <script src="usage.js"></script>
+  <script src="sessions.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

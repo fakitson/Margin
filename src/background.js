@@ -1,5 +1,5 @@
 // Keeps your notes safe: sync across computers and the backup folder (src/vault.js).
-if (typeof importScripts === "function") importScripts("vault.js", "usage.js");
+if (typeof importScripts === "function") importScripts("vault.js", "usage.js", "sessions.js");
 
 // Margin's background worker. When a site has to be asked "by hand" (always on
 // ChatGPT and Gemini; on claude.ai only if its private API fails), it keeps a helper tab
@@ -517,6 +517,119 @@ function usageWrite(change) {
   usageBusy = usageBusy.then(run, run);
   return usageBusy.catch(() => {});
 }
+
+// Study sessions (src/sessions.js): written here only, one change at a time, like your usage.
+// After every change the "session-close" alarm is set for when the session that's on would close
+// by itself (2 hours after its last note), so every tab sees it end on time.
+let sessionsBusy = Promise.resolve();
+// JSON with sorted keys (chrome.storage hands objects back sorted), to tell a real change
+const sortedJson = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+function sessionsWrite(change) {
+  const S = globalThis.MarginSessions;
+  let out;
+  const run = async () => {
+    const r = await chrome.storage.local.get("sessions");
+    const res = change(S.settle(r.sessions)) || {};
+    const v = res.v || res;
+    // written only when something changed (never just for having looked, and nothing at all
+    // for someone who has never started a session)
+    const none = r.sessions === undefined && !v.active && !v.list.length;
+    if (!none && sortedJson(v) !== sortedJson(r.sessions)) await chrome.storage.local.set({ sessions: v });
+    const on = S.current(v);
+    if (on) chrome.alarms.create("session-close", { when: S.closesAt(on) + 1000 });
+    else chrome.alarms.clear("session-close").catch(() => {});
+    out = { v, session: res.session };
+  };
+  sessionsBusy = sessionsBusy.then(run, run);
+  return sessionsBusy.then(() => out, () => ({ v: null, session: null }));
+}
+if (globalThis.MarginSessions) {
+  chrome.alarms.onAlarm.addListener((a) => a.name === "session-close" && sessionsWrite((v) => v));
+  sessionsWrite((v) => v); // (one that ran out of time while the browser was closed ends now)
+}
+const NOTE_KEY = /^margin:(claude|chatgpt|gemini):.|^margin-web:https?:\/\/./;
+const sessionReply = (r) => {
+  const s = r && r.v && globalThis.MarginSessions.info(r.v);
+  return { ok: true, session: s || null };
+};
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  const S = globalThis.MarginSessions;
+  if (!msg || typeof msg.type !== "string" || !msg.type.startsWith("session-") || !S) return;
+  if (msg.type === "session-start") {
+    sessionsWrite((v) => S.start(v, String(msg.name || ""))).then(sessionReply).then(reply);
+    return true;
+  }
+  if (msg.type === "session-end") {
+    sessionsWrite((v) => S.end(v)).then(sessionReply).then(reply);
+    return true;
+  }
+  if (msg.type === "session-resume" && typeof msg.id === "string") {
+    sessionsWrite((v) => S.resume(v, msg.id)).then(sessionReply).then(reply);
+    return true;
+  }
+  if (msg.type === "session-rename" && typeof msg.id === "string") {
+    sessionsWrite((v) => S.rename(v, msg.id, String(msg.name || ""))).then(sessionReply).then(reply);
+    return true;
+  }
+  if (msg.type === "session-forget" && typeof msg.id === "string") {
+    sessionsWrite((v) => S.forget(v, msg.id)).then(sessionReply).then(reply);
+    return true;
+  }
+  // a note into the session that's on (fresh), or back into its own one (brought back from Recently deleted)
+  if (msg.type === "session-note" && NOTE_KEY.test(msg.key || "") && typeof msg.id === "string") {
+    const note = { id: msg.id, key: msg.key, site: msg.site };
+    sessionsWrite((v) => S.addNote(v, msg.sid, note, Date.now(), msg.fresh !== false)).then((r) =>
+      reply(r && r.session ? { ok: true, id: r.session.id, name: r.session.name } : { ok: false })
+    );
+    return true;
+  }
+  if (msg.type === "session-unnote" && NOTE_KEY.test(msg.key || "") && typeof msg.id === "string") {
+    sessionsWrite((v) => S.removeNote(v, msg.key, msg.id)).then(() => reply({ ok: true }));
+    return true;
+  }
+});
+
+// Your notes page (src/notebook.html): one tab, reused. "See all" in a chat or the menu opens it
+// on a session; it opens beside the chat you were in.
+async function openNotesPage(hash, sender) {
+  const base = chrome.runtime.getURL("src/notebook.html");
+  const url = hash ? `${base}#${hash}` : base;
+  const open = chrome.runtime.getContexts ? await chrome.runtime.getContexts({ contextTypes: ["TAB"] }).catch(() => []) : [];
+  const page = open.find((c) => String(c.documentUrl || "").startsWith(base) && c.tabId >= 0);
+  if (page) {
+    await chrome.tabs.update(page.tabId, { active: true, url });
+    await chrome.windows.update(page.windowId, { focused: true }).catch(() => {});
+    return;
+  }
+  const near = sender && sender.tab ? { index: sender.tab.index + 1, openerTabId: sender.tab.id, windowId: sender.tab.windowId } : {};
+  await chrome.tabs.create({ url, ...near });
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || msg.type !== "open-notes") return;
+  const hash = typeof msg.session === "string" && /^[\w-]{1,40}$/.test(msg.session) ? `session=${msg.session}` : "";
+  openNotesPage(hash, sender).then(() => reply(true), () => reply(false));
+  return true;
+});
+// From your notes page: open a note's chat (the tab it's in already, if it's open) and show the
+// note beside its line. Margin can't read tab addresses, so it asks the tabs, like Revise does.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || msg.type !== "open-note" || !String(sender.url || "").startsWith(chrome.runtime.getURL("src/"))) return;
+  const chat = /^margin:(claude|chatgpt|gemini):./.test(msg.key || "") && /^https:\/\/(claude\.ai|chatgpt\.com|gemini\.google\.com)\//.test(msg.url || "");
+  const web = /^margin-web:https?:\/\/./.test(msg.key || "") && /^https?:\/\//.test(msg.url || "");
+  if (!chat && !web) return;
+  (async () => {
+    if (web) return chrome.tabs.create({ url: msg.url });
+    await chrome.storage.local.set({ jumpOnOpen: { key: msg.key, id: String(msg.id || ""), at: Date.now() } });
+    const tabs = await chrome.tabs.query({}).catch(() => []);
+    const asks = tabs.map((t) => chrome.tabs.sendMessage(t.id, { type: "margin-jump", key: msg.key }).then((r) => (r && r.here ? t : null), () => null));
+    const open = (await Promise.all(asks)).find(Boolean);
+    if (open) {
+      await chrome.tabs.update(open.id, { active: true });
+      await chrome.windows.update(open.windowId, { focused: true }).catch(() => {});
+    } else await chrome.tabs.create({ url: msg.url });
+  })().then(() => reply(true), () => reply(false));
+  return true;
+});
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !msg.type) return;
