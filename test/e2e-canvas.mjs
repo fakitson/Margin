@@ -366,27 +366,30 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   ok((await S(".palette").count()) === 0, "4. clicking elsewhere closes the palette");
 }
 
-// ---------------------------------------------------------------- 5. expand + resize
+// ---------------------------------------------------------------- 5. read big + resize
 {
-  // docked note
+  // ⤢ opens the note big in the middle of the screen; Esc puts it back as it was (nothing saved)
+  const hb = (cid) => card(cid).locator('.hb[data-act="expand"]');
   const w0 = (await box(card(id.C))).width;
-  await card(id.C).locator('[data-act="expand"]').click();
+  await hb(id.C).click();
   await wait(400);
-  const w1 = (await box(card(id.C))).width;
-  ok(w1 > w0 + 20, "5. ⤢ makes a docked note wider", `${w0} -> ${w1}`);
-  await card(id.C).locator('[data-act="expand"]').click();
+  const b1 = await box(card(id.C));
+  const vw = page.viewportSize().width;
+  ok(b1.width > w0 + 200 && Math.abs(b1.x + b1.width / 2 - vw / 2) < 4, "5. ⤢ reads a docked note big, in the middle of the screen", `${w0} -> ${b1.width}`);
+  await page.keyboard.press("Escape");
   await wait(300);
+  ok(Math.abs((await box(card(id.C))).width - w0) < 3 && !(await storedNote(id.C)).expanded, "5. Esc puts it back, the same size; nothing saved");
   // free note (B)
   await L.bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await wait(250);
-  const f0 = (await box(card(id.B))).width;
-  await card(id.B).locator('[data-act="expand"]').click();
+  const f0 = await box(card(id.B));
+  await hb(id.B).click();
   await wait(400);
-  const f1 = (await box(card(id.B))).width;
-  ok(f1 > f0 + 20, "5. ⤢ makes a free note wider", `${f0} -> ${f1}`);
-  ok((await storedNote(id.B)).expanded === true, "5. expanded saved");
-  await card(id.B).locator('[data-act="expand"]').click();
+  ok((await box(card(id.B))).width > f0.width + 200, "5. ⤢ reads a free note big too");
+  await hb(id.B).click();
   await wait(300);
+  const f2 = await box(card(id.B));
+  ok(Math.abs(f2.x - f0.x) < 3 && Math.abs(f2.width - f0.width) < 3, "5. ...and the button puts it back where it was", `${f0.x},${f0.width} -> ${f2.x},${f2.width}`);
   // resize via the grip (scroll first so the grip isn't below the chat's scroll area)
   await scrollBy(300);
   const r0 = await box(card(id.B));
@@ -734,7 +737,11 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     await wait(300);
     info(`background tab: document.hasFocus() = ${await page.evaluate(() => document.hasFocus())}`);
     // a change made in this tab while it's in the background (e.g. an answer finishing)
-    await page.evaluate((cid) => document.querySelector("margin-notes").shadowRoot.querySelector(`.card[data-id="${cid}"] [data-act="expand"]`).click(), id.A);
+    await page.evaluate((cid) => {
+      const b = () => document.querySelector("margin-notes").shadowRoot.querySelector(`.card[data-id="${cid}"] .hb[data-act="expand"]`);
+      b().click(); // read big, and back: the note is saved each time
+      b().click();
+    }, id.A);
     await wait(1200);
     ok((await card(id.A).evaluate((c) => c.dataset.marker)) === "orig", "adv. a background tab's own save doesn't rebuild its notes");
     ok((await S(".compose textarea").count()) === 1 && (await S(".compose textarea").inputValue()) === "half-typed question", "adv. ...and a half-typed question survives it");

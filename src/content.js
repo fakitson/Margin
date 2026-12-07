@@ -3380,7 +3380,7 @@ ${followRule(note)}`;
   const impHtml = (note) => (IMPORTANCE[note.importance] ? `<button class="imp ${note.importance}" data-act="imp" title="${esc(IMPORTANCE_TIP[note.importance])}">${note.importance === "key" ? "★ " : ""}${IMPORTANCE[note.importance]}</button> · ` : "");
   function metaHtml(note) {
     // a long answer offers to be read big (shown only when the note can't fit it: .card.long)
-    return impHtml(note) + metaRest(note) + `<span class="rb"> · <button class="read-big" data-act="expand" title="Read this note big, in the middle of the screen (Esc to shrink it back)">Read big</button></span>`;
+    return impHtml(note) + metaRest(note) + `<span class="rb"> · <button class="read-big" data-act="big" title="Read this note big, in the middle of the screen (Esc to shrink it back)">Read big</button></span>`;
   }
   function metaRest(note) {
     const len = lenHtml(lenOf(note), true);
@@ -3729,6 +3729,8 @@ ${followRule(note)}`;
         return setLevel(note, actEl.dataset.lv);
       case "model":
         return openModelMenu(note, actEl);
+      case "big":
+        return note.id === bigId ? closeBig() : openBig(note);
       case "expand": {
         // Read big: the note in the middle of the screen, in bigger type; Esc or a click outside shrinks it.
         // (Notes made bigger before this keep a "smaller" button that puts them back.)
