@@ -2,6 +2,10 @@
 
 ## Next release
 
+## v1.2.0
+
+**Your notes, organised.** Margin 1.2 keeps what you learn long after the chat is gone. Start a **study session** that spans chats and AIs, find every note in **folders by subject** on one page, get **session notes** written for you when you finish, **sort** everything into your courses in one go, and **share your findings** with your group as a short summary. Notes now say a few easy words while their answer comes (*Almost there…*), *Read big* gives long answers the whole screen, and ChatGPT takes your question at once and never reloads.
+
 **Easy words while an answer comes.** Like the AIs' own *Thinking…*, a note waiting for its answer now says a few easy words above the shimmer lines, and they move on as it goes, so you can tell roughly how far along it is: first what it's doing (*Reading your line…*, *Doing the maths…*, *Finding a simpler way…*, *Writing you a question…*), then *Thinking it through…* or *Connecting the dots…*, then *Almost there…*. If it's slower than usual it says so, kindly (*Taking its time…*, *Worth the wait, hopefully…*). "Usual" is learnt on this computer from each AI's last answers, so the words fit Claude, ChatGPT and Gemini each. The notes list says the same beside the note, then *Writing…* once the words arrive. Works on websites too.
 
 **A study sheet for a whole session or folder.** The study sheet (where you got stuck first, then the key ideas, then the rest, on one printable page) was for one chat. Now a study session or a folder has one too: **Study sheet** on its page in your notes. It brings its notes from every chat on every AI together, each saying which chat it's from.
