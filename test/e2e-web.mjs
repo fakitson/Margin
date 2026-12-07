@@ -303,6 +303,8 @@ if (process.env.MARGIN_PICTURES_ONLY) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.evaluate(() => getSelection().removeAllRanges());
 }
+// a study session is on (IDEAS step 10): the website note goes into it too
+await sw.evaluate(() => chrome.storage.local.set({ sessions: MarginSessions.start(null, "Rates reading", Date.now(), "web-s") }));
 await dragSelect("yield curve inversion");
 ok(await M(".pill .ask").isVisible(), "highlighting text shows a small Ask Margin button");
 await shot(page, "1-pill");
@@ -324,6 +326,12 @@ ok(/write "Subject:"/.test((bodies[0] || {}).prompt || ""), "the note asks for a
 await page.waitForTimeout(400);
 const savedWeb = await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates"));
 ok(savedWeb["margin-web:https://news.example/2026/12/rates"].notes[0].subject === "Economics", "the website note is saved with its subject (Economics)");
+{
+  const sess = (await sw.evaluate(() => chrome.storage.local.get("sessions"))).sessions;
+  const ref = sess && sess.list[0] && sess.list[0].notes[0];
+  ok(sess.list[0].notes.length === 1 && ref.key === "margin-web:https://news.example/2026/12/rates" && ref.site === "web" && savedWeb["margin-web:https://news.example/2026/12/rates"].notes[0].session === "web-s", "a website note goes into the study session that's on", sess);
+  await sw.evaluate(() => chrome.storage.local.get("sessions").then((r) => chrome.storage.local.set({ sessions: MarginSessions.end(r.sessions) })));
+}
 const card = await M(".card").boundingBox();
 const para = await page.locator("#p2").boundingBox();
 ok(card.x > para.x + para.width, `the note sits beside the paragraph, not on top of it (note x=${Math.round(card.x)}, text ends ${Math.round(para.x + para.width)})`);

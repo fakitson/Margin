@@ -178,6 +178,30 @@
 .mb-bar .mb-streak:active { transform: scale(.94); }
 .mb-streak[hidden] { display: none; }
 .mb-send.mb-quiet { color: var(--muted); background: var(--chip); }
+/* a study session (IDEAS step 10): one quiet line under the title, in every chat */
+.mb-sess { display: flex; align-items: center; gap: 4px; min-height: 26px; margin: -4px 10px 8px; padding: 0 4px 0 6px; font-size: 12px; color: var(--muted); }
+.mb-sess[hidden], .mb-sess [hidden] { display: none !important; }
+.mb-sess-start { display: inline-flex; align-items: center; gap: 7px; height: 24px; margin-left: -2px; padding: 0 9px 0 8px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--muted); transition: color .15s ease, background-color .15s ease; }
+.mb-sess-start::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; flex: none; }
+.mb-sess-start:hover { color: var(--focus); background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
+.mb-sess-dot { width: 7px; height: 7px; margin-right: 3px; border-radius: 50%; background: #34c759; flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, #34c759 20%, transparent); }
+.mb-sess-name { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mb-sess-n { white-space: nowrap; font-variant-numeric: tabular-nums; margin-right: auto; padding-left: 2px; }
+.mb-sess-act { flex: none; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--focus); white-space: nowrap; transition: color .15s ease, background-color .15s ease; }
+.mb-sess-act:hover { background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
+.mb-sess-act.mb-quiet { color: var(--muted); font-weight: 500; }
+.mb-sess-act.mb-quiet:hover { color: var(--ink); background: var(--chip); }
+.mb-sess-form { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.mb-sess-form input {
+  flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 9px; background: var(--paper); color: var(--ink);
+  font: inherit; font-size: 12.5px; outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent);
+}
+.mb-sess-form input::placeholder { color: var(--muted); }
+.mb-sess-go { flex: none; height: 26px; padding: 0 12px; border-radius: 999px; background: var(--focus); color: #fff; font-size: 12px; font-weight: 600; transition: transform .2s var(--spring), opacity .15s ease; }
+.mb-sess-go:hover { opacity: .9; }
+.mb-bar .mb-sess-go:active { transform: scale(.94); }
+/* while a session is on, a small green dot on the pill says so */
+.mb-in-session .mb-pill::before { content: ""; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #34c759; flex: none; }
 .mb-prog-stuck { display: none; flex: 1; white-space: nowrap; }
 .mb-prog-stuck b { color: var(--ink); font-weight: 600; }
 .mb-prog.mb-plain .mb-prog-bar, .mb-prog.mb-plain .mb-prog-txt { display: none; }
@@ -519,6 +543,78 @@
     streakBtn.addEventListener("click", () => call("showCard"));
     head.append(title, count, streakBtn, gearBtn, closeBtn);
 
+    // A study session (IDEAS step 10): "Start a session" when none is on (a name, then Enter);
+    // while one is on: ● its name · its notes, from every chat · See all · End.
+    const sess = el("div", "mb-sess");
+    sess.hidden = !(actions.startSession && actions.seeSession);
+    const sessStart = button("mb-sess-start", "Start a session", "Name what you're working on. Every note you make after that, in any chat on any AI, goes into it until you end it");
+    const sessDot = el("span", "mb-sess-dot");
+    const sessName = el("span", "mb-sess-name");
+    const sessN = el("span", "mb-sess-n");
+    const sessSee = button("mb-sess-act", "See all", "All this session's notes, from every chat, on one page");
+    const sessEnd = button("mb-sess-act mb-quiet", "End", "End this session. Its notes stay where they are");
+    const sessForm = el("form", "mb-sess-form");
+    const sessIn = el("input");
+    sessIn.type = "text";
+    sessIn.maxLength = 80;
+    sessIn.placeholder = "Name it, like Thermo Chapter 5";
+    sessIn.setAttribute("aria-label", "Session name");
+    sessIn.spellcheck = false;
+    sessIn.autocomplete = "off";
+    const sessGo = button("mb-sess-go", "Start");
+    sessGo.type = "submit";
+    sessForm.append(sessIn, sessGo);
+    sess.append(sessStart, sessDot, sessName, sessN, sessSee, sessEnd, sessForm);
+    let session = null; // { id, name, count, chats } while one is on
+    let sessTyping = false;
+    function renderSession() {
+      const on = !!session;
+      bar.classList.toggle("mb-in-session", on);
+      sessStart.hidden = on || sessTyping;
+      sessForm.hidden = on || !sessTyping;
+      for (const e of [sessDot, sessName, sessN, sessSee, sessEnd]) e.hidden = !on;
+      pill.title = on ? `Margin notes for this ${label} chat · Session: ${session.name}` : `Margin notes for this ${label} chat`;
+      if (!on) return;
+      sessName.textContent = session.name;
+      sessName.title = `Session: ${session.name}`;
+      const c = session.count;
+      sessN.textContent = `· ${c} note${c === 1 ? "" : "s"}${session.chats > 1 ? ` in ${session.chats} chats` : ""}`;
+      sess.setAttribute("aria-label", `Session on: ${session.name}, ${c} note${c === 1 ? "" : "s"}`);
+    }
+    function typeSession(v) {
+      sessTyping = !!v && !session;
+      renderSession();
+      if (sessTyping) {
+        sessIn.value = "";
+        sessIn.focus({ preventScroll: true });
+      }
+    }
+    sessStart.addEventListener("click", () => typeSession(true));
+    sessForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = sessIn.value.replace(/\s+/g, " ").trim() || "Study session";
+      typeSession(false);
+      session = { id: "", name, count: 0, chats: 0 }; // shown right away; the real one follows in a moment
+      renderSession();
+      call("startSession", name);
+    });
+    for (const t of ["keydown", "keyup", "keypress"]) sessIn.addEventListener(t, (e) => e.stopPropagation()); // (for Margin only, not the page's shortcuts)
+    // clicking away from an empty name puts the field away
+    sessIn.addEventListener("blur", () =>
+      setTimeout(() => {
+        const r = mount.getRootNode();
+        if (sessTyping && !sessIn.value.trim() && !sess.contains(r && r.activeElement)) typeSession(false);
+      }, 120)
+    );
+    sessSee.addEventListener("click", () => call("seeSession", session && session.id));
+    sessEnd.addEventListener("click", () => {
+      const was = session;
+      session = null;
+      renderSession();
+      sessStart.focus({ preventScroll: true });
+      call("endSession", was);
+    });
+
     const tools = el("div", "mb-tools");
     const tidyBtn = button("mb-tool", "Put all back", "Every note back beside its line, folded except the newest");
     const foldBtn = button("mb-tool", "Fold all", "Fold every note down to its question");
@@ -654,7 +750,7 @@
     trash.hidden = true;
     list.append(trash);
 
-    tray.append(noticeBox, head, searchBox, prog, tools, cardHelp, list, nomatch, empty);
+    tray.append(noticeBox, head, sess, searchBox, prog, tools, cardHelp, list, nomatch, empty);
 
     const pill = button("mb-pill");
     pill.setAttribute("aria-expanded", "false");
@@ -1632,6 +1728,12 @@
       const path = e.composedPath ? e.composedPath() : [];
       if (path.includes(bar)) {
         e.stopPropagation();
+        if (path.includes(sessIn) && sessTyping) {
+          // first Esc puts the session name away
+          e.preventDefault();
+          typeSession(false);
+          return sessStart.focus({ preventScroll: true });
+        }
         if (path.includes(searchIn) && clearSearch()) return e.preventDefault(); // first Esc clears the search
         setOpen(false);
         return;
@@ -1655,9 +1757,16 @@
     renderHiddenBtn();
     renderFoldBtn();
     render(true);
+    renderSession();
 
     return {
       update: () => render(false),
+      // the study session that's on ({ id, name, count, chats }), or null
+      setSession(s) {
+        session = s && s.name ? { id: s.id, name: String(s.name), count: s.count | 0, chats: s.chats | 0 } : null;
+        if (session) sessTyping = false;
+        renderSession();
+      },
       setNotice(n) {
         notice = n && (n.text || n.badge) ? n : null;
         renderNotice();

@@ -332,3 +332,51 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(U.cardText(u, null, at(2026, 12, 3)).startsWith("🔥 3 days in a row with Margin: 75 screens of scrolling saved"), "usage: ...and as text to paste anywhere");
   ok(U.streak(null) === 0 && U.proud({ days: "x", reached: 3 }) === null && U.add({ asked: "x" }, {}).asked === 1, "usage: a missing or damaged counter starts again, never breaks");
 }
+
+// Sessions (src/sessions.js, IDEAS step 10): you start one, every new note anywhere goes into it,
+// it ends when you say so or after 2 hours without a new note
+{
+  const S = (() => {
+    const g = vm.createContext({ Date, Math, Number, String, Array, Set, Object, Promise });
+    vm.runInContext(read("src/sessions.js"), g);
+    return vm.runInContext("globalThis.MarginSessions", g);
+  })();
+  const T = Date.UTC(2026, 11, 7, 14, 0);
+  const H = 3600e3;
+  const A = { id: "n1", key: "margin:claude:chat-a", site: "claude" };
+  const B = { id: "n2", key: "margin:chatgpt:chat-b", site: "chatgpt" };
+  const W = { id: "n3", key: "margin-web:https://example.com/x", site: "web" };
+  let v = S.start(null, "  Studying   Thermo Chapter 5 ", T, "s1");
+  ok(S.current(v, T + 1000).name === "Studying Thermo Chapter 5" && v.active === "s1", "sessions: one starts with the name you give it, tidied");
+  let r = S.addNote(v, "active", A, T + 10 * 60e3);
+  r = S.addNote(r.v, "s1", B, T + 20 * 60e3);
+  r = S.addNote(r.v, "active", W, T + 30 * 60e3);
+  v = r.v;
+  ok(r.session && v.list[0].notes.length === 3 && new Set(v.list[0].notes.map((n) => n.site)).size === 3, "sessions: notes from Claude, ChatGPT and a website all go into it");
+  ok(S.addNote(v, "active", A, T + 31 * 60e3).v.list[0].notes.length === 3, "sessions: the same note never counts twice");
+  ok(S.info(v, T + H).count === 3 && S.info(v, T + H).chats === 3, "sessions: what the notes list shows: its name, notes and chats");
+  ok(S.current(v, T + 30 * 60e3 + 2 * H - 1) && !S.current(v, T + 30 * 60e3 + 2 * H), "sessions: on until 2 hours after its last note, then not");
+  const closed = S.settle(v, T + 5 * H);
+  ok(!closed.active && closed.list[0].endedAt === T + 30 * 60e3, "sessions: closing by itself, it ends at its last note");
+  ok(!S.addNote(v, "active", { id: "late", key: "margin:claude:chat-a" }, T + 5 * H).session && S.addNote(v, "active", { id: "late", key: "margin:claude:chat-a" }, T + 5 * H).v.list[0].notes.length === 3, "sessions: a note made after it closed doesn't go into it");
+  const ended = S.end(v, T + H);
+  ok(!ended.active && ended.list[0].endedAt === T + H && ended.list[0].notes.length === 3, "sessions: End keeps every note");
+  ok(S.end(S.start(null, "Empty", T, "s0"), T + 60e3).list.length === 0, "sessions: one ended with no notes is simply dropped");
+  const two = S.start(v, "Micro problem set", T + H, "s2");
+  ok(two.active === "s2" && two.list.find((s) => s.id === "s1").endedAt === T + H, "sessions: starting another ends the one that was on");
+  ok(!S.addNote(two, "s1", { id: "x", key: "margin:claude:c" }, T + H + 1).session, "sessions: a new note never goes into a session that has ended");
+  const back = S.addNote(two, "s1", { id: "old", key: "margin:claude:c" }, T + H + 1, false);
+  ok(back.session && back.session.id === "s1" && back.v.active === "s2", "sessions: ...but a note brought back from Recently deleted goes back into its own");
+  const gone = S.removeNote(v, A.key, A.id);
+  ok(gone.list[0].notes.length === 2 && !gone.list[0].notes.some((n) => n.id === "n1"), "sessions: a deleted note leaves its session");
+  const res = S.resume(S.settle(v, T + 5 * H), "s1", T + 6 * H);
+  ok(res.active === "s1" && !res.list[0].endedAt && S.current(res, T + 7 * H) && !S.current(res, T + 8 * H), "sessions: Continue picks an ended one up again, with 2 more hours");
+  ok(S.rename(v, "s1", "Thermo ch. 5").list[0].name === "Thermo ch. 5" && S.rename(v, "s1", "   ").list[0].name === "Studying Thermo Chapter 5", "sessions: rename (never to nothing)");
+  ok(S.forget(v, "s1").list.length === 0 && !S.forget(v, "s1").active, "sessions: forgetting one leaves its notes where they are");
+  const junk = S.clean({ active: 3, list: [null, { id: "a", notes: [{ id: 1 }, { id: "z", key: "javascript:x" }, A] }, { id: "a" }, "x"] });
+  ok(junk.list.length === 1 && junk.list[0].notes.length === 1 && junk.active === null && S.current(undefined) === null, "sessions: missing or damaged data starts again, never breaks");
+  let many = null;
+  for (let i = 0; i < S.MAX + 5; i++) many = S.addNote(S.start(many, `S${i}`, T + i * 1000, `m${i}`), "active", A, T + i * 1000 + 1).v;
+  ok(many.list.length === S.MAX && many.list[0].name === "S5" && many.active === `m${S.MAX + 4}`, "sessions: the newest 300 are kept");
+  ok(S.when(T, T + 60e3).startsWith("Today, ") && S.when(T, T + 864e5).startsWith("Yesterday, "), "sessions: when it started, in plain words");
+}

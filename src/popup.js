@@ -511,3 +511,35 @@ chrome.storage.local.get("usage").then(({ usage }) => {
   $("shareImg").onclick = () => navigator.clipboard.write([new ClipboardItem({ "image/png": U.cardBlob(usage, null) })]).then(() => said("Copied. Paste it anywhere."), () => said("Couldn't copy."));
   $("shareText").onclick = () => navigator.clipboard.writeText(U.cardText(usage, null)).then(() => said("Copied."), () => said("Couldn't copy."));
 }).catch(() => {});
+
+// ---------- A study session (src/sessions.js, IDEAS step 10): start one, or see / end the one that's on ----------
+if ($("sess") && globalThis.MarginSessions && !document.body.classList.contains("welcome")) {
+  const S = globalThis.MarginSessions;
+  let on = null;
+  const show = (v) => {
+    on = S.current(v);
+    $("sessOff").classList.toggle("hide", !!on);
+    $("sessOn").classList.toggle("hide", !on);
+    $("sessPast").classList.toggle("hide", !S.clean(v).list.some((x) => x.endedAt));
+    $("sess").classList.remove("hide");
+    if (!on) return;
+    $("sessTitle").textContent = on.name;
+    const n = on.notes.length;
+    const chats = new Set(on.notes.map((x) => x.key)).size;
+    $("sessMeta").textContent = `${n} note${n === 1 ? "" : "s"}${chats > 1 ? ` in ${chats} chats` : ""} · started ${S.when(on.startedAt).replace(/^Today, /, "at ")}`;
+  };
+  chrome.storage.local.get("sessions").then(({ sessions }) => show(sessions)).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.sessions && show(ch.sessions.newValue));
+  $("sessOff").onsubmit = (e) => {
+    e.preventDefault();
+    chrome.runtime.sendMessage({ type: "session-start", name: $("sessName").value.trim() || "Study session" }).catch(() => {});
+    $("sessName").value = "";
+  };
+  $("sessEnd").onclick = () => chrome.runtime.sendMessage({ type: "session-end" }).catch(() => {});
+  const openNotes = (id) => chrome.runtime.sendMessage({ type: "open-notes", session: id }).then(() => !isPage && window.close(), () => {});
+  $("sessSee").onclick = () => openNotes(on && on.id);
+  $("sessPast").onclick = (e) => {
+    e.preventDefault();
+    openNotes();
+  };
+}

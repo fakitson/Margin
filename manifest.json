@@ -57,6 +57,7 @@
         "src/notes-bar.js",
         "src/study.js",
         "src/usage.js",
+        "src/sessions.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
@@ -72,6 +73,7 @@
         "src/notes-bar.js",
         "src/study.js",
         "src/usage.js",
+        "src/sessions.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
@@ -87,6 +89,7 @@
         "src/notes-bar.js",
         "src/study.js",
         "src/usage.js",
+        "src/sessions.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
