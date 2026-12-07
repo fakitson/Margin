@@ -194,6 +194,28 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.expanded .body { max-height: min(70vh, 720px); }
 .card.sized .body { max-height: none; }
 .card.expanded .a { font-size: 14.5px; }
+/* Read big: the note in the middle of the screen, in bigger type, over a soft shade */
+.big-shade { position: fixed; inset: 0; background: rgba(0,0,0,.22); pointer-events: auto; z-index: 2147482990; animation: fade .2s ease; transition: opacity .18s ease; }
+.root.dark .big-shade { background: rgba(0,0,0,.45); }
+.big-shade.out { opacity: 0; pointer-events: none; }
+.card.big {
+  position: fixed !important; left: 50% !important; top: 4vh !important; width: min(860px, calc(100vw - 32px)) !important; height: auto !important; max-height: 92vh;
+  transform: translateX(-50%) !important; z-index: 2147482991 !important; box-shadow: var(--shadow-lift); outline: none; animation: bigin .26s var(--ease);
+}
+@keyframes bigin { from { opacity: 0; transform: translateX(-50%) scale(.97); } }
+.card.big .body { max-height: none; padding: 4px 28px 20px; }
+.card.big .head { padding-left: 14px; }
+.card.big .title { font-size: 16px; line-height: 22px; -webkit-line-clamp: 3; }
+.card.big .a { font-size: 16.5px; line-height: 1.62; }
+.card.big .quote { font-size: 14px; }
+.card.big .q { font-size: 15px; line-height: 21px; }
+.card.big .hbs { opacity: 1; }
+.card.big .grip, .card.big .hb[data-act="pin"], .card.big .hb[data-act="dock"], .card.big .hb[data-act="min"] { display: none; }
+.card.big .foot { padding-left: 28px; padding-right: 28px; }
+.meta .rb { display: none; }
+.card.long:not(.big) .meta .rb { display: inline; }
+.meta .read-big { border: 0; background: none; padding: 0; font: inherit; font-size: inherit; color: var(--accent); font-weight: 600; cursor: pointer; }
+.meta .read-big:hover { text-decoration: underline; }
 /* a follow-up starts a new little section: a hairline, then your question */
 .q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 12px 0 5px; padding-top: 12px; border-top: 1px solid var(--hair); }
 /* Long words and links wrap instead of pushing the note wider; anything that really can't

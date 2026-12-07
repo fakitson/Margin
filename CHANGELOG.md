@@ -2,7 +2,17 @@
 
 ## Next release
 
-**🔥 Your streak, and a card to share.** Top right of your notes and of Margin's menu: how many days in a row you've used Margin. At a proud moment (3, 7, 14, 30… days in a row, or 25, 50, 100… questions) one quiet line in your notes offers a card to share: screens of scrolling saved, words you didn't have to retype, your streak. Copy it as a picture or as text. It's counted on this device only and never sent anywhere; an old moment is never brought up later. Tap 🔥 any time to see the card.
+**ChatGPT takes your question straight away, once, and never reloads.** Margin's ChatGPT tab used to put your question in slowly, reload, and then sit there with the question unsent; sometimes the note failed. Four things were wrong, and all four are fixed:
+- **No more reload.** When ChatGPT seemed slow to take a question, Margin reloaded its tab with a `chatgpt.com/?q=` link. ChatGPT now only fills in the box from such a link, so after the reload your question just sat there. That fallback is gone for good.
+- **Margin's ChatGPT tab is never frozen.** Chrome freezes the tabs of a folded tab group. Margin opened its group only while answering, so its tab was frozen in between, even while getting ready for your next question. Now the tab tells Chrome it's busy, so Chrome leaves it running, and the Margin group stays folded the whole time.
+- **Sent once, and really sent.** Margin decided too soon whether a question had gone. A box being rebuilt as ChatGPT finished loading counted as "sent" (nothing went), and a slow ChatGPT counted as "not sent" after 2.5 seconds (Margin tried another way, which could send it twice). Now a question counts as sent when it shows up in the chat; if the box was swapped under it, Margin types it again, once. A ChatGPT page that's busy for a few seconds is waited for, not reloaded.
+- **The click on Send lands.** When Enter doesn't send, Margin clicks Send for real; that click missed when the button was off screen. Now Margin scrolls it into view first.
+
+If ChatGPT really won't take a question, the note says so within about 20 seconds, and what Margin tried.
+
+**Read a note big.** A long answer, like a derivation, now offers **Read big** under it (and the ⤢ button in the note's corner does the same). The note opens in the middle of the screen, wide and in bigger type, over a soft shade. Follow-ups and Test me still work there. **Esc**, a click outside or the button puts it back beside its line.
+
+**🔥 Your streak, and a card to share.** Top right of your notes and of Margin's menu: how many days in a row you've used Margin. At a proud moment (3, 7, 14, 30… days in a row, or 25, 50, 100… questions) one quiet line in your notes offers a card to share: screens of scrolling saved (down to the answer and back up, each time you asked beside the line instead), words you didn't have to retype, your streak. Copy it as a picture or as text. It's counted on this device only and never sent anywhere; an old moment is never brought up later. Tap 🔥 any time to see the card.
 
 **Send to chat.** When Margin sees you got stuck on something (you said you didn't get it, kept asking about it, got a Test me wrong, or marked it red), the notes list offers **Send to chat**. One tap puts it all in the chat box as one prompt: each part you highlighted, what you asked, why it's hard for you, the test answers you missed and what you were already told, asking the chat to plan your revision around it. You check it, then send. It works without Colours. It replaces *Ask the chat* on Focus notes; the stuck list as a file is now in the list's tools.
 

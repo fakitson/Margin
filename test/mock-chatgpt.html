@@ -168,10 +168,11 @@ function doSend(q) {
   if (rich) turn.insertBefore(Object.assign(document.createElement('div'), { className: 'thinking-block', innerHTML: '<button>Thought for 3s</button><div>Secret reasoning about the question</div>' }), body);
   let i = 0; const full = inl(reply);
   // SLOWLY: a long, slow answer; PAUSE: stops writing for 2.5 s half-way (Stop button still up);
-  // STALL: stops writing half-way for good, its Stop button still up (an answer that never finishes)
-  const step = /SLOWLY/.test(q) ? 40 : 600;
-  let pausedUntil = /SLOWLY/.test(q) ? Date.now() + 2500 : 0; // (SLOWLY: also slow to start)
-  const t = setInterval(() => { if (/STALL/.test(q) && i >= full.length / 2) return; if (/PAUSE/.test(q) && !pausedUntil && i >= full.length / 2) pausedUntil = Date.now() + 2500; if (Date.now() < pausedUntil) return; i += step; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { body.innerHTML = full; clearInterval(t); stop.remove(); turn.setAttribute('data-final-response', ''); } }, 80);
+  // STALL: stops writing half-way for good, its Stop button still up (an answer that never finishes).
+  // (Only in the question itself: the prompt also carries your other notes, which may say STALL.)
+  const step = /SLOWLY/.test(asked(q)) ? 40 : 600;
+  let pausedUntil = /SLOWLY/.test(asked(q)) ? Date.now() + 2500 : 0; // (SLOWLY: also slow to start)
+  const t = setInterval(() => { if (/STALL/.test(asked(q)) && i >= full.length / 2) return; if (/PAUSE/.test(asked(q)) && !pausedUntil && i >= full.length / 2) pausedUntil = Date.now() + 2500; if (Date.now() < pausedUntil) return; i += step; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { body.innerHTML = full; clearInterval(t); stop.remove(); turn.setAttribute('data-final-response', ''); } }, 80);
 }
 const RICH = '<p>Here<span class="sr-only">ChatGPT said:</span> is code <span data-testid="webpage-citation-pill"><a href="#">wikipedia +1</a></span>:</p>'
   + '<pre><div><div>python</div><div><button>Copy code</button></div></div><div><code class="language-python">print(1)\n</code></div></pre>'
@@ -186,8 +187,49 @@ document.querySelector('form').addEventListener('submit', (e) => {
   e.preventDefault();
   if (document.getElementById('tmp-info')) return;
   const box = composer(); const q = (box.textContent || '').trim();
-  if (!q || /STUCKSEND|REALKEYS/.test(asked(q))) return;
+  if (!q || /STUCKSEND|REALKEYS|CLICKONLY/.test(asked(q))) return;
+  accept(q);
+});
+// A send the site takes. SWAPBOX: like a page still starting up, the first send swaps the chat
+// box for a new, empty one instead (what was typed is gone, nothing is sent). SLOWSEND: the
+// question only shows up 3 s later, still in the box meanwhile. LATESHOW: the same chat box
+// empties at once, but the question only shows up 10 s later. Every send is counted, so a
+// question sent twice shows up twice.
+let swapped = false;
+function accept(q) {
+  if (/SWAPBOX/.test(asked(q)) && !swapped) {
+    swapped = true;
+    const old = composer();
+    const fresh = old.cloneNode(false);
+    old.replaceWith(fresh);
+    refreshSend();
+    return;
+  }
+  window.__sends = (window.__sends || 0) + 1;
+  if (/SLOWSEND/.test(asked(q))) return void setTimeout(() => doSend(q), 3000);
+  if (/LATESHOW/.test(asked(q))) {
+    composer().textContent = '';
+    refreshSend();
+    return void setTimeout(() => doSend(q), 10000);
+  }
   doSend(q);
+}
+// BUSYPAGE: the page is busy for 6 s once the question is in the box (a big chat page taking
+// in a long question): nothing else on it runs meanwhile, Margin's script included. (Only when
+// the question itself says BUSYPAGE: a later question carries this one in its notes.)
+let busied = false;
+document.addEventListener('input', () => {
+  const box = composer();
+  if (busied || !box || !/BUSYPAGE/.test(asked(box.textContent || ''))) return;
+  busied = true;
+  const end = Date.now() + 6000;
+  while (Date.now() < end) { /* busy */ }
+});
+// a real click on Send sends too (a click made by a script does nothing, like late-2026 ChatGPT)
+sendBtn.addEventListener('click', (e) => {
+  if (!e.isTrusted || document.getElementById('tmp-info')) return;
+  const q = (composer().textContent || '').trim();
+  if (q && !/STUCKSEND/.test(asked(q))) { window.__realClick = true; accept(q); }
 });
 // a real Enter in the chat box sends (Shift+Enter is a new line)
 document.addEventListener('keydown', (e) => {
@@ -195,7 +237,8 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (document.getElementById('tmp-info')) return;
   const q = (composer().textContent || '').trim();
-  if (q && !/STUCKSEND/.test(asked(q))) { window.__realEnter = true; doSend(q); }
+  // (CLICKONLY: only a real click on Send sends)
+  if (q && !/STUCKSEND|CLICKONLY/.test(asked(q))) { window.__realEnter = true; accept(q); }
 }, true);
 // chatgpt.com/?q=… sends the question by itself (a REALKEYS one is only put in the chat box)
 const qParam = new URLSearchParams(location.search).get('q');

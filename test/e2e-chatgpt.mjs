@@ -144,20 +144,28 @@ await page.waitForTimeout(800);
 const h2 = ctx.pages().find((p) => p.url().includes("temporary-chat"));
 ok(!!h2 && (await h2.evaluate(() => document.visibilityState)) === "visible", "Show me switches to the ChatGPT tab");
 // the info pop-up of a temporary chat is closed, not reported as an error (see the first answer above);
-// and if ChatGPT's chat box won't send at all, Margin opens the question as a chatgpt.com/?q= link instead
+// and if ChatGPT's chat box won't send at all, a clear error says so. There's no chatgpt.com/?q=
+// link any more: ChatGPT only fills its chat box from one now (when you're logged in), so that
+// way out reloaded the tab and left the question sitting there unsent.
 await page.bringToFront();
 await page.waitForTimeout(500);
 const line3 = page.locator(R('div[data-chatgpt-assistant-response] div[data-response-body] p'), { hasText: "cosine coefficient" });
 const b3 = await line3.boundingBox();
 await page.mouse.move(b3.x + 80, b3.y + b3.height / 2, { steps: 5 });
 await page.waitForTimeout(300);
-await page.mouse.dblclick(b3.x + 80, b3.y + b3.height / 2);
-await S(".compose textarea").waitFor();
-await page.keyboard.type("STUCKSEND why do only odd n survive?");
-await page.keyboard.press("Enter");
-const gotIt = await S('.card .a:has-text("for even")').waitFor({ timeout: 60000 }).then(() => true, () => false);
-if (!gotIt) console.log("DIAG bubble:", await S(".card").last().innerText().catch(() => "(none)"));
-ok(gotIt && frames.some((u) => /[?&]q=/.test(u)), "a chat box that won't send falls back to a ?q= link, and the answer still arrives");
+{
+  const n = await S(".card:not(.composer)").count();
+  await page.mouse.dblclick(b3.x + 80, b3.y + b3.height / 2);
+  await S(".compose textarea").waitFor();
+  await page.keyboard.type("STUCKSEND why do only odd n survive?");
+  const loads = frames.length;
+  await page.keyboard.press("Enter");
+  const card = S(".card:not(.composer)").nth(n);
+  const stuck = await card.locator(".err").waitFor({ state: "attached", timeout: 60000 }).then(() => card.locator(".err").innerText(), () => "");
+  if (!stuck) console.log("DIAG bubble:", await card.innerText().catch(() => "(none)"));
+  ok(/got stuck sending your question/.test(stuck) && /tried: real keys/.test(stuck), `a chat box that won't send: a clear error, after trying a real Enter: ${stuck.split("\n")[0].slice(0, 160)}`);
+  ok(!frames.slice(loads).some((u) => /[?&]q=/.test(u)), "...and no ?q= link (it would only fill the box, after reloading the tab)");
+}
 // Late-2026 ChatGPT: a Send made by a script does nothing, and a ?q= link only fills the
 // chat box. Margin presses Enter for real (through the browser), and the answer arrives.
 {

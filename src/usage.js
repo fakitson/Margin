@@ -37,14 +37,14 @@
     return n;
   }
   // One question answered beside the line. screens: how far below the line the end of the chat
-  // was (asking in the main chat puts the answer down there: scrolling you didn't do, counted one
-  // way only); words: the words of the line Margin quoted for you (first question of a note only).
+  // was, twice (asking in the main chat puts the answer down there: you scroll down to it and back
+  // up to where you were reading; at most 30 screens each way); words: the words of the line Margin quoted for you (first question of a note only).
   function add(u0, ev = {}, now = Date.now()) {
     const u = clean(u0);
     const today = dayKey(now);
     if (u.days[u.days.length - 1] !== today) u.days.push(today);
     u.asked += 1;
-    u.screens += Math.min(Math.max(Number(ev.screens) || 0, 0), 30);
+    u.screens += 2 * Math.min(Math.max(Number(ev.screens) || 0, 0), 30);
     u.words += Math.min(Math.max(Math.round(Number(ev.words) || 0), 0), 400);
     const s = streak(u, now);
     for (const m of STREAKS) if (s >= m && !u.reached[`streak-${m}`]) u.reached[`streak-${m}`] = today;

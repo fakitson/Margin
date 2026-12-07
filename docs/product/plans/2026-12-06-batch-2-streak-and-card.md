@@ -8,7 +8,7 @@ Kept on this device only (`chrome.storage.local`, key `usage`), never sent anywh
 
 - **days**: the dates you asked Margin something (local date, last 400 kept).
 - **asked**: questions answered beside the line (notes and follow-ups).
-- **screens**: how far below the line the main chat's bottom was when you asked, in screens. Asking in the main chat instead puts the answer down there, so this is scrolling you didn't do (counted one way only, to stay honest).
+- **screens**: how far below the line the main chat's bottom was when you asked, in screens. Asking in the main chat instead puts the answer down there, and you'd scroll back up to where you were reading, so it counts twice: down and back (at most 30 screens each way).
 - **words**: the words of the line Margin quoted for you, which you'd otherwise have copied or retyped.
 
 ## 4. 🔥 Streak

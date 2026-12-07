@@ -523,6 +523,10 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
           if (!el) return "line not on the page";
           el.scrollIntoView({ block: "center" });
           await new Promise((r) => setTimeout(r, 250));
+          // Margin moves its notes on the next frame after a scroll: wait until the page has
+          // drawn two, however long they take (a slow test machine once took over 250 ms, and the
+          // card was measured where the last scroll had left it, 265 px off)
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           const card = document.querySelector("margin-notes").shadowRoot.querySelector(`.card[data-id="${id}"]`);
           if (!card) return "no card";
           const c = card.getBoundingClientRect();

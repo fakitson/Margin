@@ -18,7 +18,7 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 ## How a question travels
 
 - **Claude chats:** `content.js` → claude.ai's own web API with the user's session. All notes in a chat share one hidden side chat ("✎ Margin notes", one per Project); each note is its own branch, and follow-ups continue it.
-- **ChatGPT / Gemini chats:** `content.js` → `background.js` → a helper tab typing into the site. Each note keeps its own chat there; if that chat is gone, the whole note is sent again.
+- **ChatGPT / Gemini chats:** `content.js` → `background.js` → a helper tab typing into the site. Each note keeps its own chat there; if that chat is gone, the whole note is sent again. Helper tabs sit in a folded "Margin" tab group and hold a Web Lock, so Chrome never freezes them. On ChatGPT the question is sent with a real Enter key press (`chrome.debugger`), then a real click on Send; it counts as sent only once it shows in the chat. There is no `?q=` link fallback.
 - **Websites:** `page.js` → `background.js` → a claude.ai tab (`claude-proxy.js`) or a helper tab. The prompt carries the page's text with your part marked, the headings above it, facts the page gives about itself (JSON-LD, site, author, date), and pictures as `[Picture: alt — caption]`. Bank, login and payment pages send only the paragraph, and never pictures. Formulas in website notes are typeset with KaTeX, which `background.js` puts into the page's Margin space (and hands over its style and fonts as data) only once a note there has one: Margin's files stay closed to websites.
 
 ## What a note knows

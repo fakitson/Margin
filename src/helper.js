@@ -60,7 +60,19 @@
   window.__marginRole = role; // content.js waits for this and stays out of the helper tab
 
   // ---------------- in the helper tab ----------------
+  let letGo = null; // lets go of the lock that keeps this tab awake
   function startWorker() {
+    // Keep this tab awake. Chrome freezes the tabs of a folded tab group (and, to save power,
+    // some other background tabs): nothing runs in them then, so ChatGPT stopped part way
+    // through starting up or answering, and only went on once you looked at the tab. A page
+    // that holds a lock is never frozen, so the helper tab holds one while it's Margin's.
+    try {
+      navigator.locks
+        .request(`margin-awake-${Math.random().toString(36).slice(2)}`, () => new Promise((r) => (letGo = r)))
+        .catch(() => {});
+    } catch {
+      /* no locks in this browser: the background part opens the group if the tab freezes */
+    }
     // The site keeps hidden copies of its composer and of its buttons in the
     // DOM, so only what is on screen can be typed into or clicked.
     const visible = (e) => e.getClientRects().length > 0;
@@ -203,6 +215,21 @@
           if (toMd(s)) found = s;
         }
         if (found) return found;
+      }
+      return null;
+    }
+
+    // Your question as the chat shows it, once sent: a new element (not one of `old`) outside
+    // the chat box that holds the start of what was typed. By shape, so it still works when the
+    // site renames its messages; the first one found is enough.
+    function questionShown(head, old) {
+      if (!head) return null;
+      const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let t = tw.nextNode(); t; t = tw.nextNode()) {
+        let el = t.parentElement;
+        if (!el || old.has(el) || el === document.body || el.closest(EDITABLE) || !squash(t.textContent)) continue;
+        if (!squash(el.textContent).includes(head)) el = el.parentElement;
+        if (el && el !== document.body && !old.has(el) && !el.closest(EDITABLE) && squash(el.textContent).includes(head)) return el;
       }
       return null;
     }
@@ -519,11 +546,22 @@
     let loadedAt = document.readyState === "complete" ? Date.now() : 0;
     if (!loadedAt) addEventListener("load", () => (loadedAt = Date.now()), { once: true });
     const NO_BOX_MS = 12000;
+    // the chat box, noting since when it has been the same one
+    let boxSeen = null;
+    let boxSince = 0;
+    const steadyBox = () => {
+      const c = composer();
+      if (c !== boxSeen) {
+        boxSeen = c;
+        boxSince = Date.now();
+      }
+      return c;
+    };
     const composerOrLogin = (ms) => {
       let loginSince = 0;
       const since = Date.now(); // (a chat box gone for a moment while the site redraws is fine)
       return waitFor(() => {
-        const c = composer();
+        const c = steadyBox();
         if (c) return c;
         if (loginWall() || loginAsked()) {
           loginSince = loginSince || Date.now();
@@ -620,12 +658,20 @@
     // image: a picture to put in with the question ({ data, type, name, swap: [line, line if it can't] }).
     async function ask(id, prompt, wantUrl, image) {
       asking = norm(prompt);
-      const box = await composerOrLogin(20000);
+      let box = await composerOrLogin(20000);
       if (box === "login") return post({ id, error: LOGIN_MSG, step: "login" });
       if (!box || box === "nobox") {
         const said = limitNotice();
         return post({ id, error: said ? limitMsg(said) : NO_BOX, step: said ? "limit" : "loading" });
       }
+      // A page that has only just loaded can still swap its chat box for the real one while it
+      // starts up (what was typed in the first one is lost). So the box must have stayed the
+      // same for a moment (at most 4 s more; a tab loaded ahead of time is long past that).
+      box = (await waitFor(() => {
+        frame();
+        const c = steadyBox();
+        return c && document.readyState === "complete" && Date.now() - boxSince >= 700 ? c : null;
+      }, 4000)) || composer() || box;
       const hadPopup = await clearBlockers();
       if (image && image.data && !(await attachPicture(box, image))) {
         // the site didn't take the picture: the question says so, and so will the note
@@ -635,49 +681,118 @@
       }
       const before = replies().length;
       const usersBefore = userMsgs();
-      const typed = await typeInto(box, prompt);
+      const stopBefore = !!stopBtn();
+      const t0 = Date.now();
+      const secs = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
+      let typed = await typeInto(box, prompt);
       if (!boxText(box)) return fail(id, "typing your question", `editor: ${typed}`, CHANGED);
+      const head = squash(prompt).slice(0, 24);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
-      // Send it: the Send button, else submitting the form, else Enter. A site shows a sent
-      // question at once (the box empties), so a click that did nothing is known in 1.5 s;
-      // the later ways get a few seconds each.
-      const sent = () => userMsgs() > usersBefore || replies().length > before || !boxText(box) || !box.isConnected || !!first(SITE.stop);
-      const tries = [];
-      const real = async () => {
-        const how = await realKeys(box);
-        if (how !== "real keys" || (await waitFor(sent, 2500))) return how;
-        // Enter didn't do it: a real click on the Send button (it may only show up now)
-        const b = enabledSend();
-        const r = b && b.getBoundingClientRect();
-        return r && r.width ? realKeys(box, { x: r.left + r.width / 2, y: r.top + r.height / 2 }) : how;
+      // Sent: the site shows your question in the chat, starts an answer or puts up its Stop
+      // button. (An emptied chat box alone isn't proof: a page still starting up can swap its
+      // chat box for a new, empty one, and then nothing was sent.)
+      let lookedAt = 0;
+      const shown = () => {
+        if (userMsgs() > usersBefore || replies().length > before || (!stopBefore && !!stopBtn())) return true;
+        if (Date.now() - lookedAt < 300) return false; // (the slow look, a few times a second)
+        lookedAt = Date.now();
+        return !!questionShown(head, old);
       };
-      for (const attempt of [
-        ...(realKeysFirst ? [real] : []),
+      // the question still sits in the chat box, not sent
+      const inBox = () => {
+        const c = composer();
+        const t = c ? (c.tagName === "TEXTAREA" ? c.value : c.textContent) || "" : "";
+        return !!t.trim() && (squash(t).includes(head.slice(0, 16)) || t.length >= prompt.length / 2);
+      };
+      // The ways to send, in order. On ChatGPT a real Enter, then a real click on Send (it
+      // ignores a Send that a script makes); then the Send button, the form, a scripted Enter,
+      // and Send again after closing a pop-up. Each way waits for proof before the next one: the
+      // first up to 5 s (a background tab runs slowly, and a sent question can take a moment to
+      // show), the others a few seconds. The next way is only tried while the question is still
+      // in the box, so it's never sent twice; and a tab is never reloaded to send it.
+      const now = () => composer() || box;
+      const ways = [
+        ...(realKeysFirst
+          ? [
+              () => realKeys(now()),
+              () => {
+                const b = enabledSend();
+                if (!b) return null;
+                // (a click lands only inside the tab's window: bring the button into it first)
+                b.scrollIntoView({ block: "nearest", inline: "nearest" });
+                const r = b.getBoundingClientRect();
+                return r.width && r.bottom > 0 && r.top < innerHeight ? realKeys(now(), { x: r.left + r.width / 2, y: r.top + r.height / 2 }) : null;
+              },
+            ]
+          : []),
         () => enabledSend() && (enabledSend().click(), "button"),
         () => {
-          const f = box.closest("form");
+          const f = now().closest("form");
           // a form that posts to a real address would leave the page (and Margin with it)
           return f && f.requestSubmit && !f.getAttribute("action") && (f.requestSubmit(), "form");
         },
-        () => (pressEnter(box), "enter"),
+        () => (pressEnter(now()), "enter"),
         async () => (await clearBlockers()) && enabledSend() && (enabledSend().click(), "button after closing a pop-up"),
-      ]) {
-        const how = await attempt();
-        if (!how) continue;
-        tries.push(how);
-        if (await waitFor(sent, tries.length === 1 ? 1500 : 4000)) break;
+      ];
+      const tries = [];
+      let sent = false;
+      let retyped = false;
+      let noRealKeys = false;
+      for (let i = 0; i < ways.length; ) {
+        if (noRealKeys && realKeysFirst && i < 2) {
+          i++;
+          continue;
+        }
+        const how = await ways[i]();
+        if (!how) {
+          i++;
+          continue;
+        }
+        tries.push(`${how} at ${secs()}`);
+        if (/failed/.test(how)) {
+          noRealKeys = true; // (the browser can't press keys here: on to the other ways at once)
+          i++;
+          continue;
+        }
+        const r = await waitFor(() => (shown() ? "shown" : inBox() ? null : "gone"), tries.length === 1 ? 5000 : 3000);
+        if (r === "shown") {
+          sent = true;
+          break;
+        }
+        if (r === "gone") {
+          // the box emptied: a sent question shows up at once, so wait a little for it
+          if (await waitFor(shown, 4000)) {
+            sent = true;
+            break;
+          }
+          const swapped = !box.isConnected || (!!composer() && composer() !== box);
+          if (retyped || !swapped) {
+            // The same box emptied (the site took the question, it just doesn't show yet), or it
+            // was swapped twice: take it as sent, never type it twice (the wait for the answer
+            // says if nothing comes).
+            tries.push(`no sign of it at ${secs()}`);
+            sent = true;
+            break;
+          }
+          // Nothing showed up and the page has a new chat box (it was still starting up): the
+          // question went with the old one. Type it again, once, and send it the same way.
+          retyped = true;
+          const again = await composerOrLogin(5000);
+          if (!again || typeof again === "string") break;
+          box = again;
+          typed = await typeInto(box, prompt);
+          tries.push(`typed again (${typed}) at ${secs()}`);
+          if (!boxText(box)) break;
+          continue;
+        }
+        i++; // still in the box: the next way
       }
-      if (!sent()) {
-        // Last resort on ChatGPT: open the question as a link (chatgpt.com/?q=…),
-        // which ChatGPT sends by itself. The background reloads this tab with it.
-        if (SITE_NAME === "chatgpt") return post({ id, needUrl: true, details: `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}` });
-        return fail(id, "sending your question", `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}`, CHANGED);
-      }
+      if (!sent) return fail(id, "sending your question", `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}`, CHANGED);
       askedHere = true;
       post({ id, sent: true });
       if (document.activeElement === box) box.blur();
-      return readReply(id, before, wantUrl, squash(prompt).slice(0, 24), old);
+      return readReply(id, before, wantUrl, head, old);
     }
 
     const chatUrlNow = () => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null);
@@ -807,17 +922,18 @@
       post({ id, text: last, done: true, chatUrl, cutOff });
     }
 
-    // The background opened the question as a link: ChatGPT sends it by itself; just read the answer.
+    // The question went out and the site moved the new chat to its own address (a fresh page):
+    // read the answer there.
     async function waitOnly(id, wantUrl, prompt) {
       asking = norm(prompt);
       await clearBlockers();
       const old = new WeakSet();
       const went = () => userMsgs() > 0 || replies().length > 0 || stopBtn();
-      let ok = await waitFor(went, 6000);
-      // ChatGPT may only fill the chat box with the link's question now: send it for real
+      let ok = await waitFor(went, 8000);
+      // the question is still in the chat box after all: send it the way that works here
       const box = !ok && composer();
-      if (box && boxText(box)) ok = (await realKeys(box)) === "real keys" && (await waitFor(went, 6000));
-      if (!ok) return fail(id, "sending your question", "the chat box and the link both failed", CHANGED);
+      if (box && boxText(box) && realKeysFirst) ok = (await realKeys(box)) === "real keys" && (await waitFor(went, 8000));
+      if (!ok) return fail(id, "sending your question", "it didn't show up in the chat", CHANGED);
       askedHere = true;
       post({ id, sent: true });
       return readReply(id, 0, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
@@ -870,7 +986,7 @@
     if (m.error) {
       waiting.delete(m.reqId);
       w.reject(new Error(m.error));
-    } else if (m.alive || m.sent || m.needUrl || m.noPicture) {
+    } else if (m.alive || m.sent || m.noPicture) {
       /* typing happened in the helper tab; nothing to do here */
     } else if (m.done && m.cutOff) {
       // the site stopped writing part way: the note keeps what arrived and says so
@@ -962,6 +1078,7 @@
       if (!m || m.type !== "margin-released" || released) return;
       released = true;
       window.__marginRetiredWorker = true;
+      if (letGo) letGo(); // your tab now: the browser may rest it like any other
       document.documentElement.removeAttribute("data-margin-helper"); // your tab now: its animations run as usual
       if (typeof window.__marginStartLater === "function") window.__marginStartLater();
     });
