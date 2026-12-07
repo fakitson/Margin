@@ -144,6 +144,12 @@
   .summ:hover { filter: brightness(1.06); }
   .sheet-here { display: block; width: 100%; height: 34px; margin: -6px 0 14px; border: 0; border-radius: 12px; background: var(--paper); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow); }
   .sheet-here:hover { filter: brightness(0.97); }
+  /* your notes page: every note, in folders by subject (IDEAS step 10) */
+  .all-notes { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 14px; padding: 9px 12px 9px 14px; border: 0; border-radius: 12px; background: var(--paper); color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: var(--shadow); }
+  .all-notes:hover { filter: brightness(0.97); }
+  .all-notes b { display: block; font-size: 13.5px; font-weight: 650; }
+  .all-notes small { display: block; color: var(--muted); font-size: 12px; }
+  .all-notes i { margin-left: auto; color: var(--muted); font-style: normal; font-size: 18px; line-height: 1; }
   .big { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 22px; border: 0; border-radius: 999px; background: #c96442; color: #fff; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
   .big:hover { filter: brightness(1.06); }
   .quiet { margin-left: 8px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; padding: 8px; }
@@ -221,12 +227,14 @@
     <button class="summ hide" id="summ">✎ Summarise this page</button>
     <button class="sheet-here hide" id="sheetHere" title="This page's notes on one printable page">Study sheet for this page</button>
 
+    <button class="all-notes hide" id="allNotes" type="button"><span><b>Your notes</b><small>Every note from every chat, in folders by subject</small></span><i aria-hidden="true">›</i></button>
+
     <section class="group hide" id="sess">
       <h2>Study session</h2>
       <div class="card">
         <form class="block" id="sessOff">
           <div class="sess-row"><input id="sessName" type="text" maxlength="80" placeholder="Name it, like Thermo Chapter 5" aria-label="Session name" autocomplete="off" spellcheck="false"><button class="go" type="submit">Start</button></div>
-          <small class="hint">Every note you make after that, in any chat on any AI, goes into it until you end it, or after 2 hours without a new note. <a href="#" id="sessPast" class="hide">Past sessions</a></small>
+          <small class="hint">Every note you make after that, in any chat on any AI, goes into it until you end it, or after 2 hours without a new note.</small>
         </form>
         <div class="block hide" id="sessOn">
           <div class="sess-t"><span class="dot" aria-hidden="true"></span><b id="sessTitle"></b></div>

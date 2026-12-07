@@ -130,6 +130,14 @@
     if (s && str(name, 80)) s.name = str(name, 80);
     return v;
   }
+  // The folder a session belongs in, when you pick one ("" lets Margin guess it again)
+  function setFolder(v0, id, folder) {
+    const v = clean(v0);
+    const s = find(v, id);
+    if (s && str(folder, 60)) s.folder = str(folder, 60);
+    else if (s) delete s.folder;
+    return v;
+  }
   // Forget a session (its notes stay in their chats).
   function forget(v0, id) {
     const v = clean(v0);
@@ -154,5 +162,5 @@
     const sameYear = d.getFullYear() === new Date(now).getFullYear();
     return `${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })}, ${hm}`;
   }
-  globalThis.MarginSessions = { IDLE, MAX, MAX_NOTES, clean, current, settle, start, end, resume, addNote, removeNote, rename, forget, info, lastAt, closesAt, expired, when };
+  globalThis.MarginSessions = { IDLE, MAX, MAX_NOTES, clean, current, settle, start, end, resume, addNote, removeNote, rename, setFolder, forget, info, lastAt, closesAt, expired, when };
 })();

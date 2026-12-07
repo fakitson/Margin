@@ -11,10 +11,11 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 | `src/background.js` | Service worker | Right-click menu, routes website questions, opens and reuses helper tabs, downloads pictures, update check. |
 | `src/helper.js` | A background tab of ChatGPT, Gemini or claude.ai | Types the question (and pastes a picture) like a person, reads the answer as it streams. |
 | `src/claude-proxy.js` | A claude.ai tab | Answers website questions through claude.ai's web API (`claude-api.js`). |
-| `src/popup.*`, `src/sheet.*`, `src/notebook.*` | Extension pages | Settings and help; the printable study sheet; your notes page (study sessions, each with its notes from every chat). `md.js` renders answers (Markdown and KaTeX) for the sheet and the notes page. |
-| `src/vault.js` | Content script | Sync across computers (browser sync) and the optional backup folder. |
+| `src/popup.*`, `src/sheet.*`, `src/notebook.*` | Extension pages | Settings and help; the printable study sheet; your notes page (every note from every chat in folders by subject, search, and study sessions with their notes). `md.js` renders answers (Markdown and KaTeX) for the sheet and the notes page. |
+| `src/vault.js` | Service worker | Sync across computers (browser sync) and the optional backup folder, whose subject files follow your folders (`folders.js`). |
 | `src/usage.js` | Chats, popup, service worker | The usage counter on this device only (days, questions, screens of scrolling saved, words quoted): the 🔥 streak and the share card. Only `background.js` writes it. |
 | `src/sessions.js` | Chats, popup, notes page, service worker | Study sessions: which one is on, and which notes (`{ key, id }`) each one lists. A new note joins the one that's on; it closes 2 hours after its last note (the `session-close` alarm). Only `background.js` writes it, one change at a time. |
+| `src/folders.js` | Notes page, service worker | Folders: a note's folder is its subject (one without a subject takes its chat's most common one). Your renames and the notes you moved are kept apart in `folders` and laid over the notes, which are never rewritten for it; also each session's folder (the one you picked, else the one its name points to, else the one most of its notes are in). Only `background.js` writes `folders`, and only for Margin's own pages. |
 
 ## How a question travels
 
@@ -32,7 +33,8 @@ The chat (long chats trimmed with an outline, never silently cut), Claude's arti
 | --- | --- |
 | `margin:<site>:<chat>` | A chat's notes: `{ notes, chatTitle, url, updated }` |
 | `margin-web:<origin + path>` | A web page's notes |
-| `sessions` | Study sessions: `{ active, list: [{ id, name, startedAt, lastNoteAt, endedAt, notes: [{ key, id, site, at }] }] }`. A note in one also carries `session: <id>`. Notes are never moved into a session: it only lists them. |
+| `sessions` | Study sessions: `{ active, list: [{ id, name, startedAt, lastNoteAt, endedAt, folder?, notes: [{ key, id, site, at }] }] }` (`folder`: one you picked). A note in one also carries `session: <id>`. Notes are never moved into a session: it only lists them. |
+| `folders` | Your folders: `{ names: { "<subject, lower case>": "Folder name" }, moved: { "<note key>#<note id>": "Folder name" } }`, the folders you renamed and the notes you moved by hand, laid over the notes' own subjects. |
 | `studyPick`, `web`, `everywhereActive`, `pageOff`, `summaryChip`, … | Settings |
 
 Notes also sync through the browser (newest first, within the 100 KB sync limit) and, if chosen, to a backup folder as Markdown.

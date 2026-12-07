@@ -58,6 +58,19 @@
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--on); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 20%, transparent); }
   .s-meta { color: var(--muted); font-size: 12px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .s-none { padding: 4px 11px; color: var(--muted); font-size: 12.5px; }
+  .find { position: relative; margin: 0 2px 6px; }
+  .find input { width: 100%; height: 32px; padding: 0 11px 0 31px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--chip) 80%, transparent); color: var(--ink); font: inherit; font-size: 13px; }
+  .find input::placeholder { color: var(--muted); }
+  .find input:focus { background: var(--paper); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent); }
+  .find svg { position: absolute; left: 10px; top: 9px; width: 14px; height: 14px; color: var(--muted); pointer-events: none; }
+  .f-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: none; height: 34px; padding: 0 11px; border-radius: 9px; cursor: pointer; font-size: 13.5px; font-weight: 550; transition: background-color .15s ease; }
+  .f-item:hover { background: color-mix(in srgb, var(--chip) 70%, transparent); }
+  .f-item[aria-current="true"] { background: var(--paper); box-shadow: var(--shadow); }
+  .f-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .f-item .n { margin-left: auto; flex: none; color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .f-item.unsorted span:first-child { color: var(--muted); }
+  .s-all { border: 0; background: none; margin: 4px 0 0; padding: 4px 11px; color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .s-all:hover { color: var(--ink); }
 
   main { padding: 36px 56px 90px; max-width: 900px; width: 100%; }
   .kicker { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600; min-height: 18px; }
@@ -71,6 +84,7 @@
   .chat { margin-top: 30px; }
   .chat-h { display: flex; align-items: baseline; gap: 9px; padding-bottom: 8px; border-bottom: .5px solid var(--line); }
   .ai { flex: none; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--focus); }
+  .ai.host { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
   .chat-t { min-width: 0; font-weight: 650; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .link { flex: none; margin-left: auto; border: 0; background: none; padding: 2px 0; color: var(--focus); font-size: 12.5px; font-weight: 600; cursor: pointer; }
   .link:hover { text-decoration: underline; }
@@ -98,6 +112,46 @@
   .go { margin-top: 6px; border: 0; background: none; padding: 3px 0; color: var(--focus); font-size: 12.5px; font-weight: 600; cursor: pointer; }
   .go:hover { text-decoration: underline; }
   .gone { margin-top: 14px; color: var(--faint); font-size: 12.5px; }
+  .from { display: flex; align-items: baseline; gap: 7px; margin-top: 2px; color: var(--muted); font-size: 12.5px; min-width: 0; }
+  .from .ai { font-size: 10px; }
+  .from .ct { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .from .in { flex: none; }
+  .a.clamp { max-height: 300px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - 70px), transparent); mask-image: linear-gradient(#000 calc(100% - 70px), transparent); }
+  .rm { display: block; margin-top: 2px; border: 0; background: none; padding: 3px 0; color: var(--focus); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .rm:hover { text-decoration: underline; }
+  .na { display: flex; gap: 16px; margin-top: 6px; }
+  .na button { margin: 0; }
+  .mv { border: 0; background: none; padding: 3px 0; color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .mv:hover { color: var(--ink); text-decoration: underline; }
+  .hint { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+  h3.sub { margin: 30px 0 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+  .card { display: block; text-align: left; border: 0; background: var(--paper); box-shadow: var(--shadow); border-radius: 12px; padding: 11px 13px 12px; cursor: pointer; transition: transform .2s var(--spring), box-shadow .15s ease; }
+  .card:hover { box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 3px 10px rgba(0,0,0,.08); }
+  .card:active { transform: scale(.98); }
+  .card b { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 650; }
+  .card b span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+  .topic { margin-top: 30px; }
+  .topic-h { display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px; border-bottom: .5px solid var(--line); font-weight: 650; font-size: 15px; }
+  .topic-h span { color: var(--muted); font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .page-more { display: block; margin: 24px auto 0; }
+  .menu { position: absolute; z-index: 20; min-width: 230px; max-width: 300px; max-height: 340px; overflow-y: auto; padding: 6px; border-radius: 12px; background: var(--paper); box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 10px 30px rgba(0,0,0,.16); animation: pop .16s var(--spring); }
+  @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+  .menu-h { padding: 5px 9px 4px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+  .menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 9px; border: 0; border-radius: 7px; background: none; text-align: left; font-size: 13px; cursor: pointer; }
+  .menu button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menu button:hover, .menu button:focus-visible { background: var(--chip); outline: none; }
+  .menu button[aria-checked="true"] { font-weight: 650; }
+  .menu button[aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--focus); }
+  .menu button.back { color: var(--muted); }
+  .menu hr { margin: 5px 4px; border: 0; border-top: .5px solid var(--line); }
+  .menu form { padding: 2px 2px 2px; }
+  .menu input { width: 100%; height: 30px; padding: 0 9px; border: 0; border-radius: 7px; background: var(--chip); color: var(--ink); font: inherit; font-size: 13px; }
+  .menu input:focus { background: var(--canvas); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent); }
+  .toast { position: fixed; left: 50%; bottom: 26px; z-index: 30; display: flex; align-items: center; gap: 14px; max-width: min(560px, calc(100vw - 32px)); padding: 10px 12px 10px 16px; border-radius: 13px; background: var(--ink); color: var(--canvas); font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.2); transform: translateX(-50%); animation: up .22s var(--spring); }
+  @keyframes up { from { opacity: 0; transform: translate(-50%, 8px); } }
+  .toast button { flex: none; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--canvas) 18%, transparent); color: inherit; height: 26px; padding: 0 11px; font-size: 12.5px; font-weight: 650; cursor: pointer; }
   .empty { margin: 70px auto 0; max-width: 440px; text-align: center; color: var(--muted); }
   .empty b { display: block; margin-bottom: 6px; color: var(--ink); font-size: 17px; font-weight: 650; }
   .empty .new { max-width: 380px; margin: 18px auto 0; }
@@ -111,26 +165,34 @@
     aside { position: static; height: auto; border-right: 0; border-bottom: .5px solid var(--line); }
     main { padding: 24px 18px 70px; }
   }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
   <div class="app">
     <aside>
       <div class="brand"><img src="../icons/32.png" srcset="../icons/32.png 1x, ../icons/128.png 2x" alt="">Your notes</div>
+      <div class="find" role="search">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg>
+        <input id="q" type="search" placeholder="Search your notes" aria-label="Search your notes" autocomplete="off" spellcheck="false">
+      </div>
+      <h2>Folders</h2>
+      <nav id="folders" aria-label="Folders"></nav>
+      <h2>Sessions</h2>
       <form class="new" id="newForm" hidden>
-        <input id="newName" type="text" maxlength="80" placeholder="New session, like Thermo Chapter 5" aria-label="New session name" autocomplete="off" spellcheck="false">
+        <input id="newName" type="text" maxlength="80" placeholder="Name a new session" title="Like Thermo Chapter 5: every note you make until you end it comes together" aria-label="New session name" autocomplete="off" spellcheck="false">
         <button class="pill" type="submit">Start</button>
       </form>
-      <h2>Sessions</h2>
       <nav id="list" aria-label="Sessions"></nav>
     </aside>
     <main id="main"></main>
   </div>
+  <div class="toast" id="toast" role="status" hidden><span id="toastText"></span><button id="toastAct" type="button" hidden></button></div>
   <script src="../vendor/katex/katex.min.js"></script>
   <script src="study.js"></script>
   <script src="md.js"></script>
   <script src="sessions.js"></script>
+  <script src="folders.js"></script>
   <script src="notebook.js"></script>
 </body>
 </html>

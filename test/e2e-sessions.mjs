@@ -153,7 +153,7 @@ await page.keyboard.press("Enter");
 let st = await until((v) => v.active);
 const sid = st && st.active;
 ok(sid && st.list.length === 1 && st.list[0].name === "Thermo Chapter 5" && st.list[0].notes.length === 0, "Enter starts it, with that name", st);
-ok((await S(".mb-sess-name").innerText()) === "Thermo Chapter 5" && /0 notes/.test(await S(".mb-sess-n").innerText()) && (await S(".mb-sess-act").count()) === 2, "the list shows ● its name · 0 notes · See all · End");
+ok((await S(".mb-sess-name").innerText()) === "Thermo Chapter 5" && /0 notes/.test(await S(".mb-sess-n").innerText()) && (await S(".mb-sess-act:visible").count()) === 2, "the list shows ● its name · 0 notes · See all · End");
 ok((await S(".mb-bar.mb-in-session").count()) === 1, "a small dot on the pill says a session is on");
 await page.screenshot({ path: path.join(out, "sessions-list.png"), clip: { x: 1500 - 400, y: 900 - 420, width: 400, height: 420 } });
 {
@@ -281,7 +281,7 @@ await askAbout("Evaluate at", "What does this step do?", "clamps");
 const pop = await ctx.newPage();
 await pop.goto(`chrome-extension://${extId}/src/popup.html`);
 await pop.waitForSelector("#sess:not(.hide)");
-ok((await pop.locator("#sessOff").isVisible()) && (await pop.locator("#sessPast").isVisible()), "the menu offers a new session, and the past ones");
+ok((await pop.locator("#sessOff").isVisible()) && (await pop.locator("#allNotes").isVisible()), "the menu offers a new session, and your notes page");
 await pop.locator("#sessName").fill("Micro problem set 3");
 await pop.locator("#sessName").press("Enter");
 await pop.waitForSelector("#sessOn:not(.hide)");

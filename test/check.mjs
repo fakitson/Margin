@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { firefoxManifest, backgroundImports } from "../scripts/firefox.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ok = (cond, msg) => {
@@ -54,8 +55,15 @@ for (const war of m.web_accessible_resources || [])
     const dir = path.join(root, r.replace(/\/\*$/, ""));
     ok(fs.existsSync(dir), `web-accessible ${r} exists`);
   }
+// Firefox runs the background as plain scripts: every one the worker imports must be listed
+const ffm = firefoxManifest(root, m);
+const imports = backgroundImports(root, m);
+ok(
+  imports.length >= 4 && imports.every((f) => fs.existsSync(path.join(root, f))) && JSON.stringify(ffm.background.scripts) === JSON.stringify([...imports, m.background.service_worker]),
+  `the Firefox build loads every script the background imports (${ffm.background.scripts.join(", ")})`
+);
 // pages the extension opens itself
-for (const f of ["src/popup.html"]) {
+for (const f of ["src/popup.html", "src/notebook.html", "src/sheet.html"]) {
   const html = fs.readFileSync(path.join(root, f), "utf8");
   const refs = [...html.matchAll(/(?:src|href)="([^"#:]+)"/g)].map((x) => x[1]);
   const gone = refs.filter((r) => !fs.existsSync(path.resolve(path.dirname(path.join(root, f)), r)));

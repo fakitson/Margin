@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { firefoxManifest } from "./firefox.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -23,9 +24,5 @@ function pack(name, manifest) {
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 pack("margin.zip", manifest);
 
-// Firefox: background scripts instead of a service worker, plus an add-on id.
-const ff = structuredClone(manifest);
-ff.background = { scripts: ["src/vault.js", manifest.background.service_worker] };
-ff.permissions = ff.permissions.filter((p) => p !== "tabGroups" && p !== "debugger"); // Firefox has no tab groups or debugger API
-ff.browser_specific_settings = { gecko: { id: "margin@fakitson.github.io", strict_min_version: "128.0" } };
-pack("margin-firefox.zip", ff);
+// Firefox: background scripts instead of a service worker (every one it imports), plus an add-on id.
+pack("margin-firefox.zip", firefoxManifest(root, manifest));
