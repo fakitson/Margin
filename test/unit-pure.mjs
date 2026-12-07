@@ -704,3 +704,43 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(fd.title === "Mechanics" && fd.from === "From 2 chats and a web page with Claude, ChatGPT and Gemini" && fd.notes.map((f) => f.ref.split("#")[1]).join() === "b1,g1,b2,w1", "findings: a folder's notes from every chat, in the order you made them", fd);
   ok(FI.fromFolder("Empty", []).notes.length === 0 && FI.fromFolder("Empty", []).from === "From your notes", "findings: an empty folder: nothing to share");
 }
+
+// Waiting words (src/waiting.js): while an answer comes, a few easy words that move on as it goes,
+// timed by how long this AI usually takes to start answering on this computer.
+{
+  const g = vm.createContext({});
+  vm.runInContext(read("src/waiting.js"), g);
+  const W = vm.runInContext("MarginWaiting", g);
+  const K = ["Reading your line…", "On it…"];
+  // the first moments: what it's doing for you, or just "On it…"
+  ok(K.includes(W.say("line", 0, 10000, 0)), "waiting: it starts with what it's doing", W.say("line", 0, 10000, 0));
+  ok(W.say("simpler", 0, 10000, 0) === "Finding a simpler way…" && W.say("test", 0, 10000, 0) === "Writing you a question…" && W.say("check", 0, 10000, 0) === "Checking your answer…", "waiting: the first words fit the question (simpler, test, check)");
+  ok(["Thinking it through…", "Connecting the dots…", "Untangling it…", "Making it make sense…"].includes(W.say("line", 5000, 10000, 0)), "waiting: about half way, it's thinking", W.say("line", 5000, 10000, 0));
+  ok(["Almost there…", "Putting it into words…", "Nearly ready…"].includes(W.say("line", 9000, 10000, 0)), "waiting: near the usual time, almost there", W.say("line", 9000, 10000, 0));
+  ok(["Taking its time…", "A thorough one, this…", "Still on it…"].includes(W.say("line", 20000, 10000, 0)), "waiting: past the usual time, it says it's taking longer", W.say("line", 20000, 10000, 0));
+  ok(["Hang tight…", "Worth the wait, hopefully…", "Still going. Big question!"].includes(W.say("line", 60000, 10000, 0)), "waiting: much longer, it stays light", W.say("line", 60000, 10000, 0));
+  // the words move on within a stretch, and notes side by side don't all say the same thing
+  const seen = new Set();
+  for (let t = 3000; t < 7500; t += 500) seen.add(W.say("line", t, 10000, 0));
+  ok(seen.size >= 2, "waiting: a new phrase every few seconds", [...seen]);
+  const seeds = new Set([0, 1, 2, 3].map((s) => W.say("line", 25000, 10000, s)));
+  ok(seeds.size >= 2, "waiting: two notes at once can say different things", [...seeds]);
+  ok(W.say("line", 1e9, 0, 0) && W.say("nonsense", 500, 10000, 0), "waiting: always says something");
+  // what kind of question it is
+  ok(W.kindOf({ turnKind: "quiz" }) === "test" && W.kindOf({ turnKind: "check" }) === "check" && W.kindOf({ noteKind: "summary" }) === "summary" && W.kindOf({ noteKind: "summary", follow: true, q: "why?" }) === "follow" && W.kindOf({ noteKind: "picture" }) === "picture", "waiting: test, check, summary, picture");
+  ok(W.kindOf({ q: "Explain more simply", follow: true }) === "simpler" && W.kindOf({ q: "Simpler" }) === "simpler" && W.kindOf({ q: "More detail" }) === "detail", "waiting: the quick questions");
+  ok(W.kindOf({ q: "why?", quote: "const x = items.map((i) => i * 2);" }) === "code" && W.kindOf({ q: "why?", quote: "δ = PL^3 / 3EI" }) === "maths" && W.kindOf({ q: "why?", quote: "The beam bends most at the wall." }) === "line", "waiting: a line of code, of maths, of words");
+  // how long is usual: a guess at first, then the middle of this AI's last answers
+  ok(W.usualFor({}, "claude", "line") === 6000 && W.usualFor({}, "chatgpt", "line") === 9000 && W.usualFor({}, "web-gemini", "line") === 10400, "waiting: a first guess for each AI");
+  ok(W.usualFor({ claude: [3000, 4000] }, "claude", "line") === 6000, "waiting: two answers aren't enough to go on");
+  ok(W.usualFor({ claude: [3000, 4000, 20000] }, "claude", "line") === 4000, "waiting: then the middle one (one slow answer doesn't skew it)");
+  ok(W.usualFor({ claude: [3000, 4000, 5000] }, "claude", "summary") === 6000, "waiting: a whole-page summary takes longer");
+  ok(W.usualFor({ claude: [10, 10, 10] }, "claude", "line") === 1500 && W.usualFor({ claude: [9e5, 9e5, 9e5] }, "claude", "line") === 90000 && W.usualFor({}, "mystery", "line") === 8000, "waiting: kept within sensible bounds");
+  // learning: kept per AI, the last 12, nothing silly
+  let t = {};
+  for (let i = 1; i <= 15; i++) t = W.learn(t, "claude", i * 1000);
+  ok(t.claude.length === 12 && t.claude[0] === 4000 && t.claude[11] === 15000, "waiting: remembers the last 12 answers", t.claude);
+  const before = JSON.stringify(t);
+  ok(JSON.stringify(W.learn(t, "claude", 50)) === before && JSON.stringify(W.learn(t, "claude", 3600e3)) === before && JSON.stringify(W.learn(t, "Bad Engine!", 3000)) === before && JSON.stringify(W.learn("junk", "claude", NaN)) === "{}", "waiting: ignores nonsense times and names");
+  ok(W.seedOf("n1") !== W.seedOf("n2") && W.seedOf("n1") === W.seedOf("n1"), "waiting: each note keeps its own order");
+}

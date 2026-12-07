@@ -256,7 +256,10 @@ svg.wires .mk.on .u { opacity: .56; }
 /* thinking: three soft lines, a slow light passing over them */
 .skel { display: flex; flex-direction: column; gap: 9px; padding: 6px 0 4px; }
 .skel i { display: block; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
-.skel i:nth-child(1) { width: 92%; } .skel i:nth-child(2) { width: 78%; animation-delay: .12s; } .skel i:nth-child(3) { width: 54%; animation-delay: .24s; }
+.skel i:nth-of-type(1) { width: 92%; } .skel i:nth-of-type(2) { width: 78%; animation-delay: .12s; } .skel i:nth-of-type(3) { width: 54%; animation-delay: .24s; }
+/* the few easy words while it waits ("On it…", "Almost there…"): each new one fades up */
+.skel-say { font-size: 12px; line-height: 1.3; color: var(--muted); margin-bottom: 1px; animation: say-in .5s var(--ease) both; }
+@keyframes say-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 /* a formula still being written: a quiet placeholder until it's complete */
 .tex-wait { display: block; height: 22px; margin: 8px auto; width: 40%; border-radius: 6px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
@@ -507,7 +510,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.tinted .skel i { background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, var(--chip)) 0%, color-mix(in srgb, var(--accent) 24%, var(--chip)) 50%, color-mix(in srgb, var(--accent) 10%, var(--chip)) 100%); }
 
 @media (prefers-reduced-motion: reduce) {
-  .skel i, .tex-wait, .card.busy .turns > .a:last-child *::after, .meta.fresh, .more.fresh { animation: none !important; }
+  .skel i, .skel-say, .tex-wait, .card.busy .turns > .a:last-child *::after, .meta.fresh, .more.fresh { animation: none !important; }
   .more, .card.focus .more { transition: none; }
   .len-thumb, .chips, .grip, .quote, .hb, .hbs, .icon, .go, .len.compact .len-track { transition: none; }
 }
