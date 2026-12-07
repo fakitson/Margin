@@ -612,3 +612,95 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   }
   ok(same(SO.apply({ names: { x: "Y" }, moved: {} }, { courses: "nope", renames: [[1, 2], "x"], moves: [["javascript:1", "a", "B"], null] }), { names: { x: "Y" }, moved: {} }), "sort: a damaged plan changes nothing");
 }
+
+// Share my findings (src/findings.js, IDEAS step 11): a chat's notes, or a session's, as a short
+// summary for others: the line, the question, the key part of the answer
+{
+  const g = vm.createContext({ Date, Math, Number, String, Array, Set, Map, Object, URL, JSON, RegExp });
+  for (const f of ["src/study.js", "src/md.js", "src/folders.js", "src/session-notes.js", "src/findings.js"]) vm.runInContext(read(f), g);
+  const { MarginFindings: FI, MarginFolders: F, MarginSessionNotes: SN } = vm.runInContext("({ MarginFindings, MarginFolders, MarginSessionNotes })", g);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // the key part of an answer
+  ok(same(FI.keyAnswer("The wall holds it level."), { text: "The wall holds it level.", cut: false }), "findings: a short answer, whole");
+  const long = `${"Entropy measures how spread out energy is. ".repeat(4)}\n\nMore detail that only matters later. ${"And more. ".repeat(40)}`;
+  ok(same(FI.keyAnswer(long), { text: "Entropy measures how spread out energy is. ".repeat(4).trim(), cut: true }), "findings: a long answer, its opening part (cut: the rest is left out)", FI.keyAnswer(long));
+  const lead = "Here's why:\n\n- The wall can't move, so $y(0) = 0$.\n- It can't tilt, so $y'(0) = 0$.\n\nSo both constants vanish, and that's it.";
+  ok(FI.keyAnswer(lead).text === "Here's why:\n\n- The wall can't move, so $y(0) = 0$.\n- It can't tilt, so $y'(0) = 0$.\n\nSo both constants vanish, and that's it.", "findings: an opening that only leads in brings what follows", FI.keyAnswer(lead));
+  const runOn = `${"This sentence is about twenty words long, give or take a few, and it keeps on going like this. ".repeat(9)}`;
+  const k = FI.keyAnswer(runOn);
+  ok(k.cut && k.text.length <= FI.KEY_MAX && /going like this\.$/.test(k.text), "findings: a paragraph too long is cut at the end of a sentence", k.text.slice(-60));
+  const mathy = `Since $\\delta = PL^3/3EI. $ holds ${"for every load and every length of the beam here. ".repeat(14)}`;
+  {
+    const t = FI.keyAnswer(mathy).text;
+    ok((t.match(/\$/g) || []).length % 2 === 0 && /beam here\.$/.test(t), "findings: ...never inside a formula (a full stop in one isn't a sentence end)", t.slice(0, 80));
+    const tight = FI.keyAnswer(`Since $\\delta = PL^3/3EI. ${"x ".repeat(400)}$ holds.`, 120).text;
+    ok(!/3EI\.$/.test(tight), "findings: ...not even when it's the only full stop in reach", tight.slice(0, 80));
+  }
+  ok(FI.keyAnswer("Use this:\n\n```\nprint(1)\n```\n\nThat's all.").text.includes("```\nprint(1)\n```"), "findings: code stays whole");
+  ok(FI.keyAnswer(`${"word ".repeat(300)}`).text.endsWith(" …"), "findings: no sentence end at all: cut between words, marked …");
+  {
+    // an answer that opens with something too long to take whole still gives its start
+    const bigItem = FI.keyAnswer(`- ${"The first point goes on and on about the beam and the wall and the load. ".repeat(12)}\n- Second point.`);
+    ok(bigItem.cut && bigItem.text.startsWith("- The first point") && bigItem.text.length <= FI.KEY_MAX && /load\.$/.test(bigItem.text), "findings: a list whose first point is too long: that point, cut at a sentence end", bigItem.text.slice(-50));
+    const code = FI.keyAnswer(`\`\`\`python\n${Array.from({ length: 80 }, (_, i) => `x${i} = ${i} * 2  # step ${i}`).join("\n")}\n\`\`\`\n\nThat doubles each one.`);
+    ok(code.cut && code.text.startsWith("```python\nx0 = 0 * 2") && code.text.endsWith("\n…\n```") && code.text.length <= FI.KEY_MAX && !/^\*\*|step 79/.test(code.text), "findings: long code: its first lines, marked …, the block closed", code.text.slice(-40));
+    const big = `$$\n${"a_{1} + ".repeat(120)}b\n$$`;
+    ok(FI.keyAnswer(`${big}\n\nSo it adds up.`).text === big, "findings: a long formula on its own lines can't be cut: whole, when it's the answer's start");
+    ok(FI.keyAnswer(`The rule:\n\n${big}`).text === `The rule:\n\n${big}`, "findings: ...or when all before it only leads in to it");
+    ok(FI.keyAnswer(`It adds up, as the sum shows.\n\n${big}`).text === "It adds up, as the sum shows.", "findings: ...and left out after something to read");
+    const eg = FI.keyAnswer(`Some materials, e.g. glass, conduct heat badly. ${"Air in the gap does the rest of the work here. ".repeat(14)}`, 80).text;
+    ok(eg === "Some materials, e.g. glass, conduct heat badly.", "findings: \"e.g.\" isn't the end of a sentence", eg);
+    const intro = FI.keyAnswer(`Good question. ${"Here is the whole idea in a paragraph that is long enough on its own. ".repeat(3)}\n\nThe steps:\n\n${"Step text that is quite long and goes on. ".repeat(30)}`);
+    ok(!/The steps:$/.test(intro.text) && intro.text.startsWith("Good question."), "findings: what leads in to a part left out isn't the end", intro.text.slice(-40));
+    const leadIn = FI.keyAnswer(`${"A paragraph long enough to be the opening on its own, really. ".repeat(3)}Here is how:\n\n- First, fix the wall.\n- Then load it.`);
+    ok(leadIn.text.endsWith("- First, fix the wall.\n- Then load it."), "findings: an opening that ends leading in (\"Here is how:\") brings what follows, however long it is", leadIn.text.slice(-60));
+  }
+
+  // a chat's findings
+  const T = Date.UTC(2026, 11, 7, 15, 0);
+  const chat = {
+    chatTitle: "Beam bending",
+    url: "https://claude.ai/chat/beam",
+    notes: [
+      { id: "b1", title: "Why the slope is zero", quote: "no deflection and no slope at the wall", importance: "key", createdAt: T - 2000, turns: [{ q: "Why is the slope zero?", a: "The wall holds it level." }, { q: "I don't get it", a: "Think of a shelf bracket." }] },
+      { id: "b2", title: "", quote: "δ ∝ L³", createdAt: T - 1000, turns: [{ q: "Why the cube?", a: "Since $\\delta \\propto L^3$, doubling $L$ gives $8$ times." }] },
+      { id: "b3", title: "Waiting", quote: "x", createdAt: T, turns: [{ q: "Busy?", a: "" }] },
+    ],
+  };
+  const doc = FI.fromChat(chat, "margin:claude:beam");
+  ok(doc.title === "Beam bending" && doc.from === "From a chat with Claude" && doc.notes.length === 2, "findings: a chat's notes with an answer, named as the chat, from which AI", doc);
+  ok(same(doc.notes[0], { ref: "margin:claude:beam#b1", title: "Why the slope is zero", quote: "no deflection and no slope at the wall", q: "Why is the slope zero?", a: "The wall holds it level.", cut: false, full: "The wall holds it level.", key: true }), "findings: each note: the line, your question, the key answer (follow-ups left out), a key idea marked", doc.notes[0]);
+  ok(doc.notes[1].title === "Why the cube?", "findings: a note without a title is called by its question");
+  const mdText = FI.markdown(doc);
+  ok(mdText.startsWith("# Beam bending\n\n_From a chat with Claude · ") && /· 2 findings_\n\n## 1\. Why the slope is zero ★\n\n> no deflection and no slope at the wall\n\n\*\*Why is the slope zero\?\*\*\n\nThe wall holds it level\.\n\n## 2\. Why the cube\?/.test(mdText) && /\n---\n_Made with Margin, notes beside your AI chats: \[Margin\]\(https:\/\/fakitson\.github\.io\/margin\/\)_\n$/.test(mdText), "findings: as Markdown: title, where from, then each finding, Margin last", mdText);
+  const tx = FI.text(doc, doc.notes.slice(1));
+  ok(/^Beam bending\nFrom a chat with Claude, .+\n\n1\. Why the cube\?\n“δ ∝ L³”\nQ: Why the cube\?\nA: Since \$\\delta \\propto L\^3\$, doubling \$L\$ gives \$8\$ times\.\n\nMade with Margin/.test(tx) && !/\*\*|^#/m.test(tx), "findings: as plain text for a group chat (no marks), only the notes you left in", tx);
+  const h = FI.html(doc);
+  ok(/^<h1>Beam bending<\/h1>/.test(h) && /<blockquote>no deflection and no slope at the wall<\/blockquote><p><b>Why is the slope zero\?<\/b><\/p><p>The wall holds it level\.<\/p>/.test(h) && /\$\\delta \\propto L\^3\$/.test(h) && !/katex/.test(h), "findings: as rich text for a document, formulas as written", h.slice(0, 300));
+  ok(FI.fromChat({ title: "Rates", url: "https://www.example.com/rates", notes: [{ id: "w", turns: [{ q: "Why?", a: "Because." }] }] }, "margin-web:https://www.example.com/rates").from === "From reading a web page (example.com)", "findings: a web page's notes say which site");
+  {
+    // an answer's own headings and marks
+    const marked = { title: "T", from: "From a chat with Claude", day: "7 December 2026", notes: [{ ref: "r", title: "Heat", quote: "", q: "Why?", a: "## Short answer\n\n**Air** is a poor conductor, see [the notes](https://example.com/n).\n\n```bash\n# not a heading\n```", cut: false, full: "", key: false }] };
+    const m = FI.markdown(marked);
+    ok(/\n\*\*Short answer\*\*\n/.test(m) && /\n# not a heading\n/.test(m) && !/\n## Short/.test(m), "findings: Markdown: an answer's own headings become bold lines (code left alone)", m);
+    const t = FI.text(marked);
+    ok(/A: Short answer\nAir is a poor conductor, see the notes \(https:\/\/example\.com\/n\)\./.test(t) && /# not a heading/.test(t) && !/\*\*/.test(t), "findings: plain text: no heading or bold marks, links spelled out (code left alone)", t);
+  }
+
+  // a session's findings, across chats and AIs
+  const all = {
+    "margin:claude:beam": chat,
+    "margin:chatgpt:gpt": { chatTitle: "Beam questions", notes: [{ id: "g1", title: "What EI means", quote: "EI", createdAt: T - 1500, turns: [{ q: "What is EI?", a: "The beam's bending stiffness." }] }] },
+    "margin-web:https://example.com/beams": { title: "Beams explained", url: "https://example.com/beams", notes: [{ id: "w1", engine: "Gemini", title: "Cantilevers", createdAt: T - 500, turns: [{ q: "What is a cantilever?", a: "A beam held at one end only." }] }] },
+  };
+  const s = { id: "s", name: "Beams revision", startedAt: T - 3000, notes: [{ key: "margin:claude:beam", id: "b1", at: T - 2000 }, { key: "margin:chatgpt:gpt", id: "g1", at: T - 1500 }, { key: "margin:claude:beam", id: "b2", at: T - 1000 }, { key: "margin-web:https://example.com/beams", id: "w1", at: T - 500 }] };
+  const sd = FI.fromSession(s, SN.notesOf(s, F.gather(all, null)));
+  ok(sd.title === "Beams revision" && sd.from === "From a study session across 3 chats with Claude, ChatGPT and Gemini" && sd.notes.map((f) => f.ref.split("#")[1]).join() === "b1,g1,b2,w1", "findings: a session's notes from every chat, in the order you made them", sd);
+
+  // a folder's findings
+  const folders = { names: {}, moved: { "margin:claude:beam#b1": "Mechanics", "margin:claude:beam#b2": "Mechanics", "margin:chatgpt:gpt#g1": "Mechanics", "margin-web:https://example.com/beams#w1": "Mechanics" } };
+  const its = F.gather(all, folders).filter((it) => it.folder === "Mechanics");
+  const fd = FI.fromFolder("Mechanics", its.slice().reverse());
+  ok(fd.title === "Mechanics" && fd.from === "From 2 chats and a web page with Claude, ChatGPT and Gemini" && fd.notes.map((f) => f.ref.split("#")[1]).join() === "b1,g1,b2,w1", "findings: a folder's notes from every chat, in the order you made them", fd);
+  ok(FI.fromFolder("Empty", []).notes.length === 0 && FI.fromFolder("Empty", []).from === "From your notes", "findings: an empty folder: nothing to share");
+}

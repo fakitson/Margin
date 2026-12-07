@@ -1,10 +1,10 @@
 # Checklist: try the new Margin on the real sites
 
-About 30 minutes. Everything here works against our test copies of the sites; this checks it on the real ones, logged in as you. Backlog items B1–B4.
+About 45 minutes. Everything here works against our test copies of the sites; this checks it on the real ones, logged in as you. Backlog items B1–B4, then the new notes features (C).
 
 ## Install
 
-1. Download https://github.com/fakitson/margin/archive/refs/heads/claude/kind-bohr-brnvle.zip and unzip it.
+1. Download https://github.com/fakitson/margin/archive/refs/heads/main.zip and unzip it.
 2. Open `chrome://extensions`. Turn off (or remove) the Margin you have now.
 3. Turn on **Developer mode** (top right), click **Load unpacked**, and pick the unzipped folder.
 4. Click Margin's icon in the toolbar → **Any website** → turn on **Margin on websites**, **Ask Margin on every website** and **Summarise button**.
@@ -52,6 +52,24 @@ About 30 minutes. Everything here works against our test copies of the sites; th
 - Do: 1. Open google.com. 2. Search for anything. 3. Open a news article.
 - You should see: **no** Summarise button on Google's front page or on the search results. On the article, **Summarise this article** beside the headline.
 
+## Your notes, organised (new)
+
+**C1. A study session across two AIs**
+- Do: 1. In a Claude chat, open your notes list → **Start a session**, type *Thermo Chapter 5*, Enter. 2. Make a note there. 3. Make a note in a ChatGPT chat. 4. In either notes list, tap **See all**.
+- You should see: both notes list show ● *Thermo Chapter 5* · 2 notes in 2 chats. See all opens your notes page with both notes, each saying which chat and AI it's from.
+
+**C2. Session notes**
+- Do: 1. Tap **End** on the session. 2. Tap **Make session notes**.
+- You should see: one page being written on the session's page by the AI you used most: key ideas, a part per topic, a few questions at the end. It reads well and is about your notes.
+
+**C3. Sort my notes into …**
+- Do: 1. Margin's menu → **Your notes**. 2. Under your folders, **Sort my notes into…**, type your real courses (separated by commas), **Sort**. 3. Look at where everything would go, then **Undo**.
+- You should see: it says how far it has got, then each of your courses with the notes it would get, before anything changes. Undo leaves everything as it was.
+
+**C4. Share my findings**
+- Do: 1. In a chat with a few notes, open the notes list → **Share**. 2. Untick one note. 3. **Copy**, then paste into your group chat (WhatsApp, iMessage…) and into a Google Doc or Word.
+- You should see: a page with each note's line, question and the key part of the answer. In the group chat: plain text, no stars or hashes. In the document: a title, headings and bold. The unticked note is in neither.
+
 ## Results
 
 | Check | OK / Not OK | Notes |
@@ -65,3 +83,7 @@ About 30 minutes. Everything here works against our test copies of the sites; th
 | B2 Picture, ChatGPT / Gemini | | |
 | B3 Summarise an email | | |
 | B4 Summarise only where it makes sense | | |
+| C1 Session across two AIs | | |
+| C2 Session notes | | |
+| C3 Sort my notes into … | | |
+| C4 Share my findings | | |

@@ -635,10 +635,12 @@
     cardsHow.hidden = cardsBtn.hidden;
     const sheetBtn = button("mb-tool mb-sheet", "Study sheet", "This chat's notes on one printable page: key ideas first, then what you're stuck on (print it, or save it as a PDF)");
     sheetBtn.hidden = !(opts.actions && opts.actions.studySheet);
+    const shareBtn = button("mb-tool mb-share", "Share", "This chat's notes as a short summary for your group: the line, your question, the key answer. Copy it or save it");
+    shareBtn.hidden = !(opts.actions && opts.actions.shareFindings);
     head.insertBefore(exportBtn, gearBtn); // it's about every chat, so it sits up top, not with this chat's tools
     const stuckBtn = button("mb-tool mb-stuck", "Stuck list ↓", "Download what you got stuck on as a file, with a ready-made prompt: drop it into this chat or any AI");
     stuckBtn.hidden = true;
-    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn, sheetBtn, stuckBtn, cardsBtn, cardsHow);
+    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn, sheetBtn, shareBtn, stuckBtn, cardsBtn, cardsHow);
 
     // Flashcards are for Anki, which most people have never heard of: once the file is saved,
     // three short steps say what it is and what to do with the file. "Got it" puts them away for good
@@ -1645,6 +1647,7 @@
     chClose.addEventListener("click", () => hideCardsHelp(true));
     chOk.addEventListener("click", () => hideCardsHelp(true));
     sheetBtn.addEventListener("click", () => call("studySheet"));
+    shareBtn.addEventListener("click", () => call("shareFindings"));
     let exportTimer = 0;
     exportBtn.addEventListener("click", async () => {
       const n = await call("exportAll");

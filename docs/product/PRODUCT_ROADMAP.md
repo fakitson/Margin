@@ -1,6 +1,6 @@
 # Product roadmap
 
-_Last updated: 2026-12-06 (after the Dec 6 decisions in IDEAS.md)_
+_Last updated: 2026-12-07 (steps 10 and 11 built)_
 
 | Release / initiative | Status | What it is |
 | --- | --- | --- |
@@ -11,6 +11,7 @@ _Last updated: 2026-12-06 (after the Dec 6 decisions in IDEAS.md)_
 | Batch 1: Feed it back to the main chat | Done ([#44](https://github.com/fakitson/margin/pull/44)), in the next release | Group notes lightly by topic, *Send to chat*, use your data as well as possible ([IDEAS](IDEAS.md#batch-1-feed-it-back-to-the-main-chat) steps 1–3). Matters most. |
 | Batch 2: Make people feel good | Done ([#46](https://github.com/fakitson/margin/pull/46)), in the next release | 🔥 streak counter and one shareable achievement card ([IDEAS](IDEAS.md#batch-2-make-people-feel-good-and-share-it) steps 4–5). |
 | Batch 3: Test me, no pressure | Done ([#42](https://github.com/fakitson/margin/pull/42)), in the next release | Skipping never colours a note; pick the level in one tap ([IDEAS](IDEAS.md#batch-3-test-me-no-pressure) steps 6–7). |
+| Batch 4: Notes matter | Done ([#50](https://github.com/fakitson/margin/pull/50)–[#54](https://github.com/fakitson/margin/pull/54), [#56](https://github.com/fakitson/margin/pull/56)), in the next release | Study sessions across chats and AIs, your notes in folders by subject, session notes, *Sort my notes into …*, *Share my findings*, *Read big* ([IDEAS](IDEAS.md#batch-4-notes-matter) steps 10–12). Sharing as a link waits on a decision ([#55](https://github.com/fakitson/margin/issues/55)). |
 | Chrome Web Store and Edge Add-ons | Planned, last | Once Margin is fully ready ([IDEAS](IDEAS.md#final-step) step 9). |
 | Maybe, parked and dropped ideas | — | In [IDEAS.md](IDEAS.md) sections B, C and Dropped. |
 

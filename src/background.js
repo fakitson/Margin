@@ -1410,6 +1410,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
 });
 
+// Share findings (src/share.html): a chat's notes (notes list → Share), or a session's or a
+// folder's (your notes page → Share findings), as a short summary for others, next to the tab you're in.
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || msg.type !== "open-share" || !sender.tab) return;
+  const ok = (s) => typeof s === "string" && s.length > 0 && s.length <= 1200;
+  const what = ok(msg.session) ? `session=${msg.session}` : ok(msg.folder) ? `folder=${msg.folder}` : ok(msg.key) && /^margin(:(claude|chatgpt|gemini):|-web:)/.test(msg.key) ? msg.key : "";
+  if (what) chrome.tabs.create({ url: chrome.runtime.getURL(`src/share.html#${encodeURIComponent(what)}`), index: sender.tab.index + 1, openerTabId: sender.tab.id }).catch(() => {});
+});
 // The study sheet (notes list → Study sheet): this chat's notes on one printable page, next to it.
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || msg.type !== "open-sheet" || !sender.tab || !/^margin:(claude|chatgpt|gemini):/.test(msg.key || "")) return;

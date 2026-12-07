@@ -204,7 +204,7 @@ function folderView(v, name) {
   const meta = these.length ? [`${plural(these.length, "note")}${chats > 1 ? ` from ${chats} chats` : ""}`, aisOf(these).join(", ")].filter(Boolean).join(" · ") : "No notes in it yet";
   const sess = name ? newestFirst(v).filter((s) => (sessFolder.get(s.id) || {}).name === name) : [];
   const head = `<div class="kicker">${name ? "Folder" : "Notes without a subject"}</div><h1 id="title">${esc(label(name))}</h1><div class="meta">${esc(meta)}</div>
-<div class="acts">${name ? '<button class="pill soft" id="rename" type="button">Rename</button>' : ""}${these.length ? '<button class="pill soft" id="copy" type="button" title="All these notes as Markdown, to paste anywhere">Copy all</button>' : ""}<span class="said" id="said" role="status"></span></div>${name ? "" : '<p class="hint">Margin couldn\'t tell their subject. <b>Move to…</b> on a note puts it in a folder.</p>'}`;
+<div class="acts">${name ? '<button class="pill soft" id="rename" type="button">Rename</button>' : ""}${these.length ? '<button class="pill soft" id="copy" type="button" title="All these notes as Markdown, to paste anywhere">Copy all</button>' : ""}${name && these.length ? '<button class="pill soft" id="share" type="button" title="A short summary for your group: the line, your question, the key answer">Share findings</button>' : ""}<span class="said" id="said" role="status"></span></div>${name ? "" : '<p class="hint">Margin couldn\'t tell their subject. <b>Move to…</b> on a note puts it in a folder.</p>'}`;
   const cards = sess.length
     ? `<h3 class="sub">Sessions</h3><div class="cards">${sess
         .map((s) => `<button class="card" type="button" data-session="${esc(s.id)}"><b>${v.active === s.id ? '<i class="dot"></i>' : ""}<span>${esc(s.name)}</span></b><small>${esc(S.when(s.startedAt))} · ${plural(s.notes.length, "note")}${s.summary && s.summary.text ? " · Session notes" : ""}</small></button>`)
@@ -257,7 +257,7 @@ function sessionView(v, id) {
   const sf = sessFolder.get(s.id) || { name: "" };
   const folderBtn = `<button class="pill soft" id="sfolder" type="button" title="${sf.picked ? "The folder you picked" : "Margin's guess, from its name and its notes"}">${sf.name ? `Folder: ${esc(sf.name)}` : "Pick a folder"}</button>`;
   const head = `<div class="kicker">${on ? '<i class="dot"></i>On now' : "Session"}</div><h1 id="title">${esc(s.name)}</h1><div class="meta">${esc(meta)}</div>
-<div class="acts">${on ? '<button class="pill soft" id="end" type="button" title="Its notes stay where they are">End session</button>' : '<button class="pill soft" id="resume" type="button" title="New notes go into it again">Continue it</button>'}<button class="pill soft" id="rename" type="button">Rename</button>${folderBtn}${shown ? '<button class="pill soft" id="copy" type="button" title="All these notes as Markdown, to paste anywhere">Copy all</button>' : ""}<span class="said" id="said" role="status"></span></div>`;
+<div class="acts">${on ? '<button class="pill soft" id="end" type="button" title="Its notes stay where they are">End session</button>' : '<button class="pill soft" id="resume" type="button" title="New notes go into it again">Continue it</button>'}<button class="pill soft" id="rename" type="button">Rename</button>${folderBtn}${shown ? '<button class="pill soft" id="copy" type="button" title="All these notes as Markdown, to paste anywhere">Copy all</button><button class="pill soft" id="share" type="button" title="A short summary for your group: the line, your question, the key answer">Share findings</button>' : ""}<span class="said" id="said" role="status"></span></div>`;
   const card = notesCard(s, SN.notesOf(s, items).length);
   const body = groups.length
     ? (card.full ? '<h3 class="sub">From your chats</h3>' : "") +
@@ -524,6 +524,7 @@ function wireFolder(name, these) {
     $("title").ondblclick = () => editTitle(name, "Folder name", 60, (to) => renameFolder(name, to));
   }
   if ($("copy")) $("copy").onclick = () => copied(folderMarkdown(name, these), these.length);
+  if ($("share")) $("share").onclick = () => send({ type: "open-share", folder: name });
 }
 function wireSession(s, groups, shown) {
   if ($("end")) $("end").onclick = () => send({ type: "session-end" });
@@ -540,6 +541,7 @@ function wireSession(s, groups, shown) {
     openMenu(e.currentTarget, { title: "Folder for this session", current: sf.name, back: sf.picked ? "Let Margin choose" : "", onPick: (to) => pickSessionFolder(s, to) });
   };
   if ($("copy")) $("copy").onclick = () => copied(sessionMarkdown(s, groups), shown);
+  if ($("share")) $("share").onclick = () => send({ type: "open-share", session: s.id });
   if ($("snMake")) $("snMake").onclick = () => makeNotes(s);
   if ($("snCopy"))
     $("snCopy").onclick = () =>
