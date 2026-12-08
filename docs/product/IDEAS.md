@@ -16,6 +16,8 @@ New ideas can come in as [issues](README.md#add-an-idea-or-a-bug-in-ten-seconds)
 
 ## A. Next steps (decided)
 
+> **🔴 Before every step below: fix the ChatGPT bug** (questions look unsent, the tab reloads, notes fail). It's back after v1.2.0 and the Product Owner's number one priority (Dec 7). See [BUG_REPORTS](BUG_REPORTS.md).
+
 Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other and can be built at the same time; batch 1 matters most. Batch 4 is new (Dec 6, late): step 10 goes with step 1, steps 11 and 12 can run alongside anything. Claude Code can re-batch them where the code says otherwise, and says why here.
 
 ### Batch 1: Feed it back to the main chat
