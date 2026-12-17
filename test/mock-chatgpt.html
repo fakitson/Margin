@@ -24,7 +24,7 @@
 </style></head>
 <body><div style="display:flex"><div class="sb" style="width:260px;background:#f9f9f9;height:100vh;padding:12px;box-sizing:border-box"><p>STATISTICS</p><p>No chats</p><div>Solve T25 T26</div></div><main style="flex:1">
  <div class="thread"><div class="col" id="col"></div></div>
- <form data-chatgpt-composer data-thread-find-composer onsubmit="return false">
+ <form data-chatgpt-composer data-thread-find-composer>
   <div class="ProseMirror" data-composer-markdown contenteditable="true" role="textbox" aria-multiline="true" aria-label="Ask ChatGPT"></div>
   <div style="text-align:center"><button type="button" aria-label="Send" id="send" style="display:none">Send</button></div>
   <!-- like the real site: an idle Stop button is always in the DOM -->
@@ -91,6 +91,15 @@ function refreshSend() {
 document.addEventListener('input', refreshSend);
 document.addEventListener('keyup', refreshSend);
 setInterval(refreshSend, 150);
+// STARTING UP (localStorage.nativeForm, set by a test): like a page whose script hasn't taken
+// over its form yet. Send is a real submit button, and for 7 s after a question is typed the
+// page takes nothing: Enter, clicks and submits are ignored, and nothing stops the browser's own
+// form submission, which loads the page again (a form with no address goes to the page's own).
+const nativeForm = localStorage.getItem('nativeForm') === '1';
+let typedAt = 0;
+const starting = () => nativeForm && (!typedAt || Date.now() - typedAt < 7000);
+if (nativeForm) sendBtn.type = 'submit';
+document.addEventListener('input', () => { if (nativeForm && !typedAt && (composer().textContent || '').trim()) typedAt = Date.now(); });
 // Like ChatGPT: a picture pasted into the chat box shows above it as a chip, uploading for
 // a moment (a spinner), then ready. Sent with the question once it's ready.
 window.__attached = [];
@@ -193,6 +202,7 @@ const asked = (q) => q.split('My question about that part:').pop();
 // (a question containing REALKEYS is only sent by a real key press, like late-2026 ChatGPT,
 // which ignores Send clicks, form submits and Enter presses made by a script)
 document.querySelector('form').addEventListener('submit', (e) => {
+  if (starting()) return; // (nothing stops the browser: the page loads again)
   e.preventDefault();
   if (document.getElementById('tmp-info')) return;
   const box = composer(); const q = (box.textContent || '').trim();
@@ -236,13 +246,13 @@ document.addEventListener('input', () => {
 });
 // a real click on Send sends too (a click made by a script does nothing, like late-2026 ChatGPT)
 sendBtn.addEventListener('click', (e) => {
-  if (!e.isTrusted || document.getElementById('tmp-info')) return;
+  if (!e.isTrusted || nativeForm || document.getElementById('tmp-info')) return; // (nativeForm: the form's submit sends)
   const q = (composer().textContent || '').trim();
   if (q && !/STUCKSEND/.test(asked(q))) { window.__realClick = true; accept(q); }
 });
 // a real Enter in the chat box sends (Shift+Enter is a new line)
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || e.shiftKey || !e.isTrusted || !e.target.closest || !e.target.closest('[data-composer-markdown]')) return;
+  if (e.key !== 'Enter' || e.shiftKey || !e.isTrusted || !e.target.closest || !e.target.closest('[data-composer-markdown]') || starting()) return;
   e.preventDefault();
   if (document.getElementById('tmp-info')) return;
   const q = (composer().textContent || '').trim();

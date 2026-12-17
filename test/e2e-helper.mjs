@@ -23,7 +23,7 @@ execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyo
 // what the helper's fresh-chat address gets: the chat, a login wall, a trip to another site,
 // a page with no chat box, or the chat after a long wait
 let helperPage = "chat";
-const helperLoads = []; // every time a helper page (a fresh chat) is loaded
+const helperLoads = []; // every time a helper page (a fresh chat, or any page at chatgpt.com/) is loaded
 const NOBOX = `<!doctype html><html><body><h1>Something new is coming</h1><p>We're updating ChatGPT. Check back soon.</p></body></html>`;
 const LOGIN = `<!doctype html><html><body><h1>Welcome back</h1><p>Log in or sign up to get smarter responses.</p><button>Log in</button> <button>Sign up for free</button></body></html>`;
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
@@ -36,7 +36,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     return res.end(fs.readFileSync(f));
   }
   const helperUrl = (host === "chatgpt.com" && u.pathname === "/" && u.searchParams.has("temporary-chat")) || (host === "gemini.google.com" && u.pathname === "/app");
-  if (helperUrl || u.searchParams.has("q")) helperLoads.push({ at: Date.now(), url: req.url });
+  if (helperUrl || u.searchParams.has("q") || (host === "chatgpt.com" && u.pathname === "/")) helperLoads.push({ at: Date.now(), url: req.url });
   if (helperUrl && helperPage === "login") return res.writeHead(200, { "content-type": "text/html" }), res.end(LOGIN);
   if (helperUrl && helperPage === "away") return res.writeHead(302, { location: "https://login.margin-test.invalid/signin" }), res.end();
   // the site changed its page: no chat box anywhere (and no login wall either)
@@ -393,6 +393,17 @@ if (timingOnly) {
   const click = await askIt("CLICKONLY why do only odd n survive?");
   const clicked = await (await helperTab("CLICKONLY")).evaluate(() => !!window.__realClick).catch(() => false);
   ok(!click.error && /for even/.test(click.text) && clicked && click.sent && click.sent.sends === 1, `ChatGPT that ignores Enter: a real click on Send sends it (${click.done} ms) ${click.error}`);
+  // A page still starting up takes nothing for 7 s, and leaves its form to the browser. Margin's
+  // real click on Send then made the browser submit the form, which loaded the page again: the
+  // question sat unsent, Margin lost it, reloaded the tab, and the note failed (the ChatGPT bug
+  // as it came back in Dec). Now the page stays put, and a real Enter once it's ready sends it.
+  await page.evaluate(() => localStorage.setItem("nativeForm", "1"));
+  await closeHelpers();
+  const nat = await askIt("REALKEYS why do only odd n survive?");
+  await page.evaluate(() => localStorage.removeItem("nativeForm"));
+  await closeHelpers();
+  ok(!nat.error && /for even/.test(nat.text) && nat.sent && nat.sent.sends === 1 && nat.sent.shown === 1, `ChatGPT still starting up, its form left to the browser: sent once, answered (${nat.done} ms, ${JSON.stringify(nat.sent)}) ${nat.error.split("\n")[0].slice(0, 160)}`);
+  ok(nat.loads === 0, `...without the ChatGPT tab ever loading another page (${nat.loads})`);
   ok(!helperLoads.some((l) => /[?&]q=/.test(l.url)), "no ?q= link, ever");
   await page.close();
 }
