@@ -2,6 +2,8 @@
 
 ## Next release
 
+**ChatGPT: Margin's tab no longer reloads itself while sending.** When ChatGPT didn't take a question at once (its page still starting up, or a pop-up in the way), Margin tried other ways to send it. ChatGPT ignores those, and the browser could then load the page again: the question sat there unsent, Margin lost it, reloaded the tab and the note failed. Now Margin's ChatGPT tab never leaves its page while sending, and Margin presses Enter for real once more instead (ChatGPT only takes real key presses).
+
 ## v1.2.0
 
 **Your notes, organised.** Margin 1.2 keeps what you learn long after the chat is gone. Start a **study session** that spans chats and AIs, find every note in **folders by subject** on one page, get **session notes** written for you when you finish, **sort** everything into your courses in one go, and **share your findings** with your group as a short summary. Notes now say a few easy words while their answer comes (*Almost there…*), *Read big* gives long answers the whole screen, and ChatGPT takes your question at once and never reloads.
