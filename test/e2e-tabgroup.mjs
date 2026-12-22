@@ -103,6 +103,12 @@ async function launch(profile, restore) {
 }
 
 const GROUPS = `chrome.tabGroups.query({}).then(async (gs) => ({ groups: gs.map((g) => ({ id: g.id, folded: g.collapsed, title: g.title })), tabs: (await chrome.tabs.query({})).map((t) => ({ id: t.id, group: t.groupId, active: t.active })) }))`;
+// one look (null: the browser answered with an error, as it can while its window closes, so look
+// again; undefined: it's gone)
+const look = async (w) => {
+  const v = await w.evaluate(GROUPS);
+  return v && (v.groups ? v : null);
+};
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "margin-tg-"));
 let b = null;
@@ -128,9 +134,9 @@ try {
   let watching = true;
   const watch = (async () => {
     while (watching) {
-      const v = await w.evaluate(GROUPS);
+      const v = await look(w);
       if (v) looks.push({ phase, ...v });
-      else if (!b.alive() || phase === "close-last") break;
+      else if (!b.alive() || (v === undefined && phase === "close-last")) break;
       await sleep(30);
     }
   })();
@@ -225,7 +231,7 @@ try {
   for (const type of ["rawKeyDown", "char", "keyUp"]) await page2.send("Input.dispatchKeyEvent", { type, ...enter, ...(type === "char" ? { text: "\r" } : {}) });
   await until2(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card .a")].some((e) => /for even/.test(e.innerText)), 60000);
   const w2 = await b.background();
-  const had = await w2.evaluate(GROUPS);
+  const had = await look(w2);
   ok(had && had.groups.length === 1, `before the restart: one Margin group (${JSON.stringify(had && had.groups.map((g) => g.title))})`);
   await sleep(1500);
   const bw = await attach((await b.json("/json/version")).webSocketDebuggerUrl);
@@ -237,7 +243,7 @@ try {
   const w3 = await b.background();
   let back = null;
   for (let i = 0; i < 20; i++) {
-    back = await w3.evaluate(GROUPS);
+    back = await look(w3);
     if (back && !back.groups.length) break;
     await sleep(250);
   }
