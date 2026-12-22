@@ -212,6 +212,7 @@
       let mine = null;
       const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let t = tw.nextNode(); t; t = tw.nextNode()) {
+        if (mine && mine.contains(t)) continue; // (the rest of a question already found: it can be your whole chat)
         // (spaces and line breaks don't count: sites show them their own way; a short first
         // line can run on into the next element)
         let el = t.parentElement;
@@ -294,9 +295,10 @@
         if (!/limit|messages|requests|quota/i.test(t.textContent)) continue;
         let el = t.parentElement;
         if (!el || el.closest(skip)) continue;
+        if (t.length > 25 && asking.includes(norm(t.textContent))) continue; // a line of your own question
         // the whole notice: the largest wrapper around it (a few levels up) that is still short
         // and holds nothing else (no chat messages, no sidebar)
-        for (let i = 0, p = el.parentElement; i < 4 && p && p !== document.body && norm(p.innerText).length <= 300 && !p.querySelector(skip.replace(`${EDITABLE}, `, "")); i++, p = p.parentElement) el = p;
+        for (let i = 0, p = el.parentElement; i < 4 && p && p !== document.body && p.textContent.length <= 2000 && norm(p.innerText).length <= 300 && !p.querySelector(skip.replace(`${EDITABLE}, `, "")); i++, p = p.parentElement) el = p;
         const s = norm(el.innerText);
         if (s && visible(el) && LIMIT.test(s) && !SOFT_LIMIT.test(s) && !asking.includes(s)) return (limitSeen = s.slice(0, 200));
       }
@@ -485,6 +487,7 @@
       const b = sendBtn();
       return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null;
     };
+    const LONG_LINES = 20;
     async function typeInto(box, text) {
       box.focus();
       if (box.tagName === "TEXTAREA") {
@@ -517,6 +520,28 @@
         getSelection().selectAllChildren(box);
         document.execCommand("delete", false);
       };
+      // 0) A long question (the first one of a note takes your chat along) goes in all at once,
+      // as the paragraphs these editors keep themselves (ChatGPT's ProseMirror, Gemini's Quill).
+      // The browser's own typing lays it down line by line, with two events for every line, and
+      // the page does its work after each: with a long chat that's thousands, seconds in which the
+      // tab does nothing else, and with several questions at once on Gemini so long that Margin
+      // took the tab for lost.
+      const lines = text.split(/\r\n?|\n/);
+      if (lines.length > LONG_LINES) {
+        const all = document.createDocumentFragment();
+        for (const l of lines) {
+          const p = document.createElement("p");
+          p.append(l || document.createElement("br"));
+          all.append(p);
+        }
+        box.replaceChildren(all);
+        getSelection().selectAllChildren(box);
+        getSelection().collapseToEnd();
+        box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+        // (an editor that didn't keep it, or only a part of it, gets it typed instead)
+        if ((await taken()) && squash(box.textContent).length >= 0.9 * squash(text).length) return "put in";
+        clear();
+      }
       // 1) the normal way editors receive typing
       getSelection().selectAllChildren(box);
       document.execCommand("insertText", false, text);

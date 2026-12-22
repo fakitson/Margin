@@ -2,6 +2,8 @@
 
 ## Next release
 
+**Gemini: ask about several lines at once.** Asking about two or three lines at the same time could make the notes fail, most of all in a long chat (*The Gemini tab stopped answering before the answer was done…*). A question takes your chat along, and Margin put it into its Gemini tab line by line. That kept the tab so busy that Margin took it for lost and started over. Now the whole question goes in at once: the answers come sooner, and your own Gemini page doesn't freeze while Margin asks. Long questions to ChatGPT go in the same way. And when your computer has a lot to do, Margin waits longer before it gives up.
+
 **Margin's chats stay out of your Claude chat list.** Notes outside a Claude Project (and notes on websites) are now answered in an incognito chat, which Claude keeps out of your list. Inside a Project, notes still use "✎ Margin notes" there, so they can use the course's files. Settings → *Clean up Margin's chats on Claude* removes the old ones.
 
 **Notes on Gemini stay clear of the chat.** Notes beside the answers now start right of everything in the chat, your own questions included, so they don't cover anything.

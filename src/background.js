@@ -61,10 +61,14 @@ const queues = new Map(); // slot -> promise
 const active = new Map();
 const pending = new Set(); // questions waiting in line
 // How long the helper tab may answer Margin's taps without having the question before it
-// counts as lost (the tab reloaded or went to another page), and how long it may not answer
-// at all (busy: a long question keeps a big chat page busy for a while; or crashed).
+// counts as lost (the tab reloaded or went to another page); how long there may be nobody
+// there to answer (the page is loading, or crashed); and how long it may stay silent (busy, on
+// a computer with a lot to do, or put to sleep by the browser). Silent for ASLEEP_MS: Margin
+// opens the tab group, which wakes a tab that sleeps.
 const LOST_MS = 4000;
-const BUSY_MS = 20000;
+const GONE_MS = 20000;
+const BUSY_MS = 45000;
+const ASLEEP_MS = 8000;
 // You closed the helper tab (or its window) while it was asking. Try again opens a new one.
 const CLOSED = (name) => `The ${name} tab Margin asks in was closed before the answer came. Try again.`;
 
@@ -337,35 +341,51 @@ function runJob(d, pickedUp) {
     // Tap the helper tab a few times a second: it wakes it up (background tabs run their
     // timers slowly), and if it no longer has the question, it reloaded or crashed.
     const began = Date.now();
+    let tapping = false; // (one tap at a time: a busy tab gets to it when it can)
     const tick = setInterval(async () => {
       if (reloading) return void (lastHeard = Date.now());
-      const r = await askTab(d.workerTabId, { type: "gpt-tick", reqId: d.reqId }, 1000);
+      if (tapping) return;
+      tapping = true;
+      const tabId = d.workerTabId;
+      // its answer; null: nobody there; undefined: no answer yet (one that comes late still counts)
+      const tap = chrome.tabs.sendMessage(tabId, { type: "gpt-tick", reqId: d.reqId }).then(
+        (a) => {
+          if (a && a.has && tabId === d.workerTabId) lastHeard = Date.now();
+          return a || null;
+        },
+        () => null
+      );
+      const r = await Promise.race([tap, new Promise((res) => setTimeout(res, 1000))]);
+      tapping = false;
+      if (ended || reloading || (r && r.has)) return;
+      const t = await chrome.tabs.get(tabId).catch(() => null);
       if (ended || reloading) return;
-      if (r && r.has) return void (lastHeard = Date.now());
-      const t = await chrome.tabs.get(d.workerTabId).catch(() => null);
-      if (ended || reloading) return;
-      // Frozen after all (the browser rests some background tabs; a helper tab holds a lock
+      const quiet = Date.now() - lastHeard;
+      // Asleep after all (the browser rests some background tabs; a helper tab holds a lock
       // against that, see helper.js): open the "Margin" group, which wakes it, until it's done.
-      if (t && t.frozen && !awake.has(d.workerTabId)) {
-        awake.add(d.workerTabId);
+      // (Some browsers rest a tab without saying so: then its silence tells.)
+      if (t && (t.frozen || (r === undefined && quiet > ASLEEP_MS)) && !awake.has(tabId)) {
+        awake.add(tabId);
         wakeGroups(true);
       }
       // (the tab now shows a chat of its own: the question went out before it could say so)
       // A full page load after the question went out is fine when it landed on the new chat's
       // own page (ChatGPT does this): the answer is being written there.
-      const onChat = r && !r.has && Date.now() - began > 1500 && /\/(c|chat|app)\/[0-9a-z-]{8,}/i.test((t && t.url) || "");
+      const onChat = r && Date.now() - began > 1500 && /\/(c|chat|app)\/[0-9a-z-]{8,}/i.test((t && t.url) || "");
       if (onChat && (d.resumes || 0) < 3) {
         // pick the answer up there
         d.resumes = (d.resumes || 0) + 1;
         lastHeard = Date.now();
         saveJobs();
-        relay(d.workerTabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true });
-      } else if (Date.now() - lastHeard > (r ? LOST_MS : BUSY_MS)) {
-        // The tab answered but doesn't have the question (it reloaded or went to another page):
-        // lost after a few seconds. It doesn't answer at all: it's busy or frozen, so it gets
-        // much longer (a busy page used to be reloaded, losing a question that was going out).
+        relay(tabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true });
+      } else if (quiet > (r || (t && t.discarded) ? LOST_MS : r === null ? GONE_MS : BUSY_MS)) {
+        // It answers but doesn't have the question (it reloaded or went to another page), or the
+        // browser unloaded it: lost after a few seconds. Nobody there: longer (a page can take a
+        // while to load). Silent: longer still (a busy page used to be reloaded, losing a question
+        // that was going out).
         if (!d.gotText && !d.retried) retry(`${name} lost your question`);
         else if (t && (t.discarded || t.frozen)) finish(`The browser put the ${name} tab to sleep before the answer was done. Try again.`);
+        else if (r === undefined) finish(`The ${name} tab stopped responding before the answer was done (this computer may have a lot to do right now). Try again.`);
         else finish(`The ${name} tab stopped answering before the answer was done (it reloaded or crashed). Try again.`);
       }
     }, 250);

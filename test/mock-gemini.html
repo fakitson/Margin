@@ -48,7 +48,9 @@ const inl = (s) => s.replace(/\$([^$]+)\$/g, (_, t) => tex(t, false));
 function turn(q) {
   const c = document.createElement('div'); c.className = 'conversation-container';
   c.innerHTML = tt.createHTML('<user-query><div class="query-content"><span class="user-query-bubble-with-background"><div class="query-text" dir="ltr"><p class="query-text-line"></p></div></span></div></user-query>');
-  c.querySelector('.query-text-line').textContent = q;
+  // like Gemini: your whole question is shown, one element for each of its lines
+  const [first, ...more] = q.split('\n'); const line = c.querySelector('.query-text-line'); line.textContent = first;
+  for (const l of more) { const p = line.cloneNode(false); p.textContent = l; line.parentElement.appendChild(p); }
   hist.appendChild(c); return c;
 }
 function answer(c, html) {
@@ -74,6 +76,15 @@ if (/^\/app\/[0-9a-f]+/.test(location.pathname)) {
     for (const m of document.querySelectorAll('.markdown')) m.style.maxWidth = '600px';
   }
 }
+// (localStorage.longChat: a long chat, which goes along with every question; and the page does a
+// little work for every typing event, as Gemini's does. BUSYME: the page does nothing at all for
+// 22 s once the question is in, like on a computer with too much to do)
+const longChat = localStorage.longChat === '1';
+if (longChat && /^\/app\/[0-9a-f]+/.test(location.pathname))
+  for (let i = 1; i <= 42; i++)
+    answer(turn(`How does step ${i} follow from the one before it?`), Array.from({ length: 14 }, (_, k) => `<p>Point ${i}.${k + 1}: this one stays because the parts around it cancel in pairs, step by step.</p>`).join(''));
+const work = (ms) => { for (const t = performance.now(); performance.now() - t < ms; ); };
+if (longChat) box.addEventListener('input', () => work(12));
 // Quill: ql-blank while empty; the Send button is aria-disabled until there's text
 const text = () => box.innerText.replace(/\n$/, '').trim();
 const sync = () => { box.classList.toggle('ql-blank', !text()); if (!send.classList.contains('stop')) send.setAttribute('aria-disabled', text() ? 'false' : 'true'); };
@@ -89,10 +100,11 @@ function trySend() {
   const q = text();
   if (!q || send.getAttribute('aria-disabled') === 'true' || /STUCKSEND/.test(q)) return;
   window.__lastQ = q;
+  const c = turn([...box.children].map((p) => p.textContent).join('\n').trim() || q);
   box.innerHTML = tt.createHTML('<p><br></p>'); sync();
-  const c = turn(q.slice(0, 80));
   // like Gemini: a new chat moves to its own address once it's sent
   if (!/^\/app\/[0-9a-f]+/.test(location.pathname)) history.pushState(null, '', `/app/${[...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('')}`);
+  if (/BUSYME/.test(q)) setTimeout(() => work(22000));
   if (/FAILME/.test(q)) { const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong. Please try again.'; document.body.appendChild(a); return; }
   send.classList.add('stop'); send.setAttribute('aria-label', 'Stop response'); send.setAttribute('aria-disabled', 'false');
   const reply = /odd/i.test(q.split('My question about that part:').pop()) && !/simpl/i.test(q.split('Now:').pop())
