@@ -32,6 +32,8 @@
 
 **ChatGPT: Margin's tab no longer reloads itself while sending.** When ChatGPT didn't take a question at once (its page still starting up, or a pop-up in the way), Margin tried other ways to send it. ChatGPT ignores those, and the browser could then load the page again: the question sat there unsent, Margin lost it, reloaded the tab and the note failed. Now Margin's ChatGPT tab never leaves its page while sending, and Margin presses Enter for real once more instead (ChatGPT only takes real key presses).
 
+**Small messages in the right place.** On websites, Margin's short messages at the bottom of the window sat off to the right, sometimes over a note. They're in the middle now. In a slim note, the grey words in the box are shorter, so they're no longer cut off.
+
 **On a PDF, Margin says what it can't do.** With a PDF open in the browser, right-click → *Ask Margin* did nothing, and *Summarise* asked about an empty page. Now Margin tells you it can't read PDFs yet, and to add the PDF to a chat and ask there.
 
 ## v1.2.0

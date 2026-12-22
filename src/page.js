@@ -271,10 +271,12 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .a.check.ok { border-left: 2.5px solid #2e9c5a; padding-left: 9px; }
 .a.check.no { border-left: 2.5px solid #d6443a; padding-left: 9px; }
 
+/* (centred by its margins: the animation moves it, which would undo a centring by transform) */
 .toast {
-  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
-  padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: pop .26s var(--spring) both;
+  position: fixed; left: 0; right: 0; bottom: 24px; margin: 0 auto; width: fit-content; max-width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px;
+  padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: toast-in .3s var(--spring) both;
 }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 .toast button { color: var(--focus); font-weight: 650; }
 @media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .spin { animation: spin-turn 2.4s linear infinite; } .spin .arc { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
