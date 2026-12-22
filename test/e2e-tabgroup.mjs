@@ -166,8 +166,18 @@ try {
   await w.evaluate(`chrome.tabs.remove(${link}).then(() => 1)`);
   await sleep(1000);
   const before = looks.filter((x) => x.groups.length);
-  const open = before.filter((x) => x.groups.some((g) => !g.folded));
-  ok(before.length > 50 && open.length === 0, `the Margin group stays folded while you point, ask, read and open tabs (${before.length} looks, ${open.length} open${open.length ? `: ${[...new Set(open.map((x) => x.phase))].join(", ")}` : ""})`);
+  // (the browser makes every group unfolded and Margin folds it in the next call: on a slow computer
+  // a look can land in between. That's a look or two before the group was ever folded, no more)
+  const folded = new Set();
+  const open = [];
+  let justMade = 0;
+  for (const x of before)
+    for (const g of x.groups) {
+      if (g.folded) folded.add(g.id);
+      else if (folded.has(g.id)) open.push(x);
+      else justMade++;
+    }
+  ok(before.length > 50 && open.length === 0 && justMade <= 2, `the Margin group stays folded while you point, ask, read and open tabs (${before.length} looks, ${open.length} open${open.length ? `: ${[...new Set(open.map((x) => x.phase))].join(", ")}` : ""}, ${justMade} as it was made)`);
   ok(before.every((x) => x.groups.length <= 1), "...and there's only ever one Margin group");
 
   // ---------------- 2. closing the last of your own tabs closes the window ----------------
