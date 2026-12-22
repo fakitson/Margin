@@ -201,7 +201,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .hb.on { color: var(--focus); }
 .body { flex: 1 1 auto; min-height: 0; padding: 0 16px 14px; max-height: 360px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 /* folded: only its title (tight: folded by itself, because there's no room for it above the note you're on) */
-.folded .body, .folded .foot, .folded .more, .tight .body, .tight .foot, .tight .more, .card:not(.on) .more, .card:not(.on) .meta { display: none; }
+.folded .body, .folded .foot, .folded .more, .tight .body, .tight .foot, .tight .more, .card:not(.on) .more { display: none; }
 .folded .head, .tight .head { padding-bottom: 12px; }
 .quote { padding-left: 10px; box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 50%, transparent); color: var(--muted); font-size: 12px; line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .quote .katex { font-size: 1em; }
@@ -242,7 +242,6 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 @keyframes spin-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes spin-turn { to { transform: rotate(360deg); } }
 @keyframes spin-arc { 0% { stroke-dashoffset: 33; transform: rotate(0); } 50% { stroke-dashoffset: 13; transform: rotate(140deg); } 100% { stroke-dashoffset: 33; transform: rotate(360deg); } }
-.meta { margin-top: 8px; color: var(--quiet); font-size: 11.5px; }
 .err { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, #d6443a 10%, var(--paper)); font-size: 12.5px; }
 .err button { color: var(--focus); font-weight: 600; margin-left: 6px; }
 .foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 16px 14px; }
@@ -1032,6 +1031,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     const readTo = (card.querySelector(".body") || {}).scrollTop || 0;
     const quote = pic || note.kind === "summary" ? "" : `<div class="quote">${quoteHtml(note.quote)}</div>`;
     const word = asking && rec.word ? rec.word.quote : "";
+    const who = note.engine || engineName; // which AI you're asking (on a website you can't tell from the page)
     const html = `
       <div class="head" title="${asking ? "Drag to move" : note.off || note.pin ? "Double-click to put it back beside its line" : "Drag to move · click the title to fold"}">
         ${asking && quote ? quote : `<div class="title" data-act="fold">${esc(title)}</div>`}
@@ -1051,9 +1051,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
           .join("")}</div>
         ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">Margin couldn't send the picture itself, so this answer comes from its description, caption and the page around it.</div>` : ""}
-        ${!asking && !note.busy && !note.error && last.a ? `<div class="meta">${esc(note.engine || engineName)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}</div>` : ""}
       </div>`}
-      <div class="foot"><div class="field"><input placeholder="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="field"><input placeholder="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : `Follow up with ${esc(who)}…`}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${(note.kind === "summary" ? [] : pic ? pictureAsks(note) : word ? [["Explain this simply.", "Explain simply"], [FACT_Q, "Is that true?"]] : isTerm(note) ? [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`

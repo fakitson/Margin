@@ -7,11 +7,11 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 | Part | Runs in | Job |
 | --- | --- | --- |
 | `src/content.js` (+ `study.js`, `notes-bar.js`, `ui-css.js`, `claude-api.js`) | claude.ai, chatgpt.com, gemini.google.com tabs | Finds answer lines, double-click / selection, notes beside lines, Test me, Revise, the notes list. Builds each note's prompt from the chat. |
-| `src/page.js` | Any other website, only if allowed (or one page after right-click) | Ask Margin on highlighted text, a word or a picture; Summarise; website notes. |
+| `src/page.js` | Any other website, only if allowed (or one page after right-click) | Double-click a line (`lineAt`: a short paragraph, a sentence, a table row, a line of code) or a picture, or highlight text, and ask; Summarise; website notes. The notes live in one layer at the page's top left, so they scroll with it natively; `layout` puts each beside its line, and a fine line joins them. |
 | `src/background.js` | Service worker | Right-click menu, routes website questions, opens and reuses helper tabs, downloads pictures, update check. |
 | `src/helper.js` | A background tab of ChatGPT, Gemini or claude.ai | Types the question (and pastes a picture) like a person, reads the answer as it streams. |
 | `src/claude-proxy.js` | A claude.ai tab | Answers website questions through claude.ai's web API (`claude-api.js`). |
-| `src/popup.*`, `src/sheet.*`, `src/notebook.*` | Extension pages | Settings and help; the printable study sheet (a chat's, or a session's or a folder's from every chat); your notes page (every note from every chat in folders by subject, search, and study sessions with their notes). `md.js` renders answers (Markdown and KaTeX) for the sheet and the notes page. |
+| `src/popup.*`, `src/welcome.js`, `src/sheet.*`, `src/notebook.*` | Extension pages | Settings; the first page, where you try a double-click for real (`popup.html#welcome`, nothing is sent); the printable study sheet (a chat's, or a session's or a folder's from every chat); your notes page (every note from every chat in folders by subject, search, and study sessions with their notes). `md.js` renders answers (Markdown and KaTeX) for the sheet and the notes page. |
 | `src/vault.js` | Service worker | Sync across computers (browser sync) and the optional backup folder, whose subject files follow your folders (`folders.js`). |
 | `src/usage.js` | Chats, popup, service worker | The usage counter on this device only (days, questions, screens of scrolling saved, words quoted): the 🔥 streak and the share card. Only `background.js` writes it. |
 | `src/sessions.js` | Chats, popup, notes page, service worker | Study sessions: which one is on, and which notes (`{ key, id }`) each one lists. A new note joins the one that's on; it closes 2 hours after its last note (the `session-close` alarm). Only `background.js` writes it, one change at a time. |
@@ -28,6 +28,14 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 - **Session notes:** the notes page (or the chat where you ended the session) → `background.js`, which asks like a website question (`pageAsk`, with the AI picked for the session) and reads the answer itself; the notes page shows it arriving.
 - **Websites:** `page.js` → `background.js` → a claude.ai tab (`claude-proxy.js`) or a helper tab. The prompt carries the page's text with your part marked, the headings above it, facts the page gives about itself (JSON-LD, site, author, date), and pictures as `[Picture: alt — caption]`. Bank, login and payment pages send only the paragraph, and never pictures. Formulas in website notes are typeset with KaTeX, which `background.js` puts into the page's Margin space (and hands over its style and fonts as data) only once a note there has one: Margin's files stay closed to websites.
 
+## The simple version and Study mode
+
+As you download it, Margin is: double-click a line, get a brief note. Everything that's for studying comes with one switch, **Study mode** (`studyMode`), read in one place: `MarginStudy.mode()` in `src/study.js`, which the chats, the notes list, the pop-up, the notes page and the background all ask. Its parts (`studyPick`: colours, Revise, flashcards) can be turned off again one by one. In the chats the note's root element gets `nocolors`, `noquiz` and `nocards`; all three together are the simple version. Not set yet (someone updating)? It's on if one of its parts was on, or if they had study sessions or used Test me (`used()`, asked once by the update).
+
+Notes get a subject either way, so folders work in the simple version too; topic and importance are asked for only in Study mode.
+
+How long answers are is `length` (0 Brief, unless you pick another): `RULES_BY_LEN` for a first answer, `followRule` for a follow-up. Asking for more detail gets more, whatever the length.
+
 ## What a note knows
 
 The chat (long chats trimmed with an outline, never silently cut), Claude's artifacts, pictures and PDFs you uploaded, your earlier notes in this chat, and what you found hard in other chats on the same subject.
@@ -40,7 +48,7 @@ The chat (long chats trimmed with an outline, never silently cut), Claude's arti
 | `margin-web:<origin + path>` | A web page's notes |
 | `sessions` | Study sessions: `{ active, list: [{ id, name, startedAt, lastNoteAt, endedAt, folder?, summary?, notes: [{ key, id, site, at }] }] }` (`folder`: one you picked; `summary`: its session notes `{ text, at, engine, count, subject?, cut? }`, or `making` / `error` while they're asked for). A note in one also carries `session: <id>`. Notes are never moved into a session: it only lists them. |
 | `folders` | Your folders: `{ names: { "<subject, lower case>": "Folder name" }, moved: { "<note key>#<note id>": "Folder name" } }`, the folders you renamed and the notes you moved by hand, laid over the notes' own subjects. *Sort my notes into …* writes here too, the same two kinds of change (and each name you typed, mapped to itself). |
-| `studyPick`, `web`, `everywhereActive`, `pageOff`, `summaryChip`, … | Settings |
+| `studyMode`, `studyPick`, `length`, `web`, `everywhereActive`, `pageOff`, `summaryChip`, … | Settings |
 
 Notes also sync through the browser (newest first, within the 100 KB sync limit) and, if chosen, to a backup folder as Markdown.
 

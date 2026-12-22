@@ -2,9 +2,23 @@
 
 ## Next release
 
+**Double-click a line, get a quick answer beside it. That's it.** Chats with an AI are one endless scroll, and the more you ask, the harder it is to find the answer you want. Margin has one job: a short answer right next to the line you're stuck on. From now on that's all you see when you install it. Everything else is optional.
+
+**Answers are brief.** A note says it in a sentence or two. Want more? Tap *More detail* under it, or just ask ("step by step", "explain in detail"). To always get more, Settings has *Normal* and *Detailed*. If you'd already picked a length, it stays.
+
+**Study mode: one switch for everything you study with.** Colours from red to green, Test me and Revise, flashcards, study sheets, study sessions, key ideas and the streak now come together, with *Study mode* in Settings, and stay out of sight until you want them. Were you using colours, Revise, flashcards, Test me or study sessions? Then it's on for you, and nothing you used goes away.
+
+**On any website, double-click a line.** On Wikipedia, the news or a job ad it now works just like in your chats. Double-click a line and the question box opens beside it, ready to type in; press Enter and the answer comes. In a long paragraph the line is the sentence you double-clicked; in a table it's the row. If a word in it is what stopped you, *What does "…" mean?* is one tap away. A fine line joins each note to its text, notes sit in the empty space beside the text when there is some, and they move with the page as you scroll. Click a line you've asked about to open its note again. The field under a note says who answers (*Follow up with Claude…*). Turn it on in Settings: *Use Margin on any website*.
+
+**Room to breathe.** The notes list had 17 buttons above your first note. Now it has your notes, and everything else is behind **⋯**, under names that say what they do (*Copy all notes*, *Fold all notes*, *Notes from all chats*). Notes and the question box have more space too, and a note shows just its answer until you point at it.
+
+**Try it before you use it.** The first page after installing is now a small text to double-click, with a real question box and a real note, so you know how Margin works before you've opened a chat. *How to use* in Settings brings it back. Nothing you type there is sent anywhere.
+
+**Settings on one screen.** How long answers are, whether Margin works on any website, and Study mode, each with a line that says what it does. The rest is under *More settings*.
+
 **Gemini: ask about several lines at once.** Asking about two or three lines at the same time could make the notes fail, most of all in a long chat (*The Gemini tab stopped answering before the answer was done…*). A question takes your chat along, and Margin put it into its Gemini tab line by line. That kept the tab so busy that Margin took it for lost and started over. Now the whole question goes in at once: the answers come sooner, and your own Gemini page doesn't freeze while Margin asks. Long questions to ChatGPT go in the same way. And when your computer has a lot to do, Margin waits longer before it gives up.
 
-**Margin's chats stay out of your Claude chat list.** Notes outside a Claude Project (and notes on websites) are now answered in an incognito chat, which Claude keeps out of your list. Inside a Project, notes still use "✎ Margin notes" there, so they can use the course's files. Settings → *Clean up Margin's chats on Claude* removes the old ones.
+**Margin's chats stay out of your Claude chat list.** Notes outside a Claude Project (and notes on websites) are now answered in an incognito chat, which Claude keeps out of your list. Inside a Project, notes still use "✎ Margin notes" there, so they can use the course's files. To remove the old ones: Settings → *More settings* → *Tidy your chat list*.
 
 **Notes on Gemini stay clear of the chat.** Notes beside the answers now start right of everything in the chat, your own questions included, so they don't cover anything.
 
