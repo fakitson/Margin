@@ -66,7 +66,8 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 
 | Idea | Status | Notes |
 | --- | --- | --- |
-| **Snip the screen:** drag a box around any part of the screen and ask about it, like Google Lens | Proposed | Only worth it if it works on lecture PDFs open in the browser; check that first. |
+| **Ask Margin on PDFs:** highlight a line in a lecture PDF open in the browser and get a fast answer beside it | Proposed | Dec 22, a friend's idea, **not decided and not a task yet**. Lecture notes of about 40 pages already explain things well; you only have a small question about one line, without uploading the whole PDF to a chatbot. **What the Product Owner said:** the main thing is getting answers fast; no added friction; not a PDF editor, and not competing with PDF or note-taking apps; the answer sits at the side and doesn't have to be stored. **Open question:** do answers disappear when you close the PDF, with a *Keep* button for the good ones (Claude's suggestion), or save by themselves as in chats? **Found by reading, not tested:** Chrome's own PDF viewer looks closed to extensions, but from Chrome 151 an extension can [open PDFs in its own viewer](https://developer.chrome.com/docs/extensions/reference/api/mimeHandler), at the same address, downloaded files included, and hand one back to Chrome's viewer. Edge isn't confirmed; the likely fallback there is sending PDF links to Margin's own viewer page. Either way Margin needs a simple viewer of its own that feels as fast as the normal one. **Suggested first step:** a small test on Chrome and Edge with a real 40-page PDF. |
+| **Snip the screen:** drag a box around any part of the screen and ask about it, like Google Lens | Proposed | Only worth it if it works on lecture PDFs open in the browser; check that first. For asking about a line of text in a PDF, see *Ask Margin on PDFs*; this would cover diagrams and scanned pages. |
 | **Ask both:** one note answered by Claude and ChatGPT side by side, with disagreements flagged | Inbox | Dec 6. The Product Owner: interesting, but not sure how useful it is. Costs two message limits. |
 | **Flashcards from your most-asked concepts,** not only from saved notes | Inbox | Dec 3. Anki flashcards from notes and ★ key ideas already exist. |
 | **Course and problem-set spaces** | Inbox | Dec 1, the original Margin idea. Mostly covered by Claude/ChatGPT Projects (step 8) and topic grouping (step 1). |
@@ -83,7 +84,7 @@ Numbered and grouped into batches. Batches 1, 2 and 3 don't depend on each other
 | **Export to Notion** | Deferred | Markdown export and the backup folder work for importing by hand. |
 | **MCP that exposes your notes;** ways to make money | Deferred | "Unimportant for now." |
 | **Margin cloud account** | Deferred | Only after Margin is validated. Browser sync and the backup folder cover it. |
-| **See PDFs and desktop apps** through screenshots or screen sharing | Deferred | "Much later." See *Snip the screen*. |
+| **See PDFs and desktop apps** through screenshots or screen sharing | Deferred | "Much later." See *Snip the screen*. PDFs open in the browser are now their own idea: *Ask Margin on PDFs*. |
 | **Firefox add-on listing** | Deferred | The Firefox build is experimental. |
 | **Safari** | Deferred | After the Chrome Web Store. Needs a Mac, Xcode and a paid Apple account. |
 
