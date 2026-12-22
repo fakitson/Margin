@@ -2,6 +2,8 @@
 
 ## Next release
 
+**Fewer Summarise buttons where you don't want them.** The Summarise button showed up on pages full of text that aren't articles, like a course page on Canvas. Now it only comes on pages that really are articles, posts, papers, threads, recipes, job ads and emails, and never on sites you work in (Canvas, Moodle, Google Docs, Notion, GitHub and the like). Right-click → Summarise this page with Margin still works anywhere.
+
 **A small circle instead of words while you wait.** A note waiting for its answer no longer says things like *Thinking it through…*, which pulled your eye away from what you were reading. It shows one small circle, turning quietly where the answer will appear. The notes list shows a small circle too.
 
 **The Margin tab group stays out of your way.** After Chrome restarted, the "Margin" tab group came back with an old ChatGPT tab that Margin no longer used, and stayed there. Now Margin tidies it away when Chrome starts. And closing your last tab in a window closes the window, as usual, instead of opening the Margin group and showing its ChatGPT tab.

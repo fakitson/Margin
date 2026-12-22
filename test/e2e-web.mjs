@@ -200,6 +200,11 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       return res.end(pasteMode === "slow" ? gpt.replace("<head>", "<head><script>window.__slowPaste = true</script>") : gpt);
     }
     res.writeHead(200, { "content-type": "text/html" });
+    if (p.startsWith("/courses/")) {
+      // a course page; on Canvas's own host, even one whose text sits in an <article>
+      const course = fs.readFileSync(path.join(here, "mock-course.html"), "utf8");
+      return res.end(host.startsWith("school.instructure.com") ? course.replace('<div class="user_content">', '<article class="user_content">').replace("</div>\n</div>\n</body>", "</article>\n</div>\n</body>") : course);
+    }
     res.end(fs.readFileSync(path.join(here, p.startsWith("/jobs/") ? "mock-job.html" : p.includes("harbour") ? "mock-pictures.html" : "mock-article.html")));
   });
 });
@@ -219,7 +224,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port},MAP www.google.com:443 127.0.0.1:${port},MAP cdn.example:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port},MAP www.google.com:443 127.0.0.1:${port},MAP cdn.example:443 127.0.0.1:${port},MAP school.instructure.com:443 127.0.0.1:${port}`,
     "--ignore-certificate-errors",
   ],
 });
@@ -541,7 +546,7 @@ ok((await M(".sumchip .ask").innerText().catch(() => "")).trim() === "Summarise 
 await page.goto("https://news.example/2026/12/rates?s=09&q=share");
 await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
 ok((await M(".sumchip .ask").innerText().catch(() => "")).trim() === "Summarise this article", "summary chip: still there on a story opened from a shared link (?s=…&q=…)");
-for (const [url, what] of [["https://www.google.com/", "Google's front page"], ["https://www.google.com/search?q=interest+rates", "a Google search"], ["https://news.example/search?q=rates", "a site's search results"], ["https://news.example/", "a site's front page"]]) {
+for (const [url, what] of [["https://www.google.com/", "Google's front page"], ["https://www.google.com/search?q=interest+rates", "a Google search"], ["https://news.example/search?q=rates", "a site's search results"], ["https://news.example/", "a site's front page"], ["https://news.example/courses/101/pages/week-3", "a course page full of text (no sign it's an article)"], ["https://school.instructure.com/courses/101/pages/week-3", "a course on Canvas, even with its text in an <article>"]]) {
   await page.goto(url);
   await page.waitForTimeout(1800);
   ok((await M(".sumchip").count()) === 0, `summary chip: not on ${what}, where a summary makes no sense`);

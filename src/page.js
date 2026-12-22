@@ -1747,6 +1747,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   // So the button can say "Summarise this email" or "…this recipe", and stay away from pages
   // where a summary makes no sense: a search page, a site's front page, an inbox, a feed.
   const SEARCH_HOST = /(^|\.)(google|bing|duckduckgo|yahoo|ecosia|startpage|yandex|baidu|qwant|kagi|perplexity)\.|^search\.brave\.com$/i;
+  // Sites you work in rather than read (a course on Canvas or Moodle, a doc you're writing, a
+  // board, a repository): Margin doesn't offer a summary there by itself. Right-click →
+  // Summarise this page with Margin still works on them.
+  const APP_HOST = /(^|\.)(instructure\.com|blackboard\.com|brightspace\.com|d2l\.com|schoology\.com|classroom\.google\.com|docs\.google\.com|drive\.google\.com|notion\.so|notion\.site|atlassian\.net|slack\.com|figma\.com|trello\.com|airtable\.com|office\.com|sharepoint\.com|linear\.app|github\.com|gitlab\.com)$|^(canvas|moodle|learn|lms|elearning|vle|blackboard)\./i;
+  // (a school's own Canvas or Moodle, on a name of its own)
+  const appPage = () => APP_HOST.test(location.hostname) || !!document.querySelector("#application.ic-app, body.ic-app, body[id^='page-'].path-mod, body[id^='page-course-']");
   let ldCache = { at: 0, href: "", types: null };
   function ldTypes() {
     if (ldCache.types && ldCache.href === location.href && Date.now() - ldCache.at < 5000) return ldCache.types;
@@ -1797,7 +1803,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       return words > 120 ? { word: "thread", head: null } : null;
     if (has(/^Product$/) && words > 150) return { word: "product page", head: null };
     if (path === "/" || path === "") return has(/Article|BlogPosting/) && paras >= 4 ? { word: "article", head: null } : null; // a front page
-    if (articleLike()) return { word: has(/BlogPosting/) ? "post" : "article", head: null };
+    if (appPage()) return null;
+    if (articleLike(has(/^(Article|NewsArticle|BlogPosting|Report|TechArticle|OpinionNewsArticle|AnalysisNewsArticle|LiveBlogPosting)$/))) return { word: has(/BlogPosting/) ? "post" : "article", head: null };
     return null;
   }
 
@@ -1811,7 +1818,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     if (chip) chip.remove();
     chip = null;
   }
-  function articleLike() {
+  // An article says so: the page calls itself one (og:type, or schema.org data), or one <article>
+  // holds its text. Lots of paragraphs alone isn't enough: a course page, a help centre or a
+  // settings page has those too, and a Summarise button there is in the way.
+  function articleLike(saysArticle) {
     const here = location.origin + location.pathname;
     if (articleFor !== here) {
       articleFor = here;
@@ -1822,7 +1832,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     if (!isArticle && Date.now() - articleSince < 10000) {
       const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
       const og = (document.querySelector('meta[property="og:type"]') || {}).content || "";
-      isArticle = paras >= 4 && (/article/i.test(og) || !!document.querySelector("article") || paras >= 8);
+      const inOne = Math.max(0, ...[...document.querySelectorAll("article")].map((a) => [...a.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length));
+      isArticle = paras >= 4 && (/article/i.test(og) || saysArticle || inOne >= 4);
     }
     return isArticle;
   }
