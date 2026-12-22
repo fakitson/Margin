@@ -224,6 +224,7 @@ ok(pages.filter((u) => u === projHome).length === 1, "follow-up continued in the
 const pop = await ctx.newPage();
 await pop.goto(`chrome-extension://${extId}/src/popup.html`);
 await pop.waitForTimeout(300);
+await pop.locator("#more > summary").click(); // (More settings)
 ok(!(await pop.locator("#saveGptHistory").isChecked()), "history setting is off by default");
 await pop.locator("#saveGptHistory").click();
 await pop.waitForTimeout(200);

@@ -125,6 +125,7 @@ const extId = new URL(sw.url()).host;
 const pop = await ctx.newPage();
 await pop.goto(`chrome-extension://${extId}/src/popup.html`);
 await pop.waitForTimeout(500);
+await pop.locator("#more > summary").click(); // (More settings)
 ok(await pop.locator("#gemini").isChecked(), "popup has a gemini.google.com switch, on by default");
 await pop.locator("#gemini").click();
 await page.bringToFront();

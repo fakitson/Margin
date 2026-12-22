@@ -10,12 +10,13 @@ const F = globalThis.MarginFolders;
 const SN = globalThis.MarginSessionNotes;
 const SO = globalThis.MarginSort;
 const { esc, inline, md } = globalThis.MarginMd;
-const { said } = globalThis.MarginStudy;
+const { said, mode } = globalThis.MarginStudy;
 const $ = (id) => document.getElementById(id);
 const AI = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
 const UNSORTED = "Not sorted";
 const PAGE = 40; // notes shown at first in a long folder or search (the rest one tap away)
 
+let study = false; // Study mode is on (Settings): sessions to start, study sheets, findings and key ideas show too
 let all = {}; // what's stored that this page shows: every chat's and page's notes, "sessions", "folders"
 let sessions = S.clean(null);
 let items = []; // every answered note with its folder, newest first (F.gather)
@@ -132,7 +133,7 @@ function renderNav(v, cur) {
   const list = newestFirst(v);
   const few = allSessions ? list : list.slice(0, 6);
   $("newForm").hidden = !!v.active;
-  $("sortGo").hidden = !items.length;
+  $("sortGo").hidden = $("saveAll").hidden = !items.length;
   $("sortGo").setAttribute("aria-current", String(cur.kind === "sort"));
   const sig = JSON.stringify([cur, folders.map((f) => [f.name, f.count]), v.active, few.map((s) => [s.id, s.name, s.notes.length, s.startedAt]), list.length]);
   if (sig === lastNav) return; // (unchanged: keep the list, and your place in it)
@@ -464,7 +465,7 @@ chrome.runtime.onMessage.addListener((m) => {
 // ---------- nothing yet ----------
 function emptyView() {
   return {
-    html: `<div class="empty"><b>Your notes will be here</b>Double-click any line in a chat on Claude, ChatGPT or Gemini and ask about it. Every note comes here, sorted into folders by subject.<br><br>Working on something now? Name it, like <i>Thermo Chapter 5</i>: every note you make until you end it comes together.<form class="new" id="emptyForm"><input id="emptyName" type="text" maxlength="80" placeholder="Name it, like Thermo Chapter 5" aria-label="Session name" autocomplete="off" spellcheck="false"><button class="pill" type="submit">Start</button></form></div>`,
+    html: `<div class="empty"><b>Your notes will be here</b>Double-click any line in a chat on Claude, ChatGPT or Gemini and ask about it. Every note comes here, sorted into folders by subject.<div id="emptySess"><br>Working on something now? Name it, like <i>Thermo Chapter 5</i>: every note you make until you end it comes together.<form class="new" id="emptyForm"><input id="emptyName" type="text" maxlength="80" placeholder="Name it, like Thermo Chapter 5" aria-label="Session name" autocomplete="off" spellcheck="false"><button class="pill" type="submit">Start</button></form></div></div>`,
     title: "",
   };
 }
@@ -775,6 +776,16 @@ function folderMarkdown(name, these) {
   }
   return tidy(out);
 }
+// Everything, folder by folder, as one file you keep
+$("saveAll").onclick = () => {
+  const text = folders.filter((f) => f.count).map((f) => folderMarkdown(f.name, items.filter((it) => it.folder === f.name))).join("\n");
+  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+  const now = new Date();
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  Object.assign(document.createElement("a"), { href: url, download: `Margin notes ${date}.md` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10e3);
+  toast(`Saved ${plural(items.length, "note")} as a file.`);
+};
 // A session: its name, then each chat's notes (the line, your question, the answer)
 function sessionMarkdown(s, groups) {
   const out = [`# ${s.name}`, ""];
@@ -821,6 +832,8 @@ addEventListener("keydown", (e) => {
 const wanted = (k) => k === "sessions" || k === "folders" || F.NOTE_KEY.test(k);
 function refresh() {
   sessions = S.clean(all.sessions);
+  document.body.classList.toggle("study", study);
+  document.body.classList.toggle("nosess", !study && !sessions.list.length); // (sessions you made stay listed)
   for (const id of [...live.keys()]) if (!writing((sessions.list.find((s) => s.id === id) || {}).summary)) live.delete(id); // (done: the notes themselves show)
   const shownFolders = preview ? SO.apply(all.folders, preview.plan) : all.folders; // (a sort you haven't kept yet: shown as if it were)
   items = F.gather(all, shownFolders);
@@ -839,12 +852,14 @@ function refresh() {
 async function load() {
   const got = await chrome.storage.local.get(null);
   all = Object.fromEntries(Object.entries(got).filter(([k]) => wanted(k)));
+  study = mode(got).on;
   refresh();
 }
 // A note made in another tab shows up here at once: the change itself says what's new.
 let timer = 0;
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== "local") return;
+  if (ch.studyMode || ch.studyPick) return load();
   let any = false;
   for (const [k, c] of Object.entries(ch)) {
     if (!wanted(k)) continue;

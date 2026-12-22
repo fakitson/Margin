@@ -97,6 +97,7 @@ await sw.evaluate(
     },
     "margin:chatgpt:gpt-beam": { chatTitle: "Beam questions", url: "https://chatgpt.com/c/gpt-beam", updated: T, notes: [{ id: "g1", subject: "Mechanics", title: "What EI means", quote: "EI", createdAt: T - 45 * M, turns: turns("What is EI?", "The beam's **bending stiffness**: $E$ for the material, $I$ for the shape.") }] },
     "margin-web:https://example.com/beams": { title: "Beams explained", url: "https://example.com/beams", updated: T, notes: [{ id: "w1", subject: "Mechanics", engine: "Gemini", title: "Cantilevers", quote: "held at one end", createdAt: T - 35 * M, turns: turns("What is a cantilever?", "A beam held at one end only.") }] },
+    studyMode: true, // (Share findings and the study sheet are Study mode's)
     sessions: {
       active: null,
       list: [
@@ -117,18 +118,20 @@ await sw.evaluate(
   }
 );
 
-// 1) In the chat: the notes list has Share, which opens the share page next to it
+// 1) In the chat: ⋯ in the notes list has Share a summary, which opens the share page next to it
 await page.goto(`https://claude.ai/chat/${CONV}`);
 await page.waitForSelector(".font-claude-response");
 await page.waitForTimeout(1200);
 const S = (sel) => page.locator("margin-notes").locator(sel);
 if (!(await S(".mb-bar.mb-open").count())) await S(".mb-pill").click();
 await page.waitForTimeout(400);
-ok(await S(".mb-share").isVisible(), "the notes list has Share");
+await S(".mb-more").click();
+await page.waitForTimeout(250);
+ok((await S(".mb-pop .mb-share").innerText()) === "Share a summary", "⋯ in the notes list has Share a summary");
 ok(/short summary for your group/.test((await S(".mb-share").getAttribute("title")) || ""), "...saying what it makes, for whom", await S(".mb-share").getAttribute("title"));
 await page.screenshot({ path: path.join(out, "share-list.png"), clip: { x: 1400 - 420, y: 900 - 520, width: 420, height: 520 } });
 const opened = ctx.waitForEvent("page", { timeout: 8000 }).catch(() => null);
-await S(".mb-share").click();
+await S(".mb-pop .mb-share").click();
 const sp = await opened;
 ok(!!sp && sp.url() === `chrome-extension://${extId}/src/share.html#${encodeURIComponent(KEY)}`, "Share opens the share page for this chat, in a tab of its own", sp && sp.url());
 await sp.waitForSelector(".f");

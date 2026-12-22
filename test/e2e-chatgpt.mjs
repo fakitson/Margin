@@ -117,6 +117,7 @@ const pop = await ctx.newPage();
 await pop.goto(`chrome-extension://${extId}/src/popup.html`);
 await pop.waitForTimeout(500);
 ok(/v9\.9\.9 is out/.test(await pop.locator("#upd").innerText()), "popup shows the update notice");
+await pop.locator("#more > summary").click(); // (More settings)
 await pop.locator("#chatgpt").click();
 await page.bringToFront();
 await page.waitForTimeout(500);

@@ -1,5 +1,6 @@
-// Where you struggled, read from what you did: shared by the study sheet (sheet.js) and the
-// notes themselves (content.js), which tell the AI what you've found hard so its answers build on it.
+// Study mode, and where you struggled (read from what you did): shared by the notes themselves
+// (content.js, which tells the AI what you've found hard so its answers build on it), the study
+// sheet (sheet.js), Margin's icon (background.js) and Settings (popup.js).
 (() => {
   if (globalThis.MarginStudy) return;
   const said = (n) => (n.turns || []).filter((t) => t && t.a && t.kind !== "quiz" && t.kind !== "check");
@@ -23,5 +24,23 @@
     const score = typed.length + 2 * confused + 2 * wrong + (red ? 3 : 0);
     return { score, why, stuck: red || score >= 3 };
   }
-  globalThis.MarginStudy = { said, CHIPS, CONFUSED, struggle };
+  // Study mode (Settings): one switch for everything that's for studying. Off as you download
+  // Margin: double-click a line, get a short note beside it, and that's it. Each of its parts
+  // (colours, Test me, flashcards) can be turned off again. If you had one of those on before
+  // there was one switch, Study mode is on for you, with what you had.
+  const PARTS = ["colors", "quiz", "cards"];
+  const picked = (r) => (r && r.studyPick && typeof r.studyPick === "object" ? r.studyPick : {});
+  function mode(r) {
+    const pick = picked(r);
+    const on = r && typeof r.studyMode === "boolean" ? r.studyMode : PARTS.some((k) => pick[k] === true);
+    return { on, ...Object.fromEntries(PARTS.map((k) => [k, on && pick[k] === true])) };
+  }
+  // Study sessions and Test me needed no switch before there was one: with either in use, an update
+  // turns Study mode on (background.js). r: everything Margin has saved.
+  const used = (r) =>
+    !!(r.sessions && r.sessions.list && r.sessions.list.length) ||
+    Object.keys(r).some((k) => k.startsWith("margin:") && r[k] && Array.isArray(r[k].notes) && r[k].notes.some((n) => n && n.tests && n.tests.length));
+  // What to save when the switch is flipped: the first time it's turned on, all its parts come with it
+  const flip = (r, on) => ({ studyMode: !!on, ...(on && !PARTS.some((k) => picked(r)[k] === true) ? { studyPick: { colors: true, quiz: true, cards: true } } : {}) });
+  globalThis.MarginStudy = { said, CHIPS, CONFUSED, struggle, PARTS, mode, used, flip };
 })();

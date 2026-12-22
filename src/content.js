@@ -5,6 +5,9 @@ const __marginMain = () => {
   window.__marginLoaded = true;
 
   const API = window.MarginClaude;
+  const STUDY = globalThis.MarginStudy;
+  // Study mode and its parts (src/study.js). Off: just your questions and their answers.
+  let study = { on: false, colors: false, quiz: false, cards: false };
   // How well you understand a note, like ticking it off: red = focus on this, amber = take
   // another look, green = got it. A note starts unsorted, in Margin's own colour. The names
   // and colours can be changed in Settings ("levels" in storage).
@@ -32,7 +35,9 @@ const __marginMain = () => {
     store.notes.forEach((n) => renderNote(n));
   }).catch(() => {});
   const levelOf = (n) => (n && LEVEL_IDS.includes(n.level) ? n.level : null);
-  const colorOf = (n) => (levelOf(n) ? levels[n.level].color : UNSORTED);
+  // (its colour shows only with Study mode's colours on; what you marked is kept either way)
+  const shownLevel = (n) => (study.colors ? levelOf(n) : null);
+  const colorOf = (n) => (shownLevel(n) ? levels[n.level].color : UNSORTED);
   // the colours notes had before levels (v0.17 and older) that mean the same thing
   const OLD_COLOR_LEVEL = { "#c2413b": "focus", "#b5832a": "review", "#2f7d6d": "got" };
   const LINE_SEL = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, .katex-display, tr";
@@ -838,7 +843,7 @@ const __marginMain = () => {
       if (key === convKey) lastSaved = stable(data);
       if (data.notes.length || data.sideConvId || data.trash)
         chrome.storage.local.set({ [storageKey(key)]: data }).catch((e) => {
-          if (!isDeadContext(e)) toast("Couldn't save your notes. Copy all (in your notes list) keeps a copy.", 8000);
+          if (!isDeadContext(e)) toast("Couldn't save your notes. Copy all notes (⋯ in your notes list) keeps a copy.", 8000);
         });
       else chrome.storage.local.remove(storageKey(key)).catch(() => {});
     } catch {
@@ -1697,6 +1702,8 @@ const __marginMain = () => {
   });
 
   // ---------- composer ----------
+  // a word or two you picked out (then "what does it mean" says more than "explain")
+  const isTerm = (quote) => norm(quote).split(" ").length <= 4 && norm(quote).length <= 40;
   function closeComposer() {
     if (composer) {
       ro.unobserve(composer.card);
@@ -1732,14 +1739,23 @@ const __marginMain = () => {
     const card = h("div", "card composer");
     card.style.setProperty("--accent", accent);
     let len = defaultLen;
-    // the question box: the line, the field (what matters), then quieter extras
+    // the question box: the line, the field (what matters), one row of quick questions. Study mode
+    // adds how long the answer should be; a Claude Code session can always be handed the question.
+    const extras = [
+      study.on ? lenHtml(len) : "",
+      inCode()
+        ? `<button class="link" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${SEND_LABEL}</button>`
+        : study.on && site.name !== "claude"
+          ? `<button class="link" data-act="main" title="Put this line and your question into ${esc(site.label)}'s own chat box">Ask in the main chat</button>`
+          : "",
+    ].join("");
     card.innerHTML = `
       <div class="quote">${quoteHtml(quote)}</div>
       <button class="x" data-act="cancel" title="Close (or just click anywhere else)" aria-label="Close">${ICON.close}</button>
       <div class="compose">
-        <div class="field"><textarea rows="1" placeholder="Ask about this line…" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><textarea rows="1" placeholder="Ask, or just press Enter" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
         <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
-        <div class="row">${lenHtml(len)}${inCode() ? `<button class="link" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${SEND_LABEL}</button>` : site.name === "claude" ? "" : `<button class="link" data-act="main" title="Put this line and your question into ${esc(site.label)}'s own chat box">Ask in the main chat</button>`}</div>
+        ${extras ? `<div class="row">${extras}</div>` : ""}
       </div>`;
     const ta = card.querySelector("textarea");
     liveField(ta);
@@ -1748,8 +1764,7 @@ const __marginMain = () => {
       ta.focus();
     });
     const go = (q) => {
-      q = norm(q);
-      if (!q) return ta.focus();
+      q = norm(q) || (isTerm(quote) ? "What does this mean here?" : "Explain this."); // just Enter
       const at = { lineEl, msg, quote, part };
       closeComposer();
       ask(at, q, accent, len);
@@ -1845,8 +1860,9 @@ const __marginMain = () => {
   // ("wait what do you meeaan"). It rides along with the answer: no extra request.
   const TITLE_ASK =
     'Last, on its own final line, write "Note title:" and a 2 to 6 word title for this note, like a heading in tidy study notes. Name the specific thing you explained (for example "How to calculate variance" or "Why the log turns a product into a sum"), so it makes sense on its own months later in a list of notes. Never a bare word like "Explain" or "Why". Plain words, not my wording or typos, no math markup.';
-  // How long an answer should be: Brief, Normal (as short as the question allows) or Deep.
-  const LENGTHS = ["Brief", "Normal", "Deep"];
+  // How long an answer should be: Brief (unless you say otherwise), Normal (as short as the
+  // question allows) or Detailed.
+  const LENGTHS = ["Brief", "Normal", "Detailed"];
   // Formulas: always real LaTeX in delimiters Margin typesets (badly formed math was the
   // main reason a note's formulas looked broken).
   const MATH_RULE = "Write every formula in LaTeX: $...$ inline and $$...$$ on its own line, with balanced braces; never plain-text or Unicode math, and never in a code block.";
@@ -1860,9 +1876,16 @@ const __marginMain = () => {
     `Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what; if it's a step in a derivation, proof or method, show how it follows from the step before. Don't repeat my line or my question back. ${mathRule()} No preamble and no recap.`,
     `Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words); if it's a step in a derivation, proof or method, show how it follows from the step before. Don't repeat my line or my question back. ${mathRule()} No preamble and no recap.`,
   ].map((r) => `${r} ${FRESH} ${TITLE_ASK}`);
-  const FOLLOW_BY_LEN = ["(Still about the same part. One or two sentences.", "(Still about the same part. As short as this question allows.", "(Still about the same part. Explain it thoroughly, step by step."].map(
-    (r) => `${r} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`
-  );
+  const FRESH_TITLE = 'Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)';
+  const FOLLOW_BY_LEN = ["One or two sentences, unless I'm asking for more.", "As short as this question allows.", "Explain it thoroughly, step by step."];
+  // "More detail" is more, however short your notes are set: a Brief note opens up into a proper
+  // explanation, the others go through it step by step.
+  const WANTS_MORE = /^(?:(?:can you |please |pls )?(?:(?:give me|go into|in|with|some|a bit) )*more details?|explain (?:(?:it|this|that) )?in (?:more )?detail|(?:go )?deeper|longer|elaborate|expand(?: on (?:it|this|that))?|(?:tell me |say )?more)(?: please| pls)?[.!?]*$/i;
+  const MORE_BY_LEN = [
+    "Go deeper than before: the steps and the why, with a small example if it helps, up to about 150 words.",
+    "Go through it step by step, with a small example if it helps, up to about 300 words.",
+    "Go through it step by step, with a small example if it helps, up to about 300 words.",
+  ];
   const lenOf = (note) => (note && Number.isInteger(note.len) && note.len >= 0 && note.len <= 2 ? note.len : defaultLen);
   const RULES_MARK = "{{MARGIN_RULES}}";
   // Take the "Note title: …" line off an answer. While it streams, a last line that is still
@@ -1957,9 +1980,8 @@ const __marginMain = () => {
     return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
   }
   // (One answer style for every note: the length slider says how long.)
-  let quizOn = false; // Study tools → "Revise" is on: reminders when notes are due (Test me itself is always there)
-  const followRule = (note) => FOLLOW_BY_LEN[lenOf(note)];
-  // "Test me" (Study tools): active recall in the note itself. One tap and the AI asks you one
+  const followRule = (note, q) => `(Still about the same part. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenOf(note)]} ${FRESH_TITLE}`;
+  // "Test me" (Study mode): active recall in the note itself. One tap and the AI asks you one
   // multiple-choice question about this part; tap an answer and the note turns green (Got it)
   // or red (Focus) at once, with a line on why. (Typing an answer works too: the AI checks it.)
   // How hard the next Test me question is, from how you did on this note: each right answer a
@@ -2260,9 +2282,10 @@ const __marginMain = () => {
   const CHECK_ASK = (answer) =>
     `My answer: ${answer}\n\n(Check my answer to your test question. Start with exactly "✓ Right." or "✗ Not quite." Then in 1 to 3 short sentences: what I got right, what's missing or wrong, and the right answer if I missed it. If what I wrote is a question rather than an answer, start with "?" and just answer it. ${mathRule()} No "Note title:" line.)`;
   const lastTurn = (n) => n.turns[n.turns.length - 1];
-  // Test me is offered under an answer worth testing: not on a note Margin rated a detail
-  // (notation, a name, a one-off fact). It never starts by itself.
-  const worthTest = (n) => n.importance !== "detail" || quizOn || (n.tests || []).length > 0;
+  // In Study mode, Test me is offered under an answer worth testing: not on a note Margin rated a
+  // detail (notation, a name, a one-off fact), unless you revise. It never starts by itself, and
+  // typing "test me" works either way.
+  const worthTest = (n) => study.on && (n.importance !== "detail" || study.quiz || (n.tests || []).length > 0);
   const awaitingAnswer = (n) => !!n && !n.busy && !n.error && lastTurn(n) && lastTurn(n).kind === "quiz" && !!lastTurn(n).a;
   // Your test result: the note's colour follows, and it's remembered for revision and the study sheet
   function scoreTest(note, ok) {
@@ -2327,8 +2350,8 @@ const __marginMain = () => {
     const known = subjects.filter((x) => typeof x === "string").slice(0, 40).map((x) => x.replace(/["\n]/g, "").slice(0, 40));
     return ` Just before that title line, on its own line, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Statistics", "Organic chemistry", "Contract law").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
   };
-  // How important the idea is (always: the study sheet uses it), judged from the whole conversation: a "Key idea"
-  // tag on the note, a star in your notes list, and key ideas first when you Revise. It's
+  // How important the idea is (Study mode), judged from the whole conversation: a star on the note
+  // and in your notes list, and key ideas first in Revise and on the study sheet. It's
   // separate from red/amber/green, which only you can know: how well you get it.
   const IMPORTANCE_ASK =
     ' Just before the "Subject:" line, on its own line, write "Importance:" and one word for how important this idea is to the whole topic, judged from our conversation: "key" (foundational: other parts build on it, it keeps coming up, or it is what an exam would test), "useful" (a real part of the method, not central) or "detail" (notation, the name of a symbol, a one-off fact).';
@@ -2338,33 +2361,37 @@ const __marginMain = () => {
     const known = [...new Set(store.notes.filter((n) => n !== note && n.topic).map((n) => String(n.topic).replace(/["\n]/g, "").slice(0, 40)))].slice(0, 30);
     return ` Right after the "Importance:" line, on its own line, write "Topic:" and the specific topic this part is about, 1 to 4 words (for example "Double integrals", "Bending moment", "Offer and acceptance").${known.length ? ` If it's one of the topics already in this chat, use exactly that name: ${known.join("; ")}.` : ""}`;
   };
+  // (what only Study mode shows is only asked for then: a note without it is done sooner)
   const withRules = (s, note) =>
-    s.replace(RULES_MARK, RULES_BY_LEN[lenOf(note)] + IMPORTANCE_ASK + topicAsk(note) + subjectAsk());
-  let defaultLen = 1;
+    s.replace(RULES_MARK, RULES_BY_LEN[lenOf(note)] + (study.on ? IMPORTANCE_ASK + topicAsk(note) : "") + subjectAsk());
+  let defaultLen = 0; // Brief
   let modelPref = ""; // claude.ai model for notes; "" = whatever claude.ai uses
-  // Study tools (Settings → Study tools): each one its own switch, all off until you turn it on.
-  const setStudy = (pick) => {
-    const p = pick && typeof pick === "object" ? pick : {};
-    quizOn = p.quiz === true;
-    root.classList.toggle("nocolors", p.colors !== true);
-    root.classList.toggle("noquiz", !quizOn);
-    root.classList.toggle("nocards", p.cards !== true);
+  // Study mode (Settings): off until you turn it on. What its parts add is hidden by these classes.
+  const setStudy = (r) => {
+    if (STUDY) study = STUDY.mode(r);
+    root.classList.toggle("nocolors", !study.colors);
+    root.classList.toggle("noquiz", !study.quiz);
+    root.classList.toggle("nocards", !study.cards);
   };
   setStudy(null); // until the setting is read: never a flash of tools you didn't turn on
-  chrome.storage.local.get(["length", "model", "studyPick"]).then((r) => {
-    setStudy(r.studyPick);
+  const readStudy = () =>
+    chrome.storage.local.get(["studyMode", "studyPick"]).then((r) => {
+      setStudy(r);
+      store.notes.forEach((n) => renderNote(n)); // what it adds appears (or goes) at once
+      if (bar) bar.setStudy(study);
+      barSoon();
+      schedule();
+    }).catch(() => {});
+  chrome.storage.local.get(["length", "model"]).then((r) => {
     if (Number.isInteger(r.length)) defaultLen = r.length;
     modelPref = r.model || "";
   }).catch(() => {});
+  setTimeout(readStudy, 0); // (once everything below exists)
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
     if (ch.length && Number.isInteger(ch.length.newValue)) defaultLen = ch.length.newValue;
     if (ch.model) modelPref = ch.model.newValue || "";
-    if (ch.studyPick) {
-      setStudy(ch.studyPick.newValue);
-      store.notes.forEach((n) => renderNote(n)); // Test me appears (or goes) at once
-      barSoon();
-    }
+    if (ch.studyMode || ch.studyPick) readStudy();
   });
   // The models you can pick for notes on claude.ai ("" = whatever claude.ai uses for you).
   const MODELS = [
@@ -2629,7 +2656,6 @@ const __marginMain = () => {
   // sheet's "Where you got stuck"). Notes from your other chats are read from storage and kept
   // here, refreshed a moment after any of them changes. Nothing leaves your computer except
   // inside the question you're asking.
-  const STUDY = globalThis.MarginStudy;
   const firstPerson = (why) => why.map((w) => w.replace(/\byou\b/g, "I")).join(", ");
   let otherNotes = []; // { key, n, updated }
   let otherTimer = 0;
@@ -3209,7 +3235,7 @@ const __marginMain = () => {
         : "";
       const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${testing}${turn.q}
 
-${followRule(note)}`;
+${followRule(note, turn.q)}`;
       if (viaHelper(note)) {
         const res = await askHelper(note, follow, onText);
         turn.a = res.text || turn.a;
@@ -3397,19 +3423,16 @@ ${followRule(note)}`;
     useful: "Useful: a real part of the method, not central. (Margin's guess: tap to change.)",
     detail: "Detail: notation or a one-off fact. Revise puts these last. (Margin's guess: tap to change.)",
   };
-  const impHtml = (note) => (IMPORTANCE[note.importance] ? `<button class="imp ${note.importance}" data-act="imp" title="${esc(IMPORTANCE_TIP[note.importance])}">${note.importance === "key" ? "★ " : ""}${IMPORTANCE[note.importance]}</button> · ` : "");
-  function metaHtml(note) {
-    // a long answer offers to be read big (shown only when the note can't fit it: .card.long)
-    return impHtml(note) + metaRest(note) + `<span class="rb"> · <button class="read-big" data-act="big" title="Read this note big, in the middle of the screen (Esc to shrink it back)">Read big</button></span>`;
-  }
-  function metaRest(note) {
-    const len = lenHtml(lenOf(note), true);
-    if (!pickedOn(note)) return `<span class="by">${esc(site.label)}</span>${len ? ` · ${len}` : ""}`;
+  const impHtml = (note) => (IMPORTANCE[note.importance] ? `<button class="imp ${note.importance}" data-act="imp" title="${esc(IMPORTANCE_TIP[note.importance])}">${note.importance === "key" ? "★ " : ""}${IMPORTANCE[note.importance]}</button>` : "");
+  // Quietly, on the note you're on: which Claude answered (click to change it for this note). Study
+  // mode adds how important the idea is and how long this note's answers are.
+  const metaHtml = (note) => [study.on ? impHtml(note) : "", pickedOn(note) ? modelHtml(note) : "", study.on ? lenHtml(lenOf(note), true) : ""].filter(Boolean).join(" · ");
+  function modelHtml(note) {
     const was = modelName(note.model) || "Claude";
     const next = typeof note.modelPick === "string" ? note.modelPick : ""; // only a choice made on this note
     const change = next && family(next) !== family(note.model) ? MODELS.find((m) => m.id === next) : null;
     const tip = change ? `This answer: ${was}. Next answers: ${change.name}. Click to change.` : `Answered by ${was}. Click to pick the model for this note's next answers.`;
-    return `<button class="model" data-act="model" title="${esc(tip)}">${esc(was)}${change ? ` <span class="arrow">→</span> ${esc(change.name)}` : ""}<span class="caret">▾</span></button>${len ? ` · ${len}` : ""}`;
+    return `<button class="model" data-act="model" title="${esc(tip)}">${esc(was)}${change ? ` <span class="arrow">→</span> ${esc(change.name)}` : ""}<span class="caret">▾</span></button>`;
   }
   const lenHtml = (v, compact) =>
     `<div class="len${compact ? " compact" : ""}" data-len="${v}" role="slider" tabindex="0" aria-label="Answer length" aria-valuemin="0" aria-valuemax="2" aria-valuenow="${v}" aria-valuetext="${LENGTHS[v]}" title="Answer length: ${LENGTHS[v]}">` +
@@ -3570,12 +3593,12 @@ ${followRule(note)}`;
     live.delete(id);
   }
 
-  // Folding, unfolding, bigger, smaller: the note glides to its new height instead of
-  // snapping. Returns the height to glide from (0: no glide), read before the note changes.
+  // Folding, unfolding, bigger, smaller, a new question in it: the note glides to its new
+  // height instead of snapping. Returns the height to glide from (0: no glide), read before the note changes.
   function glideFrom(note) {
     const rec = live.get(note.id);
     if (!rec) return 0;
-    const shape = `${note.state}|${!!note.expanded}`;
+    const shape = `${note.state}|${!!note.expanded}|${note.turns.length}|${!!note.busy}`;
     const was = rec.shape;
     rec.shape = shape;
     if (!was || was === shape || note.state === "min" || matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
@@ -3588,8 +3611,9 @@ ${followRule(note)}`;
     const rec = recFor(note);
     const { card } = rec;
     card.style.setProperty("--accent", colorOf(note));
-    card.classList.toggle("tinted", !!levelOf(note)); // a sorted note is tinted in its level's colour, like a sticky note
-    card.dataset.level = levelOf(note) || "";
+    const level = shownLevel(note);
+    card.classList.toggle("tinted", !!level); // a sorted note is tinted in its level's colour, like a sticky note
+    card.dataset.level = level || "";
     rec.pin.style.setProperty("--accent", colorOf(note)); // (a hidden note shows as a ring, a variable keeps that possible)
     card.classList.toggle("folded", note.state === "folded");
     card.classList.toggle("expanded", !!note.expanded);
@@ -3629,23 +3653,36 @@ ${followRule(note)}`;
     const last = note.turns[note.turns.length - 1];
     const link = sideChatUrl(note);
     const title = `Asked: ${note.turns[0].q}`;
-    // An answer that just finished: its caption and suggestions fade in where space was kept for them.
+    // An answer that just finished: what comes with it opens up smoothly.
     const justDone = rec.wasBusy && !note.busy;
     rec.wasBusy = !!note.busy;
     const fresh = justDone ? " fresh" : "";
-    // Under the answer: its caption (model · length), then one-click follow-ups. While an answer
-    // is still arriving the same room is kept empty, so nothing jumps when it finishes.
+    // Under the answer, with Study mode's colours on: how well you get it. While an answer is still
+    // arriving the same room is kept empty, so nothing jumps when it finishes.
     const outside = note.outside != null && last.a ? `<div class="hint outside">Answered outside your Project${note.outside ? ` “${esc(note.outside)}”` : ""}, so it can't use the Project's files: claude.ai didn't let Margin start a chat there. Margin tries again next time.</div>` : "";
-    const after = note.busy ? `<div class="ghost" aria-hidden="true"></div>` : last.a || note.error ? `<div class="meta${fresh}">${metaHtml(note)}</div>${outside}${last.a ? levelRowHtml(note, fresh) : ""}` : "";
+    const after = note.busy ? (study.colors ? `<div class="ghost" aria-hidden="true"></div>` : "") : last.a ? `${outside}${study.colors ? levelRowHtml(note, fresh) : ""}` : "";
     // One-click follow-ups sit under the follow-up field and open up only on the note you're
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
     const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
-    const more = !note.busy && !note.error && last.a ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${revisingNote(note) && lastTurn(note).kind === "check" ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : ""}${worthTest(note) && !awaitingAnswer(note) && !(revisingNote(note) && lastTurn(note).kind === "check") ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : ""}${awaitingAnswer(note) ? "" : MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join("")}${toSession}</div></div></div>` : "";
+    const checked = revisingNote(note) && lastTurn(note).kind === "check"; // Revise: this one's marked, on to the next
+    const asks = note.error || !last.a ? "" : [
+      checked ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : "",
+      worthTest(note) && !awaitingAnswer(note) && !checked ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : "",
+      awaitingAnswer(note) ? "" : MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join(""),
+      `<button class="read-big" data-act="big" title="Read this note big, in the middle of the screen (Esc to shrink it back)">Read big</button>`, // (only when it doesn't fit: .card.long)
+      toSession,
+    ].join("");
+    const tail = [
+      metaHtml(note) ? `<span class="meta">${metaHtml(note)}</span>` : "",
+      link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}" aria-label="Open this note's chat">${ICON.open}</a>` : "",
+      last.a ? `<button class="icon" data-act="copy" title="Copy this note" aria-label="Copy this note">${ICON.copy}</button>` : "",
+    ].join("");
+    const more = !note.busy && (asks || tail) ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${asks}<span class="tail">${tail}</span></div></div></div>` : "";
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
-        <button class="dot${levelOf(note) ? "" : " plain"}${levelOf(note) === "got" ? " got" : ""}" data-act="color" title="${levelOf(note) ? `${esc(levels[note.level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
-        <div class="title" data-act="fold"><b>${esc(noteTitle(note))}</b></div>
+        <button class="dot${level ? "" : " plain"}${level === "got" ? " got" : ""}" data-act="color" title="${level ? `${esc(levels[level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
+        <div class="title" data-act="fold"><b>${esc(noteTitle(note))}</b>${study.on && note.importance === "key" ? `<span class="star" title="Key idea: other parts build on it" aria-label="Key idea">★</span>` : ""}</div>
         <div class="hbs">
         ${note.mode !== "dock" ? `<button class="hb" data-act="dock" title="Back beside its line" aria-label="Back beside its line">${ICON.dock}</button>` : ""}
         <button class="hb" data-act="expand" title="${note.id === bigId ? "Back to small (Esc)" : "Read it big"}" aria-label="${note.id === bigId ? "Back to small" : "Read it big"}">${note.id === bigId || note.expanded ? ICON.shrink : ICON.expand}</button>
@@ -3662,8 +3699,6 @@ ${followRule(note)}`;
       </div>
       <div class="foot">
         <div class="field"><input placeholder="${note.busy ? "Answering…" : awaitingAnswer(note) ? (mcOf(lastTurn(note).a) ? "Tap an answer, or type your own…" : "Your answer…") : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Follow-up question"}" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
-        ${link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}" aria-label="Open this note's chat">${ICON.open}</a>` : ""}
-        <button class="icon" data-act="copy" title="Copy this note" aria-label="Copy this note">${ICON.copy}</button>
       </div>
       ${more}
       <div class="grip" title="Drag to resize"></div>`;
@@ -3687,7 +3722,7 @@ ${followRule(note)}`;
       b.scrollTop = b.scrollHeight;
     } else b.scrollTop = rec.bodyScroll || 0;
     applySize(note, rec);
-    // a long answer the note can't show whole offers Read big (in its caption)
+    // a long answer the note can't show whole offers Read big
     card.classList.toggle("long", note.id !== bigId && b.scrollHeight > b.clientHeight + 24);
     if (h0) {
       const h1 = card.offsetHeight;
@@ -4118,9 +4153,11 @@ ${followRule(note)}`;
         return el.getBoundingClientRect();
       },
       models: site.name === "claude" ? MODELS : null,
+      study,
       getPrefs: () => ({
         model: modelPref,
         length: defaultLen,
+        study: study.on,
         toggleKey,
         hint: hotkey && hotkey !== "off" ? `Double-tap ${keyName(hotkey)} for your notes` : "",
       }),
@@ -4147,8 +4184,9 @@ ${followRule(note)}`;
           hidden: n.state === "min",
           lost: lostIds.has(n.id),
           focused: n.id === focusedId,
-          due: quizOn && isDue(n),
+          due: study.quiz && isDue(n),
           key: n.importance === "key",
+          moved: n.mode !== "dock", // dragged away from its line, or pinned
           topic: n.topic || "",
           stuck: isStuck(n),
         })),
@@ -4239,6 +4277,11 @@ ${followRule(note)}`;
           // take effect right away here; storage tells every other tab and the settings page
           if (k === "model") modelPref = v || "";
           if (k === "length") defaultLen = v;
+          if (k === "studyMode") {
+            // (turned on for the first time, all its parts come with it)
+            chrome.storage.local.get(["studyMode", "studyPick"]).then((r) => chrome.storage.local.set(STUDY.flip(r, v))).catch(cantReach);
+            return;
+          }
           const more = {};
           if (k === "toggleKey") {
             // one key can't do both: the notes shortcut takes the key this one had
@@ -4256,7 +4299,7 @@ ${followRule(note)}`;
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== "local") return;
       if (ch.barPos) bar.setPos(ch.barPos.newValue);
-      if (ch.model || ch.length || ch.hotkey || ch.toggleKey) setTimeout(() => bar.refreshPrefs(), 0);
+      if (ch.model || ch.length || ch.hotkey || ch.toggleKey || ch.studyMode || ch.studyPick) setTimeout(() => bar.refreshPrefs(), 0);
     });
   }
   let barTimer = 0;
@@ -4294,7 +4337,7 @@ ${followRule(note)}`;
         });
     } else if (note.mode !== "pin" && rec) {
       // Its line isn't on the page (not loaded yet, or the answer changed since): the note
-      // is pinned on screen, so it never just vanishes. Put all back returns it to its line.
+      // is pinned on screen, so it never just vanishes. Put notes back returns it to its line.
       const w = Math.min(note.w || 340, innerWidth - 32);
       const tray = barMount.querySelector(".mb-tray");
       const tr = bar && bar.isOpen() && tray ? tray.getBoundingClientRect() : null;
@@ -4304,7 +4347,7 @@ ${followRule(note)}`;
       renderNote(note);
       saveSoon();
       schedule();
-      toast("Its line isn't on the page right now, so the note is pinned here. Put all back returns it to its line.", 5000);
+      toast("Its line isn't on the page right now, so the note is pinned here. Put notes back (⋯ in your notes list) returns it to its line.", 5000);
     }
     if (rec) {
       rec.card.classList.remove("flash");
@@ -4888,6 +4931,7 @@ ${followRule(note)}`;
     }
     return Math.max(right, chatRightMemo.r);
   }
+  const HEAD_Y = 24; // the middle of a note's title, where the line from its text arrives
   function layout() {
     raf = 0;
     if (retired) return;
@@ -5020,7 +5064,7 @@ ${followRule(note)}`;
           setS(card, "left", `${Math.round(gutterX)}px`);
           setS(card, "top", `${Math.round(top)}px`);
         }
-        if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 8, r.top + Math.min(r.height, 26) / 2, gutterX, top + 17, colorOf(note), it.composer || note.id === focusedId);
+        if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 8, r.top + Math.min(r.height, 26) / 2, gutterX, top + HEAD_Y, colorOf(note), it.composer || note.id === focusedId);
       } else {
         // narrow: notes sit in a gap under their line (a folded one keeps its title bar there)
         if (rec.pin) show(rec.pin, false);
@@ -5059,7 +5103,7 @@ ${followRule(note)}`;
           setS(it.rec.card, "top", `${Math.round(top)}px`);
         }
         total += hs[i] + 10;
-        svg += elbow((markLeft.get(it.el) ?? it.r.left - 8) + 1, it.r.bottom + 3, mr.left + 20, top + 17, colorOf(it.note), it.composer || it.note.id === focusedId, false);
+        svg += elbow((markLeft.get(it.el) ?? it.r.left - 8) + 1, it.r.bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), it.composer || it.note.id === focusedId, false);
       });
     }
     for (const [el, sp] of spacers) {
@@ -5102,8 +5146,8 @@ ${followRule(note)}`;
         const y1 = r.top + Math.min(r.height, 26) / 2;
         const xr = Math.min(mr.right, r.right) + 8; // the wash's right edge
         const xl = r.left - 8 + 1.25; // its left bar
-        if (cr.left >= xr - 4) svg += curve(xr, y1, cr.left, cr.top + 17, color, strong);
-        else if (cr.right <= xl + 4) svg += curve(xl, y1, cr.right, cr.top + 17, color, strong);
+        if (cr.left >= xr - 4) svg += curve(xr, y1, cr.left, cr.top + HEAD_Y, color, strong);
+        else if (cr.right <= xl + 4) svg += curve(xl, y1, cr.right, cr.top + HEAD_Y, color, strong);
         else if (cr.top > r.bottom + 3 || cr.top + ch < r.top - 3) {
           // the note is above or below its line, over the text: run the wire down the
           // margin beside the text instead of across it, then in to the note
@@ -5111,7 +5155,7 @@ ${followRule(note)}`;
           const leftSide = cr.left + cr.right < mr.left + mr.right;
           const gx = leftSide ? xl : xr;
           const y0 = below ? r.bottom + 3 : r.top - 3;
-          if (leftSide ? cr.left > gx + 4 : cr.right < gx - 4) svg += elbow(gx, y0, leftSide ? cr.left : cr.right, cr.top + 17, color, strong);
+          if (leftSide ? cr.left > gx + 4 : cr.right < gx - 4) svg += elbow(gx, y0, leftSide ? cr.left : cr.right, cr.top + HEAD_Y, color, strong);
           else svg += elbow(gx, y0, gx, below ? cr.top : cr.top + ch, color, strong);
         }
         // (a note sitting on its own line needs no wire)
@@ -5408,9 +5452,14 @@ ${followRule(note)}`;
         },
       };
     else if (update) notice = { text: `Margin ${update.latest} is out`, badge: "update", action: { label: "Get it ↗", run: () => window.open(update.updateUrl, "_blank", "noopener") } };
-    else if (USAGE && USAGE.proud(usage)) {
+    else if (study.on && USAGE && USAGE.proud(usage)) {
       const m = USAGE.proud(usage);
-      notice = { text: m.kind === "streak" ? `🔥 ${m.n} days in a row. Nicely done` : `${m.n} questions asked beside the line`, action: { label: "Share", run: () => openCard(m) } };
+      notice = {
+        text: m.kind === "streak" ? `🔥 ${m.n} days in a row. Nicely done` : `${m.n} questions asked beside the line`,
+        quiet: true,
+        action: { label: "Share", run: () => openCard(m) },
+        close: () => chrome.runtime.sendMessage({ type: "usage-seen", key: m.key }).catch(() => {}),
+      };
     }
     const allMin = store.notes.length > 0 && store.notes.every((n) => n.state === "min");
     if (allMin !== lastAllMin) bar.setAllHidden((lastAllMin = allMin));

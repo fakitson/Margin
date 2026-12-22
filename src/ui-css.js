@@ -93,15 +93,15 @@ svg.wires .mk.on .u { opacity: .56; }
 .root.dark .sel-chip { box-shadow: 0 0 0 .5px rgba(255,255,255,.12), 0 6px 16px rgba(0,0,0,.4); }
 
 /* ---------- notes ---------- */
-/* One grid for every note: 14px from the left edge for the title, the line, the answer,
-   the chips and the follow-up field; 8px from the right for the buttons. Notes are opaque
+/* One grid for every note: 16px from the left edge for the title, the line, the answer,
+   the chips and the follow-up field; 10px from the right for the buttons. Notes are opaque
    (the page never shows through the text you're reading); only the question box is glass. */
 .card {
   --quiet: #8a8a8f; /* captions: quieter than body text, still readable */
   position: absolute; pointer-events: auto; overflow: hidden; display: flex; flex-direction: column; z-index: 1;
   --card-bg: var(--paper);
   background: var(--card-bg);
-  border-radius: 16px; box-shadow: var(--shadow); border: 0;
+  border-radius: 18px; box-shadow: var(--shadow); border: 0;
   animation: pop .32s var(--ease); transform-origin: 0 0;
   transition: box-shadow .25s var(--ease);
   box-sizing: border-box; /* sizes are measured with getBoundingClientRect and saved as is */
@@ -126,7 +126,7 @@ svg.wires .mk.on .u { opacity: .56; }
 
 /* header: dot · question · buttons, all centred on the title's first line */
 .head {
-  display: flex; align-items: flex-start; gap: 0; padding: 9px 14px 6px 14px; cursor: grab; user-select: none; touch-action: none; flex: none;
+  display: flex; align-items: flex-start; gap: 0; padding: 12px 16px 7px; cursor: grab; user-select: none; touch-action: none; flex: none;
 }
 .dot { flex: none; position: relative; width: 10px; height: 10px; margin: 7px 9px 0 0; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); transition: transform .2s var(--spring); }
 .dot::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; } /* easier to hit */
@@ -135,12 +135,13 @@ svg.wires .mk.on .u { opacity: .56; }
 .dot.plain:hover { transform: scale(1.4); }
 .title { flex: 1; min-width: 0; padding-top: 3px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--ink); }
 .title b { font-weight: 600; }
+.star { margin-left: 6px; font-size: 11.5px; color: #d99a2b; }
 .card:not(.folded) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .turns > .q:first-child { display: none; }
 /* the buttons: they appear over the end of the title when you point at the note, so at rest the
    question gets the whole width and nothing reflows when they show up */
 .hbs {
-  position: absolute; top: 9px; right: 8px; display: flex; gap: 0; padding-left: 28px; pointer-events: none;
+  position: absolute; top: 12px; right: 10px; display: flex; gap: 1px; padding-left: 28px; pointer-events: none;
   background: linear-gradient(90deg, transparent, var(--card-bg) 26px); opacity: 0; transition: opacity .18s ease;
 }
 .card:hover .hbs, .card:focus-within .hbs { opacity: 1; }
@@ -163,6 +164,8 @@ svg.wires .mk.on .u { opacity: .56; }
 .hb:hover { background: var(--chip); color: var(--ink); }
 .hb.on, .card:hover .hb.on { color: var(--accent); }
 .hb.on:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* reading it big is offered when there's more than the note can show */
+.card:not(.long):not(.big):not(.expanded) .hb[data-act="expand"], .card:not(.long) .read-big, .card.big .read-big { display: none; }
 .hb .fill { fill: none; transition: fill .15s ease; }
 .hb.on .fill { fill: currentColor; }
 .card.inline .quote { display: none; }
@@ -170,14 +173,14 @@ svg.wires .mk.on .u { opacity: .56; }
 
 /* the line this note is about: a quiet quote with the note's colour beside it */
 .quote {
-  margin: 0 14px; padding: 0 0 0 9px; font-size: 12px; line-height: 17px; color: var(--muted);
+  margin: 0 16px; padding: 0 0 0 10px; font-size: 12px; line-height: 17px; color: var(--muted);
   box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer;
   transition: color .15s ease;
 }
 .quote b { display: none; }
 .quote .katex { font-size: 1em; }
-.body .quote { margin: 1px 0 10px; }
+.body .quote { margin: 1px 0 12px; }
 .body .quote:hover { color: var(--ink); }
 .grip {
   position: absolute; right: 3px; bottom: 3px; width: 12px; height: 12px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity .2s ease;
@@ -185,11 +188,11 @@ svg.wires .mk.on .u { opacity: .56; }
 }
 .card:hover .grip { opacity: .8; }
 .card.folded .body, .card.folded .foot, .card.folded .grip { display: none; }
-.card.folded .head { padding-bottom: 9px; }
+.card.folded .head { padding-bottom: 12px; }
 .card.composer { display: block; }
 
 /* the answer */
-.body { padding: 0 14px 12px; max-height: 340px; overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.body { padding: 0 16px 14px; max-height: 340px; overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .card.inline .body { padding-top: 2px; }
 .card.expanded .body { max-height: min(70vh, 720px); }
 .card.sized .body { max-height: none; }
@@ -204,20 +207,16 @@ svg.wires .mk.on .u { opacity: .56; }
 }
 @keyframes bigin { from { opacity: 0; transform: translateX(-50%) scale(.97); } }
 .card.big .body { max-height: none; padding: 4px 28px 20px; }
-.card.big .head { padding-left: 14px; }
+.card.big .head { padding-left: 28px; }
 .card.big .title { font-size: 16px; line-height: 22px; -webkit-line-clamp: 3; }
 .card.big .a { font-size: 16.5px; line-height: 1.62; }
 .card.big .quote { font-size: 14px; }
 .card.big .q { font-size: 15px; line-height: 21px; }
 .card.big .hbs { opacity: 1; }
 .card.big .grip, .card.big .hb[data-act="pin"], .card.big .hb[data-act="dock"], .card.big .hb[data-act="min"] { display: none; }
-.card.big .foot { padding-left: 28px; padding-right: 28px; }
-.meta .rb { display: none; }
-.card.long:not(.big) .meta .rb { display: inline; }
-.meta .read-big { border: 0; background: none; padding: 0; font: inherit; font-size: inherit; color: var(--accent); font-weight: 600; cursor: pointer; }
-.meta .read-big:hover { text-decoration: underline; }
+.card.big .foot, .card.big .more-row { padding-left: 28px; padding-right: 28px; }
 /* a follow-up starts a new little section: a hairline, then your question */
-.q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 12px 0 5px; padding-top: 12px; border-top: 1px solid var(--hair); }
+.q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 14px 0 6px; padding-top: 14px; border-top: 1px solid var(--hair); }
 /* Long words and links wrap instead of pushing the note wider; anything that really can't
    (a wide table, a code line, a long formula) scrolls sideways on its own. */
 .a { font-size: 13.5px; line-height: 1.55; overflow-wrap: break-word; font-feature-settings: "kern"; text-rendering: optimizeLegibility; }
@@ -267,17 +266,23 @@ svg.wires .mk.on .u { opacity: .56; }
 .tex-wait.inline { display: inline-block; height: .9em; width: 3em; margin: 0 2px; vertical-align: -.05em; }
 .tex-src { font: 12px ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; color: var(--muted); }
 
-/* under the answer: its caption, then one-click follow-ups. While it arrives, the same room is kept (.ghost). */
-.meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 5px; min-height: 20px; margin-top: 8px; font-size: 11.5px; line-height: 20px; color: var(--quiet); letter-spacing: 0; white-space: nowrap; }
-.ghost { height: 60px; } /* = .meta (8 + 20) + .lv-row (8 + 24) */
+/* on the note you're on, after its one-click follow-ups: which model answered, copy, its chat */
+.tail { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; min-width: 0; }
+/* (the simple version: copy, the model and the chat's link show when you point at the note, like its other buttons) */
+@media (hover: hover) {
+  .root.nocolors.noquiz.nocards .card .tail { opacity: 0; transition: opacity .16s ease; }
+  .root.nocolors.noquiz.nocards .card:is(:hover, :focus-within) .tail { opacity: 1; }
+}
+.meta { display: inline-flex; align-items: center; gap: 0 5px; margin-right: 4px; font-size: 11.5px; line-height: 20px; color: var(--quiet); letter-spacing: 0; white-space: nowrap; }
+.ghost { height: 38px; } /* = .lv-row (12 + 26) */
 /* how well you get it: three pills under the answer. Sorted, only the chosen one keeps its name. */
-.lv-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; min-height: 24px; }
+.lv-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 12px; min-height: 26px; }
 .lv-row.fresh { animation: fadein .35s var(--ease) both; }
 .lv-ask { font-size: 11.5px; color: var(--quiet); margin-right: auto; }
 .lv-row.sorted .lv-ask { display: none; }
-.lv { display: flex; gap: 4px; margin-left: auto; }
+.lv { display: flex; gap: 5px; margin-left: auto; }
 .lv button {
-  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 8px; border: 0; border-radius: 999px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px 0 9px; border: 0; border-radius: 999px; cursor: pointer;
   background: var(--chip); color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 550; white-space: nowrap;
   transition: background-color .15s ease, color .15s ease, transform .25s var(--spring), padding .2s var(--ease);
 }
@@ -299,29 +304,28 @@ svg.wires .mk.on .u { opacity: .56; }
 /* a got-it note's dot is a little tick */
 .dot.got { width: 13px; height: 13px; margin: 5.5px 8px 0 -1px; }
 .dot.got::before { content: ""; position: absolute; left: 4.4px; top: 2.2px; width: 3px; height: 6px; border: solid #fff; border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); }
-.meta.fresh { animation: fadein .35s var(--ease) both; }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 /* suggestions under the follow-up field: open (smoothly) only on the note you're working with */
 .more { flex: none; display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows .26s var(--ease), opacity .2s ease, visibility 0s linear .26s; }
 .more-in { min-height: 0; overflow: hidden; }
-.more-row { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 14px 12px; }
+.more-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 16px 14px; }
 .card.focus .more { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows .26s var(--ease), opacity .2s ease .05s, visibility 0s; }
 .card.focus .more.fresh { animation: grow .3s var(--ease) both; }
 @keyframes grow { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
 .card.folded .more { display: none; }
-.more button, .chips button {
-  border: 0; background: var(--chip); color: var(--muted); border-radius: 999px; height: 24px; line-height: 24px; white-space: nowrap;
-  font: inherit; font-size: 12px; font-weight: 500; padding: 0 10px; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease, transform .15s var(--spring);
+.more-row > button, .chips button {
+  border: 0; background: var(--chip); color: var(--muted); border-radius: 999px; height: 28px; line-height: 28px; white-space: nowrap;
+  font: inherit; font-size: 12.5px; font-weight: 500; padding: 0 12px; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease, transform .15s var(--spring);
 }
 /* Claude Code: hand the line and question to the session, which can act on the repo */
-.more button.to-session { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
+.more-row > button.to-session { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
 .more button.to-session svg { width: 12px; height: 12px; flex: none; }
 /* importance: Margin's guess, tap to change */
 .meta .imp { border: 0; background: none; padding: 0; font: inherit; font-size: inherit; color: var(--muted); cursor: pointer; }
 .meta .imp.key { color: #b7791f; font-weight: 650; }
 .meta .imp:hover { color: var(--accent); }
 /* Test me: active recall in the note */
-.more button.quiz { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
+.more-row > button.quiz { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
 .more button.quiz svg { width: 12px; height: 12px; flex: none; }
 .tested { color: var(--muted); font-size: 11.5px; font-weight: 600; margin: 8px 0 2px; }
 .a.quiz { border-left: 2.5px solid var(--accent); padding-left: 9px; font-weight: 500; }
@@ -355,7 +359,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .tlv button:hover, .mc-skip:hover { color: var(--ink); }
 .tlv button.on { color: var(--ink); background: var(--paper); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); cursor: default; }
 .mc-skip:hover { background: var(--chip); }
-.more button:hover, .chips button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
+.more-row > button:hover, .chips button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 .meta .model, .meta .by {
   font: inherit; color: inherit; background: none; border: 0; padding: 0 6px; margin: 0 -6px 0 -6px; height: 20px; border-radius: 999px;
   display: inline-flex; align-items: center; gap: 3px;
@@ -378,18 +382,17 @@ svg.wires .mk.on .u { opacity: .56; }
 @keyframes blink { 50% { opacity: .2; } }
 
 /* follow-up: one rounded field, send arrow inside, then ↗ and copy */
-.foot { flex: none; display: flex; gap: 2px; align-items: center; padding: 0 8px 10px 14px; }
-.field { flex: 1; min-width: 0; position: relative; display: flex; align-items: flex-end; background: var(--chip); border-radius: 16px; transition: box-shadow .2s ease, background .2s ease; }
-.foot .field { margin-right: 4px; }
+.foot { flex: none; display: flex; align-items: center; padding: 0 16px 14px; }
+.field { flex: 1; min-width: 0; position: relative; display: flex; align-items: flex-end; background: var(--chip); border-radius: 17px; transition: box-shadow .2s ease, background .2s ease; }
 .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
 .foot input, .compose textarea {
   flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); outline: none;
-  font: inherit; font-size: 13px; line-height: 18px; padding: 7px 34px 7px 12px; resize: none;
+  font: inherit; font-size: 13px; line-height: 18px; padding: 8px 36px 8px 14px; resize: none;
 }
 .foot input:disabled { cursor: default; }
 .foot input::placeholder, .compose textarea::placeholder { color: var(--faint); }
 .go {
-  position: absolute; right: 4px; bottom: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+  position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
   background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center;
   opacity: 0; transform: scale(.6); pointer-events: none; transition: opacity .18s ease, transform .25s var(--spring), filter .15s ease;
 }
@@ -412,7 +415,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .send:hover { filter: brightness(1.06); }
 .send:disabled { opacity: .5; cursor: default; }
 
-/* answer length: Brief · Normal · Deep */
+/* answer length: Brief · Normal · Detailed */
 .len { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; outline: none; flex: none; touch-action: none; }
 .len-track { position: relative; width: 46px; height: 20px; display: flex; align-items: center; justify-content: space-between; }
 .len-track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 11%, transparent); }
@@ -427,12 +430,12 @@ svg.wires .mk.on .u { opacity: .56; }
 .len:focus-visible .len-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), 0 1px 3px rgba(0,0,0,.22), inset 0 0 0 4px var(--accent); }
 .len-name { font-size: 11.5px; font-weight: 500; color: var(--muted); min-width: 42px; }
 /* on a note: "Normal" in the caption; point at the note and a small slider appears after it */
-.len.compact { gap: 7px; }
+.len.compact { gap: 0; }
 .len.compact .len-name { min-width: 0; font-weight: inherit; color: inherit; transition: color .15s ease; }
 .len.compact:hover .len-name, .len.compact:focus-visible .len-name { color: var(--accent); }
-.len.compact .len-track { width: 34px; height: 20px; opacity: 0; transition: opacity .2s ease; }
+.len.compact .len-track { width: 0; height: 20px; opacity: 0; transition: width .22s var(--ease), margin .22s var(--ease), opacity .18s ease; } /* (only the word, until you point at the note) */
 .len.compact .len-thumb { width: 12px; height: 12px; margin: -6px 0 0 -6px; box-shadow: 0 0 0 .5px rgba(0,0,0,.14), 0 1px 2px rgba(0,0,0,.2), inset 0 0 0 3.5px var(--accent); }
-.card:hover .len.compact .len-track, .len.compact:focus-visible .len-track { opacity: 1; }
+.card:hover .len.compact .len-track, .len.compact:focus-visible .len-track { width: 34px; margin: 0 7px 0 13px; opacity: 1; }
 .palette.menu { display: flex; flex-direction: column; gap: 1px; padding: 6px; min-width: 200px; transform-origin: 20px 0; }
 .menu-h { font-size: 11px; color: var(--faint); padding: 4px 10px 6px; }
 .mi {
@@ -453,32 +456,32 @@ svg.wires .mk.on .u { opacity: .56; }
 .palette.levels .mi:hover { background: color-mix(in srgb, var(--lv, var(--focus)) 11%, transparent); }
 
 /* the question box: the line, then the field (the thing that matters), then quieter extras */
-.card.composer > .quote { margin: 13px 44px 0 14px; }
-.compose { padding: 10px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
-.compose .field { border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+.card.composer > .quote { margin: 15px 46px 0 16px; }
+.compose { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.compose .field { border-radius: 13px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
 .compose .field:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
-.compose textarea { box-sizing: border-box; min-height: 40px; max-height: 140px; padding: 10px 44px 10px 12px; font-size: 14px; line-height: 20px; }
-.compose .go { width: 28px; height: 28px; right: 6px; bottom: 6px; }
+.compose textarea { box-sizing: border-box; min-height: 42px; max-height: 140px; padding: 11px 44px 11px 14px; font-size: 14px; line-height: 20px; }
+.compose .go { width: 28px; height: 28px; right: 7px; bottom: 7px; }
 .compose .go svg { width: 15px; height: 15px; }
 /* quick questions: quiet outlines; they step aside once you start typing your own */
-.chips { display: flex; flex-wrap: nowrap; gap: 6px; overflow: hidden; }
+.chips { display: flex; flex-wrap: nowrap; gap: 8px; overflow: hidden; }
 .chips button { flex: none; }
 .chips button { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .chips button:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
 .compose:has(.field.has-text) .chips { display: none; }
-.compose .row { min-height: 20px; padding: 0 2px; }
+.compose .row { min-height: 20px; padding: 0 4px; }
 .compose .row .len-name { color: var(--quiet, var(--faint)); }
 .card.composer { --quiet: #8a8a8f; }
 .x {
-  position: absolute; z-index: 2; top: 9px; right: 9px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+  position: absolute; z-index: 2; top: 11px; right: 11px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
   background: none; color: var(--faint); display: flex; align-items: center; justify-content: center; transition: background .15s ease, color .15s ease;
 }
 .x svg { width: 12px; height: 12px; }
 .x:hover { background: var(--chip); color: var(--ink); }
 /* right under its line (narrow window) the line isn't repeated: ✕ sits beside the field instead */
-.card.composer.inline .compose, .card.composer:has(> .quote:empty) .compose { padding-top: 12px; }
+.card.composer.inline .compose, .card.composer:has(> .quote:empty) .compose { padding-top: 14px; }
 .card.composer.inline .compose .field, .card.composer:has(> .quote:empty) .compose .field { margin-right: 30px; }
-.card.composer.inline .x, .card.composer:has(> .quote:empty) .x { top: 20px; right: 9px; }
+.card.composer.inline .x, .card.composer:has(> .quote:empty) .x { top: 23px; right: 10px; }
 .card.composer > .quote:empty { display: none; }
 .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .hint { font-size: 11.5px; color: var(--faint); }
@@ -500,17 +503,17 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.tinted .quote { color: color-mix(in srgb, var(--accent) 22%, var(--muted)); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
 .card.tinted .meta { color: color-mix(in srgb, var(--accent) 25%, var(--quiet)); }
 .card.tinted .q { border-top-color: color-mix(in srgb, var(--accent) 16%, transparent); }
-.card.tinted .field, .card.tinted .more button { background: rgba(255,255,255,.78); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent); }
+.card.tinted .field, .card.tinted .more-row > button { background: rgba(255,255,255,.78); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent); }
 .card.tinted .field:focus-within { background: #fff; box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent); }
-.card.tinted .more button:hover { background: #fff; color: color-mix(in srgb, var(--accent) 85%, var(--ink)); }
-.root.dark .card.tinted .field, .root.dark .card.tinted .more button { background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+.card.tinted .more-row > button:hover { background: #fff; color: color-mix(in srgb, var(--accent) 85%, var(--ink)); }
+.root.dark .card.tinted .field, .root.dark .card.tinted .more-row > button { background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
 .root.dark .card.tinted .field:focus-within { background: rgba(0,0,0,.18); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 65%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
-.root.dark .card.tinted .more button:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--ink); }
+.root.dark .card.tinted .more-row > button:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--ink); }
 .card.tinted .a code, .card.tinted .a pre { background: color-mix(in srgb, var(--accent) 9%, var(--chip)); }
 .card.tinted .hb:hover, .card.tinted .icon:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 
 @media (prefers-reduced-motion: reduce) {
-  .spin .arc, .tex-wait, .card.busy .turns > .a:last-child *::after, .meta.fresh, .more.fresh { animation: none !important; }
+  .spin .arc, .tex-wait, .card.busy .turns > .a:last-child *::after, .more.fresh { animation: none !important; }
   .spin { animation: spin-turn 2.4s linear infinite !important; }
   .more, .card.focus .more { transition: none; }
   .len-thumb, .chips, .grip, .quote, .hb, .hbs, .icon, .go, .len.compact .len-track { transition: none; }
@@ -597,12 +600,8 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 }
 `;
 
-// Study tools off (the default), or some of them not ticked: the understanding colours, Test me,
-// Revise and flashcards stay out of sight. Key ideas and the study sheet are always there: Margin does those by itself. The notes and their answers are the whole thing.
+// Study mode off (as you download Margin), or one of its parts: the understanding colours stay out
+// of sight. Your questions and their answers are the whole thing.
 window.MarginCSS += `
 .root.nocolors .lv-row, .root.nocolors .head .dot { display: none !important; }
-.root.nocolors .ghost { height: 28px; }
-.root.nocolors .mb-prog:not(.mb-has-stuck), .root.nocolors .mb-prog-bar, .root.nocolors .mb-prog-txt, .root.nocolors .mb-revise, .root.nocolors .mb-prog-act, .root.nocolors .mb-sec-h, .root.nocolors .mb-tick, .root.nocolors .mb-sec-acts { display: none !important; }
-.root.nocolors .mb-has-stuck .mb-prog-stuck { display: inline !important; }
-.root.noquiz .mb-revise, .root.noquiz .mb-ch-alt, .root.nocards .mb-cards, .root.nocards .mb-cards-how, .root.nocards .mb-ch { display: none !important; }
 `;

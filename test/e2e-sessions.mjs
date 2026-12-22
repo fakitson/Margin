@@ -132,6 +132,12 @@ const openList = async () => {
   if (!(await S(".mb-bar.mb-open").count())) await S(".mb-pill").click();
   await page.waitForTimeout(250);
 };
+// ⋯ in the notes list, where a session starts
+const openMore = async () => {
+  await openList();
+  if (!(await S(".mb-bar.mb-more-open").count())) await S(".mb-more").click();
+  await page.waitForTimeout(250);
+};
 const closeList = async () => {
   if (await S(".mb-bar.mb-open").count()) await page.mouse.click(700, 60);
   await page.waitForTimeout(250);
@@ -140,13 +146,17 @@ const closeList = async () => {
 // 1) Start a session from the notes list: one field for its name, then Enter
 await openClaude(CONV_A);
 ok((await get("sessions")) === undefined, "nothing is stored for sessions until you start one");
-await openList();
-ok(await S(".mb-sess-start").isVisible(), "the notes list offers Start a session");
+await openMore();
+ok(!(await S(".mb-sess-start").isVisible()) && !(await S(".mb-sess").isVisible()), "sessions are part of Study mode: without it, nothing about them");
+await sw.evaluate(() => chrome.storage.local.set({ studyMode: true }));
+await S(".mb-sess-start").waitFor({ timeout: 3000 }).catch(() => {});
+ok((await S(".mb-sess-start").innerText()) === "Start a study session", "Study mode on: ⋯ in the notes list has Start a study session");
 await S(".mb-sess-start").click();
-ok((await S(".mb-sess-form input").isVisible()) && (await S(".mb-sess-start").isHidden()), "...one field for its name");
+ok((await S(".mb-sess-form input").isVisible()) && !(await S(".mb-bar.mb-more-open").count()), "...one field for its name");
 await page.keyboard.type("Oops");
 await page.keyboard.press("Escape");
-ok((await S(".mb-sess-form").isHidden()) && (await S(".mb-sess-start").isVisible()) && (await S(".mb-bar.mb-open").count()) === 1, "Esc puts the name away, the list stays open");
+ok((await S(".mb-sess").isHidden()) && (await S(".mb-bar.mb-open").count()) === 1, "Esc puts the name away, the list stays open");
+await openMore();
 await S(".mb-sess-start").click();
 await page.keyboard.type("Thermo Chapter 5");
 await page.keyboard.press("Enter");
@@ -265,7 +275,9 @@ await S('.mb-sess-act:has-text("End")').click();
 st = await until((v) => !v.active);
 ok(!st.active && st.list[0].endedAt > 0 && st.list[0].notes.length === 3, "End ends it and keeps every note", st.list[0]);
 ok(/Session ended: 3 notes from 3 chats\./.test(await S(".toast").last().innerText()) && (await S(".toast .toast-act").last().innerText()) === "Make session notes", "...says how many notes it kept, and offers its session notes", await S(".toast").last().innerText());
-ok((await S(".mb-sess-start").isVisible()) && (await S(".mb-bar.mb-in-session").count()) === 0, "the list offers a new session again");
+await openMore();
+ok((await S(".mb-sess-start").isVisible()) && !(await S(".mb-sess").isVisible()) && (await S(".mb-bar.mb-in-session").count()) === 0, "the list offers a new session again");
+await page.keyboard.press("Escape");
 await nb.waitForTimeout(500);
 ok(/Session/.test(await nb.locator(".kicker").innerText()) && (await nb.locator("#resume").isVisible()), "the notes page shows it ended, with Continue it");
 await closeList();
@@ -304,8 +316,9 @@ await pop.close();
     await chrome.storage.local.set({ sessions: v });
   }, at);
   await page.waitForTimeout(400);
-  await openList();
-  ok(await S(".mb-sess-start").isVisible(), "the notes list stops showing a session that ran out of time");
+  await openMore();
+  ok((await S(".mb-sess-start").isVisible()) && !(await S(".mb-sess").isVisible()), "the notes list stops showing a session that ran out of time");
+  await page.keyboard.press("Escape");
   await closeList();
   await sw.evaluate(() => chrome.alarms.create("session-close", { when: Date.now() + 100 }));
   st = await until((v) => !v.active, 40000);

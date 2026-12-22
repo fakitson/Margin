@@ -146,7 +146,40 @@ const ok = (cond, msg, detail) => {
   ]);
 }
 const welcomeTab = ctx.pages().find((p) => p.url().includes("popup.html#welcome"));
-ok(!!welcomeTab && (await welcomeTab.locator("#step3").isVisible()) && (await welcomeTab.locator(".choice").count()) === 0, "installing opens a one-screen welcome: no choices to make, just where to start");
+ok(!!welcomeTab, "installing opens Margin's first page");
+if (welcomeTab) {
+  // it's Margin itself, to try: double-click a line, press Enter, read the note beside it
+  const w = welcomeTab;
+  const T = (s) => w.locator("margin-try").locator(s);
+  const out2 = [];
+  w.on("request", (r) => /^https?:/.test(r.url()) && out2.push(r.url()));
+  w.setDefaultTimeout(6000);
+  await w.bringToFront();
+  await w.setViewportSize({ width: 1280, height: 800 });
+  ok((await w.locator("#firstTitle").innerText()) === "Double-click a line." && (await w.locator(".ln").count()) === 3 && !(await w.locator("main").isVisible()), "...one thing to do on it: double-click a line (no choices, no settings)");
+  await w.locator(".ln").nth(1).dblclick({ position: { x: 60, y: 8 } });
+  ok((await T("textarea").isVisible()) && (await T("textarea").evaluate((e) => e.getRootNode().activeElement === e)), "...a double-click opens the question box, ready to type in");
+  await w.keyboard.press("Enter");
+  await T('.more button:has-text("More detail")').waitFor().catch(() => {});
+  const near = await w.evaluate(() => {
+    const ln = document.querySelectorAll(".ln")[1].getClientRects()[0];
+    const card = document.querySelector("margin-try").shadowRoot.querySelector(".card").getBoundingClientRect();
+    return { beside: card.left > ln.right, level: Math.abs(card.top + 24 - (ln.top + ln.height / 2)), wire: !!document.querySelector("margin-try").shadowRoot.querySelector("path.w") };
+  });
+  const answer = await T(".card .a").first().innerText();
+  ok(near.beside && near.level < 4 && near.wire && answer.length > 40 && answer.length < 220, `...Enter answers it: a short note beside the line, with a line to it (${answer.length} characters)`, JSON.stringify(near));
+  await T('.more button:has-text("More detail")').click();
+  await T(".more button").first().waitFor().catch(() => {});
+  ok((await T(".card .a").last().innerText()).length > answer.length * 1.5, "...More detail says more");
+  await w.locator(".ln").nth(0).dblclick({ position: { x: 60, y: 8 } });
+  await w.keyboard.type("what about the moon?");
+  await w.keyboard.press("Enter");
+  await T('.card.focus .more button').first().waitFor().catch(() => {});
+  ok(/In a chat, your AI answers exactly what you ask/.test(await T(".card").last().innerText()), "...a question of your own: it says this page is only a taste");
+  ok(!out2.length, "...and nothing is sent anywhere", out2.join(" "));
+  await w.locator("#showSettings").click();
+  ok((await w.locator("#length").isVisible()) && !(await w.locator("#first").isVisible()), "...Settings is one click away");
+}
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
 await page.bringToFront();
@@ -186,6 +219,18 @@ const dbl = async () => {
 };
 await page.evaluate(() => addEventListener("mousemove", (e) => ((window.__mx = e.clientX), (window.__my = e.clientY)), true));
 
+// ⋯ in the notes list: open the list if it's closed, then ⋯, then pick something
+const openMore = async () => {
+  if (!(await S(".mb-bar.mb-open").count())) await S(".mb-pill").click();
+  if (!(await S(".mb-bar.mb-more-open").count())) await S(".mb-more").click();
+  await page.waitForTimeout(250);
+};
+const pick = async (cls) => {
+  await S(".mb-pop .mb-done").waitFor({ state: "hidden" }); // (it says Saved for a second, then closes)
+  await openMore();
+  await S(`.mb-pop ${cls}`).click();
+};
+
 // 1) hover the moment equation, double-click it, ask a question
 const momentEq = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " .katex-display").first();
 await momentEq.scrollIntoViewIfNeeded();
@@ -213,6 +258,27 @@ ok(!/Note title/i.test(await S(".card .a").first().innerText()), "the title line
 ok(/"Note title:"/.test((bodies[0] || {}).prompt || ""), "the title is asked for with the answer (no extra request)");
 await page.waitForTimeout(600);
 ok(true, "answer streamed into a margin note");
+if (!record) {
+  // as you download it: a short answer beside the line, and nothing else to deal with
+  const p0 = (bodies[0] || {}).prompt || "";
+  ok(/one or two short sentences/.test(p0) && !/"Importance:"/.test(p0) && !/"Topic:"/.test(p0), "as you download it: answers are asked to be brief, and nothing for studying is asked for");
+  await page.mouse.move(700, 830);
+  await page.waitForTimeout(400);
+  const rest = await S(".card").first().evaluate((c) => {
+    const seen = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    return [...c.querySelectorAll("button, a, .meta, .dot, .lv-ask, .star, .quote")].filter(seen).map((e) => e.textContent.trim() || e.className);
+  });
+  ok(JSON.stringify(rest) === '["Simpler","More detail"]', "as you download it: a note is its title, the answer and a place to ask more", JSON.stringify(rest));
+  await glide(S(".card .title").first());
+  await page.waitForTimeout(300);
+  ok((await S('.card [data-act="copy"]').first().evaluate((e) => getComputedStyle(e.closest(".tail")).opacity)) === "1" && (await S('.card [data-act="quiz"]').count()) === 0, "...copy and the rest of its buttons show when you point at it; no Test me");
+  await openMore();
+  ok(JSON.stringify(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()) === '["Copy all notes","Fold all notes","Hide all notes","Notes from all chats","Settings"]', `...the notes list's ⋯ has five things (${(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()).join(", ")})`);
+  await page.keyboard.press("Escape");
+  await S(".mb-shut").click();
+}
+// From here on in Study mode, with its parts off at first
+await ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())).evaluate(() => chrome.storage.local.set({ studyMode: true, studyPick: { colors: false, quiz: false, cards: false } }));
 
 // 2) second note on the boundary-condition line via a quick chip
 const bc = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " p", { hasText: "no deflection and no slope" });
@@ -286,10 +352,10 @@ await shot("4-notes");
 const second = S(".card").nth(1);
 // Send to chat, with no colours: Margin sees where you got stuck from what you did
 if (!record) {
-  ok(/write "Topic:"/.test((bodies[0] || {}).prompt || "") && !/Topic/.test(await S(".card").first().locator(".body").innerText()) && !/Topic/.test(await second.locator(".body").innerText()), "each note asks for its topic, and the Topic line never shows in the note");
+  ok(/write "Topic:"/.test((bodies[1] || {}).prompt || "") && !/Topic/.test(await S(".card").first().locator(".body").innerText()) && !/Topic/.test(await second.locator(".body").innerText()), "Study mode: each note asks for its topic, and the Topic line never shows in the note");
   await S(".mb-pill").click();
   await page.waitForTimeout(400);
-  ok(JSON.stringify(await S(".mb-topic-name").allInnerTexts()) === '["Bending moment","Boundary conditions"]' && !(await S(".mb-send").isVisible()), `notes list: two topics, each under its label; nothing stuck yet, so no Send to chat (${await S(".mb-topic-name").allInnerTexts()})`);
+  ok((await S(".mb-item").count()) === 2 && !(await S(".mb-topic").count()) && !(await S(".mb-next").isVisible()), `notes list: two notes on two topics, so no labels; nothing stuck yet, so nothing to press (${await S(".mb-topic-name").allInnerTexts()})`);
   await S(".mb-pill").click();
   await bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
@@ -300,7 +366,7 @@ if (!record) {
   await page.waitForTimeout(400);
   await S(".mb-pill").click();
   await page.waitForTimeout(400);
-  ok((await S(".mb-send").isVisible()) && /Stuck on 1/.test(await S(".mb-prog-stuck").innerText()) && !(await S(".mb-prog-txt").isVisible()), "you said you didn't get it: Send to chat appears, with no colours on", await S(".mb-prog").innerText());
+  ok((await S(".mb-send").isVisible()) && /stuck on 1/.test(await S(".mb-prog-stuck").innerText()) && !(await S(".mb-prog-txt").isVisible()), "you said you didn't get it: Send to chat appears, with no colours on", await S(".mb-sub").innerText());
   const sent = bodies.length;
   await S(".mb-send").click();
   await page.waitForTimeout(300);
@@ -334,14 +400,14 @@ if (!record) {
   ok(!(await S(".mcard-wrap").count()) && !(await S(".mb-notice").isVisible().catch(() => false)), "Esc puts the card away");
   await sw.evaluate((u) => chrome.storage.local.set({ usage: u }), got);
 }
-// Study tools are off until you turn them on: then the colours appear at once.
-// Test me is always offered under an answer (never started by itself), except on a detail.
+// Study mode's parts can be turned on and off by themselves: the colours appear at once.
+// Test me is offered under an answer in Study mode (never started by itself), except on a detail.
 {
   const swS = ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url()));
-  ok(!(await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 2 && (await S('.card [data-act="examples"]').count()) === 0, "Study tools off at first: no colours, just the notes, each with a Test me to tap");
+  ok(!(await second.locator(".lv-ask").isVisible()) && (await S('.card [data-act="quiz"]').count()) === 2 && (await S('.card [data-act="examples"]').count()) === 0, "Study mode without its parts: no colours, just the notes, each with a Test me to tap");
   await swS.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true } }));
   await second.locator(".lv-ask").waitFor({ timeout: 3000 }).catch(() => {});
-  ok(await second.locator(".lv-ask").isVisible(), "Study tools → Colours on: the colours appear at once");
+  ok(await second.locator(".lv-ask").isVisible(), "Study mode → Colours on: the colours appear at once");
   await swS.evaluate(() => chrome.storage.local.set({ studyPick: { colors: true, quiz: true, cards: true } }));
 }
 ok((await S(".card .dot.plain").count()) === 2 && (await S(".card.tinted").count()) === 0, "notes start unsorted: plain, in Margin's colour");
@@ -386,11 +452,12 @@ ok((await S(".mb-item").count()) === 2, "the notes bar lists both notes");
 await shot("4b-arranged");
 if (!record) {
   ok((await S(".mb-item .mb-q").allInnerTexts()).some((t) => t.startsWith("Sign of the bending moment")), "the notes list shows the clean title");
-  const [dl] = await Promise.all([page.waitForEvent("download"), S(".mb-export").click()]);
+  const [dl] = await Promise.all([page.waitForEvent("download"), pick(".mb-export")]);
   const md = fs.readFileSync(await dl.path(), "utf8");
-  ok(/^Margin notes \d{4}-\d\d-\d\d\.md$/.test(dl.suggestedFilename()), `Export downloads one .md file (${dl.suggestedFilename()})`);
+  ok(/^Margin notes \d{4}-\d\d-\d\d\.md$/.test(dl.suggestedFilename()), `Save notes from all chats: one .md file (${dl.suggestedFilename()})`);
   ok(/^# Margin notes/.test(md) && /## .+\n\n_Claude · 2 notes · \[open chat\]/.test(md) && /### Sign of the bending moment, simply/.test(md) && !/Note title/.test(md), "it's organised by chat, with the clean note titles");
-  const [dl2] = await Promise.all([page.waitForEvent("download"), S(".mb-cards").click()]);
+  await page.waitForTimeout(1300); // (it says Saved, then the menu closes)
+  const [dl2] = await Promise.all([page.waitForEvent("download"), pick(".mb-cards")]);
   const deck = fs.readFileSync(await dl2.path(), "utf8").split("\n");
   const cards = deck.filter((l) => !l.startsWith("#"));
   const sign = cards.find((l) => l.startsWith("<b>Sign of the bending moment, simply</b>")) || "";
@@ -410,12 +477,12 @@ if (!record) {
     const txt = await help.innerText().catch(() => "");
     const steps = await help.locator(".mb-ch-steps li").allInnerTexts();
     ok(/^2 flashcards saved/.test(txt) && /free flashcard app/.test(txt) && steps.length === 3 && steps[1].includes(dl2.suggestedFilename()) && (await help.locator('a[href="https://apps.ankiweb.net"]').count()) === 1, "...then the notes list says what Anki is and what to do with the file, in three steps");
-    ok(await help.locator(".mb-ch-alt").isVisible(), "...and, with Revise on, that Revise works right here");
+    ok(await help.locator(".mb-ch-alt").isVisible(), "...and, with Test me on, that Revise works right here");
     await help.locator(".mb-ch-ok").click();
     await page.waitForTimeout(300);
     const seen = await ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())).evaluate(() => chrome.storage.local.get("toastSeen").then((r) => r.toastSeen || {}));
     ok(!(await help.isVisible()) && seen.cardsHelp === 1, "Got it puts the steps away, remembered");
-    const [dl3] = await Promise.all([page.waitForEvent("download"), S(".mb-cards").click()]);
+    const [dl3] = await Promise.all([page.waitForEvent("download"), pick(".mb-cards")]);
     await page.waitForTimeout(300);
     const t = await S(".toast").innerText().catch(() => "");
     ok(dl3 && !(await help.isVisible()) && /2 flashcards saved to Downloads/.test(t) && /How\?/.test(t), `...so the next time it's just a short message, with How? (${t.replace(/\n/g, " ")})`);
@@ -425,7 +492,7 @@ if (!record) {
     await S(".mb-ch-x").click();
   }
   {
-    const [sheet] = await Promise.all([ctx.waitForEvent("page"), S(".mb-sheet").click()]);
+    const [sheet] = await Promise.all([ctx.waitForEvent("page"), pick(".mb-sheet")]);
     await sheet.waitForLoadState();
     await sheet.locator(".note").first().waitFor({ timeout: 5000 }).catch(() => {});
     const heads = await sheet.locator("h2").allInnerTexts();
@@ -450,7 +517,7 @@ if (!record) {
   await S(".mb-pill").click();
   await page.waitForTimeout(400);
   {
-    const [dl] = await Promise.all([page.waitForEvent("download"), S(".mb-stuck").click()]);
+    const [dl] = await Promise.all([page.waitForEvent("download"), pick(".mb-stuck")]);
     const md = fs.readFileSync(await dl.path(), "utf8");
     ok(/^What I'm stuck on/.test(dl.suggestedFilename()) && /^# What I'm stuck on/.test(md) && /\*\*I asked:\*\*/.test(md) && /## Please help me with these/.test(md), "What I'm stuck on: one .md with every Focus note and a ready-made prompt");
   }
@@ -469,12 +536,12 @@ demoEnd = (Date.now() - t0) / 1000;
 
 ok(calls.filter((c) => c.startsWith("create:")).length === 1, `one side chat created in your account (${calls.find((c) => c.startsWith("create:"))})`);
 const completions = calls.filter((c) => c.startsWith("completion"));
-ok(calls.filter((c) => c === "titles").length === 1 && (await S(".card").nth(1).locator(".title").innerText()).trim() === "Why both integration constants vanish", "notes without a title get one in a single request when the list opens");
+ok(calls.filter((c) => c === "titles").length === 1 && /^★?\s*Why both integration constants vanish\s*★?$/.test((await S(".card").nth(1).locator(".title").innerText()).trim()), "notes without a title get one in a single request when the list opens");
 ok(completions.length === 4, `4 questions sent through claude.ai (${completions.join(", ")})`);
 {
   const keyCard = S(".card").filter({ hasText: "Why both integration constants vanish" });
-  ok(/Importance:/.test(bodies[0].prompt) && /"key" \(foundational/.test(bodies[0].prompt), "importance: the AI is asked how important the idea is, from the conversation (always: the study sheet uses it)");
-  ok(/★ Key idea/.test(await keyCard.locator(".meta").innerText().catch(() => "")) && !/Importance/.test(await keyCard.locator(".a").first().innerText().catch(() => "?")), "importance: the note says ★ Key idea (and the answer doesn't show the Importance line)");
+  ok(/Importance:/.test(bodies[1].prompt) && /"key" \(foundational/.test(bodies[1].prompt), "importance: in Study mode the AI is asked how important the idea is, from the conversation (the study sheet uses it)");
+  ok((await keyCard.locator(".title .star").innerText().catch(() => "")) === "★" && !/Importance/.test(await keyCard.locator(".a").first().innerText().catch(() => "?")), "importance: a ★ beside the note's title (and the answer doesn't show the Importance line)");
   ok((await S(".mb-item .mb-key").count()) === 1, "importance: a star in the notes list");
 }
 ok(completions[0].includes("00000000") && completions[1].includes("00000000") && !completions[2].includes("00000000"), "each line is its own branch, follow-up continues its branch");
@@ -750,7 +817,8 @@ if (!record) {
   await S(".mb-mi-set").click();
   await page.waitForTimeout(500);
   ok(await S(".mb-quick").isVisible(), "Settings opens quick settings right there");
-  ok((await S('.mb-qkey button[aria-checked="true"]').textContent()) === "Shift", "quick settings start with the on/off shortcut: double-tap Shift");
+  ok((await S('.mb-qkey button[aria-checked="true"]').textContent()) === "Shift", "quick settings: the on/off shortcut is double-tap Shift");
+  ok(/^One or two sentences/.test(await S(".mb-qsays").innerText()) && (await S('.mb-qlen button[aria-checked="true"]').textContent()) === "Brief" && (await S(".mb-qswitch").getAttribute("aria-checked")) === "true", "quick settings: Answer length starts on Brief, and Study mode is one switch");
   await shot("7-quick-settings");
   await S('.mb-qmodel button:has-text("Haiku")').click();
   await S('.mb-qlen button:has-text("Brief")').click();
@@ -927,8 +995,8 @@ if (!record) {
     {
       await page.waitForTimeout(300);
       const small = await newCard.boundingBox();
-      ok((await newCard.evaluate((c) => c.classList.contains("long"))) && (await newCard.locator(".meta .read-big").isVisible()), "Read big: a note too long to show whole offers it in its caption");
-      await newCard.locator(".meta .read-big").click();
+      ok((await newCard.evaluate((c) => c.classList.contains("long"))) && (await newCard.locator(".read-big").isVisible()), "Read big: a note too long to show whole offers it under the answer");
+      await newCard.locator(".read-big").click();
       await page.waitForTimeout(400);
       const big = await newCard.boundingBox();
       const vw = page.viewportSize().width;

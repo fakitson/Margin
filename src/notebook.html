@@ -189,6 +189,9 @@
 
   /* Sort my notes into …: the names you type, how far the AI has got, then where everything goes */
   .sort-go { display: block; margin-top: 6px; }
+  .sort-go + .sort-go { margin-top: 0; }
+  /* study tools (sessions to start, study sheets, findings, key ideas) are there with Study mode on */
+  body:not(.study) :is(#newForm, #sheet, #share, #emptySess, .star), body.nosess .sess { display: none; }
   .sort-go[aria-current="true"] { color: var(--ink); }
   .sort { display: flex; gap: 8px; max-width: 640px; margin: 20px 0 0; }
   .sort input { flex: 1; min-width: 0; height: 40px; padding: 0 14px; border: 0; border-radius: 11px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; box-shadow: var(--shadow); }
@@ -253,12 +256,13 @@
       <h2>Folders</h2>
       <nav id="folders" aria-label="Folders"></nav>
       <button class="s-all sort-go" id="sortGo" type="button" title="Type your courses: the AI puts each note in one of them, and you see it before anything changes" hidden>Sort my notes into…</button>
-      <h2>Sessions</h2>
+      <button class="s-all sort-go" id="saveAll" type="button" title="Every note, folder by folder, as one Markdown (.md) file" hidden>Save all as a file</button>
+      <h2 class="sess">Sessions</h2>
       <form class="new" id="newForm" hidden>
         <input id="newName" type="text" maxlength="80" placeholder="Name a new session" title="Like Thermo Chapter 5: every note you make until you end it comes together" aria-label="New session name" autocomplete="off" spellcheck="false">
         <button class="pill" type="submit">Start</button>
       </form>
-      <nav id="list" aria-label="Sessions"></nav>
+      <nav class="sess" id="list" aria-label="Sessions"></nav>
     </aside>
     <main id="main"></main>
   </div>

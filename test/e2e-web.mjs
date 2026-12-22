@@ -381,7 +381,7 @@ await shot(page, "4-simple");
 ok(/My question about that part: Explain this simply/.test(bodies[bodies.length - 1].prompt), "Explain simply: one tap asks it");
 {
   const labels = await M(".card").first().locator(".more button").allInnerTexts();
-  ok(labels.join("|") === "Simpler|Background|Is that true?" && (await M('[data-act="quiz"]').count()) === 0, `website notes get reading buttons, no Test me (${labels.join(", ")})`);
+  ok(labels.join("|") === "Simpler|More detail|Is that true?" && (await M('[data-act="quiz"]').count()) === 0, `website notes get reading buttons, no Test me (${labels.join(", ")})`);
 }
 
 // Formulas in a website note are typeset, as in the chats. KaTeX goes into the page only once a
@@ -423,8 +423,15 @@ ok(/My question about that part: Explain this simply/.test(bodies[bodies.length 
   await page.waitForTimeout(300);
 }
 
-// A word you don't know: double-click it, and one tap (or Enter) asks what it means here
+// A word you don't know: double-click it. Its line's question box opens at once, as in the chats
+// (more in test/e2e-web-lines.mjs), and the first button asks what that word means here
 {
+  const asked = async (n) => {
+    for (let i = 0; i < 40 && (bodies.length <= n || !/My question about that part: What does this mean here\?/.test(bodies[bodies.length - 1].prompt)); i++) await page.waitForTimeout(250);
+    const { prompt } = bodies[bodies.length - 1];
+    await M(".card .field input:not([disabled])").last().waitFor({ timeout: 10000 }).catch(() => {});
+    return (prompt.match(/<the_part_i_mean>\n([\s\S]*?)\n<\/the_part_i_mean>/) || [])[1] + (/My question about that part: What does this mean here\?/.test(prompt) ? "?" : "");
+  };
   const pt = await page.evaluate(() => {
     const p = document.querySelector("article p:nth-of-type(1)");
     const node = [...p.childNodes].find((n) => n.nodeType === 3 && n.data.includes("policy"));
@@ -437,14 +444,23 @@ ok(/My question about that part: Explain this simply/.test(bodies[bodies.length 
   });
   await page.mouse.dblclick(pt.x, pt.y);
   await page.waitForTimeout(300);
-  ok(await M(".pill .ask").isVisible(), "double-clicking a word offers Ask Margin beside it (nothing else on the page)");
+  const card = M(".card").last();
+  ok((await M(".pill").count()) === 0 && (await card.locator(".field input").evaluate((el) => el.getRootNode().activeElement === el)), "double-clicking a line opens its question box at once, ready to type (no button in between)");
+  const chips = await card.locator(".more button").allInnerTexts();
+  ok(chips[0] === "What does “policy” mean?", `...and the first button asks about the word you double-clicked (${chips.join(", ")})`);
+  let n = bodies.length;
+  await card.locator(".more button").first().click();
+  const got = await asked(n);
+  ok(got === "policy?", `...what it means here, with the paragraph around it (${got})`);
+  // a word you drag over: the button first, as with any other text
+  await dragSelect("inflation", "article p:nth-of-type(1)");
   await M(".pill .ask").click();
-  const chips = await M(".card").last().locator(".more button").allInnerTexts();
-  ok(chips[0] === "What does it mean?", `for a word or short term, the first button is What does it mean? (${chips.join(", ")})`);
+  const chips2 = await M(".card").last().locator(".more button").allInnerTexts();
+  ok(chips2[0] === "What does it mean?", `for a word or short term you select, the first button is What does it mean? (${chips2.join(", ")})`);
+  n = bodies.length;
   await M(".card").last().locator(".field input").press("Enter");
-  for (let i = 0; i < 40 && !/My question about that part: What does this mean here\?/.test(bodies[bodies.length - 1].prompt); i++) await page.waitForTimeout(250);
-  ok(/<the_part_i_mean>\npolicy\n<\/the_part_i_mean>/.test(bodies[bodies.length - 1].prompt) && /My question about that part: What does this mean here\?/.test(bodies[bodies.length - 1].prompt), "...and Enter on its own asks what it means here, with the paragraph around it");
-  await M(".card .field input:not([disabled])").last().waitFor({ timeout: 10000 }).catch(() => {});
+  const got2 = await asked(n);
+  ok(got2 === "inflation?", `...and Enter on its own asks that too (${got2})`);
 }
 
 // "not on this site"
@@ -525,6 +541,7 @@ await page.waitForTimeout(500);
 const pinned2 = await M('.card:has-text("Summary of this article")').boundingBox();
 ok(pinned2 && pinned2.y >= 0 && pinned2.y < 900, "summary: still pinned after a reload");
 await page.evaluate(() => scrollTo(0, 0));
+await M(".card").last().hover(); // (at rest a pinned note only shows its pin)
 await M(".card").last().locator('[data-act="del"]').click();
 await page.waitForTimeout(300);
 ok((await M('.card .title:has-text("Summary of this article")').count()) === 0, "summary: × closes a finished summary too");
@@ -619,18 +636,28 @@ ok((await M(".sumchip .ask").innerText().catch(() => "")).trim() === "Summarise 
 const cmds = await sw.evaluate(() => chrome.commands.getAll());
 ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")), `a keyboard shortcut summarises the page (${(cmds.find((c) => c.name === "summarise-page") || {}).shortcut})`);
 
-// Background: one tap asks what's behind the part you read
+// More detail, then Background: one tap each
 {
   await page.goto("https://news.example/2026/12/rates");
   const card = M(".card").first();
   await card.waitFor({ timeout: 5000 });
   if (await card.evaluate((c) => c.classList.contains("folded"))) await card.locator('[data-act="fold"]').click();
+  {
+    const n = bodies.length;
+    await card.hover();
+    await card.locator('.more button:has-text("More detail")').click();
+    await card.locator('.more button:has-text("Background")').waitFor({ timeout: 10000 }).catch(() => {});
+    const asked = (bodies[n] || { prompt: "" }).prompt;
+    ok(bodies.length === n + 1 && /more detail/i.test(asked) && !/one or two short sentences/.test(asked), "More detail: one tap, and the answer isn't held to a sentence or two", asked.slice(-500));
+  }
   const sent = bodies.length;
+  await card.hover();
   await card.locator('.more button:has-text("Background")').click();
   await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(() => {});
   ok(bodies.length === sent + 1 && /what led up to it/.test(bodies[bodies.length - 1].prompt), "Background: one tap asks what's behind it");
   ok((await page.locator("margin-page").locator('[data-act="examples"], [data-act="quiz"]').count()) === 0, "no Examples or Test me on website notes");
-  // The popup on this page offers its study sheet; the sheet sorts the notes, tested ones by their last result
+  // Study mode: the popup on this page offers its study sheet; the sheet sorts the notes, tested ones by their last result
+  await sw.evaluate(() => chrome.storage.local.set({ studyMode: true }));
   const news = await sw.evaluate(async () => (await chrome.tabs.query({ url: "https://news.example/*" }))[0]);
   const pp = await ctx.newPage();
   await pp.setViewportSize({ width: 380, height: 700 }); // the size of the toolbar popup
@@ -646,7 +673,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   if (shText) await sh.click();
   const sheetPage = await opened;
   await pp.close().catch(() => {});
-  ok(/Study sheet for this page · \d+ note/.test(shText) && sheetPage && /sheet\.html#margin-web/.test(sheetPage.url()), `popup on a website: Study sheet for this page (${shText})`);
+  ok(/Study sheet for this page · \d+ note/.test(shText) && sheetPage && /sheet\.html#margin-web/.test(sheetPage.url()), `popup on a website, in Study mode: Study sheet for this page (${shText})`);
   if (sheetPage) {
     await sheetPage.locator("h2").first().waitFor({ timeout: 5000 }).catch(() => {});
     const heads = await sheetPage.locator("h2").allInnerTexts();
@@ -656,10 +683,10 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
     ok(titles.length > 0 && !titles.some((t) => /background|examples/i.test(t)), `...and a one-tap question never renames a note (${titles.join(" | ")})`);
     await sheetPage.close();
   }
-  await sw.evaluate(() => chrome.storage.local.remove("studyPick"));
+  await sw.evaluate(() => chrome.storage.local.remove(["studyMode", "studyPick"]));
 }
 
-// "Margin on websites": one switch in Settings turns all of it off, and back on
+// "Use Margin on any website": one switch in Settings turns all of it off, and back on
 {
   await page.goto("https://news.example/2026/12/rates");
   await M(".card").first().waitFor({ timeout: 5000 }).catch(() => {});
@@ -669,11 +696,13 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   ok(notesBefore > 0 && (await menuThere()), `switch: on by default (${notesBefore} notes [${(await M(".card .title").allInnerTexts()).join(" | ")}] on the page, right-click items there)`);
   const set = await ctx.newPage();
   await set.goto(`chrome-extension://${extId}/src/popup.html`);
-  ok(await set.locator("#web").isChecked(), "switch: Settings shows Margin on websites, on");
+  ok(await set.locator("#web").isChecked(), "switch: Settings shows Use Margin on any website, on");
+  await set.locator("#more > summary").click();
+  ok((await set.locator("#everywhere").isVisible()) && (await set.locator("#sumChip").isVisible()) && (await set.locator("#engine").isVisible()), "switch: its details are under More settings");
   await set.locator("label:has(#web)").click();
   await set.waitForTimeout(400);
   ok((await sw.evaluate(() => chrome.storage.local.get("web"))).web === false, "switch: turning it off is saved");
-  ok(!(await set.locator("#everywhere").isVisible()) && !(await set.locator("#sumChip").isVisible()) && !(await set.locator("#engine").isVisible()), "switch: the other website settings fold away");
+  ok(!(await set.locator("#everywhere").isVisible()) && !(await set.locator("#sumChip").isVisible()) && !(await set.locator("#engine").isVisible()), "switch: turned off, its details go");
   await page.bringToFront();
   await page.waitForTimeout(600);
   ok(!(await shown()) && !(await page.evaluate(() => CSS.highlights.has("margin-note"))), "switch off: notes and highlights leave the page");
@@ -759,6 +788,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   await sw.evaluate(() => chrome.storage.local.set({ sideChats: { _: "keep-remembered" } }));
   const set = await ctx.newPage();
   await set.goto(`chrome-extension://${extId}/src/popup.html`);
+  await set.locator("#more > summary").click();
   await set.locator("#tidyCheck").click();
   await set.locator('#tidyHint:has-text("extra")').waitFor({ timeout: 30000 }).catch(() => {});
   const said = await set.locator("#tidyHint").innerText();
@@ -800,7 +830,7 @@ await M('.card .a:has-text("Via the helper tab")').waitFor({ timeout: 40000 }).c
 ok((await M(".card .err").count()) === 0, "if claude.ai's API breaks, the answer still arrives (typed in the background tab)");
 apiBroken = false;
 
-// A note on claude.ai itself, Study tools off (the default): the note and nothing to manage
+// A note on claude.ai itself, as you download Margin: the note and nothing to manage
 await sw.evaluate(() => chrome.storage.local.set({ welcomed: true }));
 const chat = await ctx.newPage();
 await chat.goto("https://claude.ai/chat/11111111-2222-4333-8444-555555555555");
@@ -811,14 +841,17 @@ const line = chat.locator(".font-claude-response p").first();
 const lb = await line.boundingBox();
 await chat.mouse.dblclick(lb.x + 60, lb.y + lb.height / 2);
 await C(".compose textarea").waitFor();
-ok(await C(".compose .len").isVisible().catch(() => false), "the question box has the detail slider");
+{
+  const box = await C(".compose").evaluate((c) => [...c.querySelectorAll("button, input, select, a")].filter((e) => e.checkVisibility()).map((e) => e.textContent.trim() || e.getAttribute("aria-label") || e.title));
+  ok(box.length === 4 && box.slice(-3).join("|") === "Why?|Where's this from?|Explain more simply" && (await C(".compose .row").count()) === 0, `the question box: a field, and three questions to tap (${box.join(", ")})`);
+}
 const before = bodies.length;
 await chat.keyboard.type("what does this mean");
 await chat.keyboard.press("Enter");
 await C(".card .a").first().waitFor({ timeout: 20000 });
 await chat.waitForTimeout(800);
-ok(bodies.length > before && /as short as the question allows/.test(bodies[bodies.length - 1].prompt), "chat notes: the normal answer rules");
-ok((await C(".card .lv-row").count()) === 0 || !(await C(".card .lv-row").first().isVisible()), "Study tools off: no red/amber/green row under the answer");
+ok(bodies.length > before && /one or two short sentences, under 40 words/.test(bodies[bodies.length - 1].prompt), "chat notes: brief answers, unless you say otherwise");
+ok((await C(".card .lv-row").count()) === 0 || !(await C(".card .lv-row").first().isVisible()), "no Study mode: no red/amber/green row under the answer");
 await shot(chat, "7-chat-plain");
 await chat.close();
 
@@ -942,29 +975,70 @@ await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
   await sw.evaluate(() => chrome.storage.local.remove("margin:claude:sheet-test"));
 }
 
-// Settings → Study tools: open it, and each tool has its own switch, all off to start
+// Settings, as you download Margin: three things, on one screen, each saying what it does
 {
+  await sw.evaluate(() => chrome.storage.local.remove(["studyMode", "studyPick", "length"]));
   const st = await ctx.newPage();
+  await st.setViewportSize({ width: 380, height: 600 }); // (the most a toolbar pop-up can show)
   await st.goto(`chrome-extension://${extId}/src/popup.html`);
-  await st.locator("#tools summary").waitFor();
-  const closed = !(await st.locator("#pickQuiz").isVisible());
-  await st.locator("#tools summary").click();
+  await st.locator("#studyMode").waitFor();
+  await st.waitForTimeout(300);
+  const seen = await st.evaluate(() => ({
+    titles: [...document.querySelectorAll("main .t, main label.row > span, main summary.row > span:not(.chev)")].filter((e) => e.checkVisibility()).map((e) => e.firstChild.textContent.trim()),
+    says: [...document.querySelectorAll("main label.row, main .block, main summary.row")].filter((e) => e.checkVisibility()).every((e) => [...e.querySelectorAll("small")].some((h) => h.checkVisibility() && h.textContent.trim().length > 10)),
+    tall: document.documentElement.scrollHeight,
+    wide: document.documentElement.scrollWidth,
+  }));
+  ok(seen.titles.join("|").replace(/\|(On this site|news\.example|On [^|]*)/, "") === "Answer length|Use Margin on any website|Study mode|More settings" && seen.says, `Settings: three things and More settings, each says what it does (${seen.titles.join(", ")})`);
+  ok(seen.tall <= 600 && seen.wide <= 380, `...on one screen, nothing to scroll (${seen.wide}×${seen.tall})`);
+  const len = () => st.locator('#length [aria-checked="true"]').innerText();
+  const says = () => st.locator("#lengthSays").innerText();
+  const first = [await len(), await says()];
+  await st.locator("#length button", { hasText: "Detailed" }).click();
+  await st.waitForTimeout(150);
+  ok(first[0] === "Brief" && /^One or two sentences/.test(first[1]) && /^Step by step/.test(await says()) && (await sw.evaluate(() => chrome.storage.local.get("length"))).length === 2, `...Answer length starts on Brief, and says what you get (${first[1]} → ${await says()})`);
+  await sw.evaluate(() => chrome.storage.local.remove("length"));
+  const studyThings = () => st.evaluate(() => ["#pickColors", "#pickQuiz", "#pickCards", "#dueBadge", "#sess", "#streak", "#revise"].filter((s) => document.querySelector(s).checkVisibility()));
+  const before = await studyThings();
+  await st.locator("label:has(#studyMode)").click();
+  await st.waitForTimeout(300);
+  const saved = await sw.evaluate(() => chrome.storage.local.get(["studyMode", "studyPick"]));
+  const after = await studyThings();
+  ok(!before.length && saved.studyMode === true && after.includes("#pickColors") && after.includes("#pickQuiz") && after.includes("#pickCards") && after.includes("#sess"), `...Study mode is one switch: nothing about it before, its parts under it after (${after.join(" ")})`, JSON.stringify([before, saved, after]));
+  ok((await st.locator("#pickColors").isChecked()) && (await st.locator("#pickQuiz").isChecked()) && (await st.locator("#pickCards").isChecked()) && (await st.locator("#dueBadge").isVisible()), "...all of them on the first time, so you see what it does");
+  await st.locator("label:has(#pickQuiz)").click();
   await st.waitForTimeout(200);
-  const picks = { colors: await st.locator("#pickColors").isChecked(), quiz: await st.locator("#pickQuiz").isChecked(), cards: await st.locator("#pickCards").isChecked() };
-  ok(closed && (await st.locator("#pickQuiz").isVisible()) && !picks.colors && !picks.quiz && !picks.cards && !(await st.locator("#dueBadge").isVisible()), `Settings: open Study tools, each tool its own switch, all off (${JSON.stringify(picks)})`);
-  await st.locator("#pickQuiz").check();
+  ok((await sw.evaluate(() => chrome.storage.local.get("studyPick"))).studyPick.quiz === false && !(await st.locator("#dueBadge").isVisible()), "...each part can be turned off by itself");
+  await st.locator("label:has(#studyMode)").click();
   await st.waitForTimeout(200);
-  ok((await st.locator("#dueBadge").isVisible()) && (await sw.evaluate(() => chrome.storage.local.get("studyPick"))).studyPick.quiz === true && /On: Revise/.test(await st.locator("#toolsSum").innerText()), "...turn on Revise: saved, shown as on, and the count on Margin's icon can be turned on");
-  await sw.evaluate(() => chrome.storage.local.remove("studyPick"));
-  await st.close();
+  await st.locator("label:has(#studyMode)").click();
+  await st.waitForTimeout(200);
+  ok(!(await st.locator("#pickQuiz").isChecked()) && (await st.locator("#pickColors").isChecked()), "...off and on again: your choice of parts is kept");
+  await st.locator("label:has(#studyMode)").click();
+  await st.waitForTimeout(200);
+  // someone who already used a study tool before Study mode existed keeps it
+  await sw.evaluate(async () => {
+    await chrome.storage.local.remove("studyMode");
+    await chrome.storage.local.set({ studyPick: { colors: true } });
+  });
+  await st.reload();
+  await st.locator("#studyMode").waitFor();
+  await st.waitForTimeout(300);
+  ok((await st.locator("#studyMode").isChecked()) && (await st.locator("#pickColors").isChecked()) && !(await st.locator("#pickQuiz").isChecked()), "...if you already used the colours, Study mode is on with just the colours: nothing you used goes away");
+  await sw.evaluate(() => chrome.storage.local.remove(["studyMode", "studyPick"]));
+  // How to use: Margin's first page again, in a tab
+  const opened = ctx.waitForEvent("page", { timeout: 5000 }).catch(() => null);
+  await st.locator("#howTo").click();
+  const how = await opened;
+  if (how) await how.waitForLoadState().catch(() => {});
+  ok(!!how && /popup\.html#welcome$/.test(how.url()) && (await how.locator("#firstTitle").isVisible()), "How to use: the page where you can try it, in a tab", how && how.url());
+  if (how) {
+    await how.setViewportSize({ width: 1280, height: 800 });
+    await shot(how, "5-welcome");
+    await how.close();
+  }
+  await st.close().catch(() => {});
 }
-
-// the welcome page: one screen, nothing to choose
-const welcome = await ctx.newPage();
-await welcome.goto(`chrome-extension://${extId}/src/popup.html#welcome`);
-await shot(welcome, "5-welcome");
-ok((await welcome.locator("#step3").isVisible()) && (await welcome.locator(".choice").count()) === 0 && /double-click any line/.test(await welcome.locator("#step3").innerText()), "welcome: one screen, no choices, just where to start");
-await welcome.close();
 
 // Margin is updated while claude.ai tabs are open: their Margin is the old one, which can't
 // hear the new one, so the tab gets the current one put in. (A real update can't be run in

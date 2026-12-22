@@ -58,6 +58,13 @@ window.actions = {
   restore(id) { calls.push(["restore", id]); window.trash = window.trash.filter((t) => t.id !== id); bar.update(); },
   emptyTrash() { calls.push(["emptyTrash"]); window.trash = []; bar.update(); },
   exportAll() { calls.push(["exportAll"]); return window.notes.length; },
+  shareFindings() { calls.push(["shareFindings"]); },
+  studySheet() { calls.push(["studySheet"]); },
+  allNotes() { calls.push(["allNotes"]); },
+  settings() { calls.push(["settings"]); },
+  revise() { calls.push(["revise"]); },
+  showCard() { calls.push(["showCard"]); },
+  setPref(k, v) { calls.push(["setPref", k, v]); prefs[k === "studyMode" ? "study" : k] = v; },
   exportMarkdown() { calls.push(["exportMarkdown"]); return window.notes.map((n) => `> ${n.quote}\n\n**Q:** ${n.title}`).join("\n\n---\n\n"); },
 };
 // ?cards: the Flashcards button too, saving a file the way content.js does (steps until "Got it")
@@ -69,8 +76,19 @@ if (/[?&]cards\b/.test(location.search)) {
   };
   window.actions.cardsHelpDone = () => { calls.push(["cardsHelpDone"]); window.cardsHelpDone = true; };
 }
+// ?session: study sessions too, as content.js offers them
+if (/[?&]session\b/.test(location.search)) {
+  window.actions.startSession = (name) => { calls.push(["startSession", name]); bar.setSession({ id: "s1", name, count: 0, chats: 0 }); };
+  window.actions.seeSession = (id) => { calls.push(["seeSession", id]); };
+  window.actions.endSession = () => { calls.push(["endSession"]); bar.setSession(null); };
+}
+// ?simple: as you download it (without it: Study mode with all its parts)
+const simple = /[?&]simple\b/.test(location.search);
+const prefs = { study: !simple, length: 0, toggleKey: "Shift", hint: "Double-tap Ctrl for your notes" };
 window.bar = window.MarginBar.create({
   mount: root,
+  study: simple ? { on: false, colors: false, quiz: false, cards: false } : undefined,
+  getPrefs: () => prefs,
   getNotes: () => { window.getNotesCalls++; return window.notes; },
   getLevels: () => [{ id: "focus", name: "Focus", color: "#d6443a" }, { id: "review", name: "Review", color: "#e09a14" }, { id: "got", name: "Got it", color: "#2e9c5a" }],
   getTrash: () => window.trash,
