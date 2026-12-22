@@ -434,6 +434,7 @@ async function warm(msg, originTab, site) {
 // helper) and turns on in it like in any other tab.
 async function release(tabId) {
   await loadState;
+  if (await lastTabsClosed(tabId)) return;
   for (const st of Object.values(state)) {
     if (st.workerTabId !== tabId) continue;
     if ([...active.values()].some((a) => a.data.workerTabId === tabId)) return; // answering: let it finish first
@@ -446,6 +447,35 @@ async function release(tabId) {
   }
 }
 chrome.tabs.onActivated.addListener(({ tabId }) => release(tabId));
+// You closed the last of your own tabs in a window, so the browser had only Margin's tabs left to
+// show: it unfolded the "Margin" group and put Margin's chat in front. Without Margin the window
+// would have closed, so Margin's tabs go and the window closes as usual. (Not while one of them
+// is answering a question from another window.)
+async function lastTabsClosed(tabId) {
+  const helpers = new Set(Object.values(state).map((st) => st.workerTabId).filter((id) => id != null));
+  if (!helpers.has(tabId)) return false;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) return false;
+  const inWindow = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => []);
+  if (!inWindow.length || inWindow.some((t) => !helpers.has(t.id))) return false;
+  if ([...active.values()].some((a) => inWindow.some((t) => t.id === a.data.workerTabId))) return false;
+  await chrome.tabs.remove(inWindow.map((t) => t.id)).catch(() => {});
+  return true;
+}
+// Chrome brings back the tabs you had open when it last closed, Margin's tabs too, in their
+// "Margin" group. Margin starts afresh and has forgotten them, so they'd stay in your tab bar for
+// good (and the next question would make a second group): they're closed as the browser starts.
+// Only a group of Margin's (its name and colour) that holds nothing but chat pages.
+async function closeLeftoverHelpers() {
+  if (!chrome.tabGroups) return;
+  await loadState;
+  const helpers = new Set(Object.values(state).map((st) => st.workerTabId).filter((id) => id != null));
+  for (const g of await chrome.tabGroups.query({ title: "Margin", color: "orange" }).catch(() => [])) {
+    const tabs = await chrome.tabs.query({ groupId: g.id }).catch(() => []);
+    if (!tabs.length || tabs.some((t) => helpers.has(t.id))) continue; // (one Margin is using now)
+    if (tabs.every((t) => !t.url || /^https:\/\/(chatgpt\.com|gemini\.google\.com|claude\.ai)\//.test(t.url))) await chrome.tabs.remove(tabs.map((t) => t.id)).catch(() => {});
+  }
+}
 
 // While a question waits or is answered, tell the page every few seconds that Margin is
 // still on it. The page gives up only when these stop (the background part was shut down),
@@ -1084,7 +1114,10 @@ chrome.runtime.onInstalled.addListener(() => {
   makeMenu();
   syncEverywhere(false);
 });
+// (also after an update or a reinstall: Margin restarts then too, and forgets the tabs it had open)
+chrome.runtime.onInstalled.addListener(() => closeLeftoverHelpers());
 chrome.runtime.onStartup.addListener(() => {
+  closeLeftoverHelpers();
   makeMenu();
   syncEverywhere(false);
 });

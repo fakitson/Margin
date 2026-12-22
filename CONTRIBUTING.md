@@ -47,6 +47,7 @@ node test/e2e-web.mjs             # Ask Margin on a stand-in news site, Simple m
 node test/e2e-vault.mjs           # sync across computers and the backup folder
 node test/e2e-sessions.mjs        # study sessions: notes from several chats together, See all, Show in chat, End, closing by itself
 node test/e2e-folders.mjs         # your notes page: folders by subject from every AI, All notes, search, Move to…, Rename, a session's folder
+xvfb-run -a node test/e2e-tabgroup.mjs  # a real window: the Margin tab group stays folded, closes with your last tab, and is tidied after a restart
 npm run test:fast                 # syntax + manifest + unit tests + two quick browser suites (~1 min)
 npm test                          # everything, one after another
 ```

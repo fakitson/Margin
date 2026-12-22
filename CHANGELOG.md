@@ -2,6 +2,8 @@
 
 ## Next release
 
+**The Margin tab group stays out of your way.** After Chrome restarted, the "Margin" tab group came back with an old ChatGPT tab that Margin no longer used, and stayed there. Now Margin tidies it away when Chrome starts. And closing your last tab in a window closes the window, as usual, instead of opening the Margin group and showing its ChatGPT tab.
+
 **ChatGPT: Margin's tab no longer reloads itself while sending.** When ChatGPT didn't take a question at once (its page still starting up, or a pop-up in the way), Margin tried other ways to send it. ChatGPT ignores those, and the browser could then load the page again: the question sat there unsent, Margin lost it, reloaded the tab and the note failed. Now Margin's ChatGPT tab never leaves its page while sending, and Margin presses Enter for real once more instead (ChatGPT only takes real key presses).
 
 ## v1.2.0
