@@ -205,7 +205,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       const course = fs.readFileSync(path.join(here, "mock-course.html"), "utf8");
       return res.end(host.startsWith("school.instructure.com") ? course.replace('<div class="user_content">', '<article class="user_content">').replace("</div>\n</div>\n</body>", "</article>\n</div>\n</body>") : course);
     }
-    res.end(fs.readFileSync(path.join(here, p.startsWith("/jobs/") ? "mock-job.html" : p.includes("harbour") ? "mock-pictures.html" : "mock-article.html")));
+    res.end(fs.readFileSync(path.join(here, p.startsWith("/posts/") ? "mock-post.html" : p.startsWith("/jobs/") ? "mock-job.html" : p.includes("harbour") ? "mock-pictures.html" : "mock-article.html")));
   });
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -523,8 +523,15 @@ await page.evaluate(() => scrollTo(0, 0));
 await M(".card").last().locator('[data-act="del"]').click();
 await page.waitForTimeout(300);
 ok((await M('.card .title:has-text("Summary of this article")').count()) === 0, "summary: × closes a finished summary too");
-// you can say no to the chip, once, everywhere
+// you can say no to the chip, once, everywhere; a slip of the mouse is undone from the message
 await M(".sumchip").waitFor({ timeout: 4000 });
+await M(".sumchip").hover();
+await M(".sumchip .no").click();
+await page.waitForTimeout(300);
+const hiddenSays = await M(".toast").innerText().catch(() => "");
+await M(".toast button", { hasText: "Undo" }).click().catch(() => {});
+await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
+ok(/toolbar/i.test(hiddenSays) && (await M(".sumchip .ask").count()) === 1 && (await sw.evaluate(() => chrome.storage.local.get("summaryChip"))).summaryChip === true, "summary chip: ✕ says where Summarise still is, and Undo brings the button back", hiddenSays);
 await M(".sumchip").hover();
 await M(".sumchip .no").click();
 await page.waitForTimeout(300);
@@ -551,6 +558,16 @@ for (const [url, what] of [["https://www.google.com/", "Google's front page"], [
   await page.waitForTimeout(1800);
   ok((await M(".sumchip").count()) === 0, `summary chip: not on ${what}, where a summary makes no sense`);
 }
+// a post on a social site (like LinkedIn) that changes as you click: the button stays
+await page.goto("https://news.example/posts/ana-diaz-a-year-of-data-work");
+await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
+ok((await M(".sumchip .ask").innerText().catch(() => "")).trim() === "Summarise this post", "summary chip: on a social post it says \"Summarise this post\"");
+await page.click("#open");
+await page.waitForTimeout(3000);
+ok((await M(".sumchip .ask").count()) === 1, "...and it stays when you open the comments (the page changes under it)");
+await page.goto("https://news.example/posts/ana-diaz-a-year-of-data-work?comments=1");
+await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
+ok((await M(".sumchip .ask").count()) === 1, "...and it's there on a post whose short comments come first");
 await page.goto("https://news.example/jobs/data-analyst");
 await M(".sumchip .ask").waitFor({ timeout: 4000 }).catch(() => {});
 ok((await M(".sumchip .ask").innerText().catch(() => "")).trim() === "Summarise this job ad", "summary chip: on a job ad it says \"Summarise this job ad\"");

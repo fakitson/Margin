@@ -2,6 +2,8 @@
 
 ## Next release
 
+**The Summarise button stays put.** On pages that change as you click, like a LinkedIn post when you open its comments, the button could vanish. Now once it's on a page it stays there. If you hide it with its ✕, the message has an Undo and says where Summarise still is (Margin's toolbar button, or right-click). On a social post it says *Summarise this post*.
+
 **Fewer Summarise buttons where you don't want them.** The Summarise button showed up on pages full of text that aren't articles, like a course page on Canvas. Now it only comes on pages that really are articles, posts, papers, threads, recipes, job ads and emails, and never on sites you work in (Canvas, Moodle, Google Docs, Notion, GitHub and the like). Right-click → Summarise this page with Margin still works anywhere.
 
 **A small circle instead of words while you wait.** A note waiting for its answer no longer says things like *Thinking it through…*, which pulled your eye away from what you were reading. It shows one small circle, turning quietly where the answer will appear. The notes list shows a small circle too.

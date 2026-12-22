@@ -1794,13 +1794,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const types = ldTypes();
     const has = (re) => [...types].some((t) => re.test(t));
     const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
-    const words = norm((document.querySelector("article, main, [role=main]") || document.body).innerText || "").split(" ").length;
+    // (the biggest of them: on a post with its comments open, the first <article> is a short comment)
+    const body = [...document.querySelectorAll("article, main, [role=main]")].reduce((b, e) => ((e.textContent || "").length > (b ? b.textContent || "" : "").length ? e : b), null);
+    const words = norm((body || document.body).innerText || "").split(" ").length;
     if (has(/^Recipe$/)) return { word: "recipe", head: null };
     if (has(/^JobPosting$/)) return { word: "job ad", head: null };
     if (has(/ScholarlyArticle/) || /(^|\.)(arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov|doi\.org|sciencedirect\.com|nature\.com|springer\.com|jstor\.org|ssrn\.com|biorxiv\.org|medrxiv\.org)$/.test(host) && words > 150)
       return { word: "paper", head: null };
     if (has(/^(DiscussionForumPosting|QAPage|SocialMediaPosting)$/) || (/(^|\.)(reddit\.com|stackoverflow\.com|stackexchange\.com|news\.ycombinator\.com|quora\.com|discourse\.)/.test(host) && /\/(comments|questions|item|t)\b|[?&]id=\d/.test(location.pathname + location.search)))
-      return words > 120 ? { word: "thread", head: null } : null;
+      return words > 120 ? { word: has(/^SocialMediaPosting$/) ? "post" : "thread", head: null } : null;
     if (has(/^Product$/) && words > 150) return { word: "product page", head: null };
     if (path === "/" || path === "") return has(/Article|BlogPosting/) && paras >= 4 ? { word: "article", head: null } : null; // a front page
     if (appPage()) return null;
@@ -1814,6 +1816,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   let articleFor = "";
   let articleSince = 0;
   let isArticle = false;
+  // Once offered on a page, the button stays while you're on it: pages that change as you click
+  // (LinkedIn opening a post's comments) mustn't take it away under you.
+  let chipKind = null; // { url, kind }
   function hideChip() {
     if (chip) chip.remove();
     chip = null;
@@ -1838,7 +1843,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     return isArticle;
   }
   function placeChip() {
-    const kind = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary") && !sensitive() ? pageKind() : null;
+    const allowed = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary") && !sensitive();
+    let kind = allowed ? pageKind() : null;
+    if (allowed && !kind && chipKind && chipKind.url === location.href) kind = chipKind.kind;
+    if (kind) chipKind = { url: location.href, kind };
     const h = kind && (kind.head ? rangeOf(kind.head) : headline());
     const el = h && h.commonAncestorContainer;
     const lines = el && norm(el.innerText || el.textContent || "").length >= 6 ? h.getClientRects() : [];
@@ -1856,7 +1864,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       chip.querySelector(".no").onclick = () => {
         hideChip();
         chrome.storage.local.set({ summaryChip: false }).catch(() => {});
-        toast("Got it. To summarise any page: right-click → Summarise this page with Margin.", 5000);
+        // (a slip of the mouse is easy to undo; later, it's a switch in Margin's settings)
+        toast("Summarise button hidden. You can still summarise from Margin's toolbar button or the right-click menu.", 6000, "Undo", () => {
+          chrome.storage.local.set({ summaryChip: true }).catch(() => {});
+          chipOn = true;
+          placeChip();
+        });
       };
     }
     // right after the headline's last word if there's room, else in the margin beside it

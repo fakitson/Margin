@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ana Diaz on LinkedIn: What I learnt from a year of data work</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="application/ld+json">{"@context":"http://schema.org","@type":"SocialMediaPosting","headline":"What I learnt from a year of data work","author":{"@type":"Person","name":"Ana Diaz"}}</script>
+<style>
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #222; background: #f4f2ee; }
+  .wrap { max-width: 620px; margin: 24px auto; }
+  main, aside { background: #fff; border-radius: 8px; padding: 16px 20px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0 0 10px; }
+  aside article { border-top: 1px solid #eee; padding: 8px 0; font-size: 14px; }
+</style>
+</head>
+<body>
+<!-- A stand-in for a post on a social site (LinkedIn): the page changes as you click. "Comments"
+     opens short comments, each an <article>, above the post, and swaps the page's data. -->
+<div class="wrap">
+<div id="comments"></div>
+<main>
+  <h1>What I learnt from a year of data work</h1>
+  <p>A year ago I moved from marketing into a data analyst role, and I want to share what surprised me most, because I think a lot of people are thinking about the same move right now and wondering if it is worth it.</p>
+  <p>First, most of the job is not modelling. It is finding out what question people are really asking, and then cleaning the data until it can answer it. The clever part is small, and it comes at the end, after weeks of patient work that nobody sees.</p>
+  <p>Second, writing matters more than I expected. A chart nobody understands changes nothing, so I spend as much time on the short note that goes with an analysis as on the analysis itself. Plain words win, every time.</p>
+  <p>Third, ask for help early. Every team has someone who knows where the odd numbers come from, and an hour with them saves a week of guessing. I wish someone had told me that on my first day.</p>
+  <button id="open">Comments</button>
+</main>
+</div>
+<script>
+  const open = () => {
+    document.getElementById("comments").innerHTML = '<aside><article>Great post, thanks Ana!</article><article>So true about writing.</article><article>Saving this one.</article></aside>';
+    document.querySelector('script[type="application/ld+json"]')?.remove();
+  };
+  document.getElementById("open").onclick = open;
+  if (location.search.includes("comments=1")) {
+    document.getElementById("comments").innerHTML = '<aside><article>Great post, thanks Ana!</article><article>So true about writing.</article></aside>';
+  }
+</script>
+</body>
+</html>
