@@ -829,7 +829,7 @@ const __marginMain = () => {
   // JSON with sorted keys: chrome.storage hands objects back with their keys sorted
   const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
   function persist(key, s) {
-    const data = { sideConvId: s.sideOutside ? null : s.sideConvId, sideProject: s.sideProject || null, notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
+    const data = { sideConvId: s.sideOutside ? null : s.sideConvId, sideProject: s.sideProject || null, ...(s.sideSlot ? { sideSlot: s.sideSlot } : {}), notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
     if (s.trash && s.trash.length) data.trash = s.trash.map(({ busy, error, firstPrompt, ...n }) => n);
     // what the chat is called and where it is, for Export (kept from earlier saves when saving another chat)
     if (key === convKey) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
@@ -2758,17 +2758,21 @@ const __marginMain = () => {
   // One side chat per main chat, even when two questions are asked at once.
   function ensureSideConversation() {
     const st = store; // the chat that asked, even if you switch chats while this runs
-    if (st.sideConvId) return Promise.resolve(st.sideConvId);
+    // (outside a Project, only an incognito one: a chat's own "✎ Margin notes" from before it
+    // stays with that chat's older notes, and the next note goes to the incognito one)
+    if (st.sideConvId && (st.sideProject || st.sideSlot === "_i" || API.isIncognito(st.sideConvId))) return Promise.resolve(st.sideConvId);
     if (!st.sidePromise) st.sidePromise = createSideConversation(st).finally(() => (st.sidePromise = null));
     return st.sidePromise;
   }
   // Side chats don't pile up in your history: every note in the same Claude Project (or
   // every note outside any project) shares ONE side chat, "✎ Margin notes", each note
-  // its own branch of it. Notes made before keep the side chat they had.
+  // its own branch of it. Notes made before keep the side chat they had. Outside a Project
+  // it's an incognito chat, which claude.ai keeps out of your chat list altogether (slot "_i";
+  // "_" was the normal one Margin used before).
   // claude.ai writes one answer at a time per chat, so while that chat is busy with another
   // note's answer, a new note goes to a spare one ("✎ Margin notes 2"), made once and reused.
-  const SHARED = "sideChats"; // storage: { [projectUuid or "_", plus "~n" for spares]: conversation uuid }
-  const sharedSlot = (project, n) => `${(project && project.uuid) || "_"}${n ? `~${n}` : ""}`;
+  const SHARED = "sideChats"; // storage: { [projectUuid, or "_i" outside a Project, plus "~n" for spares]: conversation uuid }
+  const sharedSlot = (project, n) => `${(project && project.uuid) || "_i"}${n ? `~${n}` : ""}`;
   async function sharedSide(project, n) {
     try {
       const r = await chrome.storage.local.get(SHARED);
@@ -2817,7 +2821,7 @@ const __marginMain = () => {
     let id = await sharedSide(project);
     st.sideOutside = false;
     if (!id) {
-      const made = await API.createConversation("✎ Margin notes", { projectUuid: project && project.uuid, reuse: true, detail: true });
+      const made = await API.createConversation("✎ Margin notes", { projectUuid: project && project.uuid, reuse: true, detail: true, incognito: !project });
       id = made.id;
       // claude.ai wouldn't make it in your Project: these notes are answered outside it (and say
       // so). That chat isn't kept for the Project, so the chat's next visit tries the Project again.
@@ -2826,11 +2830,12 @@ const __marginMain = () => {
     }
     st.sideConvId = id;
     st.sideProject = project;
+    st.sideSlot = project ? undefined : "_i";
     if (st.sideOutside) return id;
     if (st === store) saveSoon();
     else if (key) chrome.storage.local.get(storageKey(key)).then((r) => {
       const d = r[storageKey(key)] || { notes: [] };
-      chrome.storage.local.set({ [storageKey(key)]: { ...d, sideConvId: id, sideProject: project } });
+      chrome.storage.local.set({ [storageKey(key)]: { ...d, sideConvId: id, sideProject: project, sideSlot: project ? undefined : "_i" } });
     }).catch(() => {});
     return id;
   }
@@ -2847,7 +2852,7 @@ const __marginMain = () => {
       spareMaking.set(slot, (async () => {
         let id = await sharedSide(project, n);
         if (!id) {
-          const made = await API.createConversation(`✎ Margin notes ${n + 1}`, { projectUuid: project && project.uuid, reuse: true, detail: true });
+          const made = await API.createConversation(`✎ Margin notes ${n + 1}`, { projectUuid: project && project.uuid, reuse: true, detail: true, incognito: !project });
           if (project && !made.inProject) return null; // no spare outside your Project: wait for the main one
           id = made.id;
           await setSharedSide(project, id, n);
@@ -3322,7 +3327,8 @@ ${followRule(note)}`;
 
   // ---------- notes: one sticky note per question ----------
   const byId = (id) => store.notes.find((n) => n.id === id);
-  const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (site.name === "claude" && !note.viaHelper && (note.convId || store.sideConvId) ? `/chat/${note.convId || store.sideConvId}` : null);
+  // (not an incognito side chat: claude.ai keeps those out of sight, and may not open them later)
+  const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (site.name === "claude" && !note.viaHelper && (note.convId || store.sideConvId) && !API.isIncognito(note.convId || store.sideConvId) ? `/chat/${note.convId || store.sideConvId}` : null);
 
   // While an answer is on its way: one small circle turning where the answer will be. (Words that
   // moved on as it waited, "Thinking it through…", pulled the eye away from your reading.)
@@ -4857,6 +4863,31 @@ ${followRule(note)}`;
     if (note) renderNote(note);
     schedule();
   }
+  // The right edge of everything in the chat: every answer's text and every message of yours.
+  // Notes in the margin start right of all of it, so they never cover the chat, even where
+  // something reaches further right than the answer they're on (Gemini puts your questions on
+  // the right, and an answer's text can be narrower than the chat). Measured again only when
+  // the window or the number of messages changes, or every 2 s (not on every change to the page,
+  // which would cost a long chat a lot while an answer streams in; scrolling moves nothing sideways).
+  let chatRightMemo = null;
+  function chatRight(right) {
+    const msgs = site.assistantMessages();
+    const key = `${innerWidth}:${innerHeight}:${msgs.length}`;
+    const now = performance.now();
+    if (!chatRightMemo || chatRightMemo.key !== key || now - chatRightMemo.at > 2000) {
+      let r = 0;
+      try {
+        for (const m of msgs.slice(-60)) r = Math.max(r, colOf(m).getBoundingClientRect().right);
+        for (const u of site.userMessages().slice(-60)) {
+          if (host.contains(u)) continue;
+          const b = u.getBoundingClientRect();
+          if (b.width && b.right < innerWidth - 4) r = Math.max(r, b.right);
+        }
+      } catch {}
+      chatRightMemo = { key, r, at: now };
+    }
+    return Math.max(right, chatRightMemo.r);
+  }
   function layout() {
     raf = 0;
     if (retired) return;
@@ -4931,7 +4962,7 @@ ${followRule(note)}`;
 
     // Wide window: the margin to the right of the answers has room for notes.
     const ref = docked[0] || placed.find((p) => p.mr) || pins[0];
-    const refRight = ref ? ref.mr.right : firstMsg ? colOf(firstMsg).getBoundingClientRect().right : innerWidth / 2;
+    const refRight = chatRight(ref ? ref.mr.right : firstMsg ? colOf(firstMsg).getBoundingClientRect().right : innerWidth / 2);
     const gutterX = refRight + 28;
     const gutterW = Math.min(vp.right, innerWidth) - gutterX - 16;
     const wide = gutterW >= 240;

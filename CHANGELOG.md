@@ -2,6 +2,10 @@
 
 ## Next release
 
+**Margin's chats stay out of your Claude chat list.** Notes outside a Claude Project (and notes on websites) are now answered in an incognito chat, which Claude keeps out of your list. Inside a Project, notes still use "✎ Margin notes" there, so they can use the course's files. Settings → *Clean up Margin's chats on Claude* removes the old ones.
+
+**Notes on Gemini stay clear of the chat.** Notes beside the answers now start right of everything in the chat, your own questions included, so they don't cover anything.
+
 **The Summarise button stays put.** On pages that change as you click, like a LinkedIn post when you open its comments, the button could vanish. Now once it's on a page it stays there. If you hide it with its ✕, the message has an Undo and says where Summarise still is (Margin's toolbar button, or right-click). On a social post it says *Summarise this post*.
 
 **Fewer Summarise buttons where you don't want them.** The Summarise button showed up on pages full of text that aren't articles, like a course page on Canvas. Now it only comes on pages that really are articles, posts, papers, threads, recipes, job ads and emails, and never on sites you work in (Canvas, Moodle, Google Docs, Notion, GitHub and the like). Right-click → Summarise this page with Margin still works anywhere.

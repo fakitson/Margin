@@ -97,31 +97,30 @@
   // that (4xx), use one outside the project instead (the one of that name you already have,
   // with reuse): an answer matters more than tidiness.
   // reuse: if you already have a chat of that name there, that one (see findConversation).
-  // detail: answer { id, inProject } instead of just the id, so the caller can tell.
-  async function createConversation(name, { projectUuid, reuse, detail } = {}) {
-    const id = await createConversation0(name, { projectUuid, reuse });
+  // detail: answer { id, inProject, incognito } instead of just the id, so the caller can tell.
+  // incognito (outside a Project): an incognito chat, which claude.ai keeps out of your chat
+  // list, so Margin's side chats don't clutter it. (Not in a Project: there the side chat sits
+  // with the course, and must, for the notes to use the Project's files.) If claude.ai won't
+  // make one (4xx), a normal chat as before (with reuse, the one you already have).
+  async function createConversation(name, { projectUuid, reuse, detail, incognito } = {}) {
+    const id = await createConversation0(name, { projectUuid, reuse, incognito });
     return detail ? id : id.id;
   }
-  async function createConversation0(name, { projectUuid, reuse }) {
+  async function createConversation0(name, { projectUuid, reuse, incognito }) {
+    if (incognito && !projectUuid) {
+      try {
+        const made = await makeChat(name, null, true);
+        if (made.incognito) rememberIncognito(made.id);
+        return { id: made.id, inProject: false, incognito: made.incognito };
+      } catch (e) {
+        if (!(e.status >= 400 && e.status < 500)) throw e;
+      }
+    }
     if (reuse) {
       const had = await findConversation(name, projectUuid);
       if (had) return { id: had, inProject: !!projectUuid };
     }
-    const org = await getOrgId();
-    const make = (project) => {
-      const uuid = crypto.randomUUID();
-      return fetch(`/api/organizations/${org}/chat_conversations`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(project ? { uuid, name, project_uuid: project } : { uuid, name }),
-      })
-        .then(json)
-        .then((conv) => {
-          recent = null; // the list from before doesn't have this chat yet
-          return conv.uuid || uuid;
-        });
-    };
+    const make = (project) => makeChat(name, project, false).then((m) => m.id);
     if (!projectUuid) return { id: await make(null), inProject: false };
     try {
       return { id: await make(projectUuid), inProject: true };
@@ -131,6 +130,32 @@
       return { id: had || (await make(null)), inProject: false };
     }
   }
+
+  async function makeChat(name, project, incognito) {
+    const org = await getOrgId();
+    const uuid = crypto.randomUUID();
+    const conv = await fetch(`/api/organizations/${org}/chat_conversations`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ uuid, name, ...(project ? { project_uuid: project } : {}), ...(incognito ? { is_temporary: true } : {}) }),
+    }).then(json);
+    recent = null; // the list from before doesn't have this chat yet
+    // (claude.ai says whether it made it incognito; if it doesn't say, it took the request)
+    return { id: (conv && conv.uuid) || uuid, incognito: !!incognito && !(conv && conv.is_temporary === false) };
+  }
+  // Incognito side chats, remembered so a note answered in one doesn't offer ↗ (claude.ai keeps
+  // them out of your chat list, and may not open them later). Kept on this device.
+  const INCOGNITO = "sideIncognito";
+  const incognitoIds = new Set();
+  const chromeStore = globalThis.chrome && chrome.storage ? chrome.storage : null;
+  if (chromeStore) chromeStore.local.get(INCOGNITO).then((r) => (r[INCOGNITO] || []).forEach((id) => incognitoIds.add(id))).catch(() => {});
+  if (chromeStore) chromeStore.onChanged.addListener((ch, area) => area === "local" && ch[INCOGNITO] && (ch[INCOGNITO].newValue || []).forEach((id) => incognitoIds.add(id)));
+  function rememberIncognito(id) {
+    incognitoIds.add(id);
+    if (chromeStore) chromeStore.local.get(INCOGNITO).then((r) => chromeStore.local.set({ [INCOGNITO]: [...new Set([...(r[INCOGNITO] || []), id])].slice(-50) })).catch(() => {});
+  }
+  const isIncognito = (id) => !!id && incognitoIds.has(id);
 
   // Your newest chat with exactly that name, in that Project (or in none); null if there isn't
   // one or the list can't be read. So Margin on your other computer, or Margin installed
@@ -565,5 +590,5 @@
     return true;
   }
 
-  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, findConversation, recentConversations, listConversations, deleteConversation, getConversation, projectOf, transcript, warm, send, uploadFile, renameConversation, ROOT_PARENT };
+  window.MarginClaude = { LIMITS, sseParser, getOrgId, createConversation, isIncognito, findConversation, recentConversations, listConversations, deleteConversation, getConversation, projectOf, transcript, warm, send, uploadFile, renameConversation, ROOT_PARENT };
 })();

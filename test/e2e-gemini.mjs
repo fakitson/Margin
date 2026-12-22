@@ -181,5 +181,33 @@ await page.keyboard.press("Enter");
 await S('.card .a:has-text("for even")').waitFor({ timeout: 30000 });
 ok(appLoads() - loadsBefore === 1, `the question used the chat loaded ahead: no second page load (${appLoads() - loadsBefore})`);
 console.log(`      (answer shown ${Date.now() - t0} ms after typing started)`);
+
+// Where your next question reaches further right than the answer's text (Gemini puts your
+// questions on the right), a note beside the answer covers neither the text nor your question.
+await page.evaluate(() => localStorage.setItem("narrowAnswers", "1"));
+await page.reload();
+await page.waitForSelector(`${ANSWER} .katex-display`);
+await page.waitForTimeout(1200);
+const last = page.locator(`${ANSWER} p`, { hasText: "only odd" }).first();
+const lb = await last.boundingBox();
+await page.mouse.move(lb.x + 60, lb.y + lb.height / 2, { steps: 5 });
+await page.waitForTimeout(300);
+await page.mouse.dblclick(lb.x + 60, lb.y + lb.height / 2);
+await S(".compose textarea").waitFor();
+await page.keyboard.type("Why do only odd n survive?");
+await page.keyboard.press("Enter");
+await S('.card .a:has-text("for even")').last().waitFor({ timeout: 30000 });
+await page.mouse.move(5, 5);
+await page.waitForTimeout(1200);
+const hit = await page.evaluate(() => {
+  const cards = [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card:not(.composer)")].map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.bottom > 0 && r.top < innerHeight);
+  const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const out = [];
+  for (const e of document.querySelectorAll(".user-query-bubble-with-background, model-response p, model-response .math-block"))
+    for (const r of cards) if (over(r, e.getBoundingClientRect())) out.push((e.innerText || e.className).slice(0, 40));
+  return { cards: cards.length, out };
+});
+ok(hit.cards >= 1 && hit.out.length === 0, `a note beside the answer covers none of the chat, your question on the right included (${hit.cards} notes; covers: ${hit.out.join(" | ") || "nothing"})`);
+await page.evaluate(() => localStorage.removeItem("narrowAnswers"));
 await ctx.close();
 server.close();

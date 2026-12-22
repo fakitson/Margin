@@ -94,6 +94,8 @@ let busyOnce = false; // the next answer asked for gets "busy" (409), like a sid
 const bodies = [];
 let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
+const createBodies = []; // what Margin sent to make each chat
+let refuseIncognito = false; // claude.ai won't make incognito chats
 let chatList = []; // what claude.ai lists as your chats
 const deletes = [];
 const inflight = new Set(); // chats answering right now
@@ -144,8 +146,10 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       }
       if (p.endsWith("/chat_conversations") && req.method === "POST") {
         const b = JSON.parse(raw);
+        if (b.is_temporary && refuseIncognito) return json(400, { error: { message: "is_temporary: not allowed" } });
         creates.push(b.name);
-        return json(200, { uuid: b.uuid, name: b.name });
+        createBodies.push(b);
+        return json(200, { uuid: b.uuid, name: b.name, ...(b.is_temporary ? { is_temporary: true } : {}) });
       }
       if (p.endsWith("/completion")) {
         if (apiBroken) return json(400, { error: { message: "unknown field" } });
@@ -349,6 +353,7 @@ ok(b0.prompt.includes("Central bank holds rates") && b0.prompt.includes("https:/
 ok(!b0.prompt.includes("utm_source") && !b0.prompt.includes("secret") && !b0.prompt.includes("#comments"), "not sent: the part of the address after ? or #");
 ok(b0.prompt.includes("Mortgage rates") && b0.prompt.includes("⟦yield curve inversion⟧"), "sent: the whole page, with your words marked where they are");
 ok(creates.length === 1 && creates[0] === "✎ Margin notes", "it goes into the one shared side chat, not a new chat each time");
+ok(createBodies[0] && createBodies[0].is_temporary === true && !createBodies[0].project_uuid, "that side chat is incognito: claude.ai keeps it out of your chat list");
 
 // a follow-up continues the same branch
 await M(".card .field input").fill("simpler?");
@@ -699,8 +704,9 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   await page.mouse.click(5, 5);
 }
 
-// Margin installed again (or on your other computer): it has forgotten its side chat, but
-// claude.ai still has "✎ Margin notes": that one is used, not a new one
+// Margin installed again (or on your other computer): it has forgotten its side chat. Your
+// old normal "✎ Margin notes" isn't used: a new incognito one is, so nothing new shows in your list.
+// If claude.ai won't make incognito chats, the old one is used, not another new one.
 {
   chatList = [
     { uuid: "ffffffff-0000-4000-8000-000000000001", name: "✎ Margin notes", project_uuid: null, updated_at: "2026-12-01T10:00:00Z" },
@@ -716,7 +722,21 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   await M(".pill .ask").click();
   await M('.more button:has-text("Explain simply")').click();
   for (let i = 0; i < 80 && bodies.length === asked; i++) await page.waitForTimeout(250);
-  ok(creates.length === made && (bodies[asked] || {}).conv === "ffffffff-0000-4000-8000-000000000001", `a reinstalled Margin reuses your "✎ Margin notes" chat instead of making another (${creates.length - made} new, asked in ${(bodies[asked] || {}).conv})`);
+  ok(creates.length === made + 1 && createBodies.at(-1).is_temporary === true && (bodies[asked] || {}).conv === createBodies.at(-1).uuid, `a reinstalled Margin asks in a new incognito side chat, not your old one (${creates.length - made} new, asked in ${(bodies[asked] || {}).conv})`);
+  await page.waitForTimeout(1500);
+  // claude.ai refuses incognito: your "✎ Margin notes" from before, as Margin always did
+  refuseIncognito = true;
+  await sw.evaluate(() => chrome.storage.local.remove("sideChats"));
+  const made2 = creates.length;
+  const asked2 = bodies.length;
+  await M('.card:not(.composer) [data-act="del"]').last().click({ force: true }).catch(() => {});
+  await page.waitForTimeout(300);
+  await dragSelect("the decision had been widely expected", "article p:nth-of-type(3)");
+  await M(".pill .ask").click();
+  await M('.more button:has-text("Explain simply")').click();
+  for (let i = 0; i < 80 && bodies.length === asked2; i++) await page.waitForTimeout(250);
+  ok(creates.length === made2 && (bodies[asked2] || {}).conv === "ffffffff-0000-4000-8000-000000000001", `if claude.ai won't make incognito chats, your "✎ Margin notes" from before is reused (${creates.length - made2} new, asked in ${(bodies[asked2] || {}).conv})`);
+  refuseIncognito = false;
   await page.waitForTimeout(1500);
   chatList = [];
 }
@@ -752,6 +772,15 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   await set.locator("#tidyCheck").click();
   await set.locator('#tidyHint:has-text("All tidy")').waitFor({ timeout: 30000 }).catch(() => {});
   ok(/All tidy/.test(await set.locator("#tidyHint").innerText()), "tidy: then all tidy");
+  // once Margin's side chat outside a Project is incognito, its old normal ones there go too
+  await sw.evaluate(() => chrome.storage.local.set({ sideChats: { _: "keep-remembered", _i: "an-incognito-one" } }));
+  await set.locator("#tidyCheck").click();
+  await set.locator('#tidyHint:has-text("extra")').waitFor({ timeout: 30000 }).catch(() => {});
+  await set.locator("#tidyGo").click();
+  await set.locator('#tidyHint:has-text("Done")').waitFor({ timeout: 30000 }).catch(() => {});
+  const left2 = chatList.map((x) => x.uuid).sort().join(",");
+  ok(left2 === "keep-project,yours-1,yours-2", `tidy: with incognito side chats, the old normal ones outside a Project go too; yours and the Project's stay (${left2})`);
+  await sw.evaluate(() => chrome.storage.local.set({ sideChats: { _: "keep-remembered" } })); // (as before this check, for the next ones)
   await set.close();
   chatList = [];
 }
@@ -945,6 +974,8 @@ await welcome.close();
   const cl = await ctx.newPage();
   await cl.goto("https://claude.ai/new");
   await cl.waitForTimeout(1500);
+  // (Margin from before incognito side chats: it remembers its normal one)
+  await sw.evaluate(() => chrome.storage.local.set({ sideChats: { _: "keep-remembered" } }));
   chatList = [
     { uuid: "keep-remembered", name: "✎ Margin notes", updated_at: "2026-12-01T10:00:00Z", project_uuid: null },
     { uuid: "stale-1", name: "✎ Margin notes · old topic", updated_at: "2026-08-01T10:00:00Z", project_uuid: null },

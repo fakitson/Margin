@@ -156,6 +156,7 @@ ok(createA.length === 1 && createA[0].project_uuid === PROJ_A, `side chat create
 const savedA = await stored(`margin:claude:${CONV_A}`);
 ok(savedA && savedA.sideProject && savedA.sideProject.uuid === PROJ_A && savedA.sideProject.name === "Physics 101", `project remembered with the side chat (${JSON.stringify(savedA && savedA.sideProject)})`);
 ok((await S('.card a[href^="/chat/"]').count()) === 1, "bubble links to the side chat");
+ok(!createA[0].is_temporary, "in a Project the side chat is a normal one (it sits with the course, and uses its files)");
 
 // (b) if claude.ai refuses a chat in the project, it's made outside it and the answer still arrives
 creates.length = 0;
