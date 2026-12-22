@@ -441,6 +441,33 @@ await clearAll();
   ok(!gone.notes[0].shown && !gone.wires.length, "...and leaves with its line when that scrolls out of the box", { shown: gone.notes[0].shown, wires: gone.wires.length, line: await rectOf("#in1"), box: await rectOf("#scroller") });
 }
 
+// ---------- little room beside the text: a slim note, and its grey words still fit ----------
+await clearAll();
+{
+  const slim = await page.addStyleTag({ content: ".panel { display: none; } .body { grid-template-columns: minmax(0, 948px); } .page { max-width: 1240px; margin-left: 0; padding-right: 0; }" });
+  await page.setViewportSize({ width: 1240 + 14, height: 900 });
+  await page.evaluate(() => (document.querySelector(".body").style.marginRight = "230px"));
+  await pause(300);
+  const words = () =>
+    page.evaluate(() => {
+      const card = document.querySelector("margin-page").shadowRoot.querySelector(".card");
+      const field = card.querySelector(".field input");
+      const cs = getComputedStyle(field);
+      const g = document.createElement("canvas").getContext("2d");
+      g.font = cs.font;
+      return { note: card.offsetWidth, words: field.placeholder, needs: Math.ceil(g.measureText(field.placeholder).width), has: field.clientWidth };
+    });
+  await dbl("#lead", "pocket");
+  const asking = await words();
+  ok(asking.note < 232 && asking.needs <= asking.has && /Enter/.test(asking.words), "a slim note: the grey words in the question box fit, and still say to press Enter", asking);
+  await ask();
+  const after = await words();
+  ok(after.needs <= after.has && /Follow up/.test(after.words), "...and so do the ones under the answer", after);
+  await slim.evaluate((el) => el.remove());
+  await page.evaluate(() => (document.querySelector(".body").style.marginRight = ""));
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
 // ---------- a narrow window: no room beside the text ----------
 await clearAll();
 {

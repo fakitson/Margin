@@ -1055,7 +1055,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">Margin couldn't send the picture itself, so this answer comes from its description, caption and the page around it.</div>` : ""}
       </div>`}
-      <div class="foot"><div class="field"><input placeholder="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : `Follow up with ${esc(who)}…`}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="field"><input data-wide="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${(note.kind === "summary" ? [] : pic ? pictureAsks(note) : word ? [["Explain this simply.", "Explain simply"], [FACT_Q, "Is that true?"]] : isTerm(note) ? [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
@@ -1070,6 +1070,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       card.classList.toggle("free", !!(note.off || note.pin));
       card.classList.toggle("on", asking || note.id === focusedId);
       card.innerHTML = html;
+      hintFor(card);
     });
     if (pic) paintThumb(note, card);
     const input = card.querySelector(".field input");
@@ -1732,8 +1733,15 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   }
   const setW = (card, w) => {
     const v = `${Math.round(w)}px`;
-    return card.style.width !== v && ((card.style.width = v), true);
+    return card.style.width !== v && ((card.style.width = v), hintFor(card), true);
   };
+  // the grey words in a note's field: fewer in a narrow note, so they aren't cut off
+  function hintFor(card) {
+    const slim = (parseFloat(card.style.width) || W) < 270;
+    const field = card.querySelector(".field input");
+    if (field) field.placeholder = slim ? field.dataset.slim : field.dataset.wide;
+    card.classList.toggle("slim", slim);
+  }
   // Which side of its line a note goes, and how wide it is there. (min, max: the window's edges)
   function place(it, c, min, max) {
     const right = max - c.right;
