@@ -1,6 +1,6 @@
-// Waiting words (src/waiting.js): while a note waits for its answer, a few easy words above the
-// shimmer lines move on as it goes ("On it…", "Thinking it through…", "Almost there…", "Taking its
-// time…"), and the notes list says the same. How long is usual is learnt from the AI's last answers.
+// While a note waits for its answer: one small circle turning where the answer will be, and no
+// words (the Product Owner, Dec 8: words like "Thinking it through…" were distracting; "a loading
+// circle, small and pretty, like Claude Code's"). The notes list shows a small circle too.
 // Serves a stand-in claude.ai over local HTTPS whose answer starts only after a few seconds.
 // Run: node test/e2e-waiting.mjs
 import { createRequire } from "node:module";
@@ -72,8 +72,6 @@ const ok = (c, m, detail) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-// Claude usually starts answering after about 2 s here, so a 6.5 s wait goes through every stretch
-await sw.evaluate(() => chrome.storage.local.set({ waitTimes: { claude: [2000, 2000, 2000] } }));
 
 await sleep(800);
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
@@ -94,42 +92,38 @@ await S(".compose textarea").waitFor();
 await page.keyboard.type("Why are the constants zero?");
 await page.keyboard.press("Enter");
 
-// 1) While it waits: the words above the shimmer lines move on, and the notes list says them too
-const said = [];
-const listed = [];
+// 1) While it waits: a small circle, turning, and no words, in the note and in the notes list
+const looks = [];
 const t0 = Date.now();
 let opened = false;
 while (Date.now() - t0 < DELAY + 4000) {
-  const s = await S(".card .skel-say").evaluateAll((els) => els.map((e) => e.textContent));
-  if (s.length && said[said.length - 1] !== s[0]) said.push(s[0]);
-  if (!s.length && said.length && (await S(".card .a").last().innerText()).includes("wall")) break;
+  const l = await S(".card .a").last().evaluate((a) => {
+    const sk = a.querySelector(".skel");
+    const spin = sk && sk.querySelector("svg.spin");
+    return { waiting: !!sk, spin: !!spin, turning: !!spin && getComputedStyle(spin).animationName.includes("spin-turn"), size: spin ? parseFloat(getComputedStyle(spin).width) : 0, shown: !!spin && spin.getClientRects().length > 0, words: sk ? sk.innerText.trim() : "", answer: !sk && a.innerText.includes("wall") };
+  }).catch(() => null);
+  if (l && opened) l.list = await S(".mb-item .mb-st-busy").evaluateAll((els) => els.map((e) => ({ spin: !!e.querySelector(".mb-spin"), words: e.innerText.trim() })));
+  if (l) looks.push({ at: Date.now() - t0, ...l });
+  if (l && l.answer) break;
   if (!opened && Date.now() - t0 > 2500) {
     opened = true;
     await S(".mb-pill").click();
     await page.waitForTimeout(300);
   }
-  const l = await S(".mb-item .mb-say").evaluateAll((els) => els.map((e) => e.textContent));
-  if (l.length && listed[listed.length - 1] !== l[0]) listed.push(l[0]);
   await page.waitForTimeout(150);
 }
-const early = ["Reading your line…", "Doing the maths…", "On it…"];
-const middle = ["Thinking it through…", "Connecting the dots…", "Untangling it…", "Making it make sense…", "Checking the algebra…"];
-const late = ["Taking its time…", "A thorough one, this…", "Still on it…"];
-ok(said.length >= 3, `the words move on while it waits (${said.join(" → ")})`, said);
-ok(early.includes(said[0]), "it starts with what it's doing, or On it…", said);
-ok(said.some((x) => middle.includes(x)), "then it's thinking it through", said);
-ok(said.some((x) => late.includes(x)), "past the usual time, it says it's taking a while", said);
-ok(listed.length >= 1 && listed.every((x) => x === "Writing…" || said.includes(x)), `the notes list says the same (${listed.join(" → ")})`, { listed, said });
-ok(listed.includes("Writing…") || (await S(".mb-item .mb-say").count()) === 0, "then Writing… once the words come (or it's already done)", listed);
+const waiting = looks.filter((x) => x.waiting);
+ok(waiting.length > 10 && waiting.every((x) => x.spin && x.turning), `while it waits, the note shows a small circle, turning (${waiting.length} looks)`, waiting.filter((x) => !(x.spin && x.turning)).slice(0, 3));
+ok(waiting.every((x) => x.size >= 12 && x.size <= 20), `...a small one (${[...new Set(waiting.map((x) => x.size))].join(", ")} px)`);
+ok(waiting.every((x) => !x.words), "...and no words", waiting.filter((x) => x.words).map((x) => x.words));
+const listed = waiting.filter((x) => x.list && x.list.length);
+ok(listed.length > 3 && listed.every((x) => x.list.every((i) => i.spin && !i.words)), `the notes list shows a small circle too, and no words (${listed.length} looks)`, listed.slice(0, 2));
 
-// 2) The answer shows; the waiting words are gone, and how long it took is remembered
+// 2) The answer replaces the circle, here and in the notes list
 await S('.card .a:has-text("wall holds")').waitFor({ timeout: 8000 });
 await page.waitForTimeout(800);
-ok((await S(".card .skel, .card .skel-say").count()) === 0, "the answer replaces the waiting words");
-ok((await S(".mb-item .mb-say").count()) === 0, "the notes list stops saying it too");
-const times = await sw.evaluate(() => chrome.storage.local.get("waitTimes").then((r) => r.waitTimes));
-const last = times && times.claude && times.claude[times.claude.length - 1];
-ok(times.claude.length === 4 && last > DELAY - 500 && last < DELAY + 5000, `how long Claude took to start answering is learnt (${last} ms)`, times);
+ok((await S(".card .skel, .card svg.spin").count()) === 0, "the answer replaces the circle");
+ok((await S(".mb-item .mb-st-busy").count()) === 0, "the notes list stops showing it too");
 
 await ctx.close();
 server.close();

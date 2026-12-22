@@ -253,13 +253,14 @@ svg.wires .mk.on .u { opacity: .56; }
   background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
 }
 @keyframes breathe { 50% { opacity: .3; } }
-/* thinking: three soft lines, a slow light passing over them */
-.skel { display: flex; flex-direction: column; gap: 9px; padding: 6px 0 4px; }
-.skel i { display: block; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
-.skel i:nth-of-type(1) { width: 92%; } .skel i:nth-of-type(2) { width: 78%; animation-delay: .12s; } .skel i:nth-of-type(3) { width: 54%; animation-delay: .24s; }
-/* the few easy words while it waits ("On it…", "Almost there…"): each new one fades up */
-.skel-say { font-size: 12px; line-height: 1.3; color: var(--muted); margin-bottom: 1px; animation: say-in .5s var(--ease) both; }
-@keyframes say-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+/* waiting for the answer: one small circle turning, calm enough to keep reading beside it */
+.skel { display: flex; align-items: center; min-height: 20px; padding: 2px 0; }
+.spin { display: block; animation: spin-in .3s ease .15s both, spin-turn 1.1s linear infinite; }
+.spin circle { fill: none; stroke-width: 2; stroke: color-mix(in srgb, var(--accent) 16%, transparent); }
+.spin .arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 39.3; stroke-dashoffset: 30; transform-origin: 8px 8px; animation: spin-arc 1.6s ease-in-out infinite; }
+@keyframes spin-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spin-turn { to { transform: rotate(360deg); } }
+@keyframes spin-arc { 0% { stroke-dashoffset: 33; transform: rotate(0); } 50% { stroke-dashoffset: 13; transform: rotate(140deg); } 100% { stroke-dashoffset: 33; transform: rotate(360deg); } }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 /* a formula still being written: a quiet placeholder until it's complete */
 .tex-wait { display: block; height: 22px; margin: 8px auto; width: 40%; border-radius: 6px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
@@ -507,10 +508,10 @@ svg.wires .mk.on .u { opacity: .56; }
 .root.dark .card.tinted .more button:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--ink); }
 .card.tinted .a code, .card.tinted .a pre { background: color-mix(in srgb, var(--accent) 9%, var(--chip)); }
 .card.tinted .hb:hover, .card.tinted .icon:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.card.tinted .skel i { background-image: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, var(--chip)) 0%, color-mix(in srgb, var(--accent) 24%, var(--chip)) 50%, color-mix(in srgb, var(--accent) 10%, var(--chip)) 100%); }
 
 @media (prefers-reduced-motion: reduce) {
-  .skel i, .skel-say, .tex-wait, .card.busy .turns > .a:last-child *::after, .meta.fresh, .more.fresh { animation: none !important; }
+  .spin .arc, .tex-wait, .card.busy .turns > .a:last-child *::after, .meta.fresh, .more.fresh { animation: none !important; }
+  .spin { animation: spin-turn 2.4s linear infinite !important; }
   .more, .card.focus .more { transition: none; }
   .len-thumb, .chips, .grip, .quote, .hb, .hbs, .icon, .go, .len.compact .len-track { transition: none; }
 }

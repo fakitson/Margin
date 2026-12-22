@@ -168,12 +168,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .a .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; scrollbar-width: thin; }
 .a .tex-src { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .root.math-wait .a .tex-src { color: transparent; }
-.skel { display: grid; gap: 7px; padding: 4px 0 2px; }
-.skel i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--chip) 25%, color-mix(in srgb, var(--chip) 40%, var(--paper)) 50%, var(--chip) 75%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
-.skel i:nth-of-type(2) { width: 86%; } .skel i:nth-of-type(3) { width: 58%; }
-.skel-say { font-size: 12px; line-height: 1.3; color: var(--muted); animation: say-in .5s var(--ease) both; }
-@keyframes say-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
-@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+/* waiting for the answer: one small circle turning, calm enough to keep reading beside it */
+.skel { display: flex; align-items: center; min-height: 20px; padding: 2px 0; }
+.spin { display: block; animation: spin-in .3s ease .15s both, spin-turn 1.1s linear infinite; }
+.spin circle { fill: none; stroke-width: 2; stroke: color-mix(in srgb, var(--accent) 16%, transparent); }
+.spin .arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 39.3; stroke-dashoffset: 30; transform-origin: 8px 8px; animation: spin-arc 1.6s ease-in-out infinite; }
+@keyframes spin-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spin-turn { to { transform: rotate(360deg); } }
+@keyframes spin-arc { 0% { stroke-dashoffset: 33; transform: rotate(0); } 50% { stroke-dashoffset: 13; transform: rotate(140deg); } 100% { stroke-dashoffset: 33; transform: rotate(360deg); } }
 .meta { margin-top: 8px; color: var(--faint); font-size: 11.5px; }
 .err { margin-top: 6px; padding: 8px 10px; border-radius: 9px; background: color-mix(in srgb, #d6443a 10%, var(--paper)); font-size: 12.5px; }
 .err button { color: var(--focus); font-weight: 600; margin-left: 6px; }
@@ -206,7 +208,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: pop .26s var(--spring) both;
 }
 .toast button { color: var(--focus); font-weight: 650; }
-@media (prefers-reduced-motion: reduce) { .pill, .card, .toast, .ring, .skel-say { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pill, .card, .toast, .ring { animation: none; } .spin { animation: spin-turn 2.4s linear infinite; } .spin .arc { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
 
   // ---------- small helpers ----------
@@ -224,51 +226,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     pin: svg('<path d="M10 2.5 13.5 6l-1.6.6-2.3 2.3.2 2.6-1.1 1.1L4.4 8.3l1.1-1.1 2.6.2 2.3-2.3z"/><path d="M6.2 10.2 2.75 13.65"/>'),
     photo: svg('<rect x="2.25" y="3" width="11.5" height="10" rx="2"/><circle cx="6" cy="6.6" r="1.15"/><path d="M13.6 10.6 10.4 7.6 4.2 13"/>', 22),
   };
-  // While an answer is on its way: shimmer lines, and above them a few easy words that move on as
-  // it goes ("On it…", "Almost there…"), timed by how long this AI usually takes (waiting.js).
-  const WAIT = globalThis.MarginWaiting || null;
-  let waitTimes = {};
-  if (WAIT) {
-    chrome.storage.local.get(WAIT.KEY).then((r) => (waitTimes = r[WAIT.KEY] || {})).catch(() => {});
-    chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch[WAIT.KEY] && (waitTimes = ch[WAIT.KEY].newValue || {}));
-  }
-  const waits = new Map(); // note id -> { from, kind, engine, seed, said, got }
-  let waitTick = 0;
-  const sayNow = (w) => WAIT.say(w.kind, Date.now() - w.from, WAIT.usualFor(waitTimes, w.engine, w.kind), w.seed);
-  function startWait(note, turn) {
-    if (!WAIT) return;
-    const kind = WAIT.kindOf({ turnKind: turn.kind, q: turn.q, quote: note.quote, noteKind: note.kind, follow: note.turns.length > 1 });
-    const w = { from: Date.now(), kind, engine: `web-${String(engineName).toLowerCase()}`, seed: WAIT.seedOf(note.id) + note.turns.length, got: false };
-    w.said = sayNow(w);
-    waits.set(note.id, w);
-    if (!waitTick) waitTick = setInterval(tickWaits, 1000);
-  }
-  function firstWords(note) {
-    const w = waits.get(note.id);
-    if (!w || w.got) return;
-    w.got = true;
-    waitTimes = WAIT.learn(waitTimes, w.engine, Date.now() - w.from);
-    chrome.storage.local.set({ [WAIT.KEY]: waitTimes }).catch(() => {});
-  }
-  function tickWaits() {
-    if (!waits.size) return (clearInterval(waitTick), (waitTick = 0));
-    for (const [id, w] of waits) {
-      const said = sayNow(w);
-      if (said === w.said) continue;
-      w.said = said;
-      const rec = cards.get(id);
-      const el = rec && rec.card && rec.card.querySelector(".skel-say");
-      if (!el) continue;
-      const d = document.createElement("div");
-      d.className = "skel-say";
-      d.textContent = said;
-      el.replaceWith(d);
-    }
-  }
-  const skeleton = (note) => {
-    const w = waits.get(note.id);
-    return `<div class="skel" role="status" aria-label="Waiting for the answer"><div class="skel-say">${esc(w ? w.said : "One moment…")}</div><i></i><i></i><i></i></div>`;
-  };
+  // While an answer is on its way: one small circle turning where the answer will be.
+  const skeleton = () => `<div class="skel" role="status" aria-label="Waiting for the answer"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><circle class="arc" cx="8" cy="8" r="6.25"/></svg></div>`;
 
   // ---------- formulas: typeset with KaTeX, as in the chats ----------
   // The same formula finder as the chat notes (src/content.js; a unit check keeps them in step):
@@ -723,7 +682,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const turn = note.turns[note.turns.length - 1];
     note.busy = true;
     note.error = null;
-    startWait(note, turn);
     render(note);
     // A picture note: the picture itself goes along (usually ready by now: it's fetched while
     // you type). A follow-up in the same claude.ai chat doesn't upload it again; it's there
@@ -746,7 +704,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         { key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule(note)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
         (t) => {
           turn.a = splitTitle(t, true).body;
-          if (turn.a) firstWords(note);
           render(note, true);
         }
       );
@@ -765,7 +722,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       note.error = String(e.message || e);
     }
     note.busy = false;
-    waits.delete(note.id);
     render(note);
     save();
   }
@@ -790,7 +746,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     if (streamingOnly) {
       const a = card.querySelector(".turns .a:last-child");
       if (a && last && last.a) a.innerHTML = renderMd(last.a, note.busy);
-      else if (a && !a.querySelector(".skel")) a.innerHTML = skeleton(note);
+      else if (a && !a.querySelector(".skel")) a.innerHTML = skeleton();
       return layoutSoon();
     }
     const asking = !note.turns.length; // the question box, before anything is asked
@@ -811,7 +767,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? skeleton(note) : ""}</div>`;
+            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? skeleton() : ""}</div>`;
           })
           .join("")}</div>
         ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
