@@ -16,7 +16,7 @@ Everything Margin does has to serve that. In the Product Owner's words (Dec 22):
 - **The simple version is what people get.** You download Margin, double-click a line, get a brief note. Everything else, however useful (Study mode, study sheets, sessions, PDFs), is optional and out of sight until you want it.
 - **Basics first.** Nothing new ships while a basic isn't perfect.
 - **Settings explain themselves.** Each one says in plain words what it does.
-- **Marketing leads with the core idea:** the problem, then the solution. The rest comes after, briefly.
+- **Marketing leads with the slogan and the core idea:** "Less prompting. More focus.", the problem, then the solution. The rest comes after, briefly.
 
 ## What Margin is
 

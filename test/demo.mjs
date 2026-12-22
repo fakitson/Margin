@@ -277,29 +277,6 @@ const when = Object.fromEntries(marks);
 const parts = ["a", "b", "c"].map((k) => [[when[`${k}-start`], when[`${k}-end`]]]);
 fs.writeFileSync(path.join(out, "demo-marks.json"), JSON.stringify({ marks, parts }));
 
-// title and end cards, same size as the video
-{
-  const logo = "data:image/png;base64," + fs.readFileSync(path.join(src, "icons/128.png")).toString("base64");
-  const card = (size, title, sub, foot) => `<html><body style="margin:0;width:${W}px;height:${H}px;background:#f8f6f0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Inter,-apple-system,system-ui,sans-serif">
-<img src="${logo}" style="width:${size}px;height:${size}px;image-rendering:pixelated">
-<div style="font:700 68px/1.08 Georgia,'Times New Roman',serif;color:#1d1d1f;letter-spacing:-.02em;margin-top:32px;text-align:center">${title}</div>
-<div style="font-size:27px;color:#6b665b;margin-top:18px;text-align:center">${sub}</div>
-${foot ? `<div style="font-size:20px;color:#9a9488;margin-top:40px">${foot}</div>` : ""}</body></html>`;
-  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: SHARP });
-  await p.setContent(card(128, "Margin", 'A quick answer, right <i style="color:#C8461B">beside the line</i>.'));
-  await p.screenshot({ path: path.join(out, "demo-intro.png") });
-  await p.setContent(card(112, "Less prompting.<br>More focus.", "Claude, ChatGPT, Gemini and any website, with your own login.", "Free &amp; open source · github.com/fakitson/margin"));
-  await p.screenshot({ path: path.join(out, "demo-outro.png") });
-  // docs/social.png, what people see when they share the link: the line and its note, from the recording
-  const shot = "data:image/png;base64," + fs.readFileSync(path.join(frames, drawn.filter(([, t]) => t - t0 <= when.note).pop()[0])).toString("base64");
-  const s = await b.newPage({ viewport: { width: 1280, height: 640 } });
-  await s.setContent(`<html><body style="margin:0;width:1280px;height:640px;overflow:hidden;background:#f1ede3;font-family:Inter,-apple-system,system-ui,sans-serif">
-<img src="${logo}" style="position:absolute;left:64px;top:52px;width:112px;height:112px;image-rendering:pixelated">
-<div style="position:absolute;left:208px;top:44px;font:700 58px/1.1 Georgia,'Times New Roman',serif;color:#1d1d1f;letter-spacing:-.02em">Double-click a line.<br>Get a <i style="color:#C8461B">quick answer</i> beside it.</div>
-<div style="position:absolute;right:64px;top:62px;width:236px;text-align:right;font-size:21px;line-height:1.45;color:#6b665b">Claude, ChatGPT,<br>Gemini, any website.<br>Free &amp; open source.</div>
-<div style="position:absolute;left:64px;right:64px;top:216px;height:460px;border-radius:22px;overflow:hidden;background:#fbf9f5;box-shadow:0 0 0 1px rgba(60,40,20,.08),0 24px 60px rgba(60,40,20,.16)"><img src="${shot}" style="position:absolute;left:-264px;top:-210px;width:1416px"></div></body></html>`);
-  await s.waitForTimeout(200);
-  await s.screenshot({ path: path.join(src, "docs/social.png") });
-  await b.close();
-}
+// title and end card, and docs/social.png
+await import("./demo-cards.mjs");
 console.log("recorded:", drawn.length, "pictures,", JSON.stringify(marks));

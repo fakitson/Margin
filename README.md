@@ -4,12 +4,12 @@
 
 # Margin
 
-**Less prompting, more focus.**
+## Less prompting. More focus.
 
-### Double-click a line. Get a quick answer right beside it.
+**Double-click a line. Get a quick answer right beside it.**
 
 Chats with Claude, ChatGPT and Gemini are one endless scroll.<br>
-Margin puts a short answer **next to the line you're stuck on**, so you never lose your place.
+Margin puts a short answer next to the line you're stuck on, so you never lose your place.
 
 <a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip"><b>⬇ Download (free)</b></a> · <a href="#install">Install in 30 s</a> · <a href="https://fakitson.github.io/margin/">Website</a>
 
@@ -102,7 +102,7 @@ any other website
 
 - `src/content.js` is the UI. `src/claude-api.js` handles Claude. `src/helper.js` and `src/background.js` run the background tab. `src/notes-bar.js` is the notes list. `src/page.js` and `src/claude-proxy.js` are Margin on other websites. `src/vault.js` keeps notes safe (sync and the backup folder).
 - `npm test` runs end-to-end tests in real Chromium against offline copies of each site. `npm run build` makes the zips.
-- `node test/demo.mjs && sh scripts/demo-video.sh` re-records the demo, and `npm run icons` redraws the logo.
+- `node test/demo.mjs && sh scripts/demo-video.sh` re-records the demo (`node test/demo-cards.mjs` instead changes only the words around it), and `npm run icons` redraws the logo.
 
 PRs welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Thanks to [@Kopamed](https://github.com/Kopamed) for the ChatGPT fixes. What's new: [CHANGELOG.md](CHANGELOG.md).
 
