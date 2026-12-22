@@ -1151,9 +1151,13 @@ async function intoTab(tabId, frameId, msg) {
   await chrome.tabs.sendMessage(tabId, msg, { frameId }).catch(() => {});
   return true;
 }
-chrome.contextMenus.onClicked.addListener((info, tab) => {
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!tab || tab.id == null) return;
-  if (info.menuItemId === "ask-margin") intoTab(tab.id, info.frameId || 0, { type: "page-open", text: info.selectionText || "" });
+  if (info.menuItemId === "ask-margin") {
+    const ask = { type: "page-open", text: info.selectionText || "" };
+    // (the browser's own PDF viewer is a frame no extension may touch: the tab answers for it)
+    if (!(await intoTab(tab.id, info.frameId || 0, ask)) && info.frameId) intoTab(tab.id, 0, { ...ask, inFrame: true });
+  }
   if (info.menuItemId === "ask-picture") intoTab(tab.id, info.frameId || 0, { type: "page-picture-open", src: info.srcUrl || "" });
   if (info.menuItemId === "summarise") intoTab(tab.id, 0, { type: "page-summary" });
 });

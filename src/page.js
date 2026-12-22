@@ -870,7 +870,10 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
   chrome.runtime.onMessage.addListener((m) => {
     if (!m) return;
-    if ((m.type === "page-open" || m.type === "page-summary" || m.type === "page-picture-open") && !webOn) return;
+    const wants = m.type === "page-open" || m.type === "page-summary" || m.type === "page-picture-open";
+    if (wants && !webOn) return;
+    if (wants && document.contentType === "application/pdf") return toast("Margin can't read PDFs yet. Add this one to a chat, and ask there.", 6000);
+    if (m.inFrame) return;
     if (m.type === "page-open") return openFromMenu(m.text);
     if (m.type === "page-summary") return summarise();
     if (m.type === "page-picture-open") return pictureFromMenu(m.src);

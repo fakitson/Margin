@@ -1,6 +1,7 @@
 // Double-click a line on any website, as in the chats (mocked, offline): which line you get, the
 // question box beside it, the thin line that joins a note to its text, notes that make room for
-// each other, narrow windows, boxes that scroll on their own, dark pages, and coming back later.
+// each other, narrow windows, boxes that scroll on their own, dark pages, coming back later, and
+// what Margin says on a PDF (it can't read those).
 // The page is a stand-in encyclopedia article laid out like Wikipedia's (mock-wiki.html).
 // Run: node test/e2e-web-lines.mjs
 import { createRequire } from "node:module";
@@ -27,12 +28,23 @@ const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ..
 const LONG = Array.from({ length: 14 }, (_, i) => `- Point ${i + 1}: the pools higher up are refilled less often, so fewer species last there.`).join("\n");
 const bodies = []; // what claude.ai was asked
 let wait = 150; // ms before an answer starts
+const PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 49>>stream
+BT /F1 18 Tf 72 700 Td (Tides and the moon) Tj ET
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R>>
+%%EOF`;
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const { pathname: p } = new URL(req.url, "https://x");
   const json = (obj) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", async () => {
+    if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
     if (!(req.headers.host || "").startsWith("claude.ai")) return res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-wiki.html")));
     if (p === "/api/organizations") return json([{ uuid: "org-1", capabilities: ["chat"] }]);
     if (p.endsWith("/chat_conversations")) return json(req.method === "GET" ? [] : { uuid: JSON.parse(raw).uuid, name: JSON.parse(raw).name, is_temporary: true });
@@ -462,6 +474,26 @@ await clearAll();
   await dbl("#short", "band");
   ok((await look()).dark, "a dark page gets dark notes");
   await page.keyboard.press("Escape");
+}
+
+// ---------- a PDF in the browser's own viewer: Margin can't see inside it, and says so ----------
+{
+  await page.goto("https://wiki.example/tides.pdf").catch(() => {});
+  await page.waitForFunction(() => document.contentType === "application/pdf" && !!document.querySelector("margin-page"), null, { timeout: 8000 });
+  await pause(500);
+  const says = () => S(".toast").innerText({ timeout: 2500 }).catch(() => "");
+  const before = bodies.length;
+  // right-click → Ask Margin: the click comes from a frame of the viewer that no extension may touch
+  await sw.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ url: "https://wiki.example/*" });
+    chrome.contextMenus.onClicked.dispatch({ menuItemId: "ask-margin", frameId: 999999, selectionText: "Tides and the moon" }, tab);
+  });
+  const asked = await says();
+  ok(/can't read PDFs/.test(asked), "a PDF, right-click → Ask Margin: it says Margin can't read PDFs yet, and what to do instead", asked);
+  await S(".toast").evaluateAll((all) => all.forEach((t) => t.remove()));
+  await sw.evaluate(async () => intoTab((await chrome.tabs.query({ url: "https://wiki.example/*" }))[0].id, 0, { type: "page-summary" }));
+  const summed = await says();
+  ok(/can't read PDFs/.test(summed) && bodies.length === before && !(await S(".card").count()), "...Summarise there says the same (no question about an empty page)", { summed, asked: bodies.length - before });
 }
 
 await ctx.close();
