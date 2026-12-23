@@ -189,6 +189,6 @@ How it was checked: a new suite `test/e2e-code-lines.mjs` (66 checks) in the mar
 
 The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them. The same goes for how wide their text and lists are, so from which window size on a note fits beside its line there. And whether each AI really answers a tapped question in the chat's language: Margin asks for it, the stand-ins can't show it. And Chrome's own sync between two real computers: the stand-in keeps one copy per chat and lets one of two win, which is how we understand it to work. The languages were tried with the browser's own controls for half-written words, not with a real Japanese or Chinese input method, and nobody who reads Arabic or Hebrew has looked at them yet. Margin's own buttons are in English only. What's on the clipboard was read back and checked, but not pasted into Word, Google Docs or Excel itself.
 
-## Decision needed
+## Decision
 
-Publish this as v1.3.1? Nothing new to learn in it: smoother, quicker and easier to read.
+Publish this as v1.3.1? **Yes** (Product Owner, Dec 23): released with [#66](https://github.com/fakitson/Margin/pull/66). Nothing new to learn in it: smoother, quicker and easier to read.

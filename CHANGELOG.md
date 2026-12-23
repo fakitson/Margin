@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release
+## v1.3.1
 
 **Beside the line, on a smaller screen too.** In a chat, a note slid under its line as soon as the window got a bit small, and pushed the text apart, though there was room for it. Now it makes itself slimmer first and stays beside the line. Its title is level with the line, so what joins them runs straight.
 
