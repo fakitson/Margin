@@ -8,6 +8,7 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 | --- | --- | --- |
 | `src/content.js` (+ `study.js`, `notes-bar.js`, `ui-css.js`, `claude-api.js`) | claude.ai, chatgpt.com, gemini.google.com tabs | Finds answer lines, double-click / selection, notes beside lines, Test me, Revise, the notes list. Builds each note's prompt from the chat. |
 | `src/page.js` | Any other website, only if allowed (or one page after right-click) | Double-click a line (`lineAt`: a short paragraph, a sentence, a table row, a line of code) or a picture, or highlight text, and ask; Summarise; website notes. The notes live in one layer at the page's top left, so they scroll with it natively; `layout` puts each beside its line, and a fine line joins them. |
+| `src/pdf.*` (+ `vendor/pdfjs`) | Extension page | Margin's PDF viewer: PDF.js draws the pages and lays their words over them; `pdf.js` works out lines, paragraphs, table rows and formulas from where the words sit, and `page.js` runs on top, told what the PDF is (`window.__marginPdf`). |
 | `src/background.js` | Service worker | Right-click menu, routes website questions, opens and reuses helper tabs, downloads pictures, update check. |
 | `src/helper.js` | A background tab of ChatGPT, Gemini or claude.ai | Types the question (and pastes a picture) like a person, reads the answer as it streams. |
 | `src/claude-proxy.js` | A claude.ai tab | Answers website questions through claude.ai's web API (`claude-api.js`). |
@@ -28,6 +29,8 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 - **Session notes:** the notes page (or the chat where you ended the session) → `background.js`, which asks like a website question (`pageAsk`, with the AI picked for the session) and reads the answer itself; the notes page shows it arriving.
 - **Websites:** `page.js` → `background.js` → a claude.ai tab (`claude-proxy.js`) or a helper tab. The prompt carries the page's text with your part marked, the headings above it, facts the page gives about itself (JSON-LD, site, author, date), and pictures as `[Picture: alt — caption]`. Bank, login and payment pages send only the paragraph, and never pictures. Formulas in website notes are typeset with KaTeX, which `background.js` puts into the page's Margin space (and hands over its style and fonts as data) only once a note there has one: Margin's files stay closed to websites.
 
+- **PDFs:** they open in the browser's own viewer, which is closed to extensions: Margin can't see its text, what you highlight there or where you've scrolled to. So `page.js` puts one small button in its corner (*Open with Margin*, `pdf-open`) that opens `src/pdf.html?file=…` in the same tab; right-click → *Ask Margin* there opens it at that line. The viewer fetches the PDF from its own address with your login; a PDF on your computer you pick yourself. Notes go as on any website, with the PDF's text (page by page, the line marked, its page number) and, for a formula, a picture of it. Only notes you *Keep* are saved.
+
 ## The simple version and Study mode
 
 As you download it, Margin is: double-click a line, get a brief note. Everything that's for studying comes with one switch, **Study mode** (`studyMode`), read in one place: `MarginStudy.mode()` in `src/study.js`, which the chats, the notes list, the pop-up, the notes page and the background all ask. Its parts (`studyPick`: colours, Revise, flashcards) can be turned off again one by one. In the chats the note's root element gets `nocolors`, `noquiz` and `nocards`; all three together are the simple version. Not set yet (someone updating)? It's on if one of its parts was on, or if they had study sessions or used Test me (`used()`, asked once by the update).
@@ -45,7 +48,8 @@ The chat (long chats trimmed with an outline, never silently cut), Claude's arti
 | Key | What |
 | --- | --- |
 | `margin:<site>:<chat>` | A chat's notes: `{ notes, chatTitle, url, updated }` |
-| `margin-web:<origin + path>` | A web page's notes |
+| `margin-web:<origin + path>` | A web page's notes. A PDF's kept notes are here too (`pdf: true`, each note with its `page`); a file from your computer is `margin-web:file:///<name>~<a bit of its fingerprint>`. |
+| `pdfHidden`, `pdfSeen` | PDFs where you closed the *Open with Margin* button; how often its words have been shown |
 | `sessions` | Study sessions: `{ active, list: [{ id, name, startedAt, lastNoteAt, endedAt, folder?, summary?, notes: [{ key, id, site, at }] }] }` (`folder`: one you picked; `summary`: its session notes `{ text, at, engine, count, subject?, cut? }`, or `making` / `error` while they're asked for). A note in one also carries `session: <id>`. Notes are never moved into a session: it only lists them. |
 | `folders` | Your folders: `{ names: { "<subject, lower case>": "Folder name" }, moved: { "<note key>#<note id>": "Folder name" } }`, the folders you renamed and the notes you moved by hand, laid over the notes' own subjects. *Sort my notes into …* writes here too, the same two kinds of change (and each name you typed, mapped to itself). |
 | `studyMode`, `studyPick`, `length`, `web`, `everywhereActive`, `pageOff`, `summaryChip`, … | Settings |

@@ -58,7 +58,14 @@ function day(t, now = Date.now()) {
 const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => null);
 const label = (name) => name || UNSORTED;
 const refOf = (it) => F.noteRef(it.key, it.id);
-const aiLabel = (chat) => (chat.site === "web" ? `<span class="ai host">${esc(hostOf(chat.url))}</span>` : `<span class="ai">${esc(AI[chat.site])}</span>`);
+const aiLabel = (chat) =>
+  chat.pdf
+    ? `<span class="ai host">${esc(/^https?:/.test(chat.url) ? `PDF · ${hostOf(chat.url)}` : "PDF")}</span>`
+    : chat.site === "web"
+      ? `<span class="ai host">${esc(hostOf(chat.url))}</span>`
+      : `<span class="ai">${esc(AI[chat.site])}</span>`;
+const opens = (chat) => /^https?:\/\//.test(chat.url) || (chat.pdf && /^file:/.test(chat.url));
+const where = (chat) => (chat.pdf ? "PDF" : chat.site === "web" ? "page" : "chat");
 const aisOf = (list) => [...new Set(list.map((it) => (it.chat.site === "web" ? "websites" : AI[it.chat.site])))];
 const view = () => S.settle(sessions); // (one that ran out of time shows as ended; the background ends it for real)
 const newestFirst = (v) => [...v.list].sort((a, b) => b.startedAt - a.startedAt);
@@ -186,9 +193,9 @@ function noteHtml(it, o = {}) {
   const turn = (t) => `<div class="ask">${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
   const firstTurn = `<div class="ask">${esc(first.q)}</div><div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
   const more = rest.length ? `<details class="more"${openedMore.has(ref) ? " open" : ""}><summary>${plural(rest.length, "more question")}</summary>${rest.map(turn).join("")}</details>` : "";
-  const from = o.from ? `<div class="from">${aiLabel(it.chat)}<span class="ct">${esc(it.chat.title)}</span>${o.folder ? `<span class="in">· ${esc(label(it.folder))}</span>` : ""}</div>` : "";
+  const from = o.from ? `<div class="from">${aiLabel(it.chat)}<span class="ct">${esc(it.chat.title)}</span>${it.chat.pdf && note.page ? `<span class="in">· page ${+note.page}</span>` : ""}${o.folder ? `<span class="in">· ${esc(label(it.folder))}</span>` : ""}</div>` : "";
   const when = o.time ? clock(o.at || it.at) : day(it.at);
-  const show = /^https?:\/\//.test(it.chat.url) ? `<button class="go" type="button" data-ref="${esc(ref)}">Show in ${it.chat.site === "web" ? "page" : "chat"}</button>` : "";
+  const show = opens(it.chat) ? `<button class="go" type="button" data-ref="${esc(ref)}">Show in ${where(it.chat)}</button>` : "";
   return `<article class="note" data-ref="${esc(ref)}"><div class="nt">${note.importance === "key" ? '<span class="star" title="Key idea">★</span>' : ""}<span>${esc(titleOf(note))}</span><time>${esc(when)}</time></div>${from}${quote}${firstTurn}${more}<div class="na">${show}<button class="mv" type="button" data-ref="${esc(ref)}" title="Put this note in another folder">Move to…</button></div></article>`;
 }
 // Notes shown a page at a time: [html, how many are left]
@@ -264,8 +271,7 @@ function sessionView(v, id) {
     ? (card.full ? '<h3 class="sub">From your chats</h3>' : "") +
       groups
         .map((g) => {
-          const url = /^https?:\/\//.test(g.chat.url) ? g.chat.url : "";
-          return `<section class="chat"><div class="chat-h">${aiLabel(g.chat)}<span class="chat-t">${esc(g.chat.title)}</span>${url ? `<button class="link" type="button" data-key="${esc(g.key)}">Open ${g.chat.site === "web" ? "page" : "chat"}</button>` : ""}</div>${g.notes.map(({ it, at }) => noteHtml(it, { time: true, at })).join("")}</section>`;
+          return `<section class="chat"><div class="chat-h">${aiLabel(g.chat)}<span class="chat-t">${esc(g.chat.title)}</span>${opens(g.chat) ? `<button class="link" type="button" data-key="${esc(g.key)}">Open ${where(g.chat)}</button>` : ""}</div>${g.notes.map(({ it, at }) => noteHtml(it, { time: true, at })).join("")}</section>`;
         })
         .join("")
     : `<div class="empty"><b>No notes yet</b>${on ? "Every note you make now, in any chat on Claude, ChatGPT or Gemini, comes here." : "This session has no notes left."}</div>`;

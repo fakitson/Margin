@@ -232,8 +232,9 @@
     const { n, chat } = it;
     const h = "#".repeat(depth);
     const md = [`${h} ${noteTitle(n)}`, ""];
-    const where = [withSubject && it.subject, chat.title, chat.site === "web" ? "web page" : SITE_LABEL[chat.site]].filter(Boolean).join(" · ");
-    md.push(`_${where}${chat.url ? ` · [open](${chat.url})` : ""}_`, "");
+    const kind = chat.pdf ? `PDF${n.page ? `, page ${n.page}` : ""}` : chat.site === "web" ? "web page" : SITE_LABEL[chat.site];
+    const where = [withSubject && it.subject, chat.title, kind].filter(Boolean).join(" · ");
+    md.push(`_${where}${/^https?:/.test(chat.url || "") ? ` · [open](${chat.url})` : ""}_`, "");
     if (n.quote) md.push(`> ${String(n.quote).trim().replace(/\n/g, "\n> ")}`, "");
     n.turns.forEach((t, i) => {
       if (i || n.title) md.push(`**${i ? "Then:" : "Q:"}** ${plain(t.q)}`, "");

@@ -265,6 +265,7 @@
   </div>
   <main>
     <button class="summ hide webdep" id="summ">✎ Summarise this page</button>
+    <button class="summ hide" id="withMargin" title="Double-click any line of it, and the answer appears beside it">✎ Open this PDF with Margin</button>
     <button class="sheet-here hide study-only" id="sheetHere" title="This page's notes on one printable page">Study sheet for this page</button>
 
     <button class="all-notes hide" id="allNotes" type="button"><span><b>Your notes</b><small>Everything you've asked, in one place</small></span><i aria-hidden="true">›</i></button>
@@ -353,6 +354,13 @@
               <option value="gemini">Gemini</option>
             </select>
           </label>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>PDFs</h2>
+        <div class="card">
+          <div class="row"><span>Ask about a PDF<small class="hint">Lecture notes or slides on your computer: double-click any line, and the answer appears beside it.</small></span><button class="pill" id="openPdf" type="button">Open…</button></div>
         </div>
       </section>
 

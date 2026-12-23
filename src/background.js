@@ -603,7 +603,7 @@ if (globalThis.MarginSessions) {
   // being written when this part last stopped were lost with it)
   sessionsWrite((v) => globalThis.MarginSessions.stopMaking(v, "Margin stopped before your session notes were done. Try again."));
 }
-const NOTE_KEY = /^margin:(claude|chatgpt|gemini):.|^margin-web:https?:\/\/./;
+const NOTE_KEY = /^margin:(claude|chatgpt|gemini):.|^margin-web:(https?|file):\/\/./;
 const sessionReply = (r) => {
   const s = r && r.v && globalThis.MarginSessions.info(r.v);
   return { ok: true, session: s || null };
@@ -833,14 +833,33 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   openNotesPage(hash, sender).then(() => reply(true), () => reply(false));
   return true;
 });
+// ---------- PDFs: Margin's own viewer (src/pdf.html) ----------
+// "Open with Margin" in the corner of the browser's own PDF viewer (page.js), or right-click →
+// Ask Margin on a line there: the PDF opens in Margin's viewer, in the same tab. It's opened from
+// here, not by the website's page, so no website can open or detect it, and reloading works.
+const pdfViewer = (params) => `${chrome.runtime.getURL("src/pdf.html")}?${new URLSearchParams(params)}`;
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || msg.type !== "pdf-open" || !sender.tab || sender.frameId || !/^(https?|file):\/\//.test(sender.url || "")) return;
+  const ask = typeof msg.ask === "string" ? msg.ask.slice(0, 1500) : "";
+  chrome.tabs.update(sender.tab.id, { url: pdfViewer({ file: sender.url, from: "viewer", ...(ask ? { ask } : {}), ...(msg.summary ? { summary: "1" } : {}) }) }).catch(() => {});
+});
+
 // From your notes page: open a note's chat (the tab it's in already, if it's open) and show the
 // note beside its line. Margin can't read tab addresses, so it asks the tabs, like Revise does.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "open-note" || !String(sender.url || "").startsWith(chrome.runtime.getURL("src/"))) return;
   const chat = /^margin:(claude|chatgpt|gemini):./.test(msg.key || "") && /^https:\/\/(claude\.ai|chatgpt\.com|gemini\.google\.com)\//.test(msg.url || "");
   const web = /^margin-web:https?:\/\/./.test(msg.key || "") && /^https?:\/\//.test(msg.url || "");
-  if (!chat && !web) return;
+  const file = /^margin-web:file:\/\/./.test(msg.key || "");
+  if (!chat && !web && !file) return;
   (async () => {
+    // a PDF's notes live in Margin's PDF viewer: it opens there (a PDF from your computer: choose it again)
+    if (file) {
+      const v = (await chrome.storage.local.get(msg.key).catch(() => ({})))[msg.key] || {};
+      return chrome.tabs.create({ url: pdfViewer({ name: v.title || "your PDF" }) });
+    }
+    const saved = web ? (await chrome.storage.local.get(msg.key).catch(() => ({})))[msg.key] : null;
+    if (saved && saved.pdf) return chrome.tabs.create({ url: pdfViewer({ file: msg.url }) });
     if (web) return chrome.tabs.create({ url: msg.url });
     await chrome.storage.local.set({ jumpOnOpen: { key: msg.key, id: String(msg.id || ""), at: Date.now() } });
     const tabs = await chrome.tabs.query({}).catch(() => []);
@@ -1367,8 +1386,9 @@ async function mathFiles() {
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "page-math" || !sender.tab) return;
-  chrome.scripting
-    .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js"] })
+  // (Margin's own PDF viewer loads KaTeX itself and needs only its style and fonts)
+  const own = String(sender.url).startsWith(chrome.runtime.getURL(""));
+  (own ? Promise.resolve() : chrome.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js"] }))
     .then(mathFiles)
     .then(reply, (e) => reply({ error: String((e && e.message) || e) }));
   return true;

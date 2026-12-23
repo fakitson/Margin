@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF</title>
+<link rel="icon" href="../icons/32.png">
+<style>
+  /* Margin's PDF viewer (src/pdf.js). Same tokens as Margin's menu and notes page. */
+  :root {
+    --ink: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6;
+    --canvas: #eeede9; --paper: #fffefb; --chip: #e4e2dd; --line: rgba(0,0,0,.09);
+    --focus: #c96442; --bar: rgba(248,247,244,.82);
+    --page-shadow: 0 0 0 .5px rgba(0,0,0,.10), 0 1px 3px rgba(0,0,0,.06), 0 6px 18px rgba(0,0,0,.06);
+    --spring: cubic-bezier(.32,1.28,.54,1);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #f5f5f7; --muted: #a1a1a6; --faint: #6e6e73;
+      --canvas: #1c1b1a; --paper: #2a2927; --chip: #3a3936; --line: rgba(255,255,255,.10);
+      --focus: #e08a67; --bar: rgba(36,35,33,.82);
+      --page-shadow: 0 0 0 .5px rgba(255,255,255,.06), 0 2px 10px rgba(0,0,0,.45);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--canvas); }
+  body {
+    margin: 0; color: var(--ink); min-height: 100vh;
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; }
+  :focus { outline: none; }
+  :focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 75%, transparent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  /* the bar: the file's name, where you are, zoom, and the way back to the browser's viewer */
+  .bar {
+    position: fixed; inset: 0 0 auto 0; height: 48px; z-index: 20;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px;
+    padding: 0 10px 0 14px;
+    background: var(--bar); -webkit-backdrop-filter: saturate(1.6) blur(20px); backdrop-filter: saturate(1.6) blur(20px);
+    border-bottom: .5px solid var(--line); -webkit-user-select: none; user-select: none;
+  }
+  .name { display: flex; align-items: center; gap: 9px; min-width: 0; font-weight: 600; font-size: 13.5px; letter-spacing: -.01em; }
+  .name img { width: 18px; height: 18px; flex: none; }
+  .name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mid { display: flex; align-items: center; gap: 10px; }
+  .group { display: flex; align-items: center; height: 30px; border-radius: 999px; background: color-mix(in srgb, var(--chip) 70%, transparent); }
+  .pg { display: flex; align-items: center; gap: 5px; padding: 0 10px 0 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pg input {
+    width: 38px; height: 24px; border: 0; border-radius: 7px; background: var(--paper); color: var(--ink); text-align: center;
+    font: inherit; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 .5px var(--line);
+  }
+  .pg input:focus { box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent); }
+  .ib {
+    width: 30px; height: 30px; border: 0; border-radius: 999px; background: none; color: var(--ink);
+    display: grid; place-items: center; cursor: pointer; transition: background-color .15s ease, transform .2s var(--spring);
+  }
+  .ib:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+  .ib:active { transform: scale(.92); }
+  .ib:disabled { opacity: .35; cursor: default; background: none; }
+  .zl { min-width: 50px; height: 30px; border: 0; background: none; cursor: pointer; font-variant-numeric: tabular-nums; color: var(--ink); border-radius: 8px; }
+  .zl:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+  .right { display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
+  .switch {
+    display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 10px; margin-left: 6px; border: 0; border-radius: 999px;
+    background: color-mix(in srgb, var(--chip) 70%, transparent); color: var(--ink); cursor: pointer; white-space: nowrap;
+    transition: background-color .15s ease, transform .2s var(--spring);
+  }
+  .switch:hover { background: var(--chip); }
+  .switch:active { transform: scale(.96); }
+  .switch svg { flex: none; color: var(--muted); }
+  @media (max-width: 860px) { .switch span, .name span.long { display: none; } .switch { padding: 0 9px; } }
+  @media (max-width: 640px) { .group.zoom { display: none; } }
+
+  .progress { position: fixed; top: 48px; left: 0; height: 2px; width: 0; z-index: 21; background: var(--focus); transition: width .2s ease, opacity .4s ease; }
+
+  /* the pages. --left keeps a margin on the right for Margin's notes when the window is wide */
+  #pages {
+    --scale-round-x: 1px; --scale-round-y: 1px; --total-scale-factor: 1;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 16px;
+    padding: 72px 0 56px; width: max-content; min-width: 100%;
+  }
+  #pages:empty { display: none; }
+  .page {
+    position: relative; flex: none; margin-left: var(--left, 24px); margin-right: 24px;
+    background: #fff; box-shadow: var(--page-shadow); border-radius: 3px; overflow: hidden;
+    content-visibility: auto; /* (pages off screen cost nothing; Ctrl+F still finds their words) */
+  }
+  .page canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .hint {
+    position: fixed; top: 72px; width: 300px; color: var(--faint); font-size: 12.5px; line-height: 1.5; pointer-events: none;
+    opacity: 0; transition: opacity .6s ease;
+  }
+  .hint.on { opacity: 1; }
+  .hint b { color: var(--muted); font-weight: 600; }
+  .hint .how, .hint.scan .ask { display: none; }
+  .hint.scan .how { display: block; }
+
+  /* links in the PDF, over its words */
+  .links a { position: absolute; z-index: 2; border-radius: 3px; transition: background-color .15s ease; }
+  .links a:hover { background: color-mix(in srgb, #c96442 12%, transparent); }
+
+  /* behind the lines you asked about: the same soft tint as in the chats */
+  .band {
+    position: absolute; margin: -1px -2px -2px; padding: 1px 2px 2px; box-sizing: content-box; pointer-events: none; border-radius: 2px 2px 0 0;
+    mix-blend-mode: multiply; background: rgba(217,119,87,.13); box-shadow: 0 1px rgba(217,119,87,.4); transition: background-color .2s ease, box-shadow .2s ease;
+  }
+  .band.on { background: rgba(217,119,87,.22); box-shadow: 0 1px rgba(217,119,87,.6); }
+
+  /* PDF.js's text layer: the page's words, invisible, over the drawing, so you can select them */
+  .textLayer {
+    color-scheme: only light; position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1;
+    letter-spacing: normal; word-spacing: normal; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0;
+    caret-color: CanvasText; z-index: 0;
+    --min-font-size: 1;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    --min-font-size-inv: calc(1 / var(--min-font-size));
+  }
+  .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+  .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) {
+    z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height));
+    --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+  }
+  .textLayer .markedContent { display: contents; }
+  .textLayer span[role="img"] { user-select: none; cursor: default; }
+  .textLayer ::selection { background: rgba(201,100,66,.28); color: transparent; }
+  .textLayer br::selection { background: transparent; }
+  .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+  .textLayer.selecting .endOfContent { top: 0; }
+
+  /* no PDF yet (Open a PDF… in Margin's menu), a PDF that couldn't be opened, and dropping one */
+  .center { min-height: 100vh; display: grid; place-items: center; padding: 72px 24px 88px; }
+  .card {
+    width: min(440px, 100%); padding: 30px 30px 26px; border-radius: 18px; background: var(--paper); text-align: center;
+    box-shadow: 0 0 0 .5px var(--line), 0 2px 8px rgba(0,0,0,.05), 0 18px 40px rgba(0,0,0,.08);
+  }
+  .card img { width: 40px; height: 40px; }
+  .card h1 { margin: 12px 0 6px; font-size: 18px; letter-spacing: -.015em; }
+  .card p { margin: 0 0 18px; color: var(--muted); font-size: 13.5px; }
+  .card .btns { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--focus); color: #fff; font-weight: 650; font-size: 13.5px;
+    cursor: pointer; transition: transform .2s var(--spring), filter .15s ease;
+  }
+  .pill:hover { filter: brightness(1.06); }
+  .pill:active { transform: scale(.95); }
+  .pill.soft { background: var(--chip); color: var(--ink); }
+  .card small { display: block; margin-top: 14px; color: var(--faint); font-size: 12px; }
+  .drop {
+    position: fixed; inset: 10px; z-index: 30; border-radius: 18px; border: 2px dashed color-mix(in srgb, var(--focus) 70%, transparent);
+    background: color-mix(in srgb, var(--canvas) 70%, transparent); display: grid; place-items: center;
+    font-size: 16px; font-weight: 600; color: var(--focus); pointer-events: none;
+  }
+
+  .printer { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; visibility: hidden; }
+  /* (the browser's own menu would print this page, not the PDF) */
+  @media print {
+    body > * { display: none !important; }
+    body::before { content: "To print this PDF, use the print button at the top of Margin's viewer."; display: block; padding: 40px; font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<header class="bar" id="bar" data-margin-skip>
+  <div class="name"><img src="../icons/32.png" srcset="../icons/32.png 1x, ../icons/128.png 2x" alt=""><span id="name">PDF</span></div>
+  <div class="mid" id="mid" hidden>
+    <div class="group pg"><input id="pageIn" inputmode="numeric" aria-label="Page" value="1"><span>/</span><span id="pageCount">1</span></div>
+    <div class="group zoom">
+      <button class="ib" id="zoomOut" title="Zoom out" aria-label="Zoom out"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3.5 8h9"/></svg></button>
+      <button class="zl" id="zoomLevel" title="Fit to the window">100%</button>
+      <button class="ib" id="zoomIn" title="Zoom in" aria-label="Zoom in"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3.5 8h9M8 3.5v9"/></svg></button>
+    </div>
+  </div>
+  <div class="right" id="right" hidden>
+    <button class="ib" id="download" title="Download" aria-label="Download"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.8 7.6 8 10.8l3.2-3.2M3 13.5h10"/></svg></button>
+    <button class="ib" id="printBtn" title="Print" aria-label="Print"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4.5 6V2.5h7V6M4.5 11.5H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1h-1.5"/><path d="M4.5 9.5h7v4h-7z"/></svg></button>
+    <button class="switch" id="usual" title="Open this PDF in your browser's own viewer"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h-3v9h9v-3M9 2.5h4.5V7M13.5 2.5 7.5 8.5"/></svg><span id="usualLabel">Open in Chrome's viewer</span></button>
+  </div>
+</header>
+<div class="progress" id="progress"></div>
+<main id="pages" aria-label="Pages"></main>
+<div class="hint" id="hint" data-margin-skip><div class="ask"><b>Double-click a line to ask about it.</b><br>The answer appears here, beside it. Click <b>Keep</b> on the ones you want to save; the rest go when you close the PDF.</div><div class="how"><b>This PDF is a scan.</b><br>Its pages are pictures, so there are no words to double-click. Margin can't ask about scans yet.</div></div>
+<section class="center" id="empty" hidden data-margin-skip>
+  <div class="card">
+    <img src="../icons/128.png" alt="">
+    <h1>Open a PDF</h1>
+    <p>Lecture notes, slides or a paper. Double-click any line, and the answer appears beside it.</p>
+    <div class="btns"><button class="pill" id="choose">Choose a PDF…</button></div>
+    <small>or drop one anywhere on this page</small>
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+  </div>
+</section>
+<section class="center" id="failed" hidden data-margin-skip>
+  <div class="card">
+    <img src="../icons/128.png" alt="">
+    <h1 id="failTitle">Margin couldn't open this PDF</h1>
+    <p id="failWhy">The site may want you to sign in again.</p>
+    <div class="btns"><button class="pill" id="failAct" hidden></button><button class="pill" id="failUsual">Open in Chrome's viewer</button><button class="pill soft" id="retry">Try again</button></div>
+  </div>
+</section>
+<div class="drop" id="drop" hidden>Drop the PDF to open it</div>
+<script type="module" src="pdf.js"></script>
+</body>
+</html>

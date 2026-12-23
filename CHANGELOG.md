@@ -1,5 +1,11 @@
 # Changelog
 
+## Next release
+
+_(The PDF viewer: built to look at, not to ship. It's on its own branch.)_
+
+**Ask about a line in a PDF.** Lecture notes, slides, a paper: PDFs still open in your browser's own viewer, with one small button in the corner, *Open with Margin*. Tap it and the same PDF opens in Margin's viewer, where you double-click any line and the answer appears beside it, joined by a fine line. In a list you get the item, in a table the row, and a formula is shown as it looks on the page. The answer goes when you close the PDF, unless you press *Keep* on it; kept ones are back beside their lines next time, and in *Your notes*. *Open in Chrome's viewer* takes you back, at the same page. Don't want the button? Its ✕ hides it for that PDF. For a PDF on your computer: Settings → *More settings* → *Ask about a PDF*. Right-click → *Ask Margin* on a line you highlighted in your browser's viewer works too. (*Summarise* and PDFs with a password don't yet.)
+
 ## v1.3.0
 
 **Double-click a line, get a quick answer beside it. That's it.** Chats with an AI are one endless scroll, and the more you ask, the harder it is to find the answer you want. Margin has one job: a short answer right next to the line you're stuck on. From now on that's all you see when you install it. Everything else is optional.

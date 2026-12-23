@@ -64,7 +64,7 @@
       const top = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
       const main = top ? plain(notes.find((n) => low(n.subject) === top[0]).subject) : "";
       const url = typeof v.url === "string" ? v.url : "";
-      const chat = { key, site, title: plain(v.chatTitle || v.title, 200) || (site === "web" ? hostOf(url) : "Untitled chat"), url, updated: v.updated || 0 };
+      const chat = { key, site, title: plain(v.chatTitle || v.title, 200) || (site === "web" ? hostOf(url) : "Untitled chat"), url, updated: v.updated || 0, ...(v.pdf ? { pdf: true } : {}) };
       notes.forEach((n, i) => {
         const moved = f.moved[noteRef(key, n.id)];
         const home = named(f, plain(n.subject) || main); // (where it goes by itself)

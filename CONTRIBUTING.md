@@ -16,6 +16,7 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 | `src/helper.js` | The "helper tab" that asks ChatGPT and Gemini (always) or Claude (fallback) by typing like a person |
 | `src/background.js` | Opens/reuses helper tabs, update check, Ask Margin on websites (permission, right-click menu, routing questions) |
 | `src/page.js` | Margin on any other website: the line you double-click, notes beside the text, saved per page |
+| `src/pdf.*` | Margin's PDF viewer: the pages (PDF.js, in `vendor/pdfjs`), which line you double-clicked, room for notes; `page.js` runs on it. The small *Open with Margin* button is in `page.js` |
 | `src/notes-bar.js` | The notes list in a chat, and what's behind its ⋯ |
 | `src/study.js` | Study mode (one switch, off by default) and where you got stuck |
 | `src/claude-proxy.js` | Runs in a claude.ai tab and answers website questions through `claude-api.js` |
@@ -46,6 +47,7 @@ node test/e2e-markup.mjs          # ChatGPT and Gemini with all their markup ren
 node test/e2e-perf.mjs            # a 200-message chat: hover and streaming stay cheap
 node test/e2e-web.mjs             # Margin on a stand-in news site, and Settings
 node test/e2e-web-lines.mjs       # double-click a line on a stand-in Wikipedia: the right line, notes beside it, smooth
+node test/e2e-pdf.mjs             # PDFs: the small button, Margin's viewer, the answer beside the line, Keep, back to the browser's viewer
 node test/e2e-bar.mjs             # the notes list: what shows, what's behind ⋯, small windows, the keyboard
 node test/e2e-vault.mjs           # sync across computers and the backup folder
 node test/e2e-sessions.mjs        # study sessions: notes from several chats together, See all, Show in chat, End, closing by itself

@@ -51,7 +51,13 @@ async function load() {
     if (s) its = globalThis.MarginSessionNotes.notesOf(s, items).map((e) => e.it);
   } else its = items.filter((it) => it.folder === name).sort((a, b) => (a.at || 0) - (b.at || 0));
   const aiOf = (it) => (it.chat.site === "web" ? String(it.note.engine || "") : SITES[it.chat.site] || "");
-  const place = (it) => (it.chat.site === "web" ? `${it.chat.title || "A web page"}${/^https?:/.test(it.chat.url || "") ? ` (${new URL(it.chat.url).hostname.replace(/^www\./, "")})` : ""}` : it.chat.title || "A chat");
+  const site = (url) => (/^https?:/.test(url || "") ? ` (${new URL(url).hostname.replace(/^www\./, "")})` : "");
+  const place = (it) =>
+    it.chat.pdf
+      ? `${it.chat.title || "A PDF"}${it.note.page ? `, page ${it.note.page}` : ""}${site(it.chat.url)}`
+      : it.chat.site === "web"
+        ? `${it.chat.title || "A web page"}${site(it.chat.url)}`
+        : it.chat.title || "A chat";
   const chats = new Set(its.map((it) => it.key)).size;
   const ais = [...new Set(its.map(aiOf).filter(Boolean))];
   return {
