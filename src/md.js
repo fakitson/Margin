@@ -1147,7 +1147,275 @@
   background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
 }
 @keyframes breathe { 50% { opacity: .3; } }
+/* A note, big (see bigNote): in the middle of the screen over a soft shade, in bigger type. It's for
+   reading: the line it's about on top, and one button, which puts it back. */
+.big-shade { position: fixed; inset: 0; z-index: 2147482990; pointer-events: auto; background: rgba(0,0,0,.26); animation: shade-in .24s ease; transition: opacity .2s ease; }
+.dark .big-shade { background: rgba(0,0,0,.5); }
+.big-shade.out { opacity: 0; }
+@keyframes shade-in { from { opacity: 0; } }
+.card.big {
+  --pad: 32px; position: fixed; left: 0; right: 0; top: var(--big-top, 6vh); margin: 0 auto; width: min(780px, 100% - 24px); max-height: calc(96vh - var(--big-top, 6vh));
+  z-index: 2147482991; border-radius: 22px; box-shadow: var(--shadow-lift, var(--lift)); animation: none; transition: none;
+}
+.card.big .head { padding: 22px var(--pad) 10px; cursor: default; }
+.card.big .title { padding: 0 58px 0 0; font-size: 18px; line-height: 25px; letter-spacing: -.015em; -webkit-line-clamp: 3; cursor: default; }
+.card.big .title[dir="rtl"] { padding: 0 0 0 58px; }
+.card.big .head .dot { margin-top: 8px; }
+.card.big .body { max-height: none; padding: 2px 0 24px var(--pad); overscroll-behavior: contain; outline: none; }
+.card.big .body > :not(.pic) { width: calc(100cqw - 2 * var(--pad)); }
+.card.big .body .quote { display: -webkit-box; -webkit-line-clamp: 3; margin: 2px 0 18px; padding-inline-start: 12px; font-size: 14px; line-height: 21px; }
+.card.big .a { font-size: 16.5px; line-height: 1.62; }
+.card.big .a p { margin-bottom: 11px; }
+.card.big .a li { margin: 5px 0; }
+.card.big .a > :last-child, .card.big .a :is(li, blockquote) > :last-child { margin-bottom: 0; }
+.card.big .q { margin: 22px 0 10px; padding-top: 22px; font-size: 15.5px; line-height: 22px; }
+.card.big .q:first-child { margin-top: 0; padding-top: 0; }
+.card.big .foot { padding: 0 var(--pad) 20px; }
+.card.big .foot input { font-size: 14.5px; }
+.card.big > .more:not(:has(.more-row)), .card.big .more-row { padding: 0 var(--pad) 24px; }
+.card.big .hbs { opacity: 1; top: 18px; right: 18px; padding: 0; background: none; }
+.card.big .title[dir="rtl"] ~ .hbs { left: 18px; right: auto; padding: 0; background: none; }
+.card.big .hb:not([data-act="expand"], [data-act="copy"]), .card.big .grip { display: none; }
+.card.big .hb { width: 32px; height: 32px; border-radius: 50%; color: var(--muted); }
+.card.big .hb[data-act="expand"] { order: 1; background: var(--chip); }
+.card.big .hb:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, var(--chip)); }
+@media (max-width: 620px) { .card.big { --pad: 22px; } }
+/* (its place stays free meanwhile, so nothing behind it moves) */
+.card.stand { opacity: 0; pointer-events: none; animation: none; transition: none; }
 `;
+
+  // ---------- one note, big ----------
+  // A note grows out of its place into the middle of the screen, over a soft shade, and goes back into
+  // it: by the same button, Esc, or a press beside it. The same in chats and on websites. It's the
+  // note itself that goes there, not another one: nothing in it is drawn anew.
+  //   layer: what it's shown in · still(): no movement, please · over(): a menu lies over it, so Esc is for that
+  //   band(): between which heights small notes can be seen (they're cut at the chat's edges)
+  //   leave(id, stand): it's about to go. `stand`, an empty one, keeps its place free meanwhile
+  //   draw(id): it's big now, or small again and back in its place
+  function bigNote({ layer, still, over, band, leave, draw }) {
+    const shade = document.createElement("div");
+    shade.className = "big-shade";
+    const EASE = "cubic-bezier(.22,.8,.24,1)";
+    const SOON = 400; // ms: so soon after it opened, a press belongs to the one that opened it
+    let now = null; // { id, card, stand, look: its own styles, y: how far it was scrolled, turns, keyed: opened with the keyboard, at: when }
+    let gone = 0;
+
+    const bodyOf = (card) => card.querySelector(".body");
+    const empty = (card) => {
+      const el = card.cloneNode(false);
+      el.removeAttribute("data-id");
+      el.setAttribute("aria-hidden", "true");
+      el.inert = true;
+      return el;
+    };
+    // The way between the two: one sheet of paper that grows (or shrinks) as it goes, while what's
+    // written on it changes over. `trace` is what you see of a note right now, lying over everything
+    // (only what you see: a long answer has much more, and a copy of that would take its time).
+    function trace(card, r) {
+      const copy = empty(card);
+      Object.assign(copy.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, right: "auto", margin: "0", width: `${r.width}px`, height: `${r.height}px`, maxHeight: "none", zIndex: "2147482992", pointerEvents: "none", animation: "none", transition: "none" });
+      const put = (el, into) => {
+        const c = into.appendChild(el.cloneNode(true));
+        const pics = el.querySelectorAll("canvas"); // (a copy of a picture is empty, and so is one of a field)
+        c.querySelectorAll("canvas").forEach((cv, i) => pics[i].width && cv.getContext("2d").drawImage(pics[i], 0, 0));
+        const typed = el.querySelector("input");
+        if (typed) c.querySelector("input").value = typed.value;
+        return c;
+      };
+      const placed = [];
+      for (const el of card.children) {
+        if (!el.matches(".body")) {
+          const c = put(el, copy);
+          const now = [el, ...el.querySelectorAll(".hbs")].map((k) => getComputedStyle(k).opacity); // (its buttons, if the mouse is there)
+          [c, ...c.querySelectorAll(".hbs")].forEach((k, i) => (k.style.opacity = now[i]));
+        } else if (el.offsetHeight) {
+          const b = el.getBoundingClientRect();
+          const page = copy.appendChild(el.cloneNode(false));
+          Object.assign(page.style, { position: "relative", flex: `1 1 ${b.height}px`, minHeight: "0", height: "auto", maxHeight: "none", overflow: "hidden", animation: "none", maskImage: getComputedStyle(el).maskImage });
+          for (const part of el.querySelectorAll(":scope > :not(.turns), .turns > .q, .turns > .a > *")) {
+            const p = part.getBoundingClientRect();
+            if (!p.height || p.bottom < b.top || p.top > b.bottom) continue;
+            const c = part.parentNode.matches(".a") ? put(part, page.appendChild(part.parentNode.cloneNode(false))) : put(part, page);
+            const own = c.parentNode === page ? c : c.parentNode;
+            c.style.margin = "0";
+            Object.assign(own.style, { position: "absolute", margin: "0", minHeight: "0", left: `${p.left - b.left}px`, top: `${p.top - b.top}px`, width: `${p.width}px` });
+            placed.push([c, own, p.top - b.top]);
+          }
+        }
+      }
+      layer.appendChild(copy);
+      // (a list's first line brings space of its own above it, which counted for the note as a whole)
+      const top = placed.length && placed[0][1].parentNode.getBoundingClientRect().top;
+      const off = placed.map(([c, , y]) => c.getBoundingClientRect().top - top - y);
+      placed.forEach(([, own, y], i) => off[i] && (own.style.top = `${y - off[i]}px`));
+      return copy;
+    }
+    const written = (copy) => Object.assign(copy.style, { background: "none", boxShadow: "none" }); // (only the writing, no paper)
+    const go = (el, frames, duration, more) => el.animate(frames, { duration, easing: EASE, ...more });
+    const last = (copy, frames, duration) => (go(copy, frames, duration, { fill: "forwards" }).onfinish = () => copy.remove());
+    // Where a note is on the screen, how round it is, and how much of it is cut off (with its shadow, 90 px around it)
+    const seat = (card) => {
+      const { left, top, width, height } = card.getBoundingClientRect();
+      const { top: from, bottom: to } = (band && !card.matches(".big") && band()) || { top: -1e4, bottom: 1e4 };
+      const { borderTopLeftRadius, boxShadow } = getComputedStyle(card);
+      return { left, top, width, height, round: parseFloat(borderTopLeftRadius) || 0, over: Math.max(-90, from - top), under: Math.max(-90, top + height - to), shadow: boxShadow };
+    };
+    // From one place to the other, as frames for something whose own place is `r`: at every moment
+    // it's as wide, as high and as round as the paper is by then. (paper: it has the shadow, too)
+    const way = (r, a, b, paper) =>
+      Array.from({ length: 9 }, (_, i) => {
+        const at = (k) => a[k] + ((b[k] - a[k]) * i) / 8;
+        const s = at("width") / r.width;
+        const px = (k) => `${at(k) / s}px`;
+        const frame = { transform: `translate(${at("left") - r.left}px, ${at("top") - r.top}px) scale(${s})`, height: px("height"), maxHeight: "none", borderRadius: px("round"), clipPath: `inset(${px("over")} -90px ${px("under")} -90px)` };
+        if (paper && i % 8 === 0) frame.boxShadow = (i ? b : a).shadow.replace(/(-?[\d.]+)px/g, (m, n) => `${n / s}px`);
+        return frame;
+      });
+
+    // Esc closes it. Arrows, space and Page Down read on in it, and only in it: the page behind it
+    // stays where it is, and its own shortcuts hear nothing of this.
+    const escape = (e) => {
+      if (e.key !== "Escape" || composing(e) || (over && over())) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close();
+    };
+    const DOWN = { " ": true, ArrowDown: true, PageDown: true, End: true, ArrowUp: false, PageUp: false, Home: false };
+    const typing = (e) => {
+      e.stopPropagation();
+      const body = now && bodyOf(now.card);
+      const at = e.composedPath()[0];
+      if (e.type !== "keydown" || !body) return;
+      if (e.key === "Tab") {
+        const stops = [...now.card.querySelectorAll("button, input, a[href]")].filter((el) => !el.disabled && el.checkVisibility({ visibilityProperty: true }));
+        if (at === stops[e.shiftKey ? 0 : stops.length - 1]) stops[e.shiftKey ? stops.length - 1 : 0].focus(), e.preventDefault(); // (round and round in it)
+        return;
+      }
+      if (!(e.key in DOWN) || at.matches("input, textarea") || (e.key === " " && at.matches("button, a"))) return;
+      if (DOWN[e.key] && !e.shiftKey ? body.scrollTop + body.clientHeight >= body.scrollHeight - 1 : body.scrollTop < 1) e.preventDefault();
+    };
+    const wheel = (e) => {
+      const body = now && e.currentTarget === now.card && bodyOf(now.card);
+      const inside = body && body.contains(e.target) && body.scrollHeight > body.clientHeight + 1;
+      if (now && !inside && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) e.preventDefault();
+    };
+    const KEYS = ["keydown", "keypress", "keyup"];
+    // A press beside it, or on its button, puts it back (not the second one of a double-click that opened it)
+    const press = () => now && performance.now() - now.at > SOON && close({ pressed: true });
+    shade.addEventListener("click", press);
+    shade.addEventListener("wheel", wheel, { passive: false });
+
+    // Reading on with the keyboard needs the text to be what the keys are for, unless you're writing
+    function ready() {
+      const body = now && bodyOf(now.card);
+      const at = now && now.card.getRootNode().activeElement;
+      if (!body || (at && at !== now.card && now.card.contains(at))) return;
+      body.tabIndex = -1;
+      body.focus({ preventScroll: true });
+    }
+
+    function open(id, card) {
+      close({ quick: true });
+      const r = seat(card);
+      const moves = !still() && r.width > 0;
+      const at = card.getRootNode().activeElement;
+      const keyed = !!at && card.contains(at) && at.matches(":focus-visible");
+      const was = moves && trace(card, r);
+      // Where you are in it: the passage at the top of what you see. (At the end of an answer that has
+      // just come in, you'll want to read it from its start.)
+      const body = bodyOf(card);
+      const y = body ? body.scrollTop : 0;
+      const top = body && body.getBoundingClientRect().top;
+      const parts = body && y > 1 ? [...body.querySelectorAll(".turns > .q, .turns > .a > *")] : [];
+      const place = y + (body ? body.clientHeight : 0) >= (body ? body.scrollHeight : 0) - 2 ? parts.filter((el) => el.matches(".q")).pop() : parts.find((el) => el.getBoundingClientRect().bottom > top + 12);
+      const stand = empty(card);
+      stand.classList.add("stand");
+      leave(id, stand);
+      now = { id, card, stand, look: card.style.cssText, y, turns: card.querySelectorAll(".turns > *").length, keyed, at: performance.now() };
+      for (const a of card.getAnimations()) a.cancel();
+      for (const k of ["left", "top", "width", "height", "z-index", "visibility", "clip-path", "display"]) card.style.removeProperty(k);
+      card.replaceWith(stand);
+      card.classList.add("big");
+      card.setAttribute("role", "dialog");
+      card.setAttribute("aria-modal", "true");
+      clearTimeout(gone);
+      shade.className = "big-shade";
+      shade.style.pointerEvents = "";
+      draw(id);
+      layer.append(shade, card);
+      // a short one stands a little above the middle, a long one has nearly the whole height
+      card.style.setProperty("--big-top", "4vh");
+      card.style.setProperty("--big-top", `${Math.max(4, Math.min(16, (42 * (innerHeight - card.offsetHeight)) / innerHeight)).toFixed(1)}vh`);
+      if (body) body.scrollTop = place && place.offsetHeight ? place.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 2 : 0;
+      addEventListener("keydown", escape, true);
+      for (const t of KEYS) card.addEventListener(t, typing);
+      card.addEventListener("wheel", wheel, { passive: false });
+      // (the second press of a double-click isn't for what happens to fly past under the mouse)
+      card.style.pointerEvents = "none";
+      setTimeout(() => now && now.card === card && card.style.removeProperty("pointer-events"), SOON);
+      ready();
+      if (!moves) return;
+      const big = seat(card);
+      go(card, way(big, r, big, true), 300);
+      for (const el of card.children) go(el, [{ opacity: 0, offset: 0 }], 200, { delay: 40, fill: "backwards" });
+      written(was);
+      go(was, [{ opacity: 1 }, { opacity: 0 }], 110, { fill: "forwards" });
+      last(was, way(r, r, big), 300);
+    }
+    // quick: it's going anyway (deleted, another chat) · pressed: by a press, whose second half (of a
+    // double-click) must not land on the page behind it · then(): done before it flies back (the page
+    // goes to its line)
+    function close({ quick, pressed, then } = {}) {
+      if (!now) return;
+      const { id, card, stand, look, y, turns, keyed } = now;
+      const r = seat(card);
+      const moves = !quick && !still() && r.width > 0;
+      const was = moves && trace(card, r);
+      now = null;
+      removeEventListener("keydown", escape, true);
+      for (const t of KEYS) card.removeEventListener(t, typing);
+      card.removeEventListener("wheel", wheel);
+      for (const a of card.getAnimations()) a.cancel();
+      card.classList.remove("big");
+      card.removeAttribute("aria-modal");
+      card.style.cssText = look;
+      if (quick) shade.remove();
+      else {
+        shade.classList.add("out");
+        shade.style.pointerEvents = pressed ? "" : "none";
+        gone = setTimeout(() => shade.remove(), pressed ? 380 : 220);
+      }
+      stand.replaceWith(card);
+      draw(id);
+      // (where you were in it before; or at the end, if there's something new)
+      if (bodyOf(card)) bodyOf(card).scrollTop = card.querySelectorAll(".turns > *").length === turns ? y : 1e6;
+      if (then) then();
+      if (quick) return;
+      const button = keyed && card.querySelector('[data-act="expand"]');
+      if (button) button.focus({ preventScroll: true });
+      for (const a of card.getAnimations()) if (a.animationName !== "flash") a.cancel(); // (it was here all along: no second entrance)
+      if (!moves) return;
+      const to = seat(card);
+      const there = to.width && card.checkVisibility({ visibilityProperty: true }) && to.over < to.height && to.under < to.height && to.top < innerHeight && to.top + to.height > 0;
+      if (!there) return void last(was, [{ opacity: 1 }, { opacity: 0 }], 160);
+      const small = trace(card, to);
+      written(small);
+      last(was, way(r, r, to, true), 260);
+      for (const el of was.children) go(el, [{ opacity: 0 }], 110, { fill: "forwards" });
+      go(small, [{ opacity: 0 }, { opacity: 0, offset: 0.2 }, { opacity: 1, offset: 0.7 }, { opacity: 1 }], 260, { easing: "linear" });
+      last(small, way(to, r, to), 260);
+      go(card, [{ opacity: 0 }, { opacity: 0 }], 260); // (there when they are)
+    }
+    return {
+      get id() {
+        return now && now.id;
+      },
+      open,
+      close,
+      press,
+      ready,
+    };
+  }
   // Margin's own pages (your notes, the study sheet, sharing): the same looks, and the page's own rules
   // win; and what you copy there pastes as from a note
   function dress(doc) {
@@ -1163,5 +1431,5 @@
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, problem };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem };
 })();

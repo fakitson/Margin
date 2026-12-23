@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-23 | **The button that makes a note bigger is on every note, always in the same place.** v1.3.0 hid it where a note already fits whole, to have one thing less. | The Product Owner used it and missed it. Something people use isn't taken away to tidy up, not without asking; and a button that's sometimes there can't become a habit. |
 | 2026-12-23 | **Deleting asks only when every note of a chat would go.** A few picked notes go at once, like a single one; Undo and *Recently deleted* are the safety net for both. | The Product Owner: deleting all "can be dangerous … you need to double-check. But if you're just deleting dumb stuff that you want to delete, maybe make it easy". |
 | 2026-12-23 | Release **v1.3.1** the same day as v1.3.0, on the Product Owner's yes. It holds the day's fixes; notes that follow a chat's sidebar aren't finished and come after it. The real-site checks ([#35](https://github.com/fakitson/margin/issues/35)) are still to come. | Every fault it mends is in v1.3.0: jumping text, notes that got lost, answers that stopped halfway. Whoever has 1.3.0 shouldn't have to wait for them. |
 | 2026-12-23 | **In code, a line is a line of code, not the whole block.** That's what lights up, gets the note and is asked about. The AI gets the lines around it, and which one it is. | You get what you pointed at, as in any text. Websites did it already. |

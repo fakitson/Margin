@@ -1266,6 +1266,25 @@ async function pictureTests() {
     console.log(`saved ${shotFile}`);
   }
 
+  // the picture goes along when the note is made bigger, and comes back with it
+  {
+    const seen = () => pc.evaluate((c) => {
+      const pic = c.querySelector(".pic canvas.on");
+      const r = c.getBoundingClientRect();
+      return { big: c.classList.contains("big"), wide: Math.round(r.width), left: Math.round(r.left), shown: !!pic && pic.width > 100 && pic.checkVisibility() && getComputedStyle(pic).opacity === "1" };
+    });
+    const was = await seen();
+    await pc.locator(".title").hover({ position: { x: 16, y: 8 } });
+    await pc.locator('[data-act="expand"]').click();
+    await page.waitForTimeout(600);
+    const big = await seen();
+    if (process.env.MARGIN_SHOT_DIR) await page.screenshot({ path: path.join(process.env.MARGIN_SHOT_DIR, "picture-big.png") });
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(600);
+    const back = await seen();
+    ok(big.big && big.wide === 780 && big.shown && !back.big && back.shown && back.wide === was.wide && back.left === was.left, "pictures: made bigger, the note shows its picture there too, and it's back in the note afterwards", { was, big, back });
+  }
+
   // a chart drawn on the page (SVG): sent as a picture, coloured as you see it
   uploadMode = "newer"; // claude.ai moved its upload: the next known place is tried
   sent = bodies.length;

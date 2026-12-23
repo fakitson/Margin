@@ -1051,6 +1051,7 @@ var __marginMain = () => {
   const ro = new ResizeObserver((entries) => {
     let changed = false;
     for (const e of entries) {
+      if (e.target.matches(".big")) continue; // (its place beside its line stays as it is)
       const hgt = Math.round(e.target.offsetHeight);
       if (hgt > 0 && heights.get(e.target) !== hgt) {
         if (hgt > heights.get(e.target)) grew = true;
@@ -3812,7 +3813,7 @@ ${followRule(note, turn.q)}`;
     clip.append(card, pin);
     ro.observe(card);
     card.addEventListener("pointerleave", () => {
-      if (!stay || stay.id !== card.dataset.id) return;
+      if (!stay || stay.id !== card.dataset.id || rec.stand) return;
       stay = null;
       lastAnchor = ""; // (it glides there)
       schedule();
@@ -3862,6 +3863,7 @@ ${followRule(note, turn.q)}`;
   function destroyRec(id) {
     const rec = live.get(id);
     if (!rec) return;
+    if (id === big.id) big.close({ quick: true });
     ro.unobserve(rec.card);
     rec.card.remove();
     rec.pin.remove();
@@ -3935,8 +3937,25 @@ ${followRule(note, turn.q)}`;
     if (from) glide(rec, from);
   }
 
+  // What it looks like where it is now. (Big, it's open and of its own size, whatever it is beside its line.)
+  function dress(note, card) {
+    const isBig = note.id === big.id;
+    const looks = { folded: note.state === "folded", expanded: !!note.expanded, free: note.mode === "free", pinned: note.mode === "pin", sized: !!note.h && note.state === "open" };
+    for (const k in looks) card.classList.toggle(k, looks[k] && !isBig);
+    card.classList.toggle("focus", note.id === focusedId);
+    const head = card.querySelector(".head");
+    if (!head) return;
+    head.title = isBig ? "" : "Drag to move · click the title to fold · double-click to put it back";
+    head.querySelector('[data-act="expand"]').outerHTML = bigButton(note);
+  }
+  const bigButton = (note) => {
+    const [says, icon] = note.id === big.id ? ["Back to small (Esc)", ICON.shrink] : note.expanded ? ["Back to small", ICON.shrink] : ["Make it bigger", ICON.expand];
+    return `<button class="hb" data-act="expand" title="${says}" aria-label="${says}">${icon}</button>`;
+  };
+
   function renderNote(note, streamingOnly) {
     if (!store.notes.includes(note)) return; // deleted (an answer may still be arriving)
+    if (note.id === big.id && note.state === "min") big.close(); // (hidden from the keyboard)
     const h0 = streamingOnly ? 0 : glideFrom(note);
     const rec = recFor(note);
     rec.shape ??= shapeOf(note);
@@ -3946,14 +3965,8 @@ ${followRule(note, turn.q)}`;
     card.classList.toggle("tinted", !!level); // a sorted note is tinted in its level's colour, like a sticky note
     card.dataset.level = level || "";
     rec.pin.style.setProperty("--accent", colorOf(note)); // (a hidden note shows as a ring, a variable keeps that possible)
-    card.classList.toggle("folded", note.state === "folded");
-    card.classList.toggle("expanded", !!note.expanded);
-    card.classList.toggle("big", note.id === bigId);
-    card.classList.toggle("free", note.mode === "free");
-    card.classList.toggle("pinned", note.mode === "pin");
+    dress(note, card);
     card.classList.toggle("busy", !!note.busy);
-    card.classList.toggle("focus", note.id === focusedId);
-    card.classList.toggle("sized", !!note.h && note.state === "open");
     const turnsEl = card.querySelector(".turns");
     if (streamingOnly && turnsEl) {
       // an answer arriving word by word: redraw only its own text, at most once a frame
@@ -4011,7 +4024,6 @@ ${followRule(note, turn.q)}`;
       checked ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : "",
       worthTest(note) && !awaitingAnswer(note) && !checked ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : "",
       awaitingAnswer(note) ? "" : MORE.map((m) => `<button data-more="${esc(m)}" title="${esc(m)}">${esc(m).replace(" detail", '<span class="roomy"> detail</span>')}</button>`).join(""),
-      `<button class="read-big" data-act="big" title="Read this note big, in the middle of the screen (Esc to shrink it back)">Read big</button>`, // (only when it doesn't fit: .card.long)
       toSession,
     ].join("");
     const tail = [
@@ -4022,12 +4034,12 @@ ${followRule(note, turn.q)}`;
     const more = !note.busy && !note.error && (asks || tail) ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${asks}<span class="tail">${tail}</span></div></div></div>` : "";
     card.classList.remove("tight", "short"); // (put back below, once measured)
     card.innerHTML = `
-      <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
+      <div class="head"${note.id === big.id ? "" : ` title="Drag to move · click the title to fold · double-click to put it back"`}>
         <button class="dot${level ? "" : " plain"}${level === "got" ? " got" : ""}" data-act="color" title="${level ? `${esc(levels[level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
         <div class="title" data-act="fold"${dir(noteTitle(note))}><b>${esc(noteTitle(note))}</b>${study.on && note.importance === "key" ? `<span class="star" title="Key idea: other parts build on it" aria-label="Key idea">★</span>` : ""}</div>
         <div class="hbs">
         ${note.mode !== "dock" ? `<button class="hb" data-act="dock" title="Back beside its line" aria-label="Back beside its line">${ICON.dock}</button>` : ""}
-        <button class="hb" data-act="expand" title="${note.id === bigId ? "Back to small (Esc)" : "Read it big"}" aria-label="${note.id === bigId ? "Back to small" : "Read it big"}">${note.id === bigId || note.expanded ? ICON.shrink : ICON.expand}</button>
+        ${bigButton(note)}
         <button class="hb${note.mode === "pin" ? " on" : ""}" data-act="pin" title="${note.mode === "pin" ? "Unpin (it goes back to scrolling with the answer)" : "Pin to the screen: it stays put while you scroll"}" aria-label="${note.mode === "pin" ? "Unpin" : "Pin"}" aria-pressed="${note.mode === "pin"}">${ICON.pin}</button>
         <button class="hb" data-act="min" title="Hide (it stays in your notes list, bottom right)" aria-label="Hide">${ICON.min}</button>
         <button class="hb" data-act="del" title="Delete this note" aria-label="Delete">${ICON.close}</button>
@@ -4067,11 +4079,10 @@ ${followRule(note, turn.q)}`;
     const now = h0 || (rec.glide && rec.glide.playState === "running" ? card.offsetHeight : 0);
     stopGlide(rec);
     applySize(note, rec);
-    // a long answer the note can't show whole offers Read big
-    if (note.state !== "folded") card.classList.toggle("long", note.id !== bigId && b.scrollHeight > b.clientHeight + 24);
     if (rec.tight || rec.short) setCut(rec, rec.tight, rec.short, now);
     else if (now) glide(rec, now);
     rec.at = 0;
+    if (note.id === big.id) big.ready();
     schedule();
     barSoon();
   }
@@ -4089,7 +4100,7 @@ ${followRule(note, turn.q)}`;
   }
 
   function applySize(note, rec) {
-    const sized = note.h && note.state === "open";
+    const sized = note.h && note.state === "open" && note.id !== big.id;
     setS(rec.card, "height", sized ? `${note.h}px` : "");
   }
 
@@ -4127,7 +4138,7 @@ ${followRule(note, turn.q)}`;
     const actEl = e.target.closest("[data-act]");
     if (!actEl) return;
     const act = actEl.dataset.act;
-    if (rec.justDragged && act === "fold") return;
+    if (act === "fold" && (rec.justDragged || note.id === big.id)) return;
     switch (act) {
       case "fold":
         if (openTight(note, rec) || performance.now() - rec.openedAt < 500) return; // (the press that opened it doesn't fold it too)
@@ -4145,12 +4156,11 @@ ${followRule(note, turn.q)}`;
         return setLevel(note, actEl.dataset.lv);
       case "model":
         return openModelMenu(note, actEl);
-      case "big":
-        return note.id === bigId ? closeBig() : openBig(note);
       case "expand": {
-        // Read big: the note in the middle of the screen, in bigger type; Esc or a click outside shrinks it.
+        // Bigger: the note in the middle of the screen, in bigger type; the same button, Esc or a press beside it puts it back.
         // (Notes made bigger before this keep a "smaller" button that puts them back.)
-        if (!note.expanded) return note.id === bigId ? closeBig() : openBig(note);
+        if (note.id === big.id) return big.press();
+        if (!note.expanded) return openBig(note);
         note.expanded = !note.expanded;
         note.w = note.h = null; // a fresh size, not the one you dragged to
         if (note.state !== "open") note.state = "open";
@@ -4190,8 +4200,10 @@ ${followRule(note, turn.q)}`;
         break;
       case "del":
         return removeNote(note);
-      case "goto":
-        return jump(note.id, { keepState: true });
+      case "goto": {
+        const go = () => jump(note.id, { keepState: true });
+        return note.id === big.id ? big.close({ then: () => (go(), layout()) }) : go();
+      }
       case "send": {
         const input = rec.card.querySelector(".foot input");
         const q = norm(input && input.value);
@@ -4438,7 +4450,7 @@ ${followRule(note, turn.q)}`;
   // ---------- drag to move, drag the corner to resize ----------
   let drag = null;
   function onCardPointerDown(e, note, rec) {
-    if (!note) return;
+    if (!note || note.id === big.id) return;
     front(rec);
     const focus = () => {
       if (!store.notes.includes(note) || (!e.target.closest("button") && openTight(note, rec))) return;
@@ -4711,6 +4723,7 @@ ${followRule(note, turn.q)}`;
   function jump(id, { keepState } = {}) {
     const note = byId(id);
     if (!note) return;
+    big.close({ quick: true });
     if (!keepState && note.state !== "open") note.state = "open";
     anchorOn(note);
     renderNote(note);
@@ -5342,6 +5355,7 @@ ${followRule(note, turn.q)}`;
     try {
       if (bar) bar.destroy(); // its timers stop too
     } catch {}
+    big.close({ quick: true });
     spacers.forEach((sp) => sp.remove());
     const st = document.getElementById("margin-page-style");
     if (st) st.remove();
@@ -5356,46 +5370,56 @@ ${followRule(note, turn.q)}`;
     }
   };
 
-  // ---------- read a note big ----------
-  // One note at a time, in the middle of the screen over a soft shade, in bigger type. Everything
-  // in it still works (follow-ups, Test me). Esc, a click on the shade or the button shrinks it back.
-  let bigId = null;
-  const shade = h("div", "big-shade");
-  shade.addEventListener("click", () => closeBig());
-  const bigKey = (e) => {
-    if (e.key !== "Escape" || !bigId || composing(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    closeBig();
-  };
+  // ---------- one note, big ----------
+  // In the middle of the screen over a soft shade, in bigger type, and everything in it still works
+  // (follow-ups, Test me). What it does is in src/md.js; here, its place beside its line stays free
+  // meanwhile (rec.stand: what layout goes by), so nothing has moved when it comes back.
+  const big = window.MarginMd.bigNote({
+    layer: root,
+    still: () => calm.matches,
+    over: () => !!palette,
+    band: () => chatView,
+    leave(id, stand) {
+      const rec = live.get(id);
+      const { card } = rec;
+      if (rec.tight || rec.short) setCut(rec, false, 0, 0);
+      stopGlide(rec);
+      // (as high as it is when you're on it, with its suggestions)
+      card.classList.add("focus");
+      const row = card.querySelector(".more-row");
+      const more = row && !card.classList.contains("sized") ? row.offsetHeight : 0;
+      const high = Math.min(calmHigh(card) + more, parseFloat(getComputedStyle(card).maxHeight) || Infinity);
+      stand.className = `${card.className} stand`;
+      stand.style.height = `${high}px`;
+      heights.set(stand, Math.round(high));
+      mores.set(stand, more);
+      rec.stand = Object.assign(Object.create(rec), { card: stand, glide: null, folding: null });
+    },
+    draw(id) {
+      const note = byId(id);
+      const rec = live.get(id);
+      closePalette();
+      if (!rec) return;
+      if (note) dress(note, rec.card);
+      if (id === big.id) return void (barSoon(), schedule());
+      const { room, down } = rec.stand;
+      Object.assign(rec, { stand: null, room, down, dy: null, at: 0 }); // (it's simply there: only the others glide, if they have to)
+      if (stay && stay.id === id) stay = null;
+      lastAnchor = "";
+      if (!note) return;
+      stopGlide(rec);
+      applySize(note, rec);
+      const high = Math.round(rec.card.offsetHeight);
+      heights.set(rec.card, high);
+      mores.set(rec.card, Math.max(0, high - calmHigh(rec.card)));
+      layout();
+    },
+  });
   function openBig(note) {
-    if (bigId) closeBig();
     const rec = live.get(note.id);
     if (!rec) return;
-    bigId = note.id;
     focusedId = note.id;
-    if (rec.tight || rec.short) setCut(rec, false, 0, 0);
-    rec.card.tabIndex = -1;
-    if (note.state !== "open") note.state = "open";
-    rec.bigFrom = rec.card.getBoundingClientRect();
-    root.append(shade, rec.card); // out of the clipped layer, over everything
-    shade.classList.remove("out");
-    addEventListener("keydown", bigKey, true);
-    renderNote(note);
-    rec.card.focus({ preventScroll: true });
-    saveSoon();
-  }
-  function closeBig() {
-    const id = bigId;
-    bigId = null;
-    removeEventListener("keydown", bigKey, true);
-    shade.classList.add("out");
-    setTimeout(() => !bigId && shade.remove(), 180);
-    const note = id && byId(id);
-    const rec = id && live.get(id);
-    if (rec) clip.appendChild(rec.card);
-    if (note) renderNote(note);
-    schedule();
+    big.open(note.id, rec.card);
   }
   // The right edge of everything in the chat: every answer's text and every message of yours.
   // Notes in the margin start right of all of it, so they never cover the chat, even where
@@ -5405,6 +5429,7 @@ ${followRule(note, turn.q)}`;
   // which would cost a long chat a lot while an answer streams in; scrolling moves nothing sideways).
   let chatRightMemo = null;
   let chatRoom = 0; // how high a note can be (--room)
+  let chatView = null; // the part of the window the chat is seen in, at the last layout
   let sizeSeen = ""; // the room beside the chat, at the last layout
   let sizeTimer = 0;
   function chatRight(right) {
@@ -5509,6 +5534,7 @@ ${followRule(note, turn.q)}`;
     const vpTop = Math.max(0, vp.top);
     const vpBottom = Math.min(innerHeight, vp.bottom);
     clip.style.clipPath = `inset(${vpTop}px 0 ${Math.max(0, innerHeight - vpBottom)}px 0)`;
+    chatView = { top: vpTop, bottom: vpBottom };
     const foot = Math.min(vpBottom - 12, innerHeight - 58); // (above Margin's own bar)
     // a note is never taller than what you can see of the chat: a long answer scrolls inside it
     const most = Math.max(260, Math.round(foot - vpTop - 8));
@@ -5532,11 +5558,11 @@ ${followRule(note, turn.q)}`;
       marked.get(el).set(key, { part, color, strong: strong || !!(marked.get(el).get(key) || {}).strong });
     };
     store.notes.forEach((note, i) => {
-      const rec = live.get(note.id);
+      let rec = live.get(note.id);
       if (!rec) return;
       const pinText = String(i + 1);
       if (rec.pin.textContent !== pinText) rec.pin.textContent = pinText;
-      if (note.id === bigId) return show(rec.card, true); // read big: it stays in the middle of the screen
+      if (rec.stand) rec = rec.stand; // (big, in the middle of the screen: its place stays free)
       // (turning Margin off never hides notes: it's a notebook. Off only stops the hover highlight and new questions.)
       const el = findAnchor(note);
       setLost(note, !el && !note.busy);

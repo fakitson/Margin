@@ -383,31 +383,31 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   // ⤢ opens the note big in the middle of the screen; Esc puts it back as it was (nothing saved)
   const hb = (cid) => card(cid).locator('.hb[data-act="expand"]');
   await card(id.C).hover();
-  ok(!(await hb(id.C).isVisible()), "5. a note you can read whole has no ⤢");
+  ok(await hb(id.C).isVisible(), "5. every note has ⤢, also one you can read whole");
   id.E = await ask(pLine("Practice line 12:"), "LONGQ how do I do this one?");
   await wait(300);
   await card(id.E).hover();
-  ok(await hb(id.E).isVisible(), "5. ...one that's cut off does");
+  ok(await hb(id.E).isVisible(), "5. ...and one that's cut off");
   const w0 = (await box(card(id.E))).width;
   await hb(id.E).click();
-  await wait(400);
+  await wait(600);
   const b1 = await box(card(id.E));
   const vw = page.viewportSize().width;
   ok(b1.width > w0 + 200 && Math.abs(b1.x + b1.width / 2 - vw / 2) < 4, "5. ⤢ reads a docked note big, in the middle of the screen", `${w0} -> ${b1.width}`);
   await page.keyboard.press("Escape");
-  await wait(300);
+  await wait(500);
   ok(Math.abs((await box(card(id.E))).width - w0) < 3 && !(await storedNote(id.E)).expanded, "5. Esc puts it back, the same size; nothing saved");
   // the same note, moved
   await dragHead(id.E, -420, 40);
   const f0 = await box(card(id.E));
   await card(id.E).hover();
   await hb(id.E).click();
-  await wait(400);
-  ok((await card(id.E).evaluate((c) => c.classList.contains("free"))) && (await box(card(id.E))).width > f0.width + 200, "5. ⤢ reads a free note big too");
+  await wait(500);
+  ok((await card(id.E).evaluate((c) => c.classList.contains("big"))) && (await box(card(id.E))).width > f0.width + 200, "5. ⤢ reads a free note big too");
   await hb(id.E).click();
-  await wait(300);
+  await wait(500);
   const f2 = await box(card(id.E));
-  ok(Math.abs(f2.x - f0.x) < 3 && Math.abs(f2.width - f0.width) < 3, "5. ...and the button puts it back where it was", `${f0.x},${f0.width} -> ${f2.x},${f2.width}`);
+  ok((await card(id.E).evaluate((c) => c.classList.contains("free"))) && Math.abs(f2.x - f0.x) < 3 && Math.abs(f2.width - f0.width) < 3, "5. ...and the button puts it back where it was", `${f0.x},${f0.width} -> ${f2.x},${f2.width}`);
   await card(id.E).locator('[data-act="del"]').click();
   await wait(300);
   // resize a free note (B) via the grip (scroll first so the grip isn't below the chat's scroll area)
@@ -772,8 +772,8 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     info(`background tab: document.hasFocus() = ${await page.evaluate(() => document.hasFocus())}`);
     // a change made in this tab while it's in the background (e.g. an answer finishing)
     await page.evaluate((cid) => {
-      const b = () => document.querySelector("margin-notes").shadowRoot.querySelector(`.card[data-id="${cid}"] .hb[data-act="expand"]`);
-      b().click(); // read big, and back: the note is saved each time
+      const b = () => document.querySelector("margin-notes").shadowRoot.querySelector(`.card[data-id="${cid}"] .hb[data-act="pin"]`);
+      b().click(); // pinned, and back: the note is saved each time
       b().click();
     }, id.A);
     await wait(1200);

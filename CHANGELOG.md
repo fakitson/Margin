@@ -2,6 +2,8 @@
 
 ## v1.3.1
 
+**Make any note bigger.** Every note has the button again, at its top right, next to pin, hide and delete. One press, and the note is in the middle of the screen, in bigger type, with its line on top. The same button puts it back, and so does *Esc* or a click beside it. It grows out of its place and returns to it, and nothing behind it moves. The same on websites.
+
 **Clear out notes in one go.** Some notes you only needed for a minute. In the notes list, press **⋯**, then *Delete notes…*, and tick the ones you don't need, or press *Select all*. A few go at once. Before it deletes every note in a chat, Margin asks. *Undo* brings them back either way, and they stay in *Recently deleted* for 30 days. Only want to clear one subject? Search for it first: *Select all* takes just what you see.
 
 **Unfold all means all.** After *Fold all notes* and *Unfold all notes*, a note or two could stay closed, because there was no room for them above the note you were in. Now every note opens. When your notes are longer than the chat, they share the space, and the one you press opens in full.

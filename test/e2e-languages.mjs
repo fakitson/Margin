@@ -278,7 +278,7 @@ try {
     const zero = formula.find((n) => n.data.includes("0"));
     const [h1, h2] = [...A.querySelectorAll("th")].map((e) => e.getBoundingClientRect());
     const more = [...card.querySelectorAll(".more button")]
-      .filter((b) => b.offsetWidth) // (*Read big* shows only when it's of use)
+      .filter((b) => b.offsetWidth)
       .map((b) => texts(b).find((n) => n.data.trim().length > 3))
       .filter(Boolean)
       .map((t) => span(t, 0, 1).left < span(t, t.data.trimEnd().length - 1, t.data.trimEnd().length).left);
@@ -305,7 +305,7 @@ try {
     const words = t.getBoundingClientRect();
     const hbs = card.querySelector(".hbs");
     const b = hbs.getBoundingClientRect();
-    return { shown: getComputedStyle(hbs).opacity, over: Math.round(Math.max(0, Math.min(b.right, words.right) - Math.max(b.left, words.left))) };
+    return { shown: getComputedStyle(hbs).opacity, over: Math.round(Math.max(0, b.right - (words.right - 60))) }; // (its first words)
   });
   await ar.locator("margin-notes .card .head").first().hover();
   await pause(400);

@@ -1026,13 +1026,17 @@ if (!record) {
     ok((pick === "Exam" ? /Make it exam-hard/ : /Make it (a little easier|at the level of my course)/).test(p), "...and the next question carries on from the level you picked", (p.match(/Make it [^.(]*/) || [""])[0]);
     await newCard.locator('.mc-opt[data-pick="B"]').click();
     await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
-    // Read big: a long note offers it; the note opens in the middle of the screen in bigger type, Esc shrinks it back
+    // Make it bigger: the note opens in the middle of the screen in bigger type, Esc puts it back
+    // (more on it in e2e-big.mjs; here it's a practice question, with what goes with it)
     {
       await page.waitForTimeout(300);
+      await newCard.hover();
+      await page.waitForTimeout(300);
       const small = await newCard.boundingBox();
-      ok((await newCard.evaluate((c) => c.classList.contains("long"))) && (await newCard.locator(".read-big").isVisible()), "Read big: a note too long to show whole offers it under the answer");
-      await newCard.locator(".read-big").click();
-      await page.waitForTimeout(400);
+      const bigger = newCard.locator('.hb[data-act="expand"]');
+      ok((await bigger.getAttribute("title")) === "Make it bigger" && (await bigger.isVisible()), "Make it bigger: the button is at the note's top right");
+      await bigger.click();
+      await page.waitForTimeout(600);
       const big = await newCard.boundingBox();
       const vw = page.viewportSize().width;
       const fs = await newCard.locator(".a").first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
@@ -1043,16 +1047,16 @@ if (!record) {
         return !!hit && c.contains(hit);
       });
       ok(onTop, "...over the shade, not under it");
-      await shot("9b-read-big");
+      await shot("9b-bigger");
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(500);
       const back = await newCard.boundingBox();
       ok(!(await newCard.evaluate((c) => c.classList.contains("big"))) && !(await S(".big-shade").count()) && back && Math.abs(back.width - small.width) < 4, "...Esc puts it back beside its line, the same size as before");
       await newCard.locator('.hb[data-act="expand"]').evaluate((b) => b.click());
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(600);
       await S(".big-shade").click({ position: { x: 10, y: 10 } });
-      await page.waitForTimeout(400);
-      ok(!(await newCard.evaluate((c) => c.classList.contains("big"))), "...the button in its corner opens it too, and a click outside shrinks it");
+      await page.waitForTimeout(500);
+      ok(!(await newCard.evaluate((c) => c.classList.contains("big"))), "...and so does a press beside it");
     }
   }
 

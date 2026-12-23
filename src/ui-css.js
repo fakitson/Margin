@@ -149,6 +149,12 @@ svg.wires .mk.on .u { opacity: .56; }
 .card:hover .hbs, .card:focus-within .hbs { opacity: 1; }
 .hbs .hb { pointer-events: auto; } /* (the fade itself lets clicks through to the title) */
 .title[dir="rtl"] ~ .hbs { left: 10px; right: auto; flex-direction: row-reverse; padding: 0 28px 0 0; background: linear-gradient(-90deg, transparent, var(--card-bg) 26px); } /* (its end is on the left) */
+/* (in a slim note they stand closer together, so more of the question stays readable beside them) */
+@container (max-width: 259px) {
+  .hbs { right: 9px; gap: 0; padding-left: 20px; background: linear-gradient(90deg, transparent, var(--card-bg) 18px); }
+  .hbs .hb { width: 22px; }
+  .title[dir="rtl"] ~ .hbs { left: 9px; padding: 0 20px 0 0; background: linear-gradient(-90deg, transparent, var(--card-bg) 18px); }
+}
 /* a pinned note shows its lit pin at rest, and nothing else: its title always leaves room for the
    pin (so nothing reflows on hover), and at rest there's no fade over the end of the title */
 .card.pinned .title { padding-inline-end: 24px; }
@@ -167,12 +173,10 @@ svg.wires .mk.on .u { opacity: .56; }
 .hb:hover { background: var(--chip); color: var(--ink); }
 .hb.on, .card:hover .hb.on { color: var(--accent); }
 .hb.on:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-/* reading it big is offered when there's more than the note can show */
-.card:is(:not(.long), .folded):not(.big):not(.expanded) .hb[data-act="expand"], .card:not(.long) .read-big, .card.big .read-big { display: none; }
 .hb .fill { fill: none; transition: fill .15s ease; }
 .hb.on .fill { fill: currentColor; }
 .card.inline .quote { display: none; }
-.card:not(.composer):not(.free):not(.pinned) .body .quote { display: none; }
+.card:not(.composer, .free, .pinned, .big) .body .quote { display: none; }
 
 /* the line this note is about: a quiet quote with the note's colour beside it */
 .quote {
@@ -216,25 +220,6 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.expanded .body { max-height: min(70vh, 720px); }
 .card.sized .body { max-height: none; }
 .card.expanded .a { font-size: 14.5px; }
-/* Read big: the note in the middle of the screen, in bigger type, over a soft shade */
-.big-shade { position: fixed; inset: 0; background: rgba(0,0,0,.22); pointer-events: auto; z-index: 2147482990; animation: fade .2s ease; transition: opacity .18s ease; }
-.root.dark .big-shade { background: rgba(0,0,0,.45); }
-.big-shade.out { opacity: 0; pointer-events: none; }
-.card.big {
-  position: fixed !important; left: 50% !important; top: 4vh !important; width: min(860px, calc(100vw - 32px)) !important; height: auto !important; max-height: 92vh;
-  transform: translateX(-50%) !important; z-index: 2147482991 !important; box-shadow: var(--shadow-lift); outline: none; animation: bigin .26s var(--ease);
-}
-@keyframes bigin { from { opacity: 0; transform: translateX(-50%) scale(.97); } }
-.card.big { --pad: 28px; }
-.card.big .body { max-height: none; padding-top: 4px; padding-bottom: 20px; }
-.card.big .head { padding-left: 28px; }
-.card.big .title { font-size: 16px; line-height: 22px; -webkit-line-clamp: 3; }
-.card.big .a { font-size: 16.5px; line-height: 1.62; }
-.card.big .quote { font-size: 14px; }
-.card.big .q { font-size: 15px; line-height: 21px; }
-.card.big .hbs { opacity: 1; }
-.card.big .grip, .card.big .hb[data-act="pin"], .card.big .hb[data-act="dock"], .card.big .hb[data-act="min"] { display: none; }
-.card.big .foot, .card.big .more-row { padding-left: 28px; padding-right: 28px; }
 /* a follow-up starts a new little section: a hairline, then your question */
 .q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 14px 0 6px; padding-top: 14px; border-top: 1px solid var(--hair); }
 /* (how an answer looks is in src/md.js: the same on websites and on Margin's own pages) */

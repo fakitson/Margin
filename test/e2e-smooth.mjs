@@ -450,7 +450,7 @@ for (const width of [900]) {
   // the smallest window with room for it, and one a little smaller
   await page.setViewportSize({ width: 1373, height: 940 });
   await page.waitForTimeout(700);
-  await S(".card .title").first().hover();
+  await S(".card .title").first().hover({ position: { x: 16, y: 10 } });
   await page.waitForTimeout(500);
   const slim = await look("Cut the beam", "Why the constants");
   ok(!slim.under && slim.wide === 208 && slim.gap >= 20 && slim.free > 0, "a smaller laptop (1373 px): still beside it, in a slimmer note", slim);

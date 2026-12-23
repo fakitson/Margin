@@ -76,6 +76,7 @@
     host.style.display = webOn ? "" : "none";
     for (const [name, h] of [["margin-note", marks], ["margin-note-on", markOn]]) if (h) webOn ? CSS.highlights.set(name, h) : CSS.highlights.delete(name);
     if (!webOn) {
+      big.close({ quick: true });
       hidePill();
       hideChip();
       return;
@@ -163,7 +164,7 @@ button:focus { outline: none; }
 button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, transparent); outline-offset: 2px; }
 
 /* the little "Ask Margin" button that appears when you highlight text */
-.pill, .toast { z-index: 999; }
+.pill { z-index: 999; }
 .pill {
   position: absolute; display: flex; align-items: center; height: 30px; border-radius: 999px; background: var(--paper);
   box-shadow: var(--shadow); white-space: nowrap; animation: pop .26s var(--spring) both; transform-origin: top left;
@@ -223,6 +224,10 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .hbs { position: absolute; top: 12px; right: 10px; display: flex; gap: 1px; padding-left: 28px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--paper) 26px); opacity: 0; transition: opacity .18s ease; }
 .card:hover .hbs, .card:focus-within .hbs, .asking .hbs { opacity: 1; }
 .title[dir="rtl"] ~ .hbs { left: 10px; right: auto; flex-direction: row-reverse; padding: 0 28px 0 0; background: linear-gradient(-90deg, transparent, var(--paper) 26px); } /* (its end is on the left) */
+/* (in a slim note they stand closer together, so more of the question stays readable beside them) */
+.card.slim .hbs { gap: 0; padding-inline: 20px 0; }
+.card.slim .title[dir="rtl"] ~ .hbs { padding-inline: 0 20px; }
+.card.slim .hbs .hb { width: 22px; }
 .pinned .head .title { padding-inline-end: 24px; }
 .pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding: 0; }
 .pinned:not(:hover):not(:focus-within) .hbs .hb:not(.on) { display: none; }
@@ -244,7 +249,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .quote .katex { font-size: 1em; }
 /* beside its line, joined to it: no need to repeat the line in the note (one you moved or pinned says which line it's about) */
 .body .quote { margin: 1px 0 12px; }
-.card:not(.free):not(.pinned) .body .quote { display: none; }
+.card:not(.free, .pinned, .big) .body .quote { display: none; }
 /* the question box: the line, then the field (the thing that matters), then quieter extras */
 .asking .head { padding: 15px 16px 0; }
 .asking .hbs { background: none; padding: 0; }
@@ -316,7 +321,7 @@ ${globalThis.MarginMd.css}
 
 /* (centred by its margins: the animation moves it, which would undo a centring by transform) */
 .toast {
-  position: fixed; left: 0; right: 0; bottom: 24px; margin: 0 auto; width: fit-content; max-width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px;
+  position: fixed; z-index: 2147482995; left: 0; right: 0; bottom: 24px; margin: 0 auto; width: fit-content; max-width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px;
   padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: toast-in .3s var(--spring) both;
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
@@ -335,6 +340,8 @@ ${globalThis.MarginMd.css}
     close: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>'),
     small: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 11),
     note: svg('<path d="M10.8 2.7a1.6 1.6 0 0 1 2.3 2.3L5.6 12.5l-3 .8.8-3z"/>', 11),
+    expand: svg('<path d="M9.5 2.75h3.75V6.5M13.25 2.75 9 7M6.5 13.25H2.75V9.5M2.75 13.25 7 9"/>'),
+    shrink: svg('<path d="M13.25 2.75 9.25 6.75M9.25 3.5v3.25h3.25M2.75 13.25l4-4M6.75 12.5V9.25H3.5"/>'),
     copy: svg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="2"/><path d="M10.5 3.5A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5"/>'),
     up: svg('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" stroke-width="1.9"/>', 13),
     pin: svg('<path d="M10 2.5 13.5 6l-1.6.6-2.3 2.3.2 2.6-1.1 1.1L4.4 8.3l1.1-1.1 2.6.2 2.3-2.3z"/><path d="M6.2 10.2 2.75 13.65"/>'),
@@ -1086,6 +1093,22 @@ ${globalThis.MarginMd.css}
     return `<div class="err" role="alert"><span class="err-msg">${esc(says)}</span><span class="err-acts"><button data-act="retry">Try again</button>${url ? `<a href="${url}" target="_blank" rel="noopener">Open ${name}</a>` : ""}</span></div>`;
   }
 
+  // What it looks like where it is now. (Big, it's open and of its own size, whatever it is beside its line.)
+  function dress(note, card) {
+    const isBig = note.id === big.id;
+    const looks = { folded: !!note.folded, pinned: !!note.pin, free: !!(note.off || note.pin) };
+    for (const k in looks) card.classList.toggle(k, looks[k] && !isBig);
+    const button = card.querySelector('.hb[data-act="expand"]');
+    if (!button) return;
+    button.outerHTML = bigButton(note);
+    card.querySelector(".head").title = headTip(note);
+  }
+  const headTip = (note) => (note.id === big.id ? "" : !note.turns.length ? "Drag to move" : note.off || note.pin ? "Double-click to put it back beside its line" : "Drag to move · click the title to fold");
+  const bigButton = (note) => {
+    const [says, icon] = note.id === big.id ? ["Back to small (Esc)", ICON.shrink] : ["Make it bigger", ICON.expand];
+    return `<button class="hb" data-act="expand" title="${says}" aria-label="${says}">${icon}</button>`;
+  };
+
   function render(note, streamingOnly) {
     // closed while it was still answering: the rest of the answer mustn't bring it back
     if (!notes.includes(note)) return;
@@ -1123,9 +1146,10 @@ ${globalThis.MarginMd.css}
     const word = asking && rec.word ? rec.word.quote : "";
     const who = note.engine || engineName; // which AI you're asking (on a website you can't tell from the page)
     const html = `
-      <div class="head" title="${asking ? "Drag to move" : note.off || note.pin ? "Double-click to put it back beside its line" : "Drag to move · click the title to fold"}">
+      <div class="head" title="${headTip(note)}">
         ${asking && quote ? quote : `<div class="title" data-act="fold"${dir(title)}>${esc(title)}</div>`}
         <div class="hbs">
+        ${asking ? "" : bigButton(note)}
         ${asking ? "" : `<button class="hb${note.pin ? " on" : ""}" data-act="pin" title="${note.pin ? "Unpin: back beside its text" : "Pin: keep it on screen as you scroll"}" aria-label="Pin" aria-pressed="${!!note.pin}">${ICON.pin}</button>`}
         ${asking ? "" : `<button class="hb" data-act="copy" title="Copy this note" aria-label="Copy">${ICON.copy}</button>`}
         <button class="hb" data-act="del" title="${asking ? "Close (Esc)" : "Delete this note"}" aria-label="${asking ? "Close" : "Delete"}">${ICON.close}</button>
@@ -1152,11 +1176,9 @@ ${globalThis.MarginMd.css}
       }`;
     if (!asking && card.classList.contains("asking")) card.style.setProperty("--least", `${card.offsetHeight}px`); // (the question box becomes the note, and keeps its room for the answer)
     grow(rec, () => {
-      card.classList.toggle("folded", !!note.folded);
-      card.classList.toggle("pinned", !!note.pin);
+      dress(note, card);
       card.classList.toggle("asking", asking);
       card.classList.toggle("busy", !!note.busy);
-      card.classList.toggle("free", !!(note.off || note.pin));
       card.classList.toggle("on", asking || note.id === focusedId);
       card.innerHTML = html;
       hintFor(card);
@@ -1168,6 +1190,7 @@ ${globalThis.MarginMd.css}
     if (note.busy && note.turns.length > 1 && rec.seen !== note.turns.length) rec.follow = true;
     rec.seen = note.turns.length;
     keepPlace(rec, readTo);
+    if (note.id === big.id) big.ready();
   }
   // A note grows and shrinks smoothly to what's in it (and the notes below it keep up, see sizes).
   function grow(rec, change) {
@@ -1245,6 +1268,8 @@ ${globalThis.MarginMd.css}
       }
       const act = b.dataset.act;
       if (act === "send") return ask(card.querySelector(".field input").value);
+      if (act === "expand") return note.id === big.id ? big.press() : big.open(note.id, card);
+      if (note.id === big.id && act === "fold") return;
       if (act === "fold" && (opens() || performance.now() - rec.openedAt < 500)) return; // (the press that opened it doesn't fold it too)
       if (act === "fold" && note.turns.length && !rec.dragged) {
         note.folded = !note.folded;
@@ -1309,6 +1334,7 @@ ${globalThis.MarginMd.css}
     const focus = () => focusedId !== note.id && notes.includes(note) && focusOn(note);
     card.addEventListener("focusin", () => held || focus());
     card.addEventListener("pointerdown", (e) => {
+      if (note.id === big.id) return;
       const go = () => {
         if (!notes.includes(note) || (!e.target.closest("button") && opens())) return;
         if (!rec.tight && !note.pin && !note.off && rec.dy != null && card.matches(":hover")) stay = { id: note.id, dy: rec.dy };
@@ -1317,7 +1343,7 @@ ${globalThis.MarginMd.css}
       return e.button === 0 ? holdStill(go) : go();
     });
     card.addEventListener("pointerleave", () => {
-      if (!stay || stay.id !== note.id) return;
+      if (!stay || stay.id !== note.id || rec.stand) return;
       stay = null;
       lastAnchor = ""; // (it glides there)
       layoutSoon();
@@ -1325,7 +1351,7 @@ ${globalThis.MarginMd.css}
     // drag a note by its title bar; it stays where you put it
     card.addEventListener("pointerdown", (e) => {
       const head = e.target.closest(".head");
-      if (!head || e.target.closest("button") || e.button !== 0) return;
+      if (!head || e.target.closest("button") || e.button !== 0 || note.id === big.id) return;
       const r = card.getBoundingClientRect();
       const dx = e.clientX - r.left;
       const dy = e.clientY - r.top;
@@ -1354,7 +1380,7 @@ ${globalThis.MarginMd.css}
       addEventListener("pointermove", move, true);
       addEventListener("pointerup", up, true);
     });
-    card.addEventListener("dblclick", (e) => (note.off || note.pin) && e.target.closest(".head") && !e.target.closest("button") && putBack());
+    card.addEventListener("dblclick", (e) => (note.off || note.pin) && note.id !== big.id && e.target.closest(".head") && !e.target.closest("button") && putBack());
     // a double-click on its title: a note you moved or pinned glides back beside its line
     function putBack() {
       const was = card.getBoundingClientRect();
@@ -1368,7 +1394,43 @@ ${globalThis.MarginMd.css}
     }
   }
 
+  // One note, big: in the middle of the screen over a soft shade, as in the chats (src/md.js). Its
+  // place beside its line stays free meanwhile (rec.stand: what layout goes by).
+  const big = globalThis.MarginMd.bigNote({
+    layer: root,
+    still: () => calm.matches,
+    leave(id, stand) {
+      const rec = cards.get(id);
+      const { card } = rec;
+      focusOn(notes.find((n) => n.id === id));
+      if (rec.growing) rec.growing = rec.growing.cancel() || null;
+      rec.tight = false;
+      card.classList.remove("tight", "folding");
+      card.classList.add("on");
+      // (as high as it is when you're on it, with its suggestions)
+      stand.className = `${card.className} stand`;
+      stand.style.height = `${card.offsetHeight}px`;
+      const more = card.querySelector(".more");
+      if (more) stand.appendChild(more.cloneNode(false)).style.cssText = `box-sizing: border-box; padding: 0; height: ${more.offsetHeight}px;`;
+      rec.stand = Object.assign(Object.create(rec), { card: stand, glide: null, closing: false });
+    },
+    draw(id) {
+      const note = notes.find((n) => n.id === id);
+      const rec = cards.get(id);
+      if (!rec) return;
+      if (note) dress(note, rec.card);
+      if (id === big.id) return void layoutSoon();
+      Object.assign(rec, { stand: null, lost: rec.stand.lost, dy: null }); // (it's simply there: only the others glide, if they have to)
+      if (rec.growing) rec.growing = rec.growing.cancel() || null;
+      if (stay && stay.id === id) stay = null;
+      lastAnchor = "";
+      heights.delete(rec.card);
+      if (note) layout();
+    },
+  });
+
   function takeOff(note) {
+    if (note.id === big.id) big.close({ quick: true });
     notes.splice(notes.indexOf(note), 1);
     const rec = cards.get(note.id);
     if (rec) {
@@ -1710,6 +1772,7 @@ ${globalThis.MarginMd.css}
   const sizes = new ResizeObserver((entries) => {
     let changed = false;
     for (const { target } of entries) {
+      if (target.matches(".big")) continue; // (its place beside its line stays as it is)
       const h = target.offsetHeight;
       if (h && heights.get(target) !== h) heights.set(target, h), (changed = true);
     }
@@ -1839,8 +1902,9 @@ ${globalThis.MarginMd.css}
     // first look at everything (in page coordinates), then move things: the browser measures once
     const items = [];
     for (const n of notes) {
-      const rec = cards.get(n.id);
+      let rec = cards.get(n.id);
       if (!rec || !rec.card) continue;
+      if (rec.stand) rec = rec.stand; // (big, in the middle of the screen: its place stays free)
       const it = { n, rec, card: rec.card };
       items.push(it);
       const rects = rec.range ? [...rec.range.getClientRects()].filter((q) => q.width > 0.5 && q.height > 0.5) : [];
@@ -3093,6 +3157,7 @@ ${globalThis.MarginMd.css}
     if (retired) return;
     retired = true;
     leaving.abort();
+    big.close({ quick: true });
     [keepUp, chipTimer, menuTimer].forEach(clearInterval);
     [pageSize, sizes, filling].forEach((o) => o.disconnect());
     clearTimeout(fillTimer);

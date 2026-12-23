@@ -185,6 +185,25 @@ It stays quick: in a script of 300 lines, finding the line under the mouse takes
 
 How it was checked: a new suite `test/e2e-code-lines.mjs` (66 checks) in the markup of Claude, ChatGPT, Gemini and a code editor, in a small window, in a script of 160 lines and on a website, also with code that changes while you read it. On the code just before this change, 49 of its first 63 fail. New checks in `e2e-perf`, `unit-render`, `unit-pure` and `e2e-math`.
 
+## Part 10: your notes, handled easily
+
+Three things the Product Owner asked for while trying v1.3.0.
+
+**Clear out notes in one go.** ⋯ → *Delete notes…*, tick the ones that can go, or *Select all*. A few go at once; all of a chat's notes ask first. *Undo* brings them back either way.
+
+**Unfold all opens every note.** Near the top of a chat with six notes, two to four of them stayed closed, because the last note you were in kept its place and there was no room above it. Now they all open and share the space, and the one you press is whole.
+
+**Make any note bigger.** The button is on every note, at the top right.
+
+| You | v1.3.0 | Now |
+| --- | --- | --- |
+| point at a note that fits whole | no button to make it bigger; only long notes had one | the button, on every note, next to pin, hide and delete |
+| point at a note on a website | no button | the same button |
+| press it | the note opens in the middle of the screen | the same, and its place beside the line stays free, so nothing behind it moves |
+| close it | it's back beside its line | the same, and you see it go back into its place |
+
+How it was checked: a new suite `test/e2e-big.mjs` (37 checks) with short, long, folded, pinned and moved notes, an answer still arriving, a note deleted in another tab meanwhile, the keyboard, half a screen, less movement asked for, and a website; `e2e-web` for a note about a picture. The movement was looked at frame by frame: the first and last frame are the note as it stands beside its line.
+
 ## Not tried
 
 The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them. The same goes for how wide their text and lists are, so from which window size on a note fits beside its line there. And whether each AI really answers a tapped question in the chat's language: Margin asks for it, the stand-ins can't show it. And Chrome's own sync between two real computers: the stand-in keeps one copy per chat and lets one of two win, which is how we understand it to work. The languages were tried with the browser's own controls for half-written words, not with a real Japanese or Chinese input method, and nobody who reads Arabic or Hebrew has looked at them yet. Margin's own buttons are in English only. What's on the clipboard was read back and checked, but not pasted into Word, Google Docs or Excel itself.
