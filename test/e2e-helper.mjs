@@ -45,8 +45,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     res.writeHead(200, { "content-type": "text/html" });
     res.end(fs.readFileSync(path.join(here, host === "gemini.google.com" ? "mock-gemini.html" : "mock-chatgpt.html")));
   };
-  // a slow connection: the helper page takes 10 s to arrive
-  if (helperUrl && helperPage === "slow") return void setTimeout(send, 10000);
+  // a slow connection: the helper page takes 10 s to arrive (or 3)
+  if (helperUrl && /^slow/.test(helperPage)) return void setTimeout(send, helperPage === "slow" ? 10000 : 3000);
   send();
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -235,6 +235,57 @@ for (const name of ["chatgpt", "gemini"]) {
   });
   ok(groups.same && groups.title === "Margin", `the helper tabs share one "Margin" tab group (${JSON.stringify(groups)})`);
   await page.close();
+}
+// ---------------- the quickest way to ask: double-click, Enter ----------------
+// Opening the question box gets Margin's tab ready; Enter right after it asks. On a computer with
+// a lot to do, both loaded the same tab at the same moment. The browser refused one of them, so
+// Margin opened a second tab, and the question, or the one after it, waited 40 s for a tab that
+// had been given up. (The background's look at a tab is slowed down here, so that it happens
+// every time instead of once in fifty.)
+{
+  await closeHelpers();
+  const { page, S, ask } = await open("chatgpt");
+  const sw = ctx.serviceWorkers().filter((w) => w.url().includes("background.js")).at(-1);
+  await sw.evaluate(() => {
+    const get = chrome.tabs.get.bind(chrome.tabs);
+    globalThis.__tabsGet = chrome.tabs.get;
+    chrome.tabs.get = (id) => new Promise((r) => setTimeout(r, 150)).then(() => get(id));
+  });
+  const took = [];
+  for (let i = 0; i < 3; i++) {
+    const r = await ask("", { wait: 9000 });
+    took.push(r.error || (r.done ? r.done : "no answer in 9 s"));
+    await page.waitForTimeout(300);
+  }
+  const tabs = ctx.pages().filter((p) => p !== page && SITES.chatgpt.helper(p.url())).length;
+  ok(took.every((t) => t < 4000), `double-click and Enter at once, three times: each one is answered without a wait (${took.join(", ")} ms)`);
+  ok(tabs === 1, `...all in Margin's one tab (${tabs})`);
+  await sw.evaluate(() => void (chrome.tabs.get = globalThis.__tabsGet));
+
+  // You look at Margin's tab while it's still loading for your question, and go back: the
+  // answer comes. (It used to wait 40 s and then say that ChatGPT took too long to open.)
+  await closeHelpers();
+  helperPage = "slowish";
+  let looked = 0;
+  const look = async () => {
+    if (looked) return;
+    looked = await sw.evaluate(async () => {
+      const ids = Object.values((await chrome.storage.session.get("helpers")).helpers || {}).map((x) => x.workerTabId);
+      const all = await chrome.tabs.query({});
+      const it = all.find((t) => ids.includes(t.id) && t.status === "loading");
+      const mine = all.find((t) => t.active);
+      if (!it || !mine) return 0;
+      await chrome.tabs.update(it.id, { active: true });
+      await new Promise((r) => setTimeout(r, 400));
+      await chrome.tabs.update(mine.id, { active: true });
+      return 1;
+    });
+  };
+  const r = await ask("Why do only odd n survive?", { during: look, wait: 12000 });
+  helperPage = "chat";
+  ok(looked === 1 && !r.error && /for even/.test(r.text) && r.done < 7000, `looking at Margin's tab while it loads doesn't lose the question (${r.done ? r.done + " ms" : "no answer in 12 s"}) ${r.error}`);
+  await page.close();
+  await closeHelpers();
 }
 if (timingOnly) {
   await ctx.close();

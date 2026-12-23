@@ -29,8 +29,10 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const BRIEF = "Because the two ends are held still, the slope there has to be zero. That's why the first constant drops out when you integrate, and the second one follows from the deflection being zero at the wall.";
 const LONG = Array.from({ length: 16 }, (_, i) => `- Step ${i + 1}: the moment falls off in a straight line towards the free end, so the slope changes less and less.`).join("\n");
 let how = "stream"; // how the next answers come: "stream" (a few words at a time), "once" (all of it together) or "long"
+const calls = []; // what Margin asks claude.ai, and when
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const { pathname: p } = new URL(req.url, "https://x");
+  if (p.startsWith("/api/")) calls.push({ t: Date.now(), what: p === "/api/organizations" ? "account" : req.method === "GET" && /chat_conversations\/./.test(p) ? "chat" : "other" });
   const json = (obj) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
   if (p.startsWith("/__mock/")) {
     const f = path.join(src, "vendor/katex", path.basename(p));
@@ -74,6 +76,32 @@ const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 await pause(1000);
 await sw.evaluate(() => chrome.storage.local.set({ web: true, pageEngine: "claude", welcomed: true, onboarded: true }));
 for (let i = 0; i < 40 && !(await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length)); i++) await pause(100);
+
+// ---------- a chat's first question ----------
+// Before it can go out, Margin needs your account and the chat's text. It has them by the time you
+// press Enter, also when you do that right after the double-click: the account is looked up when the
+// chat opens, the chat is read as soon as you point at a line.
+{
+  const page = await ctx.newPage();
+  let best = { account: null, chat: Infinity };
+  for (let i = 0; i < 3 && best.chat > 200; i++) {
+    calls.length = 0;
+    await page.goto("https://claude.ai/chat/11111111-2222-4333-8444-555555555555");
+    await page.bringToFront();
+    await pause(2500);
+    const account = calls.some((c) => c.what === "account");
+    const b = await page.locator(".font-claude-response p").nth(1).boundingBox();
+    await page.mouse.move(900, 4);
+    const at = Date.now();
+    await page.mouse.move(b.x + 60, b.y + 10, { steps: 4 });
+    await pause(900);
+    const chat = (calls.find((c) => c.what === "chat") || { t: Infinity }).t - at;
+    if (chat < best.chat || !i) best = { account, chat };
+  }
+  ok(best.account, "a chat's first question: your account is looked up before you point at anything");
+  ok(best.chat < 260, `...and the chat is read as soon as you point at a line (${best.chat} ms)`);
+  await page.close();
+}
 
 // ---------- one page, and what was painted on it ----------
 const errors = [];

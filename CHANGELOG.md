@@ -18,6 +18,12 @@
 
 **An answer always finishes.** Reload the page, close it, or update Margin while an answer is on its way: when you're back, so is the answer. It used to stop halfway, and on websites the question was gone too. A question that couldn't be answered is kept as well, with *Try again*.
 
+**Margin works in every chat.** In a temporary chat, on ChatGPT without logging in, in the first moments of a new chat, and in a chat someone shared with you, a double-click did nothing. Now it works there like anywhere else. A temporary chat isn't kept, so the notes in it aren't either: *Copy all notes* keeps a copy.
+
+**As quick as you are.** Your first question in a Claude chat goes out the moment you press Enter; it used to wait for things Margin can look up while you read. And on ChatGPT and Gemini, pressing Enter right after your double-click could leave you waiting for 40 seconds. Not any more.
+
+**Show in page takes you to the note.** On your notes page, it only opened the website, and you had to find the line yourself. Now the page moves to that line and the note is open beside it. Is the page open already? Then you go to that tab.
+
 **Notes stay with their page.** Many sites (YouTube, Reddit, GitHub, X) take you to another page without loading one. There, the question box could close while you were typing, and notes got lost. Now the box stays, and every note is there again when you come back to its page. Each YouTube video, course page or forum thread also has its own notes now. They used to share them, so the notes of one piled up on the other, and *Summarise* opened the wrong summary.
 
 **One page, two tabs.** With the same page open twice, a note you make in one tab is in the other too. Before, the tab that saved last could wipe out what you had asked in the first.

@@ -844,8 +844,13 @@ ${globalThis.MarginMd.css}
 
   // ---------- asking (through Margin's background part) ----------
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
-  chrome.runtime.onMessage.addListener((m) => {
+  chrome.runtime.onMessage.addListener((m, _s, reply) => {
     if (!m) return;
+    if (m.type === "margin-jump") {
+      if (!webOn || m.key !== `margin-web:${shownFor}` || !(m.id ? cards.has(m.id) : globalThis.MarginPlace.at(m.url) === shownAt)) return;
+      reply({ here: true });
+      return jumpIfAsked();
+    }
     const wants = m.type === "page-open" || m.type === "page-summary" || m.type === "page-picture-open";
     if (wants && !webOn) return;
     if (wants && document.contentType === "application/pdf") return toast("Margin can't read PDFs yet. Add this one to a chat, and ask there.", 6000);
@@ -1459,7 +1464,10 @@ ${globalThis.MarginMd.css}
     const key = `margin-web:${url}`;
     missed = false;
     const r = await chrome.storage.local.get(key).catch(() => ({}));
-    if (url === shownFor && !retired) missed ? loadNotes() : take(r[key]);
+    if (url !== shownFor || retired) return;
+    if (missed) return loadNotes();
+    take(r[key]);
+    jumpIfAsked();
   }
   // This page's notes, as they are in storage now
   const words = (n) => [n.title, ...n.turns.flatMap((t) => [t.q, t.a])].join("\n");
@@ -2280,6 +2288,35 @@ ${globalThis.MarginMd.css}
       save();
     }
     focusOn(note, true);
+  }
+  // Your notes page opened a note of this page ("Show in page"): once its line is there it comes
+  // into view, and the note opens beside it, as in the chats. (Not if you've started reading.)
+  async function jumpIfAsked() {
+    const { jumpOnOpen: j } = await chrome.storage.local.get("jumpOnOpen").catch(() => ({}));
+    if (!j || j.key !== `margin-web:${shownFor}` || Date.now() - j.at > 120000 || !(filed || new Map()).has(j.id)) return;
+    chrome.storage.local.remove("jumpOnOpen").catch(() => {});
+    let yours = false;
+    for (const t of ["wheel", "touchmove", "keydown", "mousedown"]) hear(window, t, () => (yours = true), { capture: true, passive: true, once: true });
+    const t0 = Date.now();
+    const go = () => {
+      const note = notes.find((n) => n.id === j.id);
+      const rec = note && cards.get(note.id);
+      const gone = !note || lineGone(note, rec) || !rec.range.getClientRects().length;
+      if (yours || retired) return;
+      if (gone && Date.now() - t0 < 6000) return void setTimeout(go, 200);
+      if (!note) return;
+      if (!gone) {
+        const { top, bottom } = rec.range.getBoundingClientRect();
+        const { startContainer: c, startOffset: i } = rec.range;
+        if (top < 90 || bottom > innerHeight - 160) {
+          (c.nodeType === 1 ? c.childNodes[i] || c : c.parentElement).scrollIntoView?.({ block: "center", behavior: "instant" }); // (also in a box that scrolls)
+          scrollBy({ top: rec.range.getBoundingClientRect().top - innerHeight * 0.3, behavior: "instant" });
+        }
+      }
+      openNote(note);
+      if (gone && rec.card) rec.card.scrollIntoView({ block: "nearest" });
+    };
+    go();
   }
   hear(document, "selectionchange", () => pill && !pill.dataset.pic && !selectionInfo() && hidePill());
 

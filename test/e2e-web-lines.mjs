@@ -952,6 +952,45 @@ await clearAll();
   ok(kept === 3 && (await look()).notes.length === 3, "two tabs saving at the same moment: neither undoes the other", { kept, here: (await look()).notes.length });
 }
 
+// ---------- "Show in page" on your notes page ----------
+{
+  await clearAll();
+  await dbl("#life1", "clamps");
+  await ask("how hard?");
+  await dbl("#lead", "cupful");
+  await ask("why?");
+  await S(".card", { hasText: "Some pools hold" }).first().waitFor();
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("margin-page")?.shadowRoot.querySelectorAll(".card.folded").length === 2, null, { timeout: 8000 });
+  await page.evaluate(() => scrollTo(0, 0));
+  const book = await ctx.newPage();
+  await book.goto(`chrome-extension://${sw.url().split("/")[2]}/src/notebook.html`);
+  const show = () => book.locator(".note", { hasText: "how hard?" }).getByRole("button", { name: "Show in page" }).click();
+  await book.locator(".note", { hasText: "how hard?" }).waitFor();
+  // where you are on a page: is that note open, and its line in view?
+  const seen = (p) =>
+    p.evaluate(() => {
+      const r = document.querySelector("#life1").getBoundingClientRect();
+      const open = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card:not(.folded)")].map((c) => ({ q: c.querySelector(".quote").textContent.slice(0, 40), top: c.getBoundingClientRect().top }));
+      return { line: Math.round(r.top), h: innerHeight, open, front: document.visibilityState };
+    });
+  const right = (v) => v.line > 60 && v.line < v.h * 0.6 && v.open.length === 1 && v.open[0].top > 0 && v.open[0].top < v.h - 80;
+  const tabs = ctx.pages().length;
+  await show();
+  await pause(900);
+  const inTab = await seen(page);
+  ok(right(inTab) && ctx.pages().length === tabs, "Show in page: the tab that has the page open goes to that line, its note open beside it", { inTab, tabs: [tabs, ctx.pages().length] });
+  await page.goto("https://wiki.example/wiki/Elsewhere").catch(() => {});
+  await book.bringToFront();
+  const [there] = await Promise.all([ctx.waitForEvent("page"), show()]);
+  await there.waitForFunction(() => document.querySelector("margin-page")?.shadowRoot.querySelector(".card:not(.folded)"), null, { timeout: 8000 }).catch(() => {});
+  await there.waitForTimeout(500);
+  const inNew = await seen(there);
+  ok(right(inNew), "...not open anywhere: a new tab does", inNew);
+  await there.close();
+  await book.close();
+}
+
 // ---------- a PDF in the browser's own viewer: Margin can't see inside it, and says so ----------
 {
   await page.goto("https://wiki.example/tides.pdf").catch(() => {});

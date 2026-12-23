@@ -47,6 +47,7 @@ node test/e2e-perf.mjs            # a 200-message chat: hover and streaming stay
 node test/e2e-web.mjs             # Margin on a stand-in news site, and Settings
 node test/e2e-web-lines.mjs       # double-click a line on a stand-in Wikipedia: the right line, notes beside it, smooth, on a site that never loads a new page too
 node test/e2e-open-tabs.mjs       # pages that are open when Margin is installed, updated or turned off; answers that a reload cut short
+node test/e2e-no-address.mjs      # chats without an address of their own (temporary, no login, just begun) and shared chats
 node test/e2e-smooth.mjs          # nothing jumps from the double-click to the end of the answer: chat, narrow chat, website
 node test/e2e-bar.mjs             # the notes list: what shows, what's behind ⋯, small windows, the keyboard
 node test/e2e-vault.mjs           # sync across computers and the backup folder

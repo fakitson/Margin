@@ -38,6 +38,12 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 - **Websites that tell pages apart by "?…" or "#/…" alone:** all of them share one record (their address without it), and each note says which one it's from: `at`, made by `src/place.js` from the end of the address, without what only counts visitors and without anything secret. `page.js` shows a page its own notes (`ownPage`), and one from another page only when its line is there too (`alsoHere`). `MarginFolders.gather` makes each its own chat object with its own title and link, so every list and count goes by `it.chat`, not `it.key`.
 - **The same page in two tabs, or changed on your notes page:** `page.js` keeps what's in storage (`filed`), follows each change to it (`take`) and adds only its own notes when it saves.
 
+## Which chat a note belongs to
+
+- **By the id in the chat's address** (`site.convKey()`), the end of its storage key. A chat someone shared with you: `share_<id>`.
+- **No id in the address** (a temporary chat, ChatGPT without a login, a new chat's first moments): the key is `here` (`HERE`), for as long as an answer is on the page. Those notes live on the page only: nothing under `here` is ever stored. When the address gets an id and the noted lines are still there, the same notes move to that id (`settleIn`) and are kept from then on; are other answers there instead, it's another chat (`moveOn`).
+- **Margin's tab for ChatGPT, Gemini and Claude's fallback:** questions take turns per tab (`queues`), and getting a tab ready while you type (`warm`) is in the same line. `asking` holds the lanes with a question in their tab right now: that tab isn't handed to you, or closed, before the question is done (`laneDone`).
+
 ## The simple version and Study mode
 
 As you download it, Margin is: double-click a line, get a brief note. Everything that's for studying comes with one switch, **Study mode** (`studyMode`), read in one place: `MarginStudy.mode()` in `src/study.js`, which the chats, the notes list, the pop-up, the notes page and the background all ask. Its parts (`studyPick`: colours, Revise, flashcards) can be turned off again one by one. In the chats the note's root element gets `nocolors`, `noquiz` and `nocards`; all three together are the simple version. Not set yet (someone updating)? It's on if one of its parts was on, or if they had study sessions or used Test me (`used()`, asked once by the update).

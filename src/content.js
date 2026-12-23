@@ -113,6 +113,10 @@ var __marginMain = () => {
     }
     return "rgb(255, 255, 255)";
   }
+  // A chat without an address of its own: a temporary chat, ChatGPT without a login, or the first
+  // moments of a new chat. Its notes live as long as it does, on this page; they're kept from
+  // the moment it gets an address (see onRoute).
+  const HERE = "here";
   const SITE_NAME = /(^|\.)chatgpt\.com$|(^|\.)openai\.com$/.test(location.hostname) ? "chatgpt" : /(^|\.)gemini\.google\.com$/.test(location.hostname) ? "gemini" : "claude";
   const site = {
     name: SITE_NAME,
@@ -126,14 +130,22 @@ var __marginMain = () => {
       }
     },
     _convKey() {
-      if (this.name === "claude") return claudeKey(location);
+      const shared = location.pathname.match(/^(?:\/u\/\d+)?\/share\/(?:e\/)?([\w-]{8,80})(?:\/|$)/); // a chat someone shared with you
+      if (shared) return `share_${shared[1]}`;
+      if (this.name === "claude") return claudeKey(location) || this._here();
       const re = {
         chatgpt: /\/c\/([0-9a-f-]{20,})/i,
         // gemini.google.com/app/<id> or /gem/<gem>/<id>, optionally behind /u/<n>
         gemini: /^(?:\/u\/\d+)?\/(?:app|gem\/[^/]+)\/([0-9a-f]{8,})(?:[/?#]|$)/i,
       }[this.name];
       const m = location.pathname.match(re);
-      return m ? m[1] : null;
+      return m ? m[1] : this._here();
+    },
+    // (from its first answer on, while anything of it is on the page; not in Margin's own tab)
+    _here() {
+      if (document.documentElement.hasAttribute("data-margin-helper")) return null;
+      const sel = [this.KNOWN, this.HINTS, convKey === HERE && this.USER].filter(Boolean).join(", ");
+      return [...document.querySelectorAll(sel)].some((m) => !m.closest(this.SKIP)) ? HERE : null;
     },
     // Known markers for the answers (Claude, ChatGPT, Gemini). Sites change their markup
     // often, so these are only hints: when none of them is on the page, Margin tries the
@@ -525,6 +537,7 @@ var __marginMain = () => {
   const looseLine = (t) => String(t || "").replace(/[\s|$]/g, "");
 
   let domGen = 0;
+  let domGenAt = 0; // when it last changed
   const linesCache = new WeakMap();
   // Selected text, with math turned back into TeX instead of KaTeX's jumbled letters.
   // A selection that starts or ends inside a formula takes the whole formula.
@@ -691,6 +704,7 @@ var __marginMain = () => {
   // JSON with sorted keys: chrome.storage hands objects back with their keys sorted
   const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
   function persist(key, s) {
+    if (key === HERE) return Promise.resolve();
     const data = { sideConvId: s.sideOutside ? null : s.sideConvId, sideProject: s.sideProject || null, ...(s.sideSlot ? { sideSlot: s.sideSlot } : {}), notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
     if (s.trash && s.trash.length) data.trash = s.trash.map(({ busy, error, firstPrompt, ...n }) => n);
     // what the chat is called and where it is, for Export (kept from earlier saves when saving another chat)
@@ -2736,7 +2750,7 @@ var __marginMain = () => {
     st.sideSlot = project ? undefined : "_i";
     if (st.sideOutside) return id;
     if (st === store) saveSoon();
-    else if (key) chrome.storage.local.get(storageKey(key)).then((r) => {
+    else if (key && key !== HERE) chrome.storage.local.get(storageKey(key)).then((r) => {
       const d = r[storageKey(key)] || { notes: [] };
       chrome.storage.local.set({ [storageKey(key)]: { ...d, sideConvId: id, sideProject: project, sideSlot: project ? undefined : "_i" } });
     }).catch(() => {});
@@ -2795,7 +2809,7 @@ var __marginMain = () => {
   // session's list; if the session ended a moment ago, the note just isn't in one.
   function joinSession(note) {
     const s = sessionNow();
-    if (!s || !convKey) return;
+    if (!s || !convKey || convKey === HERE) return;
     note.session = s.id;
     chrome.runtime
       .sendMessage({ type: "session-note", sid: s.id, id: note.id, key: storageKey(convKey), site: site.name })
@@ -2989,9 +3003,10 @@ var __marginMain = () => {
     const sig = domSig();
     if (apiSeen.key === key && apiSeen.sig === sig) return; // this version of the chat is already here
     clearTimeout(apiWarmTimer);
+    const still = performance.now() - domGenAt; // (how long the page has been the same)
     apiWarmTimer = setTimeout(() => {
       if (convKey === key && domSig() === sig) apiTranscript().catch(() => {});
-    }, 250);
+    }, Math.max(0, 250 - still));
   }
   function explainHelper() {
     if (helperExplained || !site.usesHelper) return;
@@ -3261,7 +3276,7 @@ ${followRule(note, turn.q)}`;
       turn.ok = verdict(turn.a);
       if (turn.ok != null) scoreTest(note, turn.ok);
     }
-    if (store !== home) return finishedElsewhere(note, homeKey);
+    if (store !== home) return finishedElsewhere(note, home.movedTo || homeKey);
     renderNote(note);
     saveSoon();
   }
@@ -3996,10 +4011,11 @@ ${followRule(note, turn.q)}`;
     barSoon();
     if (opts.quiet) return;
     const key = convKey;
+    const home = store;
     toast("Moved to Recently deleted", 6000, {
       label: "Undo",
       run: () => {
-        if (convKey !== key || byId(note.id)) return; // you've moved on to another chat
+        if ((convKey !== key && store !== home) || byId(note.id)) return; // you've moved on to another chat
         restoreNote(note.id);
       },
     });
@@ -4305,12 +4321,14 @@ ${followRule(note, turn.q)}`;
         studySheet: () => {
           // a printable page of this chat's notes, key ideas first (src/sheet.html)
           if (!convKey || !store.notes.some((n) => n.turns.some((t) => t.a))) return toast("No notes with answers in this chat yet.");
+          if (convKey === HERE) return toast(NOT_KEPT);
           save();
           chrome.runtime.sendMessage({ type: "open-sheet", key: storageKey(convKey) }).catch((e) => toast(isDeadContext(e) ? "Margin was updated. Reload this page first." : "Couldn't open the study sheet."));
         },
         shareFindings: () => {
           // this chat's notes as a short summary for others (src/share.html)
           if (!convKey || !store.notes.some((n) => n.turns.some((t) => t.a))) return toast("No notes with answers in this chat yet.");
+          if (convKey === HERE) return toast(NOT_KEPT);
           save();
           chrome.runtime.sendMessage({ type: "open-share", key: storageKey(convKey) }).catch((e) => toast(isDeadContext(e) ? "Margin was updated. Reload this page first." : "Couldn't open Share."));
         },
@@ -4321,7 +4339,7 @@ ${followRule(note, turn.q)}`;
         startSession: (name) => startSession(name),
         endSession: (was) => endSession(was),
         seeSession: (id) => openNotes(id),
-        allNotes: () => chrome.runtime.sendMessage({ type: "open-notes", chat: convKey ? storageKey(convKey) : undefined }).catch(cantReach), // (on this chat's folder)
+        allNotes: () => chrome.runtime.sendMessage({ type: "open-notes", chat: convKey && convKey !== HERE ? storageKey(convKey) : undefined }).catch(cantReach), // (on this chat's folder)
         setLevel: (id, lv) => {
           const n = byId(id);
           if (n) setLevel(n, lv);
@@ -5582,6 +5600,7 @@ ${followRule(note, turn.q)}`;
   );
   const pageWatch = new MutationObserver((records) => {
     domGen++;
+    domGenAt = performance.now();
     // a change outside the answers found so far may add or remove an answer
     if (!site._dirty) for (const r of records) if (!site.inAnswer(r.target)) {
       site._dirty = true;
@@ -5618,6 +5637,7 @@ ${followRule(note, turn.q)}`;
     }
     return lines.join("\n"); // structure only, never the text of your chats
   }
+  const NOT_KEPT = "This chat isn't kept, so its notes aren't either. Copy all notes keeps a copy.";
   // On/off per site, shared with the toolbar popup.
   function setHidden(v) {
     hidden = v;
@@ -5826,6 +5846,7 @@ ${followRule(note, turn.q)}`;
             ),
         },
       };
+    else if (convKey === HERE && store.notes.length && (/temporary|incognito/i.test(location.search) || performance.now() - openedAt > 60000)) notice = { text: "This chat isn't kept, so its notes aren't either.", quiet: true };
     else if (update) notice = { text: `Margin ${update.latest} is out`, badge: "update", action: { label: "Get it ↗", run: () => window.open(update.updateUrl, "_blank", "noopener") } };
     else if (study.on && USAGE && USAGE.proud(usage)) {
       const m = USAGE.proud(usage);
@@ -5942,7 +5963,9 @@ ${followRule(note, turn.q)}`;
   // ---------- follow the site's client-side navigation ----------
   async function onRoute() {
     const k = site.convKey();
-    if (k === convKey) return;
+    if (k === convKey) return void (leftHere = 0);
+    if (convKey === HERE && (store.notes.length || composer) && !moveOn(k)) return;
+    leftHere = 0;
     if (saveTimer) save(); // finish saving the chat you're leaving
     convKey = k;
     closeComposer();
@@ -5969,7 +5992,38 @@ ${followRule(note, turn.q)}`;
       store.notes.forEach((n) => renderNote(n));
       reviseIfAsked(k);
       jumpIfAsked(k);
+      if (!document.hidden && useApiCopy() && !viaHelper({})) setTimeout(() => !retired && API.getOrgId().catch(() => {}), 800); // (your first question doesn't wait for it)
     }
+    if (bar) bar.update();
+    schedule();
+  }
+  // The chat on this page had no address, and that changed. Either it got one: then its lines are
+  // still there, and its notes go along. Or it's another chat (true: move on). An address often
+  // changes a moment before the page does, so this takes its time; meanwhile everything works.
+  let leftHere = 0; // since when the address is another one
+  let lookAgain = 0;
+  function moveOn(k) {
+    const lines = [...store.notes.map((n) => anchorCache.get(n.id)), composer && composer.lineEl];
+    const msgs = site.assistantMessages();
+    const still = lines.some((l) => l && l.isConnected && msgs.some((m) => m.contains(l))) || store.notes.some((n) => exactAnywhere(n, msgs));
+    if (still && !k) return void (leftHere = 0); // (the same chat: only its answers are marked in another way now)
+    const t = performance.now() - (leftHere = leftHere || performance.now());
+    clearTimeout(lookAgain);
+    if (still ? t < 3000 : t < (msgs.length ? 300 : k ? 8000 : 1500)) lookAgain = setTimeout(() => !retired && onRoute(), 150);
+    else if (still) settleIn(k);
+    else return true;
+  }
+  async function settleIn(k) {
+    const was = await load(k);
+    if (convKey !== HERE || site.convKey() !== k) return;
+    convKey = store.movedTo = k;
+    leftHere = 0;
+    const old = was.notes.filter((n) => !byId(n.id));
+    store.notes.unshift(...old);
+    store.trash = keepTrash([...(store.trash || []), ...(was.trash || [])]);
+    if (sessionNow()) store.notes.forEach((n) => old.includes(n) || joinSession(n));
+    for (const n of old) n.busy ? resume(n, k) : renderNote(n);
+    save();
     if (bar) bar.update();
     schedule();
   }
