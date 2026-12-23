@@ -17,7 +17,7 @@
       .trim()
       .slice(0, n);
   const low = (s) => plain(s).toLowerCase();
-  const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : s);
+  const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S{0,40}$/, "")}…` : s);
   const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const cmp = (a, b) => String(a || "").localeCompare(String(b || ""), undefined, { sensitivity: "base" });
   const F = () => globalThis.MarginFolders;
@@ -44,7 +44,7 @@
   function groups(items) {
     const map = new Map();
     for (const it of items) {
-      const k = [it.key, low(it.folder), low(it.topic)].join("\u0001");
+      const k = [it.key, it.chat.url, low(it.folder), low(it.topic)].join("\u0001");
       if (!map.has(k)) map.set(k, []);
       map.get(k).push(it);
     }

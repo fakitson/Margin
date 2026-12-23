@@ -26,6 +26,17 @@
     e.body = String(body || "").slice(0, 500);
     return e;
   }
+  // "You've hit your limit" (429) is said in plain words, with when it ends: claude.ai's answer has it
+  // ("resetsAt", in seconds). Always with the day when it isn't today: a note may be read later.
+  function limitText(said) {
+    const m = /resets_?at[^0-9]{0,6}(\d{4}-\d\d-\d\dT[\d:.]+Z?|\d{9,13})/i.exec(String(said || ""));
+    const at = m ? (/T/.test(m[1]) ? Date.parse(m[1]) : Number(m[1]) * (m[1].length > 11 ? 1 : 1000)) : 0;
+    const left = at - Date.now();
+    if (!(left > 0 && left < 8 * 864e5)) return "You've hit your Claude usage limit for now. Try again later.";
+    const d = new Date(at);
+    const day = d.toDateString() === new Date().toDateString() ? "" : `on ${d.toLocaleDateString("en", { weekday: "long" })} `;
+    return `You've hit your Claude usage limit for now. It resets ${day}at ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00a0")}.`;
+  }
   async function json(res) {
     if (!res.ok) {
       const body = await res.text().catch(() => "");
@@ -40,6 +51,7 @@
       } catch {
         if (isChallenge(body)) err.challenge = true;
       }
+      if (res.status === 429) err.message = limitText(body);
       // logged out, or switched account: look the organization up again next time
       if (res.status === 401 || res.status === 403) orgPromise = null;
       throw err;
@@ -243,6 +255,7 @@
       : /invalid_request/i.test(kind) ? 400
       : 500;
     e.detail = String(er.message || "").slice(0, 300);
+    if (e.status === 429) e.message = limitText(JSON.stringify(ev));
     return e;
   }
 
@@ -275,13 +288,14 @@
   }
 
   // Streams one message into a conversation. onText(fullTextSoFar) is called as
-  // tokens arrive. Resolves with { text, assistantUuid, complete }.
+  // tokens arrive, onStep("think" | "search") when Claude does that first. Resolves with
+  // { text, assistantUuid, complete }.
   // attachments: text files sent along with the message, like a file you drop into claude.ai
   // ([{ name, text }]); Claude reads them as part of the message.
   // A reply that goes silent (no first byte in 45 s, or nothing for 60 s) is cut off
   // with a "timeout" error, so the note can try again instead of spinning forever.
   // If it is cut off after some text arrived, the error carries that text as e.partial.
-  async function send({ convId, prompt, parentUuid, onText, signal, attachments, files, model }) {
+  async function send({ convId, prompt, parentUuid, onText, onStep, signal, attachments, files, model }) {
     const org = await getOrgId();
     const ctl = new AbortController();
     let why = null;
@@ -306,6 +320,8 @@
     let stopped = false; // claude.ai said the message is complete
     let started = false; // a message_start came (today's stream format), so a message_stop should too
     let thought = false; // Claude was thinking (extended thinking), which isn't shown
+    let step = ""; // what it's doing before it answers: "think", "search" (the note says so)
+    const doing = (what) => what !== step && !text && ((step = what), onStep && onStep(what));
     const fail = (e) => {
       if (why === "timeout") {
         e = new Error("timeout: claude.ai stopped answering");
@@ -375,6 +391,12 @@
           return;
         } else if (ev.type === "content_block_delta" && ev.delta && /thinking|signature/i.test(String(ev.delta.type || ""))) {
           thought = true;
+          doing("think");
+          return;
+        } else if (ev.type === "content_block_start" && ev.content_block && typeof ev.content_block === "object") {
+          const { type, name } = ev.content_block;
+          if (/thinking/i.test(String(type || ""))) doing("think");
+          else if (/tool_use/i.test(String(type || "")) && /^web_?(search|fetch)/i.test(String(name || ""))) doing("search");
           return;
         } else if (ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string") {
           text += ev.delta.text;

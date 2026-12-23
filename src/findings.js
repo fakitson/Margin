@@ -51,11 +51,11 @@
   // Formulas and code in a paragraph, where nothing may be cut: [start, end] of each
   const shut = (t) => [...t.matchAll(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$[^$\n]+?\$|`[^`]+`/g)].map((m) => [m.index, m.index + m[0].length]);
   // Where a sentence ends in a paragraph (not inside a formula or code, nor after "e.g." or an
-  // initial): the indexes just after it
+  // initial; Chinese and Japanese write no space after it): the indexes just after it
   function sentenceEnds(t) {
     const no = shut(t);
     const out = [];
-    for (const m of t.matchAll(/(?<!\b(?:e\.g|i\.e|vs|cf|approx|Dr|Mr|Mrs|Ms|Fig|Eq|[A-Za-z]))[.!?]+["'”’)\]]*(?=\s|$)/g)) if (!no.some(([a, b]) => m.index >= a && m.index < b)) out.push(m.index + m[0].length);
+    for (const m of t.matchAll(/(?<!\b(?:e\.g|i\.e|vs|cf|approx|Dr|Mr|Mrs|Ms|Fig|Eq|[A-Za-z]))[.!?؟۔।]+["'”’)\]]*(?=\s|$)|[。！？]+["'”’」』）)]*/g)) if (!no.some(([a, b]) => m.index >= a && m.index < b)) out.push(m.index + m[0].length);
     return out;
   }
   const LIST = /^\s*([-*•]|\d+[.)])\s/;
@@ -68,7 +68,7 @@
     if (end) return p.slice(0, end);
     if (!must) return "";
     const inside = shut(p).find(([a, b]) => room > a && room < b);
-    const head = inside ? p.slice(0, inside[0] < 40 ? inside[1] : inside[0]) : p.slice(0, room + 1).replace(/\s+\S*$/, "");
+    const head = inside ? p.slice(0, inside[0] < 40 ? inside[1] : inside[0]) : p.slice(0, room + 1).replace(/\s+\S{0,40}$/, "");
     return `${head.trimEnd()} …`;
   }
   function cutList(p, room, must) {
@@ -91,7 +91,7 @@
     if (!kept.length && !must) return "";
     return [lines[0], ...(kept.length ? kept : body.slice(0, 1)), "…", "```"].join("\n");
   }
-  const leadsIn = (p) => /:\s*$/.test(p) || (/^\s*#{1,6}\s/.test(p) && !p.includes("\n"));
+  const leadsIn = (p) => /[:：]\s*$/.test(p) || (/^\s*#{1,6}\s/.test(p) && !p.includes("\n"));
   // The key part of an answer: its opening part (and the next ones while it only leads in), up to
   // about 600 characters; a part too long is cut short (above). { text, cut }
   function keyAnswer(a, max = KEY_MAX) {
@@ -122,7 +122,7 @@
     const [first] = said(n);
     if (!first) return null;
     const k = keyAnswer(first.a);
-    return { ref, title: titleOf(n), quote: n.kind === "summary" ? "" : plain(n.quote), q: plain(first.q), a: k.text, cut: k.cut, full: String(first.a).trim(), key: n.importance === "key" };
+    return { ref, title: titleOf(n), quote: n.kind === "summary" ? "" : /^`[^]*\n[^]*`$/.test(n.quote) ? n.quote : plain(n.quote), q: plain(first.q), a: k.text, cut: k.cut, full: String(first.a).trim(), key: n.importance === "key" };
   }
   // A chat's findings, in the order you made its notes: { title, from, day, notes }
   function fromChat(chat, key) {
@@ -150,7 +150,7 @@
   // entries: MarginSessionNotes.notesOf(s, items)
   function fromSession(s, entries) {
     const its = entries.map(({ it }) => it);
-    const chats = new Set(its.map((it) => it.key)).size;
+    const chats = new Set(its.map((it) => it.chat)).size;
     return {
       title: plain(s && s.name) || "Study session",
       from: `From a study session${chats > 1 ? ` across ${chats} chats` : ""}${aisOf(its)}`,
@@ -162,7 +162,7 @@
   // its: the items in it (MarginFolders.gather)
   function fromFolder(name, its) {
     const sorted = [...its].sort((a, b) => (a.at || 0) - (b.at || 0));
-    const count = (web) => new Set(sorted.filter((it) => (it.chat.site === "web") === web).map((it) => it.key)).size;
+    const count = (web) => new Set(sorted.filter((it) => (it.chat.site === "web") === web).map((it) => it.chat)).size;
     const [chats, pages] = [count(false), count(true)];
     const what = [chats && (chats === 1 ? "a chat" : `${chats} chats`), pages && (pages === 1 ? "a web page" : `${pages} web pages`)].filter(Boolean);
     return {
@@ -186,7 +186,7 @@
   const HEAD = /^(\s*)#{1,6}\s+(.+?)(?:\s+#+)?\s*$/;
   // An answer's own headings as bold lines: the findings are the headings
   const demote = (a) => outsideCode(a, (l) => l.replace(HEAD, "$1**$2**"));
-  // An answer without marks that would show as they are in a group chat (formulas stay as written)
+  // An answer without marks that would show as they are in a group chat (its formulas read as typed by then)
   const unmark = (a) => outsideCode(a, (l) => l.replace(HEAD, "$1$2").replace(/\*\*(.+?)\*\*|__(.+?)__/g, "$1$2").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)"));
   // As a Markdown file
   function markdown(doc, notes = doc.notes) {
@@ -199,25 +199,29 @@
     out.push("---", `_${FOOT}: [Margin](${SITE_URL})_`);
     return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;
   }
-  // As plain text, for a group chat (no marks that would show as they are)
+  // As plain text, for a group chat: no marks that would show as they are, formulas as you'd type them
   function text(doc, notes = doc.notes) {
+    const { inWords, codeIn } = globalThis.MarginMd;
     const out = [`${doc.title}`, `${doc.from}, ${doc.day}`, ""];
     notes.forEach((f, i) => {
-      out.push(`${i + 1}. ${f.title}${f.key ? " ★" : ""}`);
-      if (f.quote) out.push(`“${f.quote}”`);
-      out.push(`Q: ${f.q}`, `A: ${unmark(f.a).replace(/\n{2,}/g, "\n")}`, "");
+      out.push(`${i + 1}. ${inWords(f.title)}${f.key ? " ★" : ""}`);
+      const code = codeIn(f.quote);
+      if (f.quote) out.push(code == null ? `“${inWords(f.quote)}”` : code);
+      out.push(`Q: ${inWords(f.q)}`, `A: ${unmark(inWords(f.a)).replace(/\n{2,}/g, "\n")}`, "");
     });
     out.push(`${FOOT}: ${SITE_URL}`);
     return `${out.join("\n").trim()}\n`;
   }
-  // As rich text, for a document (formulas as written: a document can't take typeset maths)
+  // As rich text, for a document (which can't take typeset maths: formulas as you'd type them)
   function html(doc, notes = doc.notes) {
-    const { esc, md } = globalThis.MarginMd;
+    const { esc, md, dir, inWords, codeIn } = globalThis.MarginMd;
+    const say = (s) => esc(inWords(s));
     const out = [`<h1>${esc(doc.title)}</h1>`, `<p><i>${esc(`${doc.from} · ${doc.day}`)}</i></p>`];
     notes.forEach((f, i) => {
-      out.push(`<h2>${esc(`${i + 1}. ${f.title}${f.key ? " ★" : ""}`)}</h2>`);
-      if (f.quote) out.push(`<blockquote>${esc(f.quote)}</blockquote>`);
-      out.push(`<p><b>${esc(f.q)}</b></p>`, md(f.a, { tex: true }));
+      out.push(`<h2${dir(f.title)}>${i + 1}. ${say(f.title)}${f.key ? " ★" : ""}</h2>`);
+      const code = codeIn(f.quote);
+      if (f.quote) out.push(`<blockquote${dir(f.quote)}>${code == null ? say(f.quote) : `<code>${esc(code).replace(/\n/g, "<br>").replace(/ {2}/g, "&nbsp; ")}</code>`}</blockquote>`);
+      out.push(`<p${dir(f.q)}><b>${say(f.q)}</b></p>`, md(f.a, { tex: (t, _, as) => say(as) }));
     });
     out.push(`<p><i>${esc(FOOT)}: <a href="${SITE_URL}">Margin</a></i></p>`);
     return out.join("");

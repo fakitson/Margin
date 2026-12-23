@@ -142,7 +142,8 @@ function doSend(q) {
   const box = composer(); box.textContent = ''; refreshSend();
   addUser(q.slice(0, 80));
   // like ChatGPT: a new saved chat (home page or a project's page) moves to its own address
-  if (!/\/c\//.test(location.pathname) && !location.search.includes('temporary-chat')) {
+  // (window.noAddress: not without a login, or only a little later)
+  if (!/\/c\//.test(location.pathname) && !location.search.includes('temporary-chat') && !window.noAddress) {
     const proj = (location.pathname.match(/^\/g\/g-p-[^/]+/) || [''])[0];
     history.replaceState(null, '', `${proj}/c/${crypto.randomUUID()}`);
   }

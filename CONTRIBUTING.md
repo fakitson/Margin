@@ -5,7 +5,7 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 ## Run it
 
 1. Clone the repo and load the folder as an unpacked extension (`chrome://extensions` → Developer mode → Load unpacked).
-2. Edit, then click ↻ on Margin and reload your claude.ai / chatgpt.com / gemini.google.com tab.
+2. Edit, then click ↻ on Margin. Chats and pages that are open get the new code by themselves.
 
 ## Where things are
 
@@ -16,6 +16,7 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 | `src/helper.js` | The "helper tab" that asks ChatGPT and Gemini (always) or Claude (fallback) by typing like a person |
 | `src/background.js` | Opens/reuses helper tabs, update check, Ask Margin on websites (permission, right-click menu, routing questions) |
 | `src/page.js` | Margin on any other website: the line you double-click, notes beside the text, saved per page |
+| `src/place.js` | Which page of a website a note belongs to, where pages differ only in the end of their address (`?v=…`) |
 | `src/notes-bar.js` | The notes list in a chat, and what's behind its ⋯ |
 | `src/study.js` | Study mode (one switch, off by default) and where you got stuck |
 | `src/claude-proxy.js` | Runs in a claude.ai tab and answers website questions through `claude-api.js` |
@@ -25,7 +26,7 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 | `src/session-notes.js` | Session notes: the request for a session's one-page notes, which AI writes them, tidying the answer (asked by `background.js`, shown by `notebook.js`) |
 | `src/findings.js`, `src/share.*` | *Share my findings*: a chat's, a session's or a folder's notes as a short summary for others (the key part of each answer, `keyAnswer`), copied as plain and rich text, saved as Markdown or printed; opened by `background.js` (`open-share`) |
 | `src/sort.js` | *Sort my notes into …*: the names you type, the request (a line per chat and topic), reading the answer, and what Keep writes to `folders` (asked by `background.js`, previewed by `notebook.js`) |
-| `src/md.js` | Answers as HTML (Markdown and maths), for the study sheet, the notes page and the share page (`tex`: formulas as written, for pasting into a document) |
+| `src/md.js` | How every answer is drawn (Markdown and maths, links, the look): notes in chats and on websites, the study sheet, the notes page and the share page (`tex`: formulas as written, for pasting into a document). Try a change with `node test/unit-render.mjs` |
 | `src/ui-css.js` | Styles (inside a shadow root) |
 
 When claude.ai, ChatGPT or Gemini change their pages, the fix is almost always in the selectors at the top of `src/content.js` (`site`) or `src/helper.js` (`SITE`).
@@ -45,9 +46,20 @@ node test/e2e-projects.mjs        # side chats go into the same Claude/ChatGPT p
 node test/e2e-markup.mjs          # ChatGPT and Gemini with all their markup renamed (--markup=known for the real names)
 node test/e2e-perf.mjs            # a 200-message chat: hover and streaming stay cheap
 node test/e2e-web.mjs             # Margin on a stand-in news site, and Settings
-node test/e2e-web-lines.mjs       # double-click a line on a stand-in Wikipedia: the right line, notes beside it, smooth
+node test/e2e-web-lines.mjs       # double-click a line on a stand-in Wikipedia: the right line, notes beside it, smooth, on a site that never loads a new page too
+node test/e2e-open-tabs.mjs       # pages that are open when Margin is installed, updated or turned off; answers that a reload cut short
+node test/e2e-no-address.mjs      # chats without an address of their own (temporary, no login, just begun) and shared chats
+node test/e2e-two-tabs.mjs        # the same chat open in two tabs: every note in both, nothing undone
+node test/e2e-smooth.mjs          # nothing jumps from the double-click to the end of the answer: chat, narrow chat, website
 node test/e2e-bar.mjs             # the notes list: what shows, what's behind ⋯, small windows, the keyboard
-node test/e2e-vault.mjs           # sync across computers and the backup folder
+node test/e2e-vault.mjs           # what goes to sync, and the backup folder
+node test/e2e-two-computers.mjs   # the same chat on two computers: what you do on each is on both after a sync (two real browsers)
+node test/unit-sync.mjs           # the same, as 1200 random days on two or three computers (another number: node test/unit-sync.mjs 5000)
+node test/e2e-languages.mjs       # typing in Japanese or Chinese, text that reads from right to left, titles without spaces
+node test/e2e-code-lines.mjs     # code in an answer: one line of it lights up, is asked about and keeps its note, in every markup
+node test/e2e-open-notes.mjs     # reading your notes: Unfold all notes opens every one, also in a chat shorter than its notes, and the one you press is whole
+node test/e2e-big.mjs            # making a note bigger, in chats and on websites: it opens in the middle, goes back into its place, and nothing behind it moves
+node test/e2e-waiting.mjs         # while a note waits: the three dots, and words only for what's really being done
 node test/e2e-sessions.mjs        # study sessions: notes from several chats together, See all, Show in chat, End, closing by itself
 node test/e2e-folders.mjs         # your notes page: folders by subject from every AI, All notes, search, Move to…, Rename, a session's folder
 xvfb-run -a node test/e2e-tabgroup.mjs  # a real window: the Margin tab group stays folded, closes with your last tab, and is tidied after a restart

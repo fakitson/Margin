@@ -1,5 +1,73 @@
 # Changelog
 
+## v1.3.1
+
+**Make any note bigger.** Every note has the button again, at its top right, next to pin, hide and delete. One press, and the note is in the middle of the screen, in bigger type, with its line on top. The same button puts it back, and so does *Esc* or a click beside it. It grows out of its place and returns to it, and nothing behind it moves. The same on websites.
+
+**A nicer wait.** Until your answer is there, three small orange dots swirl around each other, instead of a turning circle. Beside them, a word or two say what's really going on: *On it*, *Thinking*, *Searching the web*. Nothing is made up, and nothing gets in the way of your reading. If you've set your computer to show less movement, the dots stand still and just glow.
+
+**Less behind ⋯.** What you do with all your notes is now on top, side by side: *Fold*, *Hide*, *Copy* and *Delete*. Under that, there's only *Notes from all chats* and *Settings*. Study mode adds its own. Are you looking for *Save notes from all chats*? It's on that page: open *Notes from all chats*, then press *Save all as a file*.
+
+**Clear out notes in one go.** Some notes you only needed for a minute. In the notes list, press **⋯**, then *Delete…*, and tick the ones you don't need, or press *Select all*. A few go at once. Before it deletes every note in a chat, Margin asks. *Undo* brings them back either way, and they stay in *Recently deleted* for 30 days. Only want to clear one subject? Search for it first: *Select all* takes just what you see.
+
+**Unfold all means all.** When you folded all your notes and unfolded them again, one or two could stay closed, because there was no room for them above the note you were in. Now every note opens. When your notes are longer than the chat, they share the space, and the one you press opens in full.
+
+**Beside the line, on a smaller screen too.** In a chat, a note slid under its line as soon as the window got a bit small, and pushed the text apart, though there was room for it. Now it makes itself slimmer first and stays beside the line. Its title is level with the line, so what joins them runs straight.
+
+**Nothing jumps any more.** The question box turns into the note right where it is. The note grows line by line as the answer comes in, and the notes below it move only when the answer needs the room. No scrollbar flashes by, and words you're reading don't hop to the next line. While you type, the quick questions stay where they are and just fade back.
+
+**Notes close as calmly as they open.** When you press a note's title, its text used to vanish at once, leaving an empty box that shrank. Now the note closes over its text.
+
+**Answers start sooner on websites.** Your first question on a website had to wait for Claude, ChatGPT or Gemini to load in the background, and that only began when you pressed Enter. Now it gets ready while you type, as it already did in chats. A double-click alone still opens nothing.
+
+**No Margin tab while you're only reading.** On ChatGPT and Gemini, just moving your mouse over an answer could open Margin's background tab, and its tab group with it. Now that tab only opens when you double-click a line to ask. And there's only ever one *Margin* tab group in a window: two questions at the same moment could each open their own.
+
+**Small windows are just as smooth.** Where a note sits under its line, the text now slides aside for the question box, and closes up again when you close it. It used to jump. The same goes for deleting, hiding or bringing back a note.
+
+**Every double-click counts.** In a small window, double-clicking another line did nothing while an empty question box was open: the text moved between your two clicks. In a chat, the same happened right after a follow-up you'd typed. Now the new line's box opens at once, and the line stays under your mouse.
+
+**One line of code, not the whole script.** In a chat, double-clicking a line of code asked about all of the code. The note sat at its top, out of sight if you were far down a long script, and quoted its beginning. Now only the line you point at lights up, its note is right beside it, and your AI knows which line of which code you mean. Select a few lines to ask about just those.
+
+**The highlight keeps up with you.** In a very long chat full of formulas, the light under your mouse could lag behind. Not any more.
+
+**Nothing to reload.** Install or update Margin, and it works right away in the chats and pages you have open. Before, every open tab had to be loaded again first.
+
+**An answer always finishes.** Reload the page, close it, or update Margin while an answer is on its way: when you're back, so is the answer. It used to stop halfway, and on websites the question was gone too. A question that couldn't be answered is kept as well, with *Try again*.
+
+**Margin works in every chat.** In a temporary chat, on ChatGPT without logging in, in the first moments of a new chat, and in a chat someone shared with you, a double-click did nothing. Now it works there like anywhere else. A temporary chat isn't kept, so the notes in it aren't either. To keep a copy, press *Copy* behind ⋯ in your notes list.
+
+**As quick as you are.** Your first question in a Claude chat goes out the moment you press Enter; it used to wait for things Margin can look up while you read. And on ChatGPT and Gemini, pressing Enter right after your double-click could leave you waiting for 40 seconds. Not any more.
+
+**Show in page takes you to the note.** On your notes page, it only opened the website, and you had to find the line yourself. Now the page moves to that line and the note is open beside it. Is the page open already? Then you go to that tab.
+
+**Notes stay with their page.** Many sites (YouTube, Reddit, GitHub, X) take you to another page without loading one. There, the question box could close while you were typing, and notes got lost. Now the box stays, and every note is there again when you come back to its page. Each YouTube video, course page or forum thread also has its own notes now. They used to share them, so the notes of one piled up on the other, and *Summarise* opened the wrong summary.
+
+**One chat, two tabs.** With the same chat or page open twice, a note you make in one tab is in the other too, and the question you're typing there stays. Before, a tab could undo what you did in the other: a note you had just made was gone, or one you had deleted came back.
+
+**Two computers, one set of notes.** Your notes follow your browser login to your other computers. But when you used the same chat on two of them, the copy saved last won: a note, a follow-up or a colour from the other one was gone. Now what you did on either one counts, even two follow-ups on the same note. Update Margin on each of your computers to get this.
+
+**Deleted means deleted.** On a website, a note you had deleted could come back a few seconds later, from your browser's sync. Not any more. And a note you delete on one computer goes on the others too, until you press *Undo*.
+
+**A better first try.** The text you can practise on after installing now looks and moves just like a chat: the question field has its outline, you see that your answer is on its way, and the page stays still when it comes.
+
+**Answers in your language.** Tapped *Why?* or *Explain simply* in a chat that isn't in English? Then Margin asked for the answer in English, because its own questions are. Now those are answered in the language of the chat or the page. A question you type is answered in the language you type it in, as before.
+
+**Every language reads right.** Notes in Arabic, Hebrew, Persian or Urdu now read from right to left, with formulas, code and English names the right way round. If you type Japanese, Chinese or Korean, Enter picks the word you're writing; in a chat, it used to send half a question, and Esc closed the box. A double-click takes one sentence, wherever your language ends it. And notes in languages that write no spaces keep their titles.
+
+**Quick questions fit.** The third one was cut off in the middle of a word. Now they're *Why?*, *Explain simply* and *Where's this from?*, and a slim box shows just the first two.
+
+**No false alarm.** While a chat was still loading, or waiting for its first answer, Margin's button could show a "?" as if it couldn't read the page. Not any more.
+
+**Every answer reads well.** Tables, quotes, code and lists with points inside points now look right in every note. On websites they used to come out as raw text, with bars and arrows, and points under a number got numbers of their own. Your notes page, the study sheet and shared findings show them properly too, and a price like $5 stays a price.
+
+**Links you can press.** When an answer names a source, it's a link that opens in a new tab. So *Where's this from?* now takes you there, also on ChatGPT and Gemini, where the addresses used to get lost.
+
+**Copy it anywhere.** A formula you copied out of a note arrived as loose letters, with its fraction upside down, and the text brought the note's font and colours along. Now it pastes the way it reads: formulas as you'd type them, like δ = PL³/(3EI), with lists, tables and links intact. *Copy this note* does the same, and also works on sites without https now, where it did nothing. And *select all* on a page takes the page's own text, without the notes beside it. Printing a page leaves them out too.
+
+**Use an answer while it's still coming.** Select words in it, press a link or scroll a wide table: what's there stays put while the rest arrives. Before, every new word drew the whole answer again. Anything wider than the note fades at its edge, so you can see there's more.
+
+**No answer? The note says why.** At your Claude limit it says when it resets. Not logged in, it has a link to get there. Without internet it says so, and asks by itself as soon as you're back. It used to say "Claude is busy" for all kinds of things, and some sentences broke off halfway.
+
 ## v1.3.0
 
 **Double-click a line, get a quick answer beside it. That's it.** Chats with an AI are one endless scroll, and the more you ask, the harder it is to find the answer you want. Margin has one job: a short answer right next to the line you're stuck on. From now on that's all you see when you install it. Everything else is optional.

@@ -16,6 +16,8 @@ fs.mkdirSync(out, { recursive: true });
 const record = process.argv.includes("--record");
 // --markup=unknown: no known class names (like a claude.ai redesign); --markup=bare: user messages unmarked too
 const markup = (process.argv.find((a) => a.startsWith("--markup=")) || "=known").split("=")[1];
+// (that last one in a slightly smaller window, where a note has no room beside its line and goes under it)
+const under = markup === "bare";
 const rewrite = (html) => {
   if (markup === "known") return html;
   html = html.replaceAll("font-claude-response", "prose-x").replace('<div data-is-streaming="false">', "<div>");
@@ -60,9 +62,9 @@ const userDir = fs.mkdtempSync(path.join(os.tmpdir(), "margin-e2e-"));
 const ctx = await chromium.launchPersistentContext(userDir, {
   channel: "chromium",
   headless: true,
-  viewport: record ? { width: 1680, height: 940 } : { width: 1440, height: 860 },
+  viewport: record ? { width: 1680, height: 940 } : { width: under ? 1340 : 1440, height: 860 },
   deviceScaleFactor: record ? 1 : 2,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
   ...(record ? { recordVideo: { dir: out, size: { width: 1680, height: 940 } } } : {}),
 });
 
@@ -159,7 +161,15 @@ if (welcomeTab) {
   ok((await w.locator("#firstTitle").innerText()) === "Double-click a line." && (await w.locator(".ln").count()) === 3 && !(await w.locator("main").isVisible()), "...one thing to do on it: double-click a line (no choices, no settings)");
   await w.locator(".ln").nth(1).dblclick({ position: { x: 60, y: 8 } });
   ok((await T("textarea").isVisible()) && (await T("textarea").evaluate((e) => e.getRootNode().activeElement === e)), "...a double-click opens the question box, ready to type in");
+  const demo = () =>
+    w.evaluate(() => {
+      const css = (q, p) => ((e) => (e ? getComputedStyle(e)[p] : ""))(document.querySelector("margin-try").shadowRoot.querySelector(q));
+      return { ring: css(".compose .field", "boxShadow"), send: css(".compose .send", "backgroundColor"), wait: css(".swirl i:last-child", "backgroundImage"), words: ((e) => (e ? e.innerText.trim() : ""))(document.querySelector("margin-try").shadowRoot.querySelector(".say")), there: +css(".card", "opacity"), line: document.querySelectorAll(".ln")[1].getBoundingClientRect().top };
+    });
+  const boxed = await demo();
   await w.keyboard.press("Enter");
+  const waits = await demo();
+  ok(boxed.ring !== "none" && !/, 0\)$|transparent/.test(boxed.send) && /rgb\(217, 119, 87\)/.test(waits.wait) && waits.words === "On it", "...the field, its button and the loading dots have their colour, and it says \"On it\"", JSON.stringify({ ...boxed, wait: waits.wait, words: waits.words }));
   await T('.more button:has-text("More detail")').waitFor().catch(() => {});
   const near = await w.evaluate(() => {
     const ln = document.querySelectorAll(".ln")[1].getClientRects()[0];
@@ -168,6 +178,7 @@ if (welcomeTab) {
   });
   const answer = await T(".card .a").first().innerText();
   ok(near.beside && near.level < 4 && near.wire && answer.length > 40 && answer.length < 220, `...Enter answers it: a short note beside the line, with a line to it (${answer.length} characters)`, JSON.stringify(near));
+  ok(waits.there === 1 && (await demo()).line === boxed.line, "...as in a chat: the box becomes the note without a blink, and nothing on the page moves", JSON.stringify([boxed, waits, await demo()]));
   await T('.more button:has-text("More detail")').click();
   await T(".more button").first().waitFor().catch(() => {});
   ok((await T(".card .a").last().innerText()).length > answer.length * 1.5, "...More detail says more");
@@ -218,6 +229,18 @@ const dbl = async () => {
   await page.mouse.dblclick(p[0], p[1]);
 };
 await page.evaluate(() => addEventListener("mousemove", (e) => ((window.__mx = e.clientX), (window.__my = e.clientY)), true));
+
+// scroll the chat, as you would, until this part of a note is clear of the site's own chat box
+const reach = async (loc) => {
+  for (let i = 0; i < 12; i++) {
+    const b = await loc.boundingBox();
+    const foot = await page.locator(".composer").first().evaluate((e) => e.getBoundingClientRect().top);
+    if (b && b.y > 8 && b.y + b.height < foot - 8) return;
+    await page.mouse.move(640, 300);
+    await page.mouse.wheel(0, b && b.y <= 8 ? -140 : 140);
+    await page.waitForTimeout(200);
+  }
+};
 
 // ⋯ in the notes list: open the list if it's closed, then ⋯, then pick something
 const openMore = async () => {
@@ -273,7 +296,7 @@ if (!record) {
   await page.waitForTimeout(300);
   ok((await S('.card [data-act="copy"]').first().evaluate((e) => getComputedStyle(e.closest(".tail")).opacity)) === "1" && (await S('.card [data-act="quiz"]').count()) === 0, "...copy and the rest of its buttons show when you point at it; no Test me");
   await openMore();
-  ok(JSON.stringify(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()) === '["Copy all notes","Fold all notes","Hide all notes","Notes from all chats","Settings"]', `...the notes list's ⋯ has five things (${(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()).join(", ")})`);
+  ok(JSON.stringify(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()) === '["Fold","Hide","Copy","Delete…","Notes from all chats","Settings"]', `...the notes list's ⋯ has six things (${(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()).join(", ")})`);
   await page.keyboard.press("Escape");
   await S(".mb-shut").click();
 }
@@ -289,13 +312,14 @@ await page.waitForTimeout(500);
 await glide(S('.chips button:has-text("Why?")'));
 await page.waitForTimeout(300);
 {
-  // every quick question fits inside the box (none cut off at the edge, out of reach)
-  const fit = await page.evaluate(() => {
-    const sr = document.querySelector("margin-notes").shadowRoot;
-    const card = sr.querySelector(".chips").closest(".card").getBoundingClientRect();
-    return [...sr.querySelectorAll(".chips button")].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent, in: r.left >= card.left - 1 && r.right <= card.right + 1 && r.width > 0 }; });
+  // the quick questions that show can be read whole (one there's no room for in a slim box isn't
+  // there at all, rather than cut in half), and the two most useful always show
+  const chips = await page.evaluate(() => {
+    const row = document.querySelector("margin-notes").shadowRoot.querySelector(".chips");
+    const at = row.getBoundingClientRect();
+    return [...row.children].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent, whole: r.left >= at.left - 1 && r.right <= at.right + 1 && r.bottom <= at.bottom + 1 && r.width > 0, away: r.top >= at.bottom - 1 }; });
   });
-  ok(fit.length >= 3 && fit.every((f) => f.in) && !fit.some((f) => /Examples/.test(f.t)), "the question box's quick questions all fit, none cut off (no Examples)", fit);
+  ok(chips.length === 3 && chips.every((c) => c.whole || c.away) && chips.filter((c) => c.whole).map((c) => c.t).join("|").startsWith("Why?|Explain simply"), "the question box's quick questions: none cut off, and Why? and Explain simply always show", JSON.stringify(chips));
 }
 await S('.chips button:has-text("Why?")').click();
 await S('.card .a:has-text("clamps")').waitFor();
@@ -317,7 +341,8 @@ ok(refusedFiles.length === 1 && JSON.stringify((bodies[1] || {}).files || []) ==
   const hard = (String(sent0.prompt || "").match(/<what_i_have_found_hard>([\s\S]*?)<\/what_i_have_found_hard>/) || [])[1] || "";
   ok(/Integration by parts \(Calculus\): I said I didn't get it, I asked 2 more questions/.test(hard) && !/Easy thing/.test(hard) && /otherwise ignore this list/.test(hard), "memory: the note knows what you found hard in your other chats (not what you got)", hard);
   await forget(ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())), "margin:chatgpt:other-chat");
-  ok(/Start with the answer/.test(p1) && /language my question is in/.test(p1) && /never mention being an AI/.test(p1) && /don't hedge or second-guess/.test(p1), "answers first, in your language, without hedging or AI talk");
+  ok(/Start with the answer/.test(p1) && /language my question is in/.test(sent0.prompt) && /never mention being an AI/.test(p1) && /don't hedge or second-guess/.test(p1), "answers first, in your language, without hedging or AI talk");
+  ok(/the language of our conversation, even though these instructions are in English/.test(p1) && !/even though/.test(sent0.prompt), "a question you only tapped is in English: its answer is in the language of your chat all the same");
   ok(p1.trimEnd().split("\n").slice(-1)[0].includes('"Note title:"') && !/<my_earlier_notes>/.test(String(sent0.prompt)), "the title request stays last; the first note has no earlier notes");
 }
 
@@ -359,6 +384,7 @@ if (!record) {
   await S(".mb-pill").click();
   await bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
+  await reach(second.locator(".foot"));
   await second.locator(".foot input").click();
   await page.keyboard.type("I still don't get it");
   await page.keyboard.press("Enter");
@@ -431,8 +457,12 @@ ok((await second.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#d6
   const fills = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg.wires rect")].map((r) => r.getAttribute("fill")));
   ok(fills.includes("#d6443a"), "its line is tinted in the same colour");
 }
-if (!record) await momentEq.evaluate((e) => e.scrollIntoView({ block: "start" }));
-await page.waitForTimeout(300);
+if (!record) {
+  await momentEq.evaluate((e) => e.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(300);
+  await momentEq.locator(".base").first().click(); // (the note you were on kept its place beside its own line, and this one made room for it: a click on its line brings it back)
+}
+await page.waitForTimeout(400);
 const head = first.locator(".title");
 const hb = await head.boundingBox();
 await glide(head);
@@ -452,11 +482,6 @@ ok((await S(".mb-item").count()) === 2, "the notes bar lists both notes");
 await shot("4b-arranged");
 if (!record) {
   ok((await S(".mb-item .mb-q").allInnerTexts()).some((t) => t.startsWith("Sign of the bending moment")), "the notes list shows the clean title");
-  const [dl] = await Promise.all([page.waitForEvent("download"), pick(".mb-export")]);
-  const md = fs.readFileSync(await dl.path(), "utf8");
-  ok(/^Margin notes \d{4}-\d\d-\d\d\.md$/.test(dl.suggestedFilename()), `Save notes from all chats: one .md file (${dl.suggestedFilename()})`);
-  ok(/^# Margin notes/.test(md) && /## .+\n\n_Claude · 2 notes · \[open chat\]/.test(md) && /### Sign of the bending moment, simply/.test(md) && !/Note title/.test(md), "it's organised by chat, with the clean note titles");
-  await page.waitForTimeout(1300); // (it says Saved, then the menu closes)
   const [dl2] = await Promise.all([page.waitForEvent("download"), pick(".mb-cards")]);
   const deck = fs.readFileSync(await dl2.path(), "utf8").split("\n");
   const cards = deck.filter((l) => !l.startsWith("#"));
@@ -898,6 +923,11 @@ if (!record) {
     const qText = await newCard.locator(".a.quiz").innerText();
     ok(/Test me on this part/.test(qp) && /multiple-choice/.test(qp) && !/fresh "Note title:"/.test(qp) && qText.includes("half"), "Test me: the note asks you one multiple-choice question about this part");
     ok((await newCard.locator(".mc-opt").count()) === 4 && !/Answer:|Why:|propto/.test(qText), "...with four answers to tap, and the right one isn't given away", qText);
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://claude.ai" });
+    await newCard.hover();
+    await newCard.locator('[data-act="copy"]').click();
+    const pasted = await page.waitForTimeout(200).then(() => page.evaluate(() => navigator.clipboard.readText()));
+    ok(/half/.test(pasted) && /eighth/.test(pasted) && !/Answer:|Why:|propto/.test(pasted), "...nor by copying the note", pasted.slice(-300));
     const field = newCard.locator(".foot input");
     ok((await field.getAttribute("placeholder")) === "Tap an answer, or type your own…" && (await newCard.locator('[data-act="quiz"]').count()) === 0, "...and the box under it takes a typed answer too");
     const sent = bodies.length;
@@ -991,13 +1021,17 @@ if (!record) {
     ok((pick === "Exam" ? /Make it exam-hard/ : /Make it (a little easier|at the level of my course)/).test(p), "...and the next question carries on from the level you picked", (p.match(/Make it [^.(]*/) || [""])[0]);
     await newCard.locator('.mc-opt[data-pick="B"]').click();
     await newCard.locator(".a.check.ok").waitFor({ timeout: 3000 }).catch(() => {});
-    // Read big: a long note offers it; the note opens in the middle of the screen in bigger type, Esc shrinks it back
+    // Make it bigger: the note opens in the middle of the screen in bigger type, Esc puts it back
+    // (more on it in e2e-big.mjs; here it's a practice question, with what goes with it)
     {
       await page.waitForTimeout(300);
+      await newCard.hover();
+      await page.waitForTimeout(300);
       const small = await newCard.boundingBox();
-      ok((await newCard.evaluate((c) => c.classList.contains("long"))) && (await newCard.locator(".read-big").isVisible()), "Read big: a note too long to show whole offers it under the answer");
-      await newCard.locator(".read-big").click();
-      await page.waitForTimeout(400);
+      const bigger = newCard.locator('.hb[data-act="expand"]');
+      ok((await bigger.getAttribute("title")) === "Make it bigger" && (await bigger.isVisible()), "Make it bigger: the button is at the note's top right");
+      await bigger.click();
+      await page.waitForTimeout(600);
       const big = await newCard.boundingBox();
       const vw = page.viewportSize().width;
       const fs = await newCard.locator(".a").first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
@@ -1008,16 +1042,16 @@ if (!record) {
         return !!hit && c.contains(hit);
       });
       ok(onTop, "...over the shade, not under it");
-      await shot("9b-read-big");
+      await shot("9b-bigger");
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(500);
       const back = await newCard.boundingBox();
       ok(!(await newCard.evaluate((c) => c.classList.contains("big"))) && !(await S(".big-shade").count()) && back && Math.abs(back.width - small.width) < 4, "...Esc puts it back beside its line, the same size as before");
       await newCard.locator('.hb[data-act="expand"]').evaluate((b) => b.click());
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(600);
       await S(".big-shade").click({ position: { x: 10, y: 10 } });
-      await page.waitForTimeout(400);
-      ok(!(await newCard.evaluate((c) => c.classList.contains("big"))), "...the button in its corner opens it too, and a click outside shrinks it");
+      await page.waitForTimeout(500);
+      ok(!(await newCard.evaluate((c) => c.classList.contains("big"))), "...and so does a press beside it");
     }
   }
 

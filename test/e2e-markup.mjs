@@ -108,7 +108,7 @@ async function run(name) {
     headless: true,
     viewport: { width: 1600, height: 900 },
     ignoreHTTPSErrors: true,
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP ${cfg.host}:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP ${cfg.host}:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`, "--ignore-certificate-errors"],
   });
   await new Promise((r) => setTimeout(r, 800));
   for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();

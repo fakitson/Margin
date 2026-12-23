@@ -15,6 +15,21 @@
 (() => {
   if (window.__marginPage) return;
   window.__marginPage = true;
+  // Margin was updated with this page open? The background puts the new copy into it, and the one
+  // from before steps aside as soon as it hears this (retire).
+  const NEW_COPY = "margin-new-copy";
+  document.dispatchEvent(new Event(NEW_COPY));
+  // What Margin listens to on the page: all of it ends together when this copy steps aside
+  const leaving = new AbortController();
+  const hear = (where, type, fn, opts) => where.addEventListener(type, fn, { ...(typeof opts === "object" ? opts : { capture: !!opts }), signal: leaving.signal });
+  const alive = () => {
+    try {
+      return !!(chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  };
+  let retired = false;
   const CHAT_HOST = /(^|\.)(claude\.ai|chatgpt\.com|gemini\.google\.com)$/i;
   // Banks, payments, password managers, sign-in, checkout and tax pages: the "Ask Margin"
   // button never shows up here by itself. (Right-click → Ask Margin still works: your call.)
@@ -28,7 +43,16 @@
   let auto = false; // "Ask Margin on every website" is on
   let chipOn = true; // the "Summarise" button beside an article's headline
   let webOn = false; // "Margin on websites" (Settings): off = nothing of Margin on websites at all
-  const pageKey = () => `margin-web:${location.origin}${location.pathname}`;
+  // Notes belong to the page they were made on: its address (url), and what tells pages with the
+  // same address apart (at: src/place.js). Many sites go on to another page without loading one
+  // (see moved): shownFor and shownAt are the one whose notes are up.
+  const address = () => location.origin + location.pathname;
+  const placeNow = () => globalThis.MarginPlace.at(location.href);
+  let shownFor = address();
+  let shownAt = placeNow();
+  const keyOf = (note) => `margin-web:${note.url}`;
+  const sameTitle = (n) => norm(n.pageTitle).replace(/^\(\d+\) /, "") === pageTitle().replace(/^\(\d+\) /, "");
+  const ownPage = (n) => n.url === shownFor && (n.at === undefined ? !shownAt || sameTitle(n) : n.at === shownAt); // (undefined: made before Margin kept it)
   const readSettings = () =>
     chrome.storage.local
       .get(["length", "pageOff", "everywhereActive", "summaryChip", "web"])
@@ -41,7 +65,9 @@
       })
       .catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area !== "local") return;
+    if (area !== "local" || !alive()) return;
+    const here = ch[`margin-web:${shownFor}`];
+    if (here && !isOwn(here.newValue)) filed && webOn ? take(here.newValue) : (missed = true); // (not this tab's own save)
     if (ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
     if (ch.web) readSettings().then(applyWeb);
   });
@@ -50,6 +76,7 @@
     host.style.display = webOn ? "" : "none";
     for (const [name, h] of [["margin-note", marks], ["margin-note-on", markOn]]) if (h) webOn ? CSS.highlights.set(name, h) : CSS.highlights.delete(name);
     if (!webOn) {
+      big.close({ quick: true });
       hidePill();
       hideChip();
       return;
@@ -84,9 +111,12 @@
     CSS.highlights.set("margin-note-on", markOn);
   }
   const mount = () => {
-    if (!host.isConnected) (document.documentElement || document.body).append(host);
+    if (!host.isConnected && !retired) (document.documentElement || document.body).append(host);
   };
   mount();
+  // (Copies up to v1.3.0 don't know that word, and stay: whatever they put on the page goes again.)
+  const older = () => [...document.querySelectorAll("margin-page")].filter((e) => e !== host).map((e) => e.remove()).length;
+  if (older()) new MutationObserver(older).observe(document.documentElement, { childList: true });
   // Typing in Margin's boxes stays there: the page's own shortcuts mustn't fire.
   for (const t of ["keydown", "keypress", "keyup", "input", "beforeinput", "paste", "copy", "cut", "mousedown", "mouseup", "pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"])
     host.addEventListener(t, (e) => e.stopPropagation());
@@ -121,7 +151,7 @@
   --lift: 0 0 0 .5px rgba(0,0,0,.08), 0 4px 10px rgba(0,0,0,.06), 0 24px 56px rgba(0,0,0,.16);
   --spring: cubic-bezier(.32,1.28,.54,1); --ease: cubic-bezier(.22,.8,.24,1);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  color: var(--ink); -webkit-font-smoothing: antialiased; letter-spacing: -.003em; text-align: left;
+  color: var(--ink); -webkit-font-smoothing: antialiased; letter-spacing: -.003em; direction: ltr; text-align: start; /* (also on a page that reads from right to left) */
 }
 .root.dark {
   --ink: #f5f5f7; --muted: #a1a1a6; --faint: #6e6e73; --quiet: #8e8e93; --bg: #1c1c1e; --paper: #2a2927; --chip: #3a3936; --line: rgba(255,255,255,.10); --hair: rgba(255,255,255,.07);
@@ -134,7 +164,7 @@ button:focus { outline: none; }
 button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, transparent); outline-offset: 2px; }
 
 /* the little "Ask Margin" button that appears when you highlight text */
-.pill, .toast { z-index: 999; }
+.pill { z-index: 999; }
 .pill {
   position: absolute; display: flex; align-items: center; height: 30px; border-radius: 999px; background: var(--paper);
   box-shadow: var(--shadow); white-space: nowrap; animation: pop .26s var(--spring) both; transform-origin: top left;
@@ -168,13 +198,13 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .dot { position: absolute; width: 20px; height: 20px; margin-top: -10px; display: grid; place-items: center; border-radius: 50%; color: var(--focus); background: var(--paper); box-shadow: 0 0 0 .5px color-mix(in srgb, var(--focus) 34%, transparent), 0 1px 4px rgba(0,0,0,.12); animation: dot-in .2s var(--ease) backwards; transition: transform .18s var(--ease), box-shadow .18s ease; }
 .dot::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; } /* (easier to hit than it looks) */
 .dot:hover { transform: scale(1.12); box-shadow: 0 0 0 1px color-mix(in srgb, var(--focus) 55%, transparent), 0 2px 8px rgba(0,0,0,.16); }
-.dot .spin { width: 12px; height: 12px; }
+.dot .swirl { width: 16px; height: 16px; margin: 0; }
 @keyframes dot-in { from { opacity: 0; transform: scale(.5); } }
 
 /* a note */
 .card {
   position: absolute; display: flex; flex-direction: column; width: 320px; max-height: max(260px, calc(100vh - 24px)); overflow: hidden; background: var(--paper); border-radius: 18px; box-shadow: var(--shadow);
-  animation: card-in .32s var(--ease) backwards; transform-origin: 0 0; transition: box-shadow .25s var(--ease), opacity .16s ease, transform .16s var(--ease), visibility 0s; contain: layout paint style; will-change: transform;
+  animation: card-in .32s var(--ease) backwards; transform-origin: 0 0; transition: box-shadow .25s var(--ease), opacity .16s ease, transform .16s var(--ease), visibility 0s; contain: layout paint style; container-type: inline-size; will-change: transform;
 }
 .card.away { opacity: 0; transform: translateY(-3px) scale(.98); visibility: hidden; transition: opacity .12s ease, transform .12s ease, visibility 0s .12s; }
 .card.on { z-index: 1; }
@@ -189,27 +219,38 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .card.pinned .body { max-height: min(360px, calc(100vh - 190px)); }
 .head { position: relative; flex: none; display: flex; align-items: flex-start; padding: 12px 16px 7px; cursor: grab; user-select: none; touch-action: none; }
 .head .title { flex: 1; min-width: 0; padding-top: 3px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; cursor: pointer; }
-.folded .head .title, .tight .head .title { display: block; white-space: nowrap; }
+.card:is(.folded, .tight):not(.folding) .title { display: block; white-space: nowrap; }
 /* the buttons come over the end of the title when you point at the note, so at rest the title has the whole width */
 .hbs { position: absolute; top: 12px; right: 10px; display: flex; gap: 1px; padding-left: 28px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--paper) 26px); opacity: 0; transition: opacity .18s ease; }
 .card:hover .hbs, .card:focus-within .hbs, .asking .hbs { opacity: 1; }
-.pinned .head .title { padding-right: 24px; }
-.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding-left: 0; }
+.title[dir="rtl"] ~ .hbs { left: 10px; right: auto; flex-direction: row-reverse; padding: 0 28px 0 0; background: linear-gradient(-90deg, transparent, var(--paper) 26px); } /* (its end is on the left) */
+/* (in a slim note they stand closer together, so more of the question stays readable beside them) */
+.card.slim .hbs { gap: 0; padding-inline: 20px 0; }
+.card.slim .title[dir="rtl"] ~ .hbs { padding-inline: 0 20px; }
+.card.slim .hbs .hb { width: 22px; }
+.pinned .head .title { padding-inline-end: 24px; }
+.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding: 0; }
 .pinned:not(:hover):not(:focus-within) .hbs .hb:not(.on) { display: none; }
 .hb { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); flex: none; pointer-events: auto; transition: background .15s ease, color .15s ease; }
 .hb:hover { color: var(--ink); background: var(--chip); }
 .hb.on { color: var(--focus); }
-.body { flex: 1 1 auto; min-height: 0; padding: 0 16px 14px; max-height: 360px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-/* folded: only its title (tight: folded by itself, because there's no room for it above the note you're on) */
-.folded .body, .folded .foot, .folded .more, .tight .body, .tight .foot, .tight .more, .card:not(.on) .more { display: none; }
-.folded .head, .tight .head { padding-bottom: 12px; }
-/* ...and while its answer is on the way, a small circle in front of it */
-.card.busy:is(.folded, .tight) .title::before { content: ""; display: inline-block; width: 12px; height: 12px; margin: 0 8px 0 0; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }
-.quote { padding-left: 10px; box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 50%, transparent); color: var(--muted); font-size: 12px; line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.body { flex: 1 1 auto; min-height: 0; padding: 0 0 14px 16px; max-height: 360px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+/* a scrollbar stands in the margin: the text is as wide with it as without, so it never wraps anew */
+.body > * { box-sizing: border-box; width: calc(100cqw - 32px); }
+/* folded: only its title (tight: folded by itself, because there's no room for it above the note you're on;
+   folding: on its way there. What's in it stays to be seen, until the note has closed over it) */
+.card:is(.folded, .tight):not(.folding) :is(.body, .foot, .more), .card:not(.on) .more { display: none; }
+.card:is(.folded, .tight):not(.folding) .head { padding-bottom: 12px; }
+.card.folding :is(.body, .foot, .more) { pointer-events: none; animation: fold-away .16s ease both; }
+@keyframes fold-away { to { opacity: 0; } }
+/* ...and while its answer is on the way, the dots in front of it */
+.title .swirl { display: none; width: 17px; height: 17px; margin-inline: -1px 6px; vertical-align: -4px; }
+.card:is(.folded, .tight):not(.folding) .title .swirl { display: inline-block; }
+.quote { padding-inline-start: 8px; border: 0 solid color-mix(in srgb, var(--accent) 50%, transparent); border-inline-start-width: 2px; color: var(--muted); font-size: 12px; line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .quote .katex { font-size: 1em; }
 /* beside its line, joined to it: no need to repeat the line in the note (one you moved or pinned says which line it's about) */
 .body .quote { margin: 1px 0 12px; }
-.card:not(.free):not(.pinned) .body .quote { display: none; }
+.card:not(.free, .pinned, .big) .body .quote { display: none; }
 /* the question box: the line, then the field (the thing that matters), then quieter extras */
 .asking .head { padding: 15px 16px 0; }
 .asking .hbs { background: none; padding: 0; }
@@ -220,37 +261,37 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .asking .field { height: 42px; border-radius: 13px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); padding-right: 6px; }
 .asking .field input { font-size: 14px; }
 .asking .go { width: 28px; height: 28px; }
-.asking .more { padding: 12px 14px 14px; }
+.asking .more { padding: 12px 14px 14px; transition: opacity .2s ease; }
+/* (once you type your own question they fade back, and keep their place) */
+.asking:has(.field input:not(:placeholder-shown)) .more:not(:hover, :focus-within) { opacity: .4; }
 .asking .more button { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .asking .more button:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
 /* a follow-up starts a new little section: a hairline, then your question */
 .q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 14px 0 6px; padding-top: 14px; border-top: 1px solid var(--hair); }
 .q:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-.a { font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
-.a p { margin: 0 0 8px; } .a p:last-child { margin-bottom: 0; }
-.a ul, .a ol { margin: 0 0 8px; padding-left: 20px; } .a li + li { margin-top: 2px; }
-.a code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--chip); padding: 1px 4px; border-radius: 4px; }
-.a pre { background: var(--chip); padding: 8px 10px; border-radius: 8px; overflow: auto; } .a pre code { background: none; padding: 0; }
-.a strong { font-weight: 650; }
-.a .katex { font-size: 1.08em; overflow-wrap: normal; }
-.a .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; scrollbar-width: thin; }
-.a .tex-src { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* (how an answer looks is in src/md.js: the same as in the chats) */
+.a { font-size: 13.5px; line-height: 1.55; }
+${globalThis.MarginMd.css}
+.a p { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* (only a formula too long to wrap ever scrolls) */
+.a .katex { font-size: 1.05em; }
 .root.math-wait .a .tex-src { color: transparent; }
-/* waiting for the answer: one small circle turning, calm enough to keep reading beside it */
-.skel { display: flex; align-items: center; min-height: 20px; padding: 2px 0; }
-.spin { display: block; animation: spin-in .3s ease .15s both, spin-turn 1.1s linear infinite; }
-.spin circle { fill: none; stroke-width: 2; stroke: color-mix(in srgb, var(--accent) 16%, transparent); }
-.spin .arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 39.3; stroke-dashoffset: 30; transform-origin: 8px 8px; animation: spin-arc 1.6s ease-in-out infinite; }
-@keyframes spin-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes spin-turn { to { transform: rotate(360deg); } }
-@keyframes spin-arc { 0% { stroke-dashoffset: 33; transform: rotate(0); } 50% { stroke-dashoffset: 13; transform: rotate(140deg); } 100% { stroke-dashoffset: 33; transform: rotate(360deg); } }
-.err { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, #d6443a 10%, var(--paper)); font-size: 12.5px; }
-.err button { color: var(--focus); font-weight: 600; margin-left: 6px; }
+/* while its answer arrives, a new note is at least as high as the question box it comes from, so nothing below it moves yet */
+.card.busy:not(.folded, .tight) { min-height: var(--least, 0px); }
+.card.busy .turns > .a:last-child { overflow-x: clip; }
+.err { margin-top: 6px; padding: 9px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; background: color-mix(in srgb, #d93025 7%, transparent); }
+.dark .err { background: color-mix(in srgb, #ff6b5e 11%, transparent); }
+.err-msg { display: block; }
+.err-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
+.err :is(button, a) { font-size: 12px; color: var(--muted); text-decoration: none; }
+.err [data-act="retry"] { color: var(--focus); font-weight: 600; }
+.err :is(button, a):hover { text-decoration: underline; }
 .foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 16px 14px; }
 .field { flex: 1; min-width: 0; display: flex; align-items: center; height: 34px; border-radius: 17px; background: var(--chip); padding: 0 5px 0 14px; transition: box-shadow .2s ease, background .2s ease; }
 .field:focus-within, .asking .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
 .field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; outline: none; text-overflow: ellipsis; }
 .field input::placeholder { color: var(--faint); }
+/* (while an answer is on its way: there, but not yet) */
+.card.busy .field { opacity: .6; }
 .go { transition: opacity .18s ease, filter .15s ease; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; }
 .go:hover { filter: brightness(1.06); }
 /* (under an answer, the arrow comes once there's something to send) */
@@ -259,7 +300,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .more button { max-width: 100%; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
 .more button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 /* a picture you asked about: its thumbnail sits at the top of the note */
-.pic { position: relative; width: fit-content; max-width: 100%; margin: 2px 0 10px; border-radius: 10px; background: var(--chip); overflow: hidden; }
+.body > .pic { position: relative; width: fit-content; max-width: calc(100cqw - 32px); margin: 2px 0 10px; border-radius: 10px; background: var(--chip); overflow: hidden; }
 .pic::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 .5px var(--line); pointer-events: none; }
 .pic canvas { display: block; max-width: 100%; opacity: 0; transition: opacity .22s var(--ease); }
 .pic canvas.on { opacity: 1; }
@@ -275,12 +316,12 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 
 /* (centred by its margins: the animation moves it, which would undo a centring by transform) */
 .toast {
-  position: fixed; left: 0; right: 0; bottom: 24px; margin: 0 auto; width: fit-content; max-width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px;
+  position: fixed; z-index: 2147482995; left: 0; right: 0; bottom: 24px; margin: 0 auto; width: fit-content; max-width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px;
   padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: toast-in .3s var(--spring) both;
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 .toast button { color: var(--focus); font-weight: 650; }
-@media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .spin { animation: spin-turn 2.4s linear infinite; } .card.busy .title::before { animation-duration: 2.4s; } .spin .arc { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .card.busy .turns > .a:last-child *::after { animation: none !important; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
 
   // ---------- small helpers ----------
@@ -294,42 +335,30 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     close: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>'),
     small: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 11),
     note: svg('<path d="M10.8 2.7a1.6 1.6 0 0 1 2.3 2.3L5.6 12.5l-3 .8.8-3z"/>', 11),
+    expand: svg('<path d="M9.5 2.75h3.75V6.5M13.25 2.75 9 7M6.5 13.25H2.75V9.5M2.75 13.25 7 9"/>'),
+    shrink: svg('<path d="M13.25 2.75 9.25 6.75M9.25 3.5v3.25h3.25M2.75 13.25l4-4M6.75 12.5V9.25H3.5"/>'),
     copy: svg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="2"/><path d="M10.5 3.5A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5"/>'),
     up: svg('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" stroke-width="1.9"/>', 13),
     pin: svg('<path d="M10 2.5 13.5 6l-1.6.6-2.3 2.3.2 2.6-1.1 1.1L4.4 8.3l1.1-1.1 2.6.2 2.3-2.3z"/><path d="M6.2 10.2 2.75 13.65"/>'),
     photo: svg('<rect x="2.25" y="3" width="11.5" height="10" rx="2"/><circle cx="6" cy="6.6" r="1.15"/><path d="M13.6 10.6 10.4 7.6 4.2 13"/>', 22),
   };
-  // While an answer is on its way: one small circle turning where the answer will be.
-  const SPIN = '<svg class="spin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><circle class="arc" cx="8" cy="8" r="6.25"/></svg>';
-  const skeleton = () => `<div class="skel" role="status" aria-label="Waiting for the answer">${SPIN}</div>`;
+  // While an answer is on its way: the dots where it will be, and what's really being done (see md.js)
+  const { swirl } = globalThis.MarginMd;
+  const meanwhile = globalThis.MarginMd.waits(() => shadow);
 
-  // ---------- formulas: typeset with KaTeX, as in the chats ----------
-  // The same formula finder as the chat notes (src/content.js; a unit check keeps them in step):
-  // $$…$$ and \[…\] (display), \(…\) and $…$ (inline, Pandoc's rule, so "$5 and $10" stay
-  // prices), and a bare \begin{aligned}…\end{aligned}.
-  const MATH_RE = new RegExp(
-    [
-      /(?<!\\)\$\$([\s\S]+?)\$\$/.source,
-      /(?<!\\)\\\[([\s\S]+?)\\\]/.source,
-      /(?<!\\)\\\(([\s\S]+?)\\\)/.source,
-      /(?<!\\)\$(?=[^\s$])((?:\\[\s\S]|[^$\\\n]|\n(?![ \t]*\n))+?)(?<=[^\s\\])\$(?!\d)/.source,
-      /(\\begin\{((?:aligned|align|alignat|gather|gathered|equation|cases|split|multline|[pbBvV]?matrix)\*?)\}[\s\S]*?\\end\{\6\})/.source,
-    ].join("|"),
-    "g"
-  );
+  // ---------- answers (drawn by src/md.js, as in the chats) ----------
   // KaTeX isn't put on every page you visit: only once a note on this page has a formula. Margin
   // puts it into its own space (the page can't see it) and hands over its style and fonts as data,
   // so the page never loads Margin's files. Until then (or if it can't), a formula shows as its TeX.
   let mathState = ""; // "" · "loading" · "ready" · "failed"
-  function tex(t, display, src) {
-    if (window.katex) {
-      try {
-        const x = String(t).trim().replace(/\\(begin|end)\{(align|alignat|equation|gather|multline)\}/g, "\\$1{$2*}");
-        return window.katex.renderToString(x, { displayMode: display || /\\begin\{(?:align|alignat|gather|equation|multline)\*?\}/.test(x), output: "html", strict: "ignore", throwOnError: false });
-      } catch {}
-    } else if (!mathState) setTimeout(loadMath);
-    return `<span class="tex-src">${esc(src)}</span>`;
-  }
+  const { md, line, show, tex, problem, dir, wordsIn, lengthOf, bare, composing, copying, copyNote, asCode, codeIn } = globalThis.MarginMd;
+  copying(shadow, hear); // (what you copy out of a note pastes the way it reads)
+  const typeset = (t, display, as) => {
+    if (!window.katex && !mathState) setTimeout(loadMath);
+    return tex(t, display, as);
+  };
+  const renderMd = (src, live) => md(src, { note: true, live, tex: typeset });
+  const quoteHtml = (q) => line(q, { tex: typeset });
   function loadMath() {
     if (mathState) return;
     mathState = "loading";
@@ -355,59 +384,6 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         for (const n of notes) if (/\$/.test(n.quote || "") || n.turns.some((t) => t.a && /\$|\\[[(]|\\begin\{/.test(t.a))) render(n);
       });
   }
-  // While an answer streams in, a formula that isn't closed yet is held back, so raw TeX never flashes up.
-  function holdOpenMath(text) {
-    const done = text.replace(MATH_RE, (m) => " ".repeat(m.length));
-    let open = done.search(/(?<!\\)\$\$|(?<!\\)\\[[(]|\\begin\{/);
-    if (open < 0) {
-      const at = done.lastIndexOf("\n") + 1;
-      const i = done.slice(at).search(/(?<![\\$])\$(?=[^\s$\d])(?=[^$\n]*[\\^_{])[^$\n]*$/);
-      if (i >= 0) open = at + i;
-    }
-    return open < 0 ? text : text.slice(0, open);
-  }
-
-  // Light, safe Markdown: everything is escaped first, then a few marks become tags (formulas are
-  // typeset first and put back at the end, so their HTML is never touched).
-  function renderMd(src, live) {
-    if (live) src = holdOpenMath(String(src || ""));
-    const blocks = String(src || "").replace(/\r/g, "").replace(/\u0000/g, "").split(/\n{2,}/);
-    const inline = (t) => {
-      const math = [];
-      t = t.replace(MATH_RE, (m, dd, sq, rd, d, env) => `\u0000${math.push(tex(dd ?? sq ?? rd ?? d ?? env, dd != null || sq != null || env != null, m)) - 1}\u0000`);
-      return esc(t)
-        .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-        .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g, "$1<em>$2</em>")
-        .replace(/\n/g, "<br>")
-        .replace(/\u0000(\d+)\u0000/g, (_, i) => math[i]);
-    };
-    const out = [];
-    for (const b of blocks) {
-      if (!b.trim()) continue;
-      const fence = b.match(/^```[\w+-]*\n([\s\S]*?)\n?```$/);
-      if (fence) {
-        out.push(`<pre><code>${esc(fence[1])}</code></pre>`);
-        continue;
-      }
-      const lines = b.split("\n");
-      if (lines.every((l) => /^\s*([-*•]|\d+[.)])\s+/.test(l) || !l.trim())) {
-        const ol = /^\s*\d/.test(lines[0]);
-        out.push(`<${ol ? "ol" : "ul"}>${lines.filter((l) => l.trim()).map((l) => `<li>${inline(l.replace(/^\s*([-*•]|\d+[.)])\s+/, ""))}</li>`).join("")}</${ol ? "ol" : "ul"}>`);
-        continue;
-      }
-      out.push(`<p>${inline(b.replace(/^#{1,6}\s+(.*)$/gm, "**$1**"))}</p>`);
-    }
-    return out.join("");
-  }
-
-  // The line a note is about, as it is on the page, with its formulas typeset.
-  const quoteHtml = (q) => {
-    const math = [];
-    const t = String(q).replace(MATH_RE, (m, dd, sq, rd, d, env) => `\u0000${math.push(tex(dd ?? sq ?? rd ?? d ?? env, false, m)) - 1}\u0000`);
-    return esc(t).replace(/\u0000(\d+)\u0000/g, (_, i) => math[i]);
-  };
-
   // "Subject: …" and "Note title: …" on the answer's last lines sort and name the note (and are
   // taken off the answer). While it streams, a last line on its way to becoming one is held back.
   const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
@@ -428,9 +404,9 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       if (tail && ("note title:".startsWith(tail) || "subject:".startsWith(tail))) lines.pop();
     }
     while (lines.length && /^\s*(?:[-*_]\s*)*$/.test(lines[lines.length - 1])) lines.pop();
-    title = title.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 70);
-    if (!/\s/.test(title)) title = "";
-    subject = subject.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/[\\/:*?"<>|#\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+    title = bare(title).slice(0, 70);
+    if (wordsIn(title) < 2) title = "";
+    subject = bare(subject).replace(/[\\/:*?"<>|#\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
     return { body: lines.join("\n"), title: title && title[0].toUpperCase() + title.slice(1), subject: subject && subject[0].toUpperCase() + subject.slice(1) };
   }
 
@@ -454,7 +430,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       text = [prev, text, next].filter(Boolean).join("\n\n");
     }
     if (text.length > 1800) {
-      const at = Math.max(0, text.indexOf(norm(quote).slice(0, 60)));
+      const at = Math.max(0, text.indexOf(norm(codeIn(quote) ?? quote).slice(0, 60)));
       const from = Math.max(0, at - 800);
       text = (from ? "… " : "") + text.slice(from, from + 1800) + " …";
     }
@@ -466,7 +442,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   // code. Never on something you click, move or type in, and never where there's no text.
   const NOT_A_LINE = 'a[href], button, input, textarea, select, option, label, summary, video, audio, [draggable="true"], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="textbox"], [role="combobox"], [role="gridcell"], [role="treeitem"], margin-page';
   const UNREAD = "script, style, noscript, template, margin-page"; // text in the page that nobody sees
-  const SHORT_LINE = 140; // up to this many characters, a paragraph is one line
+  const SHORT_LINE = 140; // up to this many letters, a paragraph is one line
   // Formulas on the page, as TeX: KaTeX, MathJax, MathML, and Wikipedia's (a picture whose
   // description is the TeX). "": it isn't one, or it doesn't say its TeX (then its text is read as it is).
   const FORMULA = ".katex, .mwe-math-element, mjx-container, .MathJax, .MathJax_SVG, math";
@@ -525,17 +501,23 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     visit(range.commonAncestorContainer);
     return norm(out.join(""));
   }
-  const textOf = (el) => (el !== document.body && el.querySelector(FORMULA) ? read(rangeOf(el)) : norm(el.innerText));
+  const textOf = (el) => (el !== document.body && el.querySelector(FORMULA) ? read(rangeOf(el)) : el.matches("pre") ? el.innerText.replace(/^\s*\n|\s+$/g, "") : norm(el.innerText));
+  // Code: in a <pre> or <code>, or set as code is (one width for every letter, its line breaks kept)
+  function isCode(el) {
+    if (el.closest("pre, code")) return true;
+    const cs = getComputedStyle(el);
+    return /^(pre|break)/.test(cs.whiteSpaceCollapse || cs.whiteSpace) && /mono|menlo|consolas|courier/i.test(cs.fontFamily);
+  }
   // Where each sentence ends. (The browser's own splitter stops after "Dr." and "c. 1931", and
   // gives a footnote's [1] to the sentence after it.)
   function sentenceEnds(text) {
     const TITLE = /(?:^|[\s("'“‘[])(?:Dr|Mrs?|Ms|Mx|Prof|St|Ste|Mt|Ft|Gen|Col|Lt|Sgt|Capt|Maj|Rev|Hon|Gov|Sen|Rep|Pres|Hr|Fr)$/;
     const SHORT = /(?:^|[\s("'“‘[])(?:vs|etc|cf|ca|al|approx|est|inc|ltd|co|corp|bros|jr|sr|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|bzw|usw|ggf|vgl|evtl|inkl|dept|univ|eds?|trans|incl|max|min)$/i;
     const NUMBERED = /(?:^|[\s("'“‘[])(?:nos?|figs?|eqs?|vols?|pp?|ch|chap|secs?|art|nr|abs|op|refs?|tab)$/i;
-    const LETTER = /(?:^|[^\p{L}\p{N}])\p{L}$/u; // an initial, or the end of "e.g", "U.S", "c"
+    const LETTER = /(?:^|[^\p{L}\p{M}\p{N}])\p{L}$/u; // an initial, or the end of "e.g", "U.S", "c"
     const STARTS = /^(?:The|It|In|He|She|They|We|This|That|These|Those|But|However|After|When|A|An|As|At|On|For|If|Its|His|Her|Their|There|By|To|From|With|Der|Die|Das|Es|Er|Sie|Im)\s/;
     const MONTH = /^(?:Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez|Jahrh)/; // "am 3. Oktober"
-    const END = /[.!?…]+["'”’»)\]]*(?:\[[^[\]]{1,24}\])*(?:(?<=\p{Ll}{2}[.!?…])\d{1,3}(?:[,–-]\d{1,3})*)?(?=\s|$)|[。！？]+["'”’」』）)]*(?:\[[^[\]]{1,24}\])*/gu;
+    const END = /[.!?…؟۔।॥]+["'”’»)\]]*(?:\[[^[\]]{1,24}\])*(?:(?<=\p{Ll}{2}[.!?…])\d{1,3}(?:[,–-]\d{1,3})*)?(?=\s|$)|[。！？]+["'”’」』）)]*(?:\[[^[\]]{1,24}\])*/gu;
     const ends = [];
     for (const m of text.matchAll(END)) {
       const end = m.index + m[0].length;
@@ -632,7 +614,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       let a = pos ? flat.lastIndexOf("\n", pos - 1) + 1 : 0;
       let b = flat.indexOf("\n", pos);
       if (b < 0) b = flat.length;
-      if (b - a > SHORT_LINE && !block.closest("pre, h1, h2, h3, h4, h5, h6")) {
+      if (lengthOf(flat.slice(a, b)) > SHORT_LINE && !block.closest("pre, h1, h2, h3, h4, h5, h6")) {
         const ends = sentenceEnds(flat.slice(a, b));
         const i = ends.findIndex((end) => pos - a < end);
         b = a + ends[i];
@@ -641,10 +623,11 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       range = stretch(bits, flat, a, b);
     }
     if (!range || !onText(range, e)) return null;
-    const quote = read(range);
-    if (!quote) return null;
+    const said = read(range);
+    if (!said) return null;
+    const quote = !f && isCode(block) ? asCode(said.slice(0, 1400)) : said;
     const word = picked.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-    return { range, quote, picked, word: !f && askable(word) && word !== quote ? { range: r.cloneRange(), quote: word } : null };
+    return { range, quote, picked, word: !f && askable(word) && word !== said ? { range: r.cloneRange(), quote: word } : null };
   }
 
   const pageTitle = () => {
@@ -655,7 +638,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 
   // ---------- the question, as the assistant sees it ----------
   const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-  const TITLE_ASK = 'Last, on its own final line, write "Note title:" and a 2 to 6 word title naming what you explained, so it makes sense on its own in a list of notes.';
+  const TITLE_ASK = 'Last, on its own final line, write "Note title:" (that label in English, just like that) and a 2 to 6 word title naming what you explained, so it makes sense on its own in a list of notes.';
   // A note's subject ("Economics", "Cooking") sorts it in your backup folder, next to your chat
   // notes; subjects you already have are offered first, so the same field keeps the same name.
   let subjects = [];
@@ -684,7 +667,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     const pick = [...document.querySelectorAll("article, main, [role=main]")].sort((a, b) => (b.innerText || "").length - (a.innerText || "").length)[0];
     let el = pick && (pick.innerText || "").trim().length > 400 ? pick : document.body;
     if (mark && !el.contains(mark)) el = document.body;
-    const text = String(el.innerText || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
+    // (the space a line of code starts with stays: in Python it says what belongs together)
+    const text = String(el.innerText || "").replace(/(\S)[ \t]+/g, "$1 ").replace(/\n\s*\n/g, "\n\n").trim();
     try {
       return withPictures(el, text, mark);
     } catch {
@@ -713,10 +697,11 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       // where your paragraph is, then your words inside it (the same words can appear more than once)
       const para = norm(note.context || "").replace(/^… /, "").slice(0, 80);
       const re = seek(q, "\\s+", "[\\s\\S]{0,400}?");
+      const code = codeIn(q) != null;
       if (re) re.lastIndex = Math.max(0, para ? t.indexOf(para) : 0);
       const m = re && (re.exec(t) || re.exec(t)); // (from there; else, the second time, from the top)
       at = m ? m.index : -1;
-      if (m) t = `${t.slice(0, at)}⟦${q}⟧${t.slice(at + m[0].length)}`;
+      if (m) t = `${t.slice(0, at)}⟦${code ? m[0] : q}⟧${t.slice(at + m[0].length)}`;
     }
     if (t.length <= PAGE_CAP) return t;
     if (at < 0 || at < PAGE_CAP * 0.6) return `${t.slice(0, PAGE_CAP)}\n[… the rest of the page is left out …]`;
@@ -793,7 +778,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     return chain.join(" › ");
   }
   const SUMMARY_RULES = {
-    study: "Summarise it in 3 to 5 bullet points with the key points (numbers and names where they matter), then one line starting \"Worth knowing:\" with the one idea or caveat that helps most to understand it. Under 160 words. No preamble.",
+    study: "Summarise it in 3 to 5 bullet points with the key points (numbers and names where they matter), then one line starting \"Worth knowing:\" (in the page's language too) with the one idea or caveat that helps most to understand it. Under 160 words. No preamble.",
   };
   // A question about a picture says plainly whether the picture itself came along. (Whoever finds
   // it can't be attached, claude.ai's upload or a chat site's paste, swaps the one line for the other.)
@@ -820,7 +805,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       ...(note.context ? [`<text_around_the_picture>\n${note.context}\n</text_around_the_picture>`] : []),
       note.noPicture ? NO_PIC_LINE : PIC_LINE,
       `My question about the picture: ${note.turns[0].q}`,
-      `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+      `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
   // what matters most in a summary of each kind of page
@@ -841,7 +826,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         `The page: "${note.pageTitle}" (${note.url})`,
         `<about_the_page>\n${pageFacts().join("\n")}\n</about_the_page>`,
         `<page>\n${note.context || pageText()}\n</page>`,
-        `${SUMMARY_RULES.study}${SUMMARY_FOR[note.what] ? ` ${SUMMARY_FOR[note.what]}` : ""} ${subjectAsk(true)}`,
+        `Write in the language of the page, even though these instructions are in English. ${SUMMARY_RULES.study}${SUMMARY_FOR[note.what] ? ` ${SUMMARY_FOR[note.what]}` : ""} ${subjectAsk(true)}`,
       ].join("\n\n");
     return [
       `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
@@ -857,7 +842,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       `<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`,
       `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
       `My question about that part: ${note.turns[0].q}`,
-      `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+      `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
   // The same follow-ups as the chat notes (src/content.js; a unit check keeps them in step)
@@ -868,12 +853,17 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     "Go through it step by step, with a small example if it helps, up to about 300 words.",
     "Go through it step by step, with a small example if it helps, up to about 300 words.",
   ];
-  const followRule = (note, q) => `(Still about the same ${note && note.kind === "picture" ? "picture" : "part"}. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenNow()]} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
+  const followRule = (note, q) => `(Still about the same ${note && note.kind === "picture" ? "picture" : "part"}. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenNow()]}${OWN_Q.has(norm(q)) ? " Stay in the language of your last answer." : ""} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
 
   // ---------- asking (through Margin's background part) ----------
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
-  chrome.runtime.onMessage.addListener((m) => {
+  chrome.runtime.onMessage.addListener((m, _s, reply) => {
     if (!m) return;
+    if (m.type === "margin-jump") {
+      if (!webOn || m.key !== `margin-web:${shownFor}` || !(m.id ? cards.has(m.id) : globalThis.MarginPlace.at(m.url) === shownAt)) return;
+      reply({ here: true });
+      return jumpIfAsked();
+    }
     const wants = m.type === "page-open" || m.type === "page-summary" || m.type === "page-picture-open";
     if (wants && !webOn) return;
     if (wants && document.contentType === "application/pdf") return toast("Margin can't read PDFs yet. Add this one to a chat, and ask there.", 6000);
@@ -892,15 +882,15 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     } else if (m.done) {
       waiting.delete(m.reqId);
       w.resolve({ ...m, noPicture: !!(w.noPicture || m.noPicture) });
-    } else if (typeof m.text === "string") w.onText(m.text);
+    } else if (m.step) w.onStep(m.step);
+    else if (typeof m.text === "string") w.onText(m.text);
   });
-  function send(payload, onText) {
-    const reqId = uid();
+  function send({ reqId, ...payload }, onText, onStep) {
     return new Promise((resolve, reject) => {
-      const w = { onText, resolve, reject, heard: Date.now() };
+      const w = { onText, onStep, resolve, reject, heard: Date.now() };
       waiting.set(reqId, w);
       const watch = setInterval(() => {
-        if (!waiting.has(reqId)) return clearInterval(watch);
+        if (!waiting.has(reqId) || retired) return clearInterval(watch);
         if (Date.now() - w.heard > 45000) {
           clearInterval(watch);
           waiting.delete(reqId);
@@ -914,6 +904,14 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     });
   }
 
+  // The question box is open, or (sure) you're writing in it: the AI gets ready meanwhile (pageWarm in background.js)
+  const readied = {};
+  const getReady = (sure) => {
+    if (Date.now() - (readied[sure] || 0) < 20000) return;
+    readied[sure] = Date.now();
+    chrome.runtime.sendMessage({ type: "page-warm", sure }).catch(() => {});
+  };
+
   // ---------- notes ----------
   let notes = [];
   const cards = new Map(); // id -> { card, range }
@@ -924,7 +922,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   // understanding what you read, whether it holds up, and what's behind it
   // A word or short term you picked (double-click selects one): most often you just want to know
   // what it means, here, on this page
-  const isTerm = (note) => note.kind !== "summary" && note.kind !== "picture" && norm(note.quote).split(" ").length <= 4 && norm(note.quote).length <= 40;
+  const isTerm = (note) => note.kind !== "summary" && note.kind !== "picture" && wordsIn(note.quote) <= 4 && norm(note.quote).length <= 40;
   const MEANS_Q = "What does this mean here?";
   const FACT_Q = "Is that true? What's the evidence, and is anything one-sided or missing?";
   // A picture: Enter on its own already asks the useful thing (a photo: what it is and what to
@@ -934,33 +932,47 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   const CHART_Q = "What does this chart show, and what's the main takeaway?";
   const READ_Q = "Read out all the text and numbers in this picture, then say in a line what they tell me.";
   const pictureQ = (note) => (chartLike(note.pic) ? CHART_Q : PIC_Q);
-  const pictureAsks = (note) =>
-    chartLike(note.pic)
-      ? [["Is this chart fair, or could it mislead? Look at the axes, the scale and what's left out.", "Could it mislead?"], [READ_Q, "Read the numbers"]]
-      : [["Why is this picture here: what does it show that the text around it doesn't?", "Why it's here"], [READ_Q, "Read the text"]];
+  const CHART_ASKS = [["Is this chart fair, or could it mislead? Look at the axes, the scale and what's left out.", "Could it mislead?"], [READ_Q, "Read the numbers"]];
+  const PIC_ASKS = [["Why is this picture here: what does it show that the text around it doesn't?", "Why it's here"], [READ_Q, "Read the text"]];
+  const LINE_ASKS = [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]];
+  const TERM_ASKS = [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]];
+  const asksOf = (note, word) =>
+    note.kind === "summary" ? [] : note.kind === "picture" ? (chartLike(note.pic) ? CHART_ASKS : PIC_ASKS) : word ? [LINE_ASKS[0], LINE_ASKS[2]] : isTerm(note) ? TERM_ASKS : LINE_ASKS; // (word: "What does “…” mean?" comes first)
   const BACKGROUND_Q = "Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
+  const JUST_ENTER = "Explain this.";
+  // The questions Margin wrote, that you tap or send with just Enter, are in English: that says
+  // nothing about your language. They're answered in the page's.
+  const OWN_Q = new Set([JUST_ENTER, "Simpler", "More detail", PIC_Q, CHART_Q, BACKGROUND_Q, ...[CHART_ASKS, PIC_ASKS, LINE_ASKS, TERM_ASKS].flat().map(([q]) => q)]);
+  const inLanguage = (q) => `Write in ${OWN_Q.has(norm(q)) ? "the language of the page, even though these instructions are in English" : "the language my question is in"}.`;
 
   // A study session is on (src/sessions.js, kept by the background): a new note on a website goes
   // into it too, when you ask its first question.
   function joinSession(note) {
     chrome.runtime
-      .sendMessage({ type: "session-note", sid: "active", id: note.id, key: pageKey(), site: "web" })
+      .sendMessage({ type: "session-note", sid: "active", id: note.id, key: keyOf(note), site: "web" })
       .then((r) => {
         if (!r || !r.ok) return;
-        if (!notes.includes(note)) return chrome.runtime.sendMessage({ type: "session-unnote", key: pageKey(), id: note.id }); // (deleted meanwhile)
+        if (!notes.includes(note)) return chrome.runtime.sendMessage({ type: "session-unnote", key: keyOf(note), id: note.id }); // (deleted meanwhile)
         note.session = r.id;
         save();
       })
       .catch(() => {});
   }
+  const running = new Map(); // the notes whose answer is on its way (id → note), also those of a page you've gone on from
   async function run(note, q, extra) {
+    running.set(note.id, note);
     const first = note.turns.length === 0;
     if (first && !note.session) joinSession(note);
     note.turns.push({ q, a: "", ...(extra || {}) });
     const turn = note.turns[note.turns.length - 1];
     note.busy = true;
     note.error = null;
+    stranded.delete(note.id);
+    note.unfinished = Date.now(); // (your question is kept, also when you leave before its answer is here: resume)
+    note.reqId = note.reqId || uid();
     render(note);
+    write();
+    const letGo = hold(note.id);
     // A picture note: the picture itself goes along (usually ready by now: it's fetched while
     // you type). A follow-up in the same claude.ai chat doesn't upload it again; it's there
     // in case that chat is gone and the question has to start over.
@@ -978,12 +990,14 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
           .map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`)
           .join("\n\n")}\n\nNow: ${turn.ask || `${q}\n\n${followRule(note, q)}`}`;
     try {
+      if (offline()) throw new Error("You were offline.");
       const res = await send(
-        { key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
+        { reqId: note.reqId, key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
         (t) => {
           turn.a = splitTitle(t, true).body;
           render(note, true);
-        }
+        },
+        (step) => meanwhile.now(turn, step)
       );
       const { body, title, subject } = splitTitle(res.text || turn.a);
       turn.a = body;
@@ -998,11 +1012,99 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       note.engine = ({ claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" })[res.engine] || res.engine || engineName;
     } catch (e) {
       note.error = String(e.message || e);
+      if (offline()) stranded.add(note.id);
     }
     note.busy = false;
+    delete note.reqId;
+    if (!note.error) delete note.unfinished;
+    else if (!stranded.has(note.id)) note.unfinished = UP_TO_YOU; // (offline: it still comes)
+    running.delete(note.id);
+    render(note);
+    await (notes.includes(note) ? write() : saveApart(note));
+    letGo();
+  }
+  function askAgain(note) {
+    const t = note.turns.pop();
+    note.error = null;
+    return run(note, t ? t.q : JUST_ENTER, t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined);
+  }
+  // You left this page while an answer was on its way (or reloaded it, or Margin was updated): as
+  // in the chats, it still comes when you're back. A note being answered holds a lock with its
+  // name, which the browser lets go of when that page is gone: while another tab with this page
+  // is at it, this one waits and takes the answer from there. Else it's asked for again (one the
+  // background still has isn't asked twice: it goes by the same reqId).
+  const STILL_WANTED = 10 * 60e3; // (after that it's up to you, as when it failed and the note told you so)
+  const UP_TO_YOU = 1; // (in place of the time you asked)
+  const lockOf = (id) => `margin-note-${id}`;
+  function hold(id) {
+    let letGo;
+    const held = new Promise((r) => (letGo = r));
+    leaving.signal.addEventListener("abort", letGo);
+    if (navigator.locks) navigator.locks.request(lockOf(id), () => held).catch(() => {}); // (not on http pages)
+    return letGo;
+  }
+  // (once you're looking at this page: Margin never opens its tab for one in the background)
+  const seen = () => (document.hidden ? new Promise((done) => hear(document, "visibilitychange", done, { once: true })).then(seen) : null);
+  const elsewhere = new Set(); // ids of the notes another tab may still be answering
+  async function resume(note) {
+    const key = keyOf(note);
+    const turn = note.turns.at(-1);
+    const had = turn.a;
+    turn.a = ""; // (the three dots turn until it's here)
+    note.busy = true;
+    elsewhere.add(note.id);
+    const still = () => !retired && notes.includes(note) && note.busy;
+    await seen();
+    if (navigator.locks) await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
+    const r = still() && (await chrome.storage.local.get(key).catch(() => ({})));
+    elsewhere.delete(note.id);
+    if (!still()) return;
+    const now = ((r[key] || {}).notes || []).find((n) => n.id === note.id);
+    note.busy = false;
+    if (now && !now.unfinished) return render(Object.assign(note, now, { folded: note.folded, unfinished: undefined, reqId: undefined }));
+    if (!inTime(note)) return render(Object.assign(note, { turns: now ? now.turns : note.turns, error: cutOff(now || note) }));
+    await askAgain(note);
+    const last = note.turns.at(-1);
+    if (!note.error || last.a || !had) return;
+    last.a = had; // no luck: what had arrived is better than nothing
     render(note);
     save();
   }
+  // No connection: a question waits, and goes out by itself once you're back (as in the chats)
+  const offline = () => navigator.onLine === false;
+  const stranded = new Set(); // ids of the notes waiting for it
+  hear(window, "online", () =>
+    setTimeout(() => {
+      for (const id of [...stranded]) {
+        const note = notes.find((n) => n.id === id);
+        if (note && note.error && !note.busy) askAgain(note);
+      }
+    }, 600)
+  );
+  // An answer that didn't come: why, and what you can do (not logged in: a way there)
+  const LOGIN = { Claude: ["claude.ai", "https://claude.ai/"], ChatGPT: ["ChatGPT", "https://chatgpt.com/"], Gemini: ["Gemini", "https://gemini.google.com/"] };
+  function errorHtml(note) {
+    const m = /^(Claude|ChatGPT|Gemini) wants you to log in|^Log in to claude\.ai/.exec(note.error);
+    const [name, url] = m ? LOGIN[m[1] || "Claude"] : [];
+    const says = stranded.has(note.id) ? "You're offline. Margin asks as soon as you're back." : problem(note.error);
+    return `<div class="err" role="alert"><span class="err-msg">${esc(says)}</span><span class="err-acts"><button data-act="retry">Try again</button>${url ? `<a href="${url}" target="_blank" rel="noopener">Open ${name}</a>` : ""}</span></div>`;
+  }
+
+  // What it looks like where it is now. (Big, it's open and of its own size, whatever it is beside its line.)
+  function dress(note, card) {
+    const isBig = note.id === big.id;
+    const looks = { folded: !!note.folded, pinned: !!note.pin, free: !!(note.off || note.pin) };
+    for (const k in looks) card.classList.toggle(k, looks[k] && !isBig);
+    const button = card.querySelector('.hb[data-act="expand"]');
+    if (!button) return;
+    button.outerHTML = bigButton(note);
+    card.querySelector(".head").title = headTip(note);
+  }
+  const headTip = (note) => (note.id === big.id ? "" : !note.turns.length ? "Drag to move" : note.off || note.pin ? "Double-click to put it back beside its line" : "Drag to move · click the title to fold");
+  const bigButton = (note) => {
+    const [says, icon] = note.id === big.id ? ["Back to small (Esc)", ICON.shrink] : ["Make it bigger", ICON.expand];
+    return `<button class="hb" data-act="expand" title="${says}" aria-label="${says}">${icon}</button>`;
+  };
 
   function render(note, streamingOnly) {
     // closed while it was still answering: the rest of the answer mustn't bring it back
@@ -1022,8 +1124,9 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     if (streamingOnly) {
       const a = card.querySelector(".turns .a:last-child");
       grow(rec, () => {
-        if (a && last && last.a) a.innerHTML = renderMd(last.a, note.busy);
-        else if (a && !a.querySelector(".skel")) a.innerHTML = skeleton();
+        const text = last && last.a && renderMd(last.a, note.busy); // ("" while there's only a mark: "1." or "-")
+        if (a && text) show(a, text);
+        else if (a && !a.querySelector(".skel")) a.innerHTML = meanwhile.html(last);
       });
       if (rec.follow) keepPlace(rec);
       return;
@@ -1036,13 +1139,14 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     const keep = typed ? typed.value : "";
     const focused = typed && shadow.activeElement === typed;
     const readTo = (card.querySelector(".body") || {}).scrollTop || 0;
-    const quote = pic || note.kind === "summary" ? "" : `<div class="quote">${quoteHtml(note.quote)}</div>`;
+    const quote = pic || note.kind === "summary" ? "" : `<div class="quote"${dir(note.quote)}>${quoteHtml(note.quote)}</div>`;
     const word = asking && rec.word ? rec.word.quote : "";
     const who = note.engine || engineName; // which AI you're asking (on a website you can't tell from the page)
     const html = `
-      <div class="head" title="${asking ? "Drag to move" : note.off || note.pin ? "Double-click to put it back beside its line" : "Drag to move · click the title to fold"}">
-        ${asking && quote ? quote : `<div class="title" data-act="fold">${esc(title)}</div>`}
+      <div class="head" title="${headTip(note)}">
+        ${asking && quote ? quote : `<div class="title" data-act="fold"${dir(title)}>${note.busy ? swirl() : ""}${esc(title)}</div>`}
         <div class="hbs">
+        ${asking ? "" : bigButton(note)}
         ${asking ? "" : `<button class="hb${note.pin ? " on" : ""}" data-act="pin" title="${note.pin ? "Unpin: back beside its text" : "Pin: keep it on screen as you scroll"}" aria-label="Pin" aria-pressed="${!!note.pin}">${ICON.pin}</button>`}
         ${asking ? "" : `<button class="hb" data-act="copy" title="Copy this note" aria-label="Copy">${ICON.copy}</button>`}
         <button class="hb" data-act="del" title="${asking ? "Close (Esc)" : "Delete this note"}" aria-label="${asking ? "Close" : "Delete"}">${ICON.close}</button>
@@ -1053,26 +1157,25 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? skeleton() : ""}</div>`;
+            return `${i || note.turns.length > 1 ? `<div class="q"${dir(t.q)}>${esc(t.q)}</div>` : ""}<div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? meanwhile.html(t) : "")}</div>`;
           })
           .join("")}</div>
-        ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
+        ${note.error ? errorHtml(note) : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">Margin couldn't send the picture itself, so this answer comes from its description, caption and the page around it.</div>` : ""}
       </div>`}
-      <div class="foot"><div class="field"><input data-wide="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="field"><input dir="auto" data-wide="${asking ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
-          ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${(note.kind === "summary" ? [] : pic ? pictureAsks(note) : word ? [["Explain this simply.", "Explain simply"], [FACT_Q, "Is that true?"]] : isTerm(note) ? [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
+          ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
           : !note.busy && !note.error && last.a
             ? `<div class="more">${[["Simpler", "Simpler"], note.turns.some((t) => WANTS_MORE.test(norm(t.q))) || lenNow() === 2 ? [BACKGROUND_Q, "Background"] : ["More detail", "More detail"], pic ? [READ_Q, "Read the text"] : [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
             : ""
       }`;
+    if (!asking && card.classList.contains("asking")) card.style.setProperty("--least", `${card.offsetHeight}px`); // (the question box becomes the note, and keeps its room for the answer)
     grow(rec, () => {
-      card.classList.toggle("folded", !!note.folded);
-      card.classList.toggle("pinned", !!note.pin);
+      dress(note, card);
       card.classList.toggle("asking", asking);
       card.classList.toggle("busy", !!note.busy);
-      card.classList.toggle("free", !!(note.off || note.pin));
       card.classList.toggle("on", asking || note.id === focusedId);
       card.innerHTML = html;
       hintFor(card);
@@ -1084,6 +1187,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     if (note.busy && note.turns.length > 1 && rec.seen !== note.turns.length) rec.follow = true;
     rec.seen = note.turns.length;
     keepPlace(rec, readTo);
+    if (note.id === big.id) big.ready();
   }
   // A note grows and shrinks smoothly to what's in it (and the notes below it keep up, see sizes).
   function grow(rec, change) {
@@ -1093,6 +1197,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     change();
     if (rec.growing) rec.growing.cancel();
     rec.growing = null;
+    card.classList.remove("folding");
     if (rec.tight) {
       // how high it would be open, to know when there's room for it again
       card.classList.remove("tight");
@@ -1101,7 +1206,21 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     }
     if (from) {
       const to = (rec.goal = card.offsetHeight);
-      if (Math.abs(to - from) > 2 && !calm.matches) rec.growing = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: EASE });
+      if (Math.abs(to - from) > 2 && !calm.matches) {
+        // closing to its title: the note closes over what's in it (it's as high as its title when that's gone)
+        const folds = to < from && card.matches(".folded, .tight");
+        const glide = (rec.growing = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: EASE, fill: folds ? "forwards" : "none" }));
+        const body = card.querySelector(".body");
+        if (body) body.animate({ scrollbarWidth: ["none", "none"] }, 240); // (what doesn't fit yet will in a moment: no scrollbar for that)
+        if (folds) {
+          card.classList.add("folding");
+          glide.onfinish = () => {
+            if (rec.growing !== glide) return;
+            card.classList.remove("folding");
+            glide.cancel();
+          };
+        }
+      }
       heights.set(card, rec.growing ? from : to);
     } else sizes.observe(card); // (a new note: layout measures it once it knows its width)
     layoutSoon();
@@ -1128,7 +1247,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       if (field) field.value = "";
       if (!note.turns.length || q) focusOn(note, true);
       if (!note.turns.length) {
-        run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : "Explain this."));
+        run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : JUST_ENTER));
         return;
       }
       if (q) run(note, q);
@@ -1146,6 +1265,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       }
       const act = b.dataset.act;
       if (act === "send") return ask(card.querySelector(".field input").value);
+      if (act === "expand") return note.id === big.id ? big.press() : big.open(note.id, card);
+      if (note.id === big.id && act === "fold") return;
       if (act === "fold" && (opens() || performance.now() - rec.openedAt < 500)) return; // (the press that opened it doesn't fold it too)
       if (act === "fold" && note.turns.length && !rec.dragged) {
         note.folded = !note.folded;
@@ -1167,19 +1288,19 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         save();
         toast(note.pin ? "Pinned: it stays on screen as you scroll" : "Unpinned");
       }
-      if (act === "retry") {
-        const t = note.turns.pop();
-        note.error = null;
-        run(note, t ? t.q : "Explain this.", t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined);
-      }
+      if (act === "retry") askAgain(note);
       if (act === "copy") {
-        const text = [`> ${note.quote}`, "", ...note.turns.flatMap((t, i) => [...(i ? [`**${t.q}**`] : []), t.a, ""]), `${note.pageTitle} · ${note.url}`].join("\n");
-        navigator.clipboard.writeText(text).then(() => toast("Copied")).catch(() => toast("Couldn't copy here"));
+        copyNote({ ...note, from: { title: note.pageTitle, url: note.url + (note.at || "") } }).then((ok) => toast(ok ? "Copied" : "Couldn't copy here"));
       }
     });
+    // you're writing, or resting on a quick question (not just passing over it): you're about to ask
+    let rest = 0;
+    card.addEventListener("input", () => getReady(true));
+    card.addEventListener("pointerover", (e) => (clearTimeout(rest), (rest = e.target.closest("[data-q], [data-word]") ? setTimeout(getReady, 120, true) : 0)));
+    card.addEventListener("pointerleave", () => clearTimeout(rest));
     card.addEventListener("keydown", (e) => {
-      if (!e.target.matches(".field input")) return;
-      if (e.key === "Enter" && !e.isComposing) {
+      if (!e.target.matches(".field input") || composing(e)) return;
+      if (e.key === "Enter") {
         e.preventDefault();
         ask(e.target.value);
       }
@@ -1210,6 +1331,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     const focus = () => focusedId !== note.id && notes.includes(note) && focusOn(note);
     card.addEventListener("focusin", () => held || focus());
     card.addEventListener("pointerdown", (e) => {
+      if (note.id === big.id) return;
       const go = () => {
         if (!notes.includes(note) || (!e.target.closest("button") && opens())) return;
         if (!rec.tight && !note.pin && !note.off && rec.dy != null && card.matches(":hover")) stay = { id: note.id, dy: rec.dy };
@@ -1218,7 +1340,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       return e.button === 0 ? holdStill(go) : go();
     });
     card.addEventListener("pointerleave", () => {
-      if (!stay || stay.id !== note.id) return;
+      if (!stay || stay.id !== note.id || rec.stand) return;
       stay = null;
       lastAnchor = ""; // (it glides there)
       layoutSoon();
@@ -1226,7 +1348,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     // drag a note by its title bar; it stays where you put it
     card.addEventListener("pointerdown", (e) => {
       const head = e.target.closest(".head");
-      if (!head || e.target.closest("button") || e.button !== 0) return;
+      if (!head || e.target.closest("button") || e.button !== 0 || note.id === big.id) return;
       const r = card.getBoundingClientRect();
       const dx = e.clientX - r.left;
       const dy = e.clientY - r.top;
@@ -1255,7 +1377,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       addEventListener("pointermove", move, true);
       addEventListener("pointerup", up, true);
     });
-    card.addEventListener("dblclick", (e) => (note.off || note.pin) && e.target.closest(".head") && !e.target.closest("button") && putBack());
+    card.addEventListener("dblclick", (e) => (note.off || note.pin) && note.id !== big.id && e.target.closest(".head") && !e.target.closest("button") && putBack());
     // a double-click on its title: a note you moved or pinned glides back beside its line
     function putBack() {
       const was = card.getBoundingClientRect();
@@ -1269,15 +1391,47 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     }
   }
 
-  let undoTimer = 0;
-  function remove(note) {
-    const i = notes.indexOf(note);
-    if (i < 0) return;
-    notes.splice(i, 1);
+  // One note, big: in the middle of the screen over a soft shade, as in the chats (src/md.js). Its
+  // place beside its line stays free meanwhile (rec.stand: what layout goes by).
+  const big = globalThis.MarginMd.bigNote({
+    layer: root,
+    still: () => calm.matches,
+    leave(id, stand) {
+      const rec = cards.get(id);
+      const { card } = rec;
+      focusOn(notes.find((n) => n.id === id));
+      if (rec.growing) rec.growing = rec.growing.cancel() || null;
+      rec.tight = false;
+      card.classList.remove("tight", "folding");
+      card.classList.add("on");
+      // (as high as it is when you're on it, with its suggestions)
+      stand.className = `${card.className} stand`;
+      stand.style.height = `${card.offsetHeight}px`;
+      const more = card.querySelector(".more");
+      if (more) stand.appendChild(more.cloneNode(false)).style.cssText = `box-sizing: border-box; padding: 0; height: ${more.offsetHeight}px;`;
+      rec.stand = Object.assign(Object.create(rec), { card: stand, glide: null, closing: false });
+    },
+    draw(id) {
+      const note = notes.find((n) => n.id === id);
+      const rec = cards.get(id);
+      if (!rec) return;
+      if (note) dress(note, rec.card);
+      if (id === big.id) return void layoutSoon();
+      Object.assign(rec, { stand: null, lost: rec.stand.lost, dy: null }); // (it's simply there: only the others glide, if they have to)
+      if (rec.growing) rec.growing = rec.growing.cancel() || null;
+      if (stay && stay.id === id) stay = null;
+      lastAnchor = "";
+      heights.delete(rec.card);
+      if (note) layout();
+    },
+  });
+
+  function takeOff(note) {
+    if (note.id === big.id) big.close({ quick: true });
+    notes.splice(notes.indexOf(note), 1);
     const rec = cards.get(note.id);
     if (rec) {
-      sizes.unobserve(rec.card);
-      rec.card.remove();
+      if (rec.card) sizes.unobserve(rec.card), rec.card.remove();
       if (rec.dot) rec.dot.remove();
       unmark(rec);
     }
@@ -1286,17 +1440,28 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     if (anchorId === note.id) anchorId = null; // (the others glide back)
     layoutSoon();
     picData.delete(note.id); // (the picture's bytes: fetched again if you undo and ask)
+    liveEls.delete(note.id);
+  }
+  let undoTimer = 0;
+  function remove(note) {
+    const i = notes.indexOf(note);
+    if (i < 0) return;
+    takeOff(note);
     if (!note.turns.length) return; // a question box you closed: nothing to undo
-    save();
-    const key = pageKey();
+    if (filed && note.url === shownFor) filed.delete(note.id), save();
+    else saveApart(note, "gone");
+    const key = keyOf(note);
     if (note.session) chrome.runtime.sendMessage({ type: "session-unnote", key, id: note.id }).catch(() => {}); // (out of its session too)
     clearTimeout(undoTimer);
     toast("Note deleted", 5000, "Undo", () => {
-      notes.splice(Math.min(i, notes.length), 0, note);
       note.busy = false;
-      anchor(note);
-      render(note);
-      save();
+      if (!ownPage(note)) saveApart(note, "back"); // (you've gone on to another page)
+      else {
+        notes.splice(Math.min(i, notes.length), 0, note);
+        anchor(note);
+        render(note);
+        save();
+      }
       if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
     });
   }
@@ -1320,34 +1485,142 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     undoTimer = setTimeout(() => t.remove(), ms);
   }
 
-  // ---------- saving: notes belong to the page (its address without "?" or "#") ----------
+  // ---------- saving ----------
+  // filed: this page's notes as they are in storage, also those that aren't shown here (another
+  // page with this address has them, see at). Another tab with this page, your notes page or your
+  // other computer may change them too: then this tab follows (take), so its saves undo nothing.
+  let filed = null; // Map id → note (null: not read yet)
+  let missed = false; // (it changed meanwhile)
+  // Every save of this tab is signed, each with a mark of its own that counts once: whoever changes
+  // the notes later may leave it in.
+  const ownSaves = new Set();
+  const sign = (s = Math.random().toString(36).slice(2, 10)) => (ownSaves.add(s), s);
+  const isOwn = (rec) => ownSaves.delete((rec || {}).by);
+  const wrote = new Map(); // when this tab last changed a note (id → time)
   let saveTimer = 0;
   function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      const keep = notes.filter((n) => n.turns.length && n.turns[0].a).map(({ busy, error, ...n }) => (n.kind === "summary" ? { ...n, context: undefined } : n));
-      const key = pageKey();
-      (keep.length ? chrome.storage.local.set({ [key]: { title: pageTitle(), url: location.origin + location.pathname, updated: Date.now(), notes: keep } }) : chrome.storage.local.remove(key)).catch(() => {});
-    }, 200);
+    saveTimer = setTimeout(write, 200);
   }
+  async function write() {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    if (!alive()) return;
+    const all = notes.filter((n) => worth(n) && !elsewhere.has(n.id));
+    const here = filed ? all.filter((n) => n.url === shownFor) : [];
+    if (filed) {
+      for (const n of here) {
+        if (JSON.stringify(kept(n)) !== JSON.stringify(filed.get(n.id))) wrote.set(n.id, Date.now());
+        filed.set(n.id, kept(n));
+      }
+      const list = [...filed.values()];
+      const updated = Date.now();
+      const title = address() === shownFor || !list.length ? pageTitle() : list.at(-1).pageTitle;
+      const key = `margin-web:${shownFor}`;
+      await (list.length ? chrome.storage.local.set({ [key]: { title, url: shownFor, updated, by: sign(), notes: list } }) : chrome.storage.local.remove(key)).catch(() => {});
+    }
+    for (const n of all) if (!here.includes(n)) await saveApart(n, "back");
+  }
+  const worth = (n) => n.turns.length && (n.turns[0].a || n.unfinished);
+  const kept = ({ busy, error, ...n }) => (n.kind === "summary" ? { ...n, context: undefined } : n);
+  // A note of another page than the one you're on now: only that note changes there. (gone: you
+  // deleted it; back: it may not be there yet)
+  let apart = Promise.resolve();
+  const saveApart = (note, how) =>
+    (apart = apart.then(async () => {
+      if (!alive()) return;
+      const key = keyOf(note);
+      const page = (await chrome.storage.local.get(key))[key] || { title: note.pageTitle, url: note.url, notes: [] };
+      const i = page.notes.findIndex((n) => n.id === note.id);
+      if (i < 0 && how !== "back") return; // deleted meanwhile
+      page.notes.splice(i < 0 ? page.notes.length : i, i < 0 ? 0 : 1, ...(how === "gone" || !worth(note) ? [] : [kept(note)]));
+      await (page.notes.length ? chrome.storage.local.set({ [key]: { ...page, updated: Date.now() } }) : chrome.storage.local.remove(key));
+    }).catch(() => {}));
+  hear(window, "pagehide", () => (saveTimer || notes.some((n) => n.busy)) && write());
+  hear(window, "pageshow", (e) => e.persisted && webOn && loadNotes()); // (Back brought the page as you left it: its notes may have changed since)
   async function loadNotes() {
-    const key = pageKey();
+    const url = shownFor;
+    const key = `margin-web:${url}`;
+    missed = false;
     const r = await chrome.storage.local.get(key).catch(() => ({}));
-    const saved = ((r[key] || {}).notes || []).filter((n) => n && n.id && Array.isArray(n.turns) && n.turns.length);
-    for (const n of saved) {
-      if (cards.has(n.id)) continue;
-      n.folded = true; // come back to a calm page: notes start folded, beside their text
+    if (url !== shownFor || retired) return;
+    if (missed) return loadNotes();
+    take(r[key]);
+    jumpIfAsked();
+  }
+  // This page's notes, as they are in storage now
+  const words = (n) => [n.title, ...n.turns.flatMap((t) => [t.q, t.a])].join("\n");
+  const OWN = ["url", "busy", "error", "context", "folded", "off", "pin"]; // (up to each tab)
+  function take(rec) {
+    const had = filed;
+    let again = false;
+    filed = new Map(((rec || {}).notes || []).filter((n) => n && n.id && Array.isArray(n.turns) && n.turns.length).map((n) => [n.id, n]));
+    for (const n of notes.filter((x) => x.url === shownFor && x.turns.length)) {
+      const t = filed.get(n.id);
+      if (!t && had && had.has(n.id)) {
+        // deleted elsewhere, or two tabs saved at the same moment: then this one's goes in again
+        if (rec && Math.abs((rec.updated || 0) - (wrote.get(n.id) || 0)) < 1000) again = true;
+        else takeOff(n);
+      }
+      if (!t || n.busy) continue;
+      if (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length) again = true; // (this tab has the answer)
+      else {
+        const same = words(t) === words(n);
+        for (const k of Object.keys(n)) if (!(k in t) && !OWN.includes(k)) delete n[k];
+        for (const k of Object.keys(t)) if (!OWN.includes(k) && !(same && k === "turns")) n[k] = t[k];
+        if (same) continue;
+        n.error = null;
+        if (inTime(n)) resume(n);
+        render(n);
+      }
+    }
+    if (again) save();
+    bringUp();
+    if (filed.size) fillsIn();
+  }
+  const inTime = (n) => Date.now() - (n.unfinished || 0) < STILL_WANTED;
+  const cutOff = (n) => (n.turns.at(-1).a ? "The answer was cut off part way. Try again for the rest." : "This answer was interrupted. Try again.");
+  // Shows the notes made on this page, and one made on another with this address when its line is
+  // here too (the same article under another "?…").
+  let broughtUp = 0;
+  function bringUp() {
+    if (retired) return;
+    broughtUp = Date.now();
+    for (const [id, was] of filed || []) {
+      if (cards.has(id)) continue;
+      const on = running.get(id); // (you're back while its answer is still arriving: it goes on)
+      const n = on || { ...was, url: shownFor };
+      if (!ownPage(n) && !alsoHere(n)) continue;
       notes.push(n);
+      if (!on) {
+        // come back to a calm page: notes start folded, beside their text (one still waiting for its
+        // answer stays open)
+        n.folded = !inTime(n);
+        if (n.unfinished && n.folded) n.error = cutOff(n);
+        else if (n.unfinished) resume(n);
+      }
       anchor(n);
+      if (n.at === undefined && cards.get(n.id).range && ownPage(n)) n.at = shownAt; // (an older note: now it's known)
+      cards.get(n.id).soon = Date.now() + 5000; // (its line may still be on its way: until then it isn't lost)
       render(n);
     }
+  }
+  function alsoHere(n) {
+    if (n.unfinished) return false;
+    if (n.kind === "summary") return sameTitle(n);
+    if (n.kind === "picture") return !!(n.pic && (n.pic.key || n.pic.file) && findPicture({ ...n.pic, alt: "", idx: -1 }));
+    const start = norm(codeIn(n.quote) ?? n.quote).replace(/\s/g, "").slice(0, 20);
+    if (!/[$|]/.test(start) && !textIndex().text.includes(start)) return false; // (quick: most aren't)
+    const r = rangeFor(n.quote, n.before);
+    return !!r && (norm(n.quote).length > 24 || (norm(n.before).length > 11 && beforeOf(r) === n.before)); // (a word: in the same sentence)
   }
 
   // ---------- finding a note's text again ----------
   // The words of a quoted line in order, however they're spaced, with room wherever the quote has a
   // formula (as TeX) or the "|" between two cells. null: it's nothing but a formula.
   function seek(quote, space, room) {
-    const parts = quote.split(/\s*(?:\$[^$]+\$|\s\|\s)\s*/).filter((p) => /\S/.test(p));
+    const code = codeIn(quote); // (a $ or a | in code is just that)
+    const parts = (code != null ? [code] : quote.split(/\s*(?:\$[^$]+\$|\s\|\s)\s*/)).filter((p) => /\S/.test(p));
     return parts.length ? new RegExp(parts.map((p) => p.trim().split(/\s+/).map(escRe).join(space)).join(room), "g") : null;
   }
   // All the page's text without its spaces, and the text node each stretch of it is in. (Kept for
@@ -1399,7 +1672,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     let hit = look(re);
     if (!hit && q.length > 60) {
       // a number in it has changed, or something hidden sits in the middle: its start and its end
-      const s = q.replace(/\s/g, "");
+      const s = (codeIn(q) ?? q).replace(/\s/g, "");
       hit = look(new RegExp(`${escRe(s.slice(0, 24))}[\\s\\S]{0,${s.length * 2}}?${escRe(s.slice(-24))}`, "g"));
     }
     if (!hit) return null;
@@ -1427,6 +1700,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     const r = range || (note.kind === "summary" ? headline() : note.kind === "picture" ? pictureRange(note) : rangeFor(note.quote, note.before));
     unmark(rec);
     rec.range = r;
+    rec.words = r ? r.toString() : "";
     rec.home = null;
     if (r && marks && note.kind !== "summary" && note.kind !== "picture") marks.add(r); // (a summary doesn't highlight the headline; a picture has no words to)
     if (r && markOn && note.id === focusedId && marks.has(r)) markOn.add(r);
@@ -1495,6 +1769,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   const sizes = new ResizeObserver((entries) => {
     let changed = false;
     for (const { target } of entries) {
+      if (target.matches(".big")) continue; // (its place beside its line stays as it is)
       const h = target.offsetHeight;
       if (h && heights.get(target) !== h) heights.set(target, h), (changed = true);
     }
@@ -1613,6 +1888,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   function layout() {
     if (held) return;
     mount();
+    leftBehind();
     follows = false;
     if (!notes.length) {
       if (wires.kept) wires.innerHTML = wires.kept = "";
@@ -1623,8 +1899,9 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     // first look at everything (in page coordinates), then move things: the browser measures once
     const items = [];
     for (const n of notes) {
-      const rec = cards.get(n.id);
+      let rec = cards.get(n.id);
       if (!rec || !rec.card) continue;
+      if (rec.stand) rec = rec.stand; // (big, in the middle of the screen: its place stays free)
       const it = { n, rec, card: rec.card };
       items.push(it);
       const rects = rec.range ? [...rec.range.getClientRects()].filter((q) => q.width > 0.5 && q.height > 0.5) : [];
@@ -1655,7 +1932,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
             if (rec.behindKey !== key) (rec.behindKey = key), (rec.behind = besideText(rec.range, it.mid - sy, it.from - sx, it.edge - sx).map((ab) => ab.map((v) => v + sx)));
           }
         }
-      } else if (!n.off && !n.pin) it.gone = !!(rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed); // its text is hidden for now (a closed section, another tab)
+      } else if (!n.off && !n.pin) it.gone = rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed || Date.now() < rec.soon; // its text is hidden for now (a closed section, another tab), or not there yet
       if (n.pin) follows = true;
       rec.cover = !!it.cover;
       it.away = rec.cover && !!n.turns.length && n.id !== focusedId;
@@ -1755,8 +2032,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         }
         rec.dot.title = n.title || n.turns[0].q;
         rec.dot.setAttribute("aria-label", `Open the note: ${rec.dot.title}`);
-        const icon = n.busy ? SPIN : ICON.note;
-        if (rec.dot.kept !== icon) rec.dot.innerHTML = rec.dot.kept = icon;
+        if (rec.dot.busy !== !!n.busy) rec.dot.innerHTML = (rec.dot.busy = !!n.busy) ? swirl() : ICON.note;
         setS(rec.dot, "left", `${Math.round(Math.min(it.from + 3, sx + vw - 21))}px`);
         setS(rec.dot, "top", `${Math.round(it.mid)}px`);
         continue;
@@ -1866,7 +2142,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   function moreOf({ n, rec, card, h, open }) {
     if (n.id !== focusedId) return rec.closing ? Math.max(0, h - open) : 0;
     const more = n.turns.length && card.querySelector(".more"); // (the question box's own buttons are always there)
-    return more ? Math.max(0, h - open + (rec.more = more.offsetHeight)) : 0;
+    return more ? Math.max(0, h - open + (rec.more = card.classList.contains("folding") ? 0 : more.offsetHeight)) : 0;
   }
   // The line to a note you moved or pinned: from whichever side of the text faces it; down (or up)
   // the side of the text when it's below (or above); none when the note lies on its own line.
@@ -1884,38 +2160,74 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     if (leftSide ? it.x > gx + 4 : end < gx - 4) return elbow(gx, y0, leftSide ? it.x : end, y2, strong, true);
     return elbow(gx, y0, gx, below ? it.y : it.y + it.h, strong, true);
   }
-  addEventListener("resize", layoutSoon, { passive: true });
+  hear(window, "resize", layoutSoon, { passive: true });
   // a box on the page that scrolls, or a note that stays on screen: keep up in the same frame
-  addEventListener("scroll", (e) => notes.length && (follows || e.target !== document) && layoutSoon(), { capture: true, passive: true });
+  hear(window, "scroll", (e) => notes.length && (follows || e.target !== document) && layoutSoon(), { capture: true, passive: true });
   // the page grew or shrank (a picture loaded, a section opened): keep notes beside their text
-  new ResizeObserver(() => notes.length && layoutSoon()).observe(document.documentElement);
+  const pageSize = new ResizeObserver(() => notes.length && layoutSoon());
+  pageSize.observe(document.documentElement);
   // …and whatever else moves on a page, or a page that redraws itself
-  setInterval(() => {
+  const keepUp = setInterval(() => {
+    if (!alive()) return retire();
+    moved();
     if (!notes.length) return;
-    if (location.origin + location.pathname !== shownFor) return switchPage();
     paint();
     for (const n of notes) {
       const rec = cards.get(n.id);
       if (!rec) continue;
       rec.home = null;
-      const lost = !rec.range || !rec.range.startContainer.isConnected || (rec.range.collapsed && n.kind !== "picture");
-      if (lost && (rec.tries || 0) < 5) {
+      if (lineGone(n, rec) && ownPage(n) && (rec.tries || 0) < 5) {
         rec.tries = (rec.tries || 0) + 1; // look for it again, a few times (a page that fills in late)
         anchor(n);
       }
     }
     layoutSoon();
   }, 1200);
-  let shownFor = location.origin + location.pathname;
-  function switchPage() {
-    shownFor = location.origin + location.pathname;
-    for (const rec of cards.values()) rec.card && rec.card.remove(), rec.dot && rec.dot.remove();
-    cards.clear();
-    if (marks) marks.clear(), markOn.clear();
-    focusedId = anchorId = null;
-    notes = [];
-    liveEls.clear();
-    loadNotes();
+  const lineGone = (n, { range: r }) => !r || !r.startContainer.isConnected || (r.collapsed && n.kind !== "picture");
+  // A page that's still filling in: its notes come up as soon as their lines are there, and one from
+  // the page before goes in the same frame as its line.
+  let lookAgain = 0;
+  let fillTimer = 0;
+  const filling = new MutationObserver(() => {
+    if (notes.length) layoutSoon();
+    lookAgain = lookAgain || setTimeout(() => {
+      lookAgain = 0;
+      const late = notes.filter((n) => ownPage(n) && cards.has(n.id) && lineGone(n, cards.get(n.id)));
+      late.forEach((n) => anchor(n));
+      if (Date.now() - broughtUp > 1000) bringUp();
+      if (notes.length) layoutSoon();
+    }, 250);
+  });
+  function fillsIn() {
+    if (retired) return;
+    filling.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    clearTimeout(fillTimer);
+    fillTimer = setTimeout(() => (filling.disconnect(), bringUp()), 6000);
+  }
+  // The site went on to another address without loading a page (most big sites do): that one's notes
+  // come up. A note from the page before stays for as long as its line is there (an address can
+  // change while you read: the next article as you scroll, a photo you open), and goes with it.
+  function moved() {
+    const [url, at] = [address(), placeNow()];
+    if (url === shownFor && at === shownAt) return;
+    if (saveTimer) write();
+    if (url !== shownFor) filed = null;
+    [shownFor, shownAt] = [url, at];
+    leftBehind();
+    if (notes.length) fillsIn();
+    if (webOn && !CHAT_HOST.test(location.hostname)) loadNotes();
+  }
+  if (window.navigation) hear(window.navigation, "currententrychange", moved);
+  function leftBehind() {
+    for (const n of notes.filter((x) => !ownPage(x))) {
+      const there = () => {
+        const { range: r, words } = cards.get(n.id) || {};
+        return r && r.startContainer.isConnected && r.toString() === words && r.getClientRects().length;
+      };
+      if (there()) continue;
+      if (!n.turns.length || n.quote.length > 24) anchor(n); // (the site may have drawn the same text anew)
+      if (!there()) takeOff(n);
+    }
   }
 
   // ---------- highlight → "Ask Margin" ----------
@@ -1925,6 +2237,14 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     if (pill) pill.remove();
     pill = null;
   };
+  // Lines of code you selected, as they are, but no further in than they need to be
+  function linesIn(s) {
+    const lines = s.split(/\r?\n/);
+    while (!lines[0].trim()) lines.shift();
+    while (!lines[lines.length - 1].trim()) lines.pop();
+    const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.search(/\S/)));
+    return lines.map((l) => l.slice(indent).trimEnd()).join("\n");
+  }
   function selectionInfo() {
     const sel = getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
@@ -1939,6 +2259,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     if (f1) range.setStartBefore(f1);
     if (f2) range.setEndAfter(f2);
     if (f1 || f2 || el.querySelector(FORMULA)) quote = read(range) || quote;
+    else if (isCode(el)) quote = asCode(linesIn(sel.toString()).slice(0, 1400));
     return { range, quote };
   }
   function showPill(info) {
@@ -1989,7 +2310,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       .catch(() => {});
     toast(`Margin won't offer here. Right-click → Ask Margin still works.`, 4500);
   }
-  document.addEventListener(
+  hear(document,
     "mouseup",
     (e) => {
       if (e.button !== 0 || e.composedPath().includes(host)) return;
@@ -2016,7 +2337,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   const closeEmpty = () => {
     for (const n of [...notes]) if (!n.turns.length && !((cards.get(n.id) || {}).card?.querySelector(".field input") || {}).value) remove(n);
   };
-  document.addEventListener(
+  hear(document,
     "mousedown",
     (e) => {
       if (e.composedPath().includes(host)) return;
@@ -2027,12 +2348,12 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     },
     true
   );
-  document.addEventListener("keydown", (e) => e.key === "Escape" && (hidePill(), closeEmpty(), leave()), true);
+  hear(document, "keydown", (e) => e.key === "Escape" && !composing(e) && (hidePill(), closeEmpty(), leave()), true);
   // Double-click a line, as in the chats: the question box opens beside it at once. Heard last, on
   // the window: a page that uses the double-click itself keeps it.
   let clicked = 0; // a click on a noted line, waiting to see whether it's a double-click
   let left = null; // the note that pressing the mouse just closed (a click on its line leaves it closed)
-  addEventListener("dblclick", (e) => {
+  hear(window, "dblclick", (e) => {
     clearTimeout(clicked);
     if (e.defaultPrevented || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     if (!webOn || !auto || offHere || e.composedPath().includes(host) || sensitive()) return;
@@ -2042,7 +2363,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     compose(info);
   });
   // Click a line you've asked about: its note opens, right beside it.
-  addEventListener("click", (e) => {
+  hear(window, "click", (e) => {
     clearTimeout(clicked);
     if (!webOn || !notes.length || e.defaultPrevented || e.button !== 0 || e.detail !== 1 || e.composedPath().includes(host)) return;
     const el = e.composedPath()[0];
@@ -2058,7 +2379,36 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     }
     focusOn(note, true);
   }
-  document.addEventListener("selectionchange", () => pill && !pill.dataset.pic && !selectionInfo() && hidePill());
+  // Your notes page opened a note of this page ("Show in page"): once its line is there it comes
+  // into view, and the note opens beside it, as in the chats. (Not if you've started reading.)
+  async function jumpIfAsked() {
+    const { jumpOnOpen: j } = await chrome.storage.local.get("jumpOnOpen").catch(() => ({}));
+    if (!j || j.key !== `margin-web:${shownFor}` || Date.now() - j.at > 120000 || !(filed || new Map()).has(j.id)) return;
+    chrome.storage.local.remove("jumpOnOpen").catch(() => {});
+    let yours = false;
+    for (const t of ["wheel", "touchmove", "keydown", "mousedown"]) hear(window, t, () => (yours = true), { capture: true, passive: true, once: true });
+    const t0 = Date.now();
+    const go = () => {
+      const note = notes.find((n) => n.id === j.id);
+      const rec = note && cards.get(note.id);
+      const gone = !note || lineGone(note, rec) || !rec.range.getClientRects().length;
+      if (yours || retired) return;
+      if (gone && Date.now() - t0 < 6000) return void setTimeout(go, 200);
+      if (!note) return;
+      if (!gone) {
+        const { top, bottom } = rec.range.getBoundingClientRect();
+        const { startContainer: c, startOffset: i } = rec.range;
+        if (top < 90 || bottom > innerHeight - 160) {
+          (c.nodeType === 1 ? c.childNodes[i] || c : c.parentElement).scrollIntoView?.({ block: "center", behavior: "instant" }); // (also in a box that scrolls)
+          scrollBy({ top: rec.range.getBoundingClientRect().top - innerHeight * 0.3, behavior: "instant" });
+        }
+      }
+      openNote(note);
+      if (gone && rec.card) rec.card.scrollIntoView({ block: "nearest" });
+    };
+    go();
+  }
+  hear(document, "selectionchange", () => pill && !pill.dataset.pic && !selectionInfo() && hidePill());
 
   // Opens a note's question box beside what you highlighted.
   const beforeOf = (range) => {
@@ -2073,6 +2423,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   };
   function compose(info) {
     if (!info) return;
+    moved();
     paint(blockOf(info.range.startContainer));
     const note = {
       id: uid(),
@@ -2081,7 +2432,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       context: surrounding(info.range, info.quote),
       where: headingsAbove(info.range.startContainer),
       pageTitle: pageTitle(),
-      url: location.origin + location.pathname,
+      url: shownFor,
+      at: shownAt,
       turns: [],
       createdAt: Date.now(),
     };
@@ -2093,6 +2445,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     render(note);
     focusOn(note, true);
     layout(); // (in place from its first frame)
+    getReady(false);
   }
   const rangeOf = (el) => {
     const r = document.createRange();
@@ -2113,7 +2466,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   function summarise() {
     readSettings().then(() => {
       paint();
-      const had = notes.find((n) => n.kind === "summary");
+      moved();
+      const had = notes.find((n) => n.kind === "summary" && ownPage(n));
       if (had) {
         had.folded = false;
         render(had);
@@ -2130,7 +2484,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         quote: "",
         context: pageText(),
         pageTitle: pageTitle(),
-        url: location.origin + location.pathname,
+        url: shownFor,
+        at: shownAt,
         turns: [],
         createdAt: Date.now(),
       };
@@ -2551,6 +2906,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     readSettings();
     hidePill();
     if (sensitive()) return toast("Margin doesn't send pictures from sign-in, bank or payment pages.", 4000);
+    moved();
     paint();
     const p = el ? describe(el) : { kind: "img", key: picKey(src), file: fileOf(src), alt: "", caption: "", w: 0, h: 0 };
     const note = {
@@ -2561,7 +2917,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       context: el ? aroundPicture(el) : "",
       where: el ? headingsAbove(el) : "",
       pageTitle: pageTitle(),
-      url: location.origin + location.pathname,
+      url: shownFor,
+      at: shownAt,
       turns: [],
       createdAt: Date.now(),
     };
@@ -2581,7 +2938,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   // Right-click → Ask Margin about this picture: the picture you right-clicked, else the one
   // with that address (Margin may only just have been let into this tab).
   let lastContext = null;
-  document.addEventListener(
+  hear(document,
     "contextmenu",
     (e) => {
       const el = pictureAt(e, 16);
@@ -2647,6 +3004,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     return out;
   }
   const visible = (el) => !!el && el.getClientRects().length > 0 && norm(el.innerText || "").length > 0;
+  const paragraph = (p) => lengthOf(norm(p.textContent)) > 80; // (a real one, not a line under a picture)
   // { word: "article" | "email" | …, head: the element the button sits beside (null: the page's headline) }, or null
   function pageKind() {
     const host = location.hostname;
@@ -2667,10 +3025,10 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     if (/^\/(search|results)\b/i.test(path) || ((/^\/?$/.test(path) || /search/i.test(path)) && /[?&](q|query|search|s)=[^&]/.test(location.search))) return null;
     const types = ldTypes();
     const has = (re) => [...types].some((t) => re.test(t));
-    const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
+    const paras = [...document.querySelectorAll("p")].filter(paragraph).length;
     // (the biggest of them: on a post with its comments open, the first <article> is a short comment)
     const body = [...document.querySelectorAll("article, main, [role=main]")].reduce((b, e) => ((e.textContent || "").length > (b ? b.textContent || "" : "").length ? e : b), null);
-    const words = norm((body || document.body).innerText || "").split(" ").length;
+    const words = wordsIn(((body || document.body).innerText || "").slice(0, 4000)); // (a few hundred are enough to know)
     if (has(/^Recipe$/)) return { word: "recipe", head: null };
     if (has(/^JobPosting$/)) return { word: "job ad", head: null };
     if (has(/ScholarlyArticle/) || /(^|\.)(arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov|doi\.org|sciencedirect\.com|nature\.com|springer\.com|jstor\.org|ssrn\.com|biorxiv\.org|medrxiv\.org)$/.test(host) && words > 150)
@@ -2709,21 +3067,21 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     }
     // pages that fill in late get 10 seconds to turn into an article
     if (!isArticle && Date.now() - articleSince < 10000) {
-      const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
+      const paras = [...document.querySelectorAll("p")].filter(paragraph).length;
       const og = (document.querySelector('meta[property="og:type"]') || {}).content || "";
-      const inOne = Math.max(0, ...[...document.querySelectorAll("article")].map((a) => [...a.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length));
+      const inOne = Math.max(0, ...[...document.querySelectorAll("article")].map((a) => [...a.querySelectorAll("p")].filter(paragraph).length));
       isArticle = paras >= 4 && (/article/i.test(og) || saysArticle || inOne >= 4);
     }
     return isArticle;
   }
   function placeChip() {
-    const allowed = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary") && !sensitive();
+    const allowed = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary" && ownPage(n)) && !sensitive();
     let kind = allowed ? pageKind() : null;
     if (allowed && !kind && chipKind && chipKind.url === location.href) kind = chipKind.kind;
     if (kind) chipKind = { url: location.href, kind };
     const h = kind && (kind.head ? rangeOf(kind.head) : headline());
     const el = h && h.commonAncestorContainer;
-    const lines = el && norm(el.innerText || el.textContent || "").length >= 6 ? h.getClientRects() : [];
+    const lines = el && lengthOf(norm(el.innerText || el.textContent || "")) >= 6 ? h.getClientRects() : [];
     if (!lines.length) return hideChip();
     const label = `Summarise this ${kind.word}`;
     if (chip && chip.dataset.word !== kind.word) hideChip(); // you opened another kind of page (one email, then another page)
@@ -2759,7 +3117,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     chip.style.left = `${Math.round(scrollX + x)}px`;
     chip.style.top = `${Math.round(scrollY + at.top + (at.height - 28) / 2)}px`;
   }
-  setInterval(placeChip, 1200);
+  const chipTimer = setInterval(placeChip, 1200);
   // The right-click menu says what it would summarise. Chrome builds the menu as it opens, too
   // soon to change it then: so the word is sent ahead, whenever this tab comes to the front, on
   // the right button's press, and when the page changes (the menu is shared by every tab).
@@ -2775,19 +3133,37 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     return word;
   };
   const tellMenu = (always) => {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible" || !alive()) return;
     const word = menuWord();
     if (!always && word === menuSent) return;
     menuSent = word;
     chrome.runtime.sendMessage({ type: "menu-word", word }).catch(() => {});
   };
-  addEventListener("focus", () => tellMenu(true));
-  document.addEventListener("visibilitychange", () => tellMenu(true));
-  addEventListener("mousedown", (e) => e.button === 2 && tellMenu(true), true);
-  addEventListener("contextmenu", () => tellMenu(false), true);
-  setInterval(() => document.hasFocus() && tellMenu(false), 3000);
+  hear(window, "focus", () => tellMenu(true));
+  hear(document, "visibilitychange", () => tellMenu(true));
+  hear(window, "mousedown", (e) => e.button === 2 && tellMenu(true), true);
+  hear(window, "contextmenu", () => tellMenu(false), true);
+  const menuTimer = setInterval(() => document.hasFocus() && tellMenu(false), 3000);
   setTimeout(() => document.hasFocus() && tellMenu(true), 800);
-  addEventListener("resize", () => chip && placeChip(), { passive: true });
+  hear(window, "resize", () => chip && placeChip(), { passive: true });
+
+  // Margin was updated, turned off or removed: this copy can't talk to it any more, so it takes
+  // everything of Margin's off the page. Your notes are saved: the new copy brings them back.
+  function retire() {
+    if (retired) return;
+    retired = true;
+    leaving.abort();
+    big.close({ quick: true });
+    [keepUp, chipTimer, menuTimer].forEach(clearInterval);
+    [pageSize, sizes, filling].forEach((o) => o.disconnect());
+    clearTimeout(fillTimer);
+    for (const [name, h] of [["margin-note", marks], ["margin-note-on", markOn]]) if (h && CSS.highlights.get(name) === h) CSS.highlights.delete(name);
+    try {
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets].filter((s) => s !== pageSheet);
+    } catch {}
+    host.remove();
+  }
+  hear(document, NEW_COPY, () => alive() || retire());
 
   readSettings().then(async () => {
     paint();

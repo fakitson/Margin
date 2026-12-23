@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Margin: quick answers beside the line, in Claude, ChatGPT and Gemini",
   "short_name": "Margin",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Stuck on a line of a long AI answer? Double-click it and get a quick answer right beside it. No scrolling, no losing your place.",
   "icons": {
     "16": "icons/16.png",
@@ -19,6 +19,11 @@
     "scripting",
     "activeTab",
     "debugger"
+  ],
+  "host_permissions": [
+    "https://claude.ai/*",
+    "https://chatgpt.com/*",
+    "https://gemini.google.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -50,6 +55,7 @@
       ],
       "js": [
         "vendor/katex/katex.min.js",
+        "src/md.js",
         "src/ui-css.js",
         "src/helper.js",
         "src/claude-api.js",
@@ -68,6 +74,7 @@
       ],
       "js": [
         "vendor/katex/katex.min.js",
+        "src/md.js",
         "src/ui-css.js",
         "src/helper.js",
         "src/notes-bar.js",
@@ -84,6 +91,7 @@
       ],
       "js": [
         "vendor/katex/katex.min.js",
+        "src/md.js",
         "src/ui-css.js",
         "src/helper.js",
         "src/notes-bar.js",

@@ -4,7 +4,8 @@
 // address (#margin:<site>:<chat>). A study session's or a folder's notes, from every chat, work
 // the same way (#session=<id>, #folder=<name>: your notes page → Study sheet), each note saying
 // which chat it's from.
-const { esc, inline, md } = globalThis.MarginMd; // (src/md.js)
+const { esc, line, md, dir, dress } = globalThis.MarginMd; // (src/md.js)
+dress(document);
 const SITES = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
 const LEVEL_DEFAULTS = { focus: { name: "Focus", color: "#d6443a" }, review: { name: "Review", color: "#e09a14" }, got: { name: "Got it", color: "#2e9c5a" } };
 
@@ -19,10 +20,10 @@ function noteHtml(n, color, brief, why) {
   if (!turns.length) return "";
   const shown = brief ? turns.slice(0, 1) : turns;
   const long = shown.reduce((sum, t) => sum + String(t.q || "").length + String(t.a || "").length, 0) > LONG;
-  const body = shown.map((t, i) => `${i ? `<div class="fu">${esc(t.q)}</div>` : ""}<div class="a">${md(t.a)}</div>`).join("");
-  const quote = n.quote ? `<div class="q" style="--c:${color}">${n.quote.length > 260 ? `${esc(n.quote.slice(0, 259))}…` : inline(n.quote)}</div>` : "";
+  const body = shown.map((t, i) => `${i ? `<div class="fu"${dir(t.q)}>${esc(t.q)}</div>` : ""}<div class="a">${md(t.a)}</div>`).join("");
+  const quote = n.quote ? `<div class="q"${dir(n.quote)} style="--c:${color}">${line(n.quote, { max: 260 })}</div>` : "";
   const origin = n.origin ? `<div class="src">${esc(n.origin)}</div>` : "";
-  return `<div class="note${brief ? " brief" : ""}${long ? " long" : ""}"><div class="t">${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${origin}${why && why.length ? `<div class="why">Margin noticed: ${esc(why.join(", "))}</div>` : ""}${quote}${body}</div>`;
+  return `<div class="note${brief ? " brief" : ""}${long ? " long" : ""}"><div class="t"${dir(titleOf(n))}>${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${origin}${why && why.length ? `<div class="why">Margin noticed: ${esc(why.join(", "))}</div>` : ""}${quote}${body}</div>`;
 }
 
 // What the sheet is of, from its address: { title, notes, from, url, subject, levels }. A
@@ -35,11 +36,17 @@ async function load() {
   } catch {}
   const [, what, name] = h.match(/^(session|folder)=(.+)$/) || [];
   if (!what) {
-    const all = await chrome.storage.local.get([h, "levels"]);
-    const chat = all[h] || {};
+    // (a website that tells its pages apart by "?…": only this one's notes. "?" alone: the one without)
+    const [, page, rest] = h.match(/^(margin-web:[^?#]*)([?#].*)$/) || [];
+    const key = page || h;
+    const at = page && (rest === "?" ? "" : rest);
+    const all = await chrome.storage.local.get([key, "levels"]);
+    const chat = all[key] || {};
     const site = h.match(/^margin:(claude|chatgpt|gemini):/);
-    const url = /^https?:\/\//.test(chat.url || "") ? chat.url : "";
-    return { levels: all.levels, title: chat.chatTitle || chat.title || "your chat", notes: chat.notes || [], from: site ? `${SITES[site[1]]} chat` : url ? new URL(url).hostname.replace(/^www\./, "") : "", url };
+    const url = /^https?:\/\//.test(chat.url || "") ? chat.url + (at || "") : "";
+    const notes = (chat.notes || []).filter((n) => !page || !n || n.at === undefined || n.at === at);
+    const own = page && notes.findLast((n) => n && n.at === at && n.pageTitle);
+    return { levels: all.levels, title: chat.chatTitle || (own && own.pageTitle) || chat.title || "your chat", notes, from: site ? `${SITES[site[1]]} chat` : url ? new URL(url).hostname.replace(/^www\./, "") : "", url };
   }
   const all = await chrome.storage.local.get(null);
   const items = globalThis.MarginFolders.gather(all, all.folders);
@@ -52,7 +59,7 @@ async function load() {
   } else its = items.filter((it) => it.folder === name).sort((a, b) => (a.at || 0) - (b.at || 0));
   const aiOf = (it) => (it.chat.site === "web" ? String(it.note.engine || "") : SITES[it.chat.site] || "");
   const place = (it) => (it.chat.site === "web" ? `${it.chat.title || "A web page"}${/^https?:/.test(it.chat.url || "") ? ` (${new URL(it.chat.url).hostname.replace(/^www\./, "")})` : ""}` : it.chat.title || "A chat");
-  const chats = new Set(its.map((it) => it.key)).size;
+  const chats = new Set(its.map((it) => it.chat)).size;
   const ais = [...new Set(its.map(aiOf).filter(Boolean))];
   return {
     levels: all.levels,

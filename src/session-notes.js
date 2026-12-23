@@ -12,7 +12,7 @@
   const BUDGET = 22000; // characters of notes in one request at most (well within every site's limit)
   const plain = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
   const said = (n) => globalThis.MarginStudy.said(n);
-  const clip = (s, n) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")} […]` : s);
+  const clip = (s, n) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S{0,40}$/, "")} […]` : s);
 
   // The session's notes as they are now, in the order you made them: [{ it, at }] (it: an item of
   // MarginFolders.gather). Notes deleted since are left out.
@@ -49,7 +49,8 @@
     const why = hard.stuck && hard.why.length ? ` [STUCK: ${hard.why.join(", ").replace(/\byou\b/g, "I")}]` : hard.stuck ? " [STUCK]" : "";
     const from = it.chat.site === "web" ? `a web page, ${plain(it.chat.title)}` : `${plain(it.chat.title)} (${NAMES[it.chat.site]})`;
     const out = [`### Note ${i + 1}: ${plain(n.title) || "Untitled"}${why}`, `From: ${from}${plain(n.topic) ? ` · Topic: ${plain(n.topic)}` : ""}`];
-    if (plain(n.quote) && n.kind !== "summary") out.push(`Highlighted: "${clip(plain(n.quote), 600)}"`);
+    const code = /^`[^]*\n[^]*`$/.test(n.quote); // (lines of code: as they are)
+    if (plain(n.quote) && n.kind !== "summary") out.push(code ? `Highlighted:\n${n.quote.slice(0, 1600)}` : `Highlighted: "${clip(plain(n.quote), 600)}"`);
     for (const t of said(n)) out.push(`Q: ${clip(plain(t.q), 500)}`, `A: ${clip(String(t.a).trim(), cap)}`);
     return out.join("\n");
   }

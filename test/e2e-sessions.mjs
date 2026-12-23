@@ -73,7 +73,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`,
     "--ignore-certificate-errors",
   ],
 });

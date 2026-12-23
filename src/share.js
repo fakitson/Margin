@@ -5,7 +5,8 @@
 // (Share), or a session or a folder on your notes page (Share findings); the address names what's
 // shared: #<the chat's storage key>, #session=<id> or #folder=<name>.
 const FI = globalThis.MarginFindings;
-const { esc, inline, md } = globalThis.MarginMd;
+const { esc, line, md, dir, composing, dress } = globalThis.MarginMd;
+dress(document);
 const $ = (id) => document.getElementById(id);
 const CHECK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.6 6.3 2.3 2.3 4.6-4.9"/></svg>';
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -35,9 +36,9 @@ function render() {
   }
   $("list").innerHTML = doc.notes
     .map((f) => {
-      const quote = f.quote ? `<div class="q">${f.quote.length > 400 ? esc(`${f.quote.slice(0, 399)}…`) : inline(f.quote)}</div>` : "";
+      const quote = f.quote ? `<div class="q"${dir(f.quote)}>${line(f.quote, { max: 400 })}</div>` : "";
       const more = f.cut ? '<button class="whole" type="button">Whole answer</button>' : "";
-      return `<section class="f" data-ref="${esc(f.ref)}"><button class="tick" type="button" role="checkbox" aria-checked="true" aria-label="Share “${esc(f.title)}”">${CHECK}</button><div class="body"><div class="ft"><span class="n"></span> ${esc(f.title)}${f.key ? ' <span class="star" title="Key idea">★</span>' : ""}</div>${quote}<div class="ask">${esc(f.q)}</div><div class="a">${md(f.a)}</div>${more}</div></section>`;
+      return `<section class="f" data-ref="${esc(f.ref)}"><button class="tick" type="button" role="checkbox" aria-checked="true" aria-label="Share “${esc(f.title)}”">${CHECK}</button><div class="body"><div class="ft"${dir(f.title)}><span class="n"></span> ${esc(f.title)}${f.key ? ' <span class="star" title="Key idea">★</span>' : ""}</div>${quote}<div class="ask"${dir(f.q)}>${esc(f.q)}</div><div class="a">${md(f.a)}</div>${more}</div></section>`;
     })
     .join("");
   number();
@@ -70,7 +71,7 @@ $("list").addEventListener("click", (e) => {
   }
 });
 $("title").addEventListener("input", () => (document.title = `Share · ${current().title} · Margin`));
-$("title").addEventListener("keydown", (e) => e.key === "Enter" && $("title").blur());
+$("title").addEventListener("keydown", (e) => e.key === "Enter" && !composing(e) && $("title").blur());
 
 // Copy: rich text for a document, plain text for a group chat (where you paste picks the one it takes)
 $("copy").addEventListener("click", async () => {

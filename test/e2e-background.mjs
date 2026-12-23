@@ -52,7 +52,7 @@ const browser = spawn(chromePath, [
   `--disable-extensions-except=${ext}`,
   `--load-extension=${ext}`,
   "--no-proxy-server",
-  `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`,
+  `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`,
   "--ignore-certificate-errors",
   "--window-size=1500,900",
   "about:blank",

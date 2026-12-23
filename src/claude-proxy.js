@@ -72,7 +72,9 @@
           if (e.status !== 409) throw e; // busy (from another tab, say): try the next one
         }
       }
+      opts.onStep("line");
       await sleep(1500 * (round + 1));
+      opts.onStep("ask");
     }
     throw Object.assign(new Error("Claude is still answering other notes. Try again in a moment."), { status: 409 });
   }
@@ -99,6 +101,7 @@
         post({ text: t });
       }
     };
+    const onStep = (step) => post({ step }); // what's being done for it, before its first words
     // (uploaded once per side chat tried: the upload may belong to that chat, so another chat
     // can't point to it)
     const uploaded = new Map();
@@ -111,17 +114,19 @@
         : null;
     try {
       let res;
-      const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText, ...(picture ? { picture } : {}) });
+      const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText, onStep, ...(picture ? { picture } : {}) });
       if (m.convId && m.parentUuid) {
         // a follow-up continues the note's own branch; if that chat is busy, wait for it a little
         for (let i = 0; ; i++) {
           try {
-            res = await askIn(m.convId, { prompt: m.prompt, parentUuid: m.parentUuid, onText });
+            res = await askIn(m.convId, { prompt: m.prompt, parentUuid: m.parentUuid, onText, onStep });
             break;
           } catch (e) {
             if (e.partial) throw e;
             if (e.status === 409 && i < 4) {
+              onStep("line");
               await sleep(2000 * (i + 1));
+              onStep("ask");
               continue;
             }
             if (e.status === 404) {
@@ -177,6 +182,11 @@
     if (m && m.type === "proxy-tidy") {
       tidy(!!m.dry).then(reply, (e) => reply({ error: String((e && e.message) || e), status: (e && e.status) || 0 }));
       return true;
+    }
+    // you're writing a question on a website: have its side chat ready by the time you press Enter
+    if (m && m.type === "proxy-warm") {
+      API.getOrgId().then(() => sideChat(0, false)).catch(() => {});
+      return reply({ ok: true });
     }
     if (!m || m.type !== "proxy-ask") return;
     run(m);

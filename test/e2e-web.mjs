@@ -92,6 +92,7 @@ let pasteMode = "ok"; // "slow": ChatGPT shows a pasted picture only after 4.5 s
 let uploadMode = "ok"; // "ok", "newer" (only the /api/organizations/… upload works), "perchat" (only the per-chat one), "broken" (none works)
 let busyOnce = false; // the next answer asked for gets "busy" (409), like a side chat answering in another tab
 const bodies = [];
+let refuse = null; // [status, answer]: claude.ai says no to the next question
 let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
 const createBodies = []; // what Margin sent to make each chat
@@ -153,6 +154,11 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       }
       if (p.endsWith("/completion")) {
         if (apiBroken) return json(400, { error: { message: "unknown field" } });
+        if (refuse) {
+          const [status, says] = refuse;
+          refuse = null;
+          return json(status, says);
+        }
         // like claude.ai: one answer at a time per chat; a second one meanwhile gets 409
         const conv = p.split("/").slice(-2)[0];
         if (inflight.has(conv) || busyOnce) return (busyOnce = false), json(409, { error: { type: "conflict", message: "A response is already being generated" } });
@@ -228,7 +234,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port},MAP www.google.com:443 127.0.0.1:${port},MAP cdn.example:443 127.0.0.1:${port},MAP school.instructure.com:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port},MAP www.google.com:443 127.0.0.1:${port},MAP cdn.example:443 127.0.0.1:${port},MAP school.instructure.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`,
     "--ignore-certificate-errors",
   ],
 });
@@ -379,6 +385,7 @@ await M('.card .a:has-text("short-term rates are above")').waitFor({ timeout: 20
 await page.waitForTimeout(500);
 await shot(page, "4-simple");
 ok(/My question about that part: Explain this simply/.test(bodies[bodies.length - 1].prompt), "Explain simply: one tap asks it");
+ok(/Write in the language of the page, even though these instructions are in English/.test(bodies.at(-1).prompt) && bodies.some((b) => /Write in the language my question is in/.test(b.prompt)), "a question you only tapped is in English: its answer is in the page's language all the same; what you type, in the language you type it in");
 {
   const labels = await M(".card").first().locator(".more button").allInnerTexts();
   ok(labels.join("|") === "Simpler|More detail|Is that true?" && (await M('[data-act="quiz"]').count()) === 0, `website notes get reading buttons, no Test me (${labels.join(", ")})`);
@@ -649,6 +656,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
     await card.locator('.more button:has-text("Background")').waitFor({ timeout: 10000 }).catch(() => {});
     const asked = (bodies[n] || { prompt: "" }).prompt;
     ok(bodies.length === n + 1 && /more detail/i.test(asked) && !/one or two short sentences/.test(asked), "More detail: one tap, and the answer isn't held to a sentence or two", asked.slice(-500));
+    ok(/Stay in the language of your last answer/.test(asked), "...in the language of the answer before it", asked.slice(-500));
   }
   const sent = bodies.length;
   await card.hover();
@@ -830,6 +838,47 @@ await M('.card .a:has-text("Via the helper tab")').waitFor({ timeout: 40000 }).c
 ok((await M(".card .err").count()) === 0, "if claude.ai's API breaks, the answer still arrives (typed in the background tab)");
 apiBroken = false;
 
+// No answer: why, in plain words, and what you can do about it
+await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched to typing for 5 min)
+{
+  const before = await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates"));
+  await page.goto("https://news.example/2026/12/rates");
+  await page.waitForTimeout(700);
+  const askOne = async (words, p) => {
+    await dragSelect(words, `article p:nth-of-type(${p})`);
+    await M(".pill .ask").click();
+    await M(".card .field input").last().waitFor();
+    await page.keyboard.type("what is that?");
+    await page.keyboard.press("Enter");
+  };
+  // (how many notes say why by then: the one you just asked is the last of them)
+  const errorNote = async (count) => {
+    await page.waitForFunction((k) => document.querySelector("margin-page").shadowRoot.querySelectorAll(".card .err").length === k, count, { timeout: 20000 }).catch(() => {});
+    return M(".card:has(.err)").last().evaluate((c) => ({ says: (c.querySelector(".err-msg") || c.querySelector(".err")).innerText, can: [...c.querySelectorAll(".err :is(button, a)")].map((b) => b.innerText + (b.href ? ` -> ${b.href}` : "")), left: [...c.querySelectorAll(".err :is(button, .err-msg)")].map((b) => Math.round(b.getBoundingClientRect().left)) })).catch(() => ({ says: "(no error)", can: [], left: [] }));
+  };
+  refuse = [429, { type: "error", error: { type: "rate_limit_error", message: JSON.stringify({ type: "exceeded_limit", resetsAt: Math.floor(Date.now() / 1000) + 900 }) } }];
+  await askOne("labour market", 1);
+  const limit = await errorNote(1);
+  ok(/^You've hit your Claude usage limit for now\. It resets (on \w+ )?at \d+:\d\d.*\.$/.test(limit.says) && limit.can.join() === "Try again" && limit.left[0] === limit.left[1], `a usage limit: the note says when it resets (${limit.says} ${limit.can}, ${limit.left})`);
+  refuse = [401, { type: "error", error: { type: "authentication_error", message: "Invalid authorization" } }];
+  await askOne("one economist said", 3);
+  const login = await errorNote(2);
+  ok(login.says === "Log in to claude.ai in this browser." && login.can.join() === "Try again,Open claude.ai -> https://claude.ai/", `not logged in: a way there, beside Try again (${login.says} ${login.can})`);
+  // offline: said at once; asked by itself when you're back
+  const n = bodies.length;
+  await ctx.setOffline(true);
+  await askOne("the decision had been widely expected", 3);
+  const gone = await errorNote(3);
+  ok(gone.says === "You're offline. Margin asks as soon as you're back." && bodies.length === n, `offline: the note says so (${gone.says})`);
+  await ctx.setOffline(false);
+  await page.waitForFunction(() => document.querySelector("margin-page").shadowRoot.querySelectorAll(".card .err").length === 2, null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  ok(bodies.length === n + 1 && (await M(".card .err").count()) === 2, `...back online: asked and answered without a click (${bodies.length - n} asked, ${await M(".card .err").count()} notes without an answer)`);
+  await page.goto("about:blank");
+  await page.waitForTimeout(300);
+  await sw.evaluate((b) => chrome.storage.local.set(b), before); // (as before this check, for the next ones)
+}
+
 // A note on claude.ai itself, as you download Margin: the note and nothing to manage
 await sw.evaluate(() => chrome.storage.local.set({ welcomed: true }));
 const chat = await ctx.newPage();
@@ -843,7 +892,7 @@ await chat.mouse.dblclick(lb.x + 60, lb.y + lb.height / 2);
 await C(".compose textarea").waitFor();
 {
   const box = await C(".compose").evaluate((c) => [...c.querySelectorAll("button, input, select, a")].filter((e) => e.checkVisibility()).map((e) => e.textContent.trim() || e.getAttribute("aria-label") || e.title));
-  ok(box.length === 4 && box.slice(-3).join("|") === "Why?|Where's this from?|Explain more simply" && (await C(".compose .row").count()) === 0, `the question box: a field, and three questions to tap (${box.join(", ")})`);
+  ok(box.length === 4 && box.slice(-3).join("|") === "Why?|Explain simply|Where's this from?" && (await C(".compose .row").count()) === 0, `the question box: a field, and three questions to tap (${box.join(", ")})`);
 }
 const before = bodies.length;
 await chat.keyboard.type("what does this mean");
@@ -909,6 +958,8 @@ await page.keyboard.type("SLOWLY why?");
 await page.keyboard.press("Enter");
 const webCard = M(".card").nth(webBefore);
 await webCard.locator('.a:has-text("square wave")').waitFor({ timeout: 60000 }).catch(async () => console.log("DIAG web card:", await webCard.innerText().catch(() => "?")));
+const ended = (card) => card.locator(".foot input:enabled, .err").first().waitFor({ timeout: 60000 }).catch(() => console.log("DIAG: an answer that didn't end"));
+await ended(webCard); // (all of it: an answer you leave half-way is picked up when you're back)
 const gCard = G(".card:not(.composer)").first();
 await gCard.locator('.a:has-text("square wave")').waitFor({ timeout: 60000 }).catch(async () => console.log("DIAG chat card:", await gCard.innerText().catch(() => "?")));
 ok((await webCard.locator(".a").innerText().catch(() => "")).includes("square wave") && (await webCard.locator(".err").count()) === 0, "ChatGPT on websites: the website note is answered");
@@ -916,6 +967,22 @@ ok((await gCard.locator(".a").innerText().catch(() => "")).includes("square wave
 const gptHelpers = ctx.pages().filter((p) => p !== gpt && /^https:\/\/chatgpt\.com\/.*temporary-chat/.test(p.url()));
 ok(gptHelpers.length === 2, `...each in its own background tab, side by side (${gptHelpers.length} ChatGPT helper tabs)`);
 await gpt.close();
+{
+  // it gets ready while you type, so you don't wait for its page after Enter
+  for (const p of gptHelpers) await p.close();
+  const helpers = () => ctx.pages().filter((p) => /^https:\/\/chatgpt\.com\/.*temporary-chat/.test(p.url())).length;
+  await page.goto("https://news.example/2026/12/rates");
+  await page.waitForTimeout(700);
+  await dragSelect("Mortgage rates", "article p:nth-of-type(4)");
+  await M(".pill .ask").click();
+  await M(".card.asking .field input").waitFor();
+  await page.waitForTimeout(700);
+  const opened = helpers();
+  await page.keyboard.type("why");
+  for (let i = 0; i < 50 && !helpers(); i++) await page.waitForTimeout(100);
+  ok(opened === 0 && helpers() === 1, "ChatGPT's tab opens as you start typing (not for a question box you only open)", `${opened} before typing, ${helpers()} after`);
+  await page.keyboard.press("Escape");
+}
 await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
 
 // The study sheet works out where you struggled from how you asked, with nothing to tick
@@ -1197,6 +1264,25 @@ async function pictureTests() {
     const y = Math.max(0, Math.min(ph.b.y, c.y) - 28);
     await page.screenshot({ path: shotFile, clip: { x, y, width: c.x + c.width + 28 - x, height: Math.max(ph.b.y + ph.b.height + 40, c.y + c.height) + 28 - y } });
     console.log(`saved ${shotFile}`);
+  }
+
+  // the picture goes along when the note is made bigger, and comes back with it
+  {
+    const seen = () => pc.evaluate((c) => {
+      const pic = c.querySelector(".pic canvas.on");
+      const r = c.getBoundingClientRect();
+      return { big: c.classList.contains("big"), wide: Math.round(r.width), left: Math.round(r.left), shown: !!pic && pic.width > 100 && pic.checkVisibility() && getComputedStyle(pic).opacity === "1" };
+    });
+    const was = await seen();
+    await pc.locator(".title").hover({ position: { x: 16, y: 8 } });
+    await pc.locator('[data-act="expand"]').click();
+    await page.waitForTimeout(600);
+    const big = await seen();
+    if (process.env.MARGIN_SHOT_DIR) await page.screenshot({ path: path.join(process.env.MARGIN_SHOT_DIR, "picture-big.png") });
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(600);
+    const back = await seen();
+    ok(big.big && big.wide === 780 && big.shown && !back.big && back.shown && back.wide === was.wide && back.left === was.left, "pictures: made bigger, the note shows its picture there too, and it's back in the note afterwards", { was, big, back });
   }
 
   // a chart drawn on the page (SVG): sent as a picture, coloured as you see it

@@ -5,7 +5,7 @@
 // generous corners, and motion that feels physical (things grow out of the line
 // they belong to, lift when you pick them up, and settle when you let go).
 window.MarginCSS = `
-:host { all: initial; }
+:host { all: initial; direction: ltr; } /* (a page that reads from right to left doesn't turn Margin's buttons around) */
 .root {
   --ink: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6;
   --bg: #ffffff; --paper: #fffefb; --chip: #f2f1ee; --line: rgba(0,0,0,.08); --hair: rgba(0,0,0,.06);
@@ -100,6 +100,7 @@ svg.wires .mk.on .u { opacity: .56; }
   --quiet: #8a8a8f; /* captions: quieter than body text, still readable */
   position: absolute; pointer-events: auto; overflow: hidden; display: flex; flex-direction: column; z-index: 1;
   max-height: var(--room, 92vh); /* never taller than what you see of the chat */
+  container-type: inline-size; --pad: 16px;
   --card-bg: var(--paper);
   background: var(--card-bg);
   border-radius: 18px; box-shadow: var(--shadow); border: 0;
@@ -136,8 +137,8 @@ svg.wires .mk.on .u { opacity: .56; }
 .dot.plain:hover { transform: scale(1.4); }
 .title { flex: 1; min-width: 0; padding-top: 3px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--ink); }
 .title b { font-weight: 600; }
-.star { margin-left: 6px; font-size: 11.5px; color: #d99a2b; }
-.card:not(.folded, .tight) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.star { margin-inline-start: 6px; font-size: 11.5px; color: #d99a2b; }
+.card:is(:not(.folded, .tight), .folding) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .turns > .q:first-child { display: none; }
 /* the buttons: they appear over the end of the title when you point at the note, so at rest the
    question gets the whole width and nothing reflows when they show up */
@@ -147,10 +148,17 @@ svg.wires .mk.on .u { opacity: .56; }
 }
 .card:hover .hbs, .card:focus-within .hbs { opacity: 1; }
 .hbs .hb { pointer-events: auto; } /* (the fade itself lets clicks through to the title) */
+.title[dir="rtl"] ~ .hbs { left: 10px; right: auto; flex-direction: row-reverse; padding: 0 28px 0 0; background: linear-gradient(-90deg, transparent, var(--card-bg) 26px); } /* (its end is on the left) */
+/* (in a slim note they stand closer together, so more of the question stays readable beside them) */
+@container (max-width: 259px) {
+  .hbs { right: 9px; gap: 0; padding-left: 20px; background: linear-gradient(90deg, transparent, var(--card-bg) 18px); }
+  .hbs .hb { width: 22px; }
+  .title[dir="rtl"] ~ .hbs { left: 9px; padding: 0 20px 0 0; background: linear-gradient(-90deg, transparent, var(--card-bg) 18px); }
+}
 /* a pinned note shows its lit pin at rest, and nothing else: its title always leaves room for the
    pin (so nothing reflows on hover), and at rest there's no fade over the end of the title */
-.card.pinned .title { padding-right: 24px; }
-.card.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding-left: 0; }
+.card.pinned .title { padding-inline-end: 24px; }
+.card.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding: 0; }
 .card.pinned:not(:hover):not(:focus-within) .hbs .hb:not(.on) { display: none; }
 .hb {
   flex: none; border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
@@ -165,17 +173,15 @@ svg.wires .mk.on .u { opacity: .56; }
 .hb:hover { background: var(--chip); color: var(--ink); }
 .hb.on, .card:hover .hb.on { color: var(--accent); }
 .hb.on:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-/* reading it big is offered when there's more than the note can show */
-.card:not(.long):not(.big):not(.expanded) .hb[data-act="expand"], .card:not(.long) .read-big, .card.big .read-big { display: none; }
 .hb .fill { fill: none; transition: fill .15s ease; }
 .hb.on .fill { fill: currentColor; }
 .card.inline .quote { display: none; }
-.card:not(.composer):not(.free):not(.pinned) .body .quote { display: none; }
+.card:not(.composer, .free, .pinned, .big) .body .quote { display: none; }
 
 /* the line this note is about: a quiet quote with the note's colour beside it */
 .quote {
-  margin: 0 16px; padding: 0 0 0 10px; font-size: 12px; line-height: 17px; color: var(--muted);
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
+  margin: 0 16px; padding: 0; padding-inline-start: 8px; font-size: 12px; line-height: 17px; color: var(--muted);
+  border: 0 solid color-mix(in srgb, var(--accent) 50%, transparent); border-inline-start-width: 2px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer;
   transition: color .15s ease;
 }
@@ -188,90 +194,45 @@ svg.wires .mk.on .u { opacity: .56; }
   background: radial-gradient(circle at 70% 70%, var(--faint) 1.2px, transparent 1.6px) 0 0 / 6px 6px;
 }
 .card:hover .grip { opacity: .8; }
-/* only its title: folded, or (tight) no room for more near the top of the chat until you click it */
-.card:is(.folded, .tight) .body, .card:is(.folded, .tight) .foot, .card:is(.folded, .tight) .grip { display: none; }
-.card:is(.folded, .tight) .head { padding-bottom: 12px; }
+/* only its title: folded, or (tight) no room for more near the top of the chat until you click it
+   (folding: on its way there. What's in it stays to be seen, until the note has closed over it) */
+.card:is(.folded, .tight):not(.folding) :is(.body, .foot, .more, .lv-row), .card:is(.folded, .tight) .grip { display: none; }
+.card:is(.folded, .tight):not(.folding) .head { padding-bottom: 12px; }
+.card.folding :is(.body, .foot, .more) { pointer-events: none; animation: fold-away .16s ease both; }
+@keyframes fold-away { to { opacity: 0; } }
 .card.tight.sized { height: auto !important; }
-/* ...and while its answer is on the way, a small circle in front of it */
+/* its share of the room, when there are more open notes than the chat is long: the answer from its
+   start, fading out where it goes on (it scrolls), and the follow-up field once you press the note */
+.card.short { height: var(--short); }
+.card.short .foot { display: none; }
+.card.short.goes-on .body { padding-bottom: 0; }
+.card.short.goes-on .body::after { content: ""; display: block; position: sticky; bottom: 0; height: 22px; background: linear-gradient(transparent, var(--card-bg)); pointer-events: none; }
+/* ...and while its answer is on the way, the dots in front of it */
 .card.busy:is(.folded, .tight) .dot { display: none; }
-.card.busy:is(.folded, .tight) .title::before { content: ""; box-sizing: border-box; display: inline-block; width: 12px; height: 12px; margin: 0 8px 0 0; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }
+.title .swirl { display: none; width: 17px; height: 17px; margin-inline: -1px 6px; vertical-align: -4px; }
+.card:is(.folded, .tight) .title .swirl { display: inline-block; }
 .card.composer { display: block; }
 
 /* the answer */
-.body { padding: 0 16px 14px; max-height: 340px; overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.body { padding: 0 0 14px var(--pad); max-height: 340px; overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+/* a scrollbar stands in the margin: the text is as wide with it as without, so it never wraps anew */
+.body > * { box-sizing: border-box; width: calc(100cqw - 2 * var(--pad)); }
 .card.inline .body { padding-top: 2px; }
 .card.expanded .body { max-height: min(70vh, 720px); }
 .card.sized .body { max-height: none; }
 .card.expanded .a { font-size: 14.5px; }
-/* Read big: the note in the middle of the screen, in bigger type, over a soft shade */
-.big-shade { position: fixed; inset: 0; background: rgba(0,0,0,.22); pointer-events: auto; z-index: 2147482990; animation: fade .2s ease; transition: opacity .18s ease; }
-.root.dark .big-shade { background: rgba(0,0,0,.45); }
-.big-shade.out { opacity: 0; pointer-events: none; }
-.card.big {
-  position: fixed !important; left: 50% !important; top: 4vh !important; width: min(860px, calc(100vw - 32px)) !important; height: auto !important; max-height: 92vh;
-  transform: translateX(-50%) !important; z-index: 2147482991 !important; box-shadow: var(--shadow-lift); outline: none; animation: bigin .26s var(--ease);
-}
-@keyframes bigin { from { opacity: 0; transform: translateX(-50%) scale(.97); } }
-.card.big .body { max-height: none; padding: 4px 28px 20px; }
-.card.big .head { padding-left: 28px; }
-.card.big .title { font-size: 16px; line-height: 22px; -webkit-line-clamp: 3; }
-.card.big .a { font-size: 16.5px; line-height: 1.62; }
-.card.big .quote { font-size: 14px; }
-.card.big .q { font-size: 15px; line-height: 21px; }
-.card.big .hbs { opacity: 1; }
-.card.big .grip, .card.big .hb[data-act="pin"], .card.big .hb[data-act="dock"], .card.big .hb[data-act="min"] { display: none; }
-.card.big .foot, .card.big .more-row { padding-left: 28px; padding-right: 28px; }
 /* a follow-up starts a new little section: a hairline, then your question */
 .q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 14px 0 6px; padding-top: 14px; border-top: 1px solid var(--hair); }
-/* Long words and links wrap instead of pushing the note wider; anything that really can't
-   (a wide table, a code line, a long formula) scrolls sideways on its own. */
-.a { font-size: 13.5px; line-height: 1.55; overflow-wrap: break-word; font-feature-settings: "kern"; text-rendering: optimizeLegibility; }
-.a p { margin: 0 0 8px; } .a > :last-child, .a li > :last-child { margin-bottom: 0; }
+/* (how an answer looks is in src/md.js: the same on websites and on Margin's own pages) */
+.a { font-size: 13.5px; line-height: 1.55; }
+${window.MarginMd.css}
 .a p { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* (only a formula too long to wrap ever scrolls) */
-.a strong, .a b { font-weight: 650; }
-.a ul, .a ol { margin: 2px 0 8px; padding-left: 20px; }
-.a li { margin: 3px 0; padding-left: 2px; }
-.a li::marker { color: var(--quiet); }
-.a ol > li::marker { font-variant-numeric: tabular-nums; font-size: .92em; }
-.a code { background: color-mix(in srgb, var(--ink) 6.5%, transparent); padding: 1.5px 5px; border-radius: 5px; font: 12px/1.4 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-.a pre { margin: 6px 0 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: inset 0 0 0 .5px var(--line); padding: 10px 12px; border-radius: 10px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; tab-size: 4; }
-.a pre code { background: none; padding: 0; font-size: 12px; line-height: 1.55; white-space: pre; overflow-wrap: normal; }
-.a blockquote { margin: 4px 0 8px; padding: 0 0 0 10px; color: var(--muted); box-shadow: inset 2px 0 0 var(--line); }
-.a hr { border: 0; height: 1px; background: var(--hair); margin: 10px 0; }
-.a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; padding: 3px 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .a .katex { font-size: 1.05em; }
-/* tables: hairline rules, numbers in columns, and they scroll sideways instead of overflowing */
-.a table { border-collapse: collapse; margin: 6px 0 10px; font-size: 12.5px; line-height: 1.45; display: block; max-width: 100%; overflow-x: auto; font-variant-numeric: tabular-nums; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.a th, .a td { border-bottom: 1px solid var(--line); padding: 5px 14px 5px 0; text-align: left; vertical-align: top; overflow-wrap: normal; min-width: 2em; }
-.a th:last-child, .a td:last-child { padding-right: 2px; }
-.a th { font-weight: 600; color: var(--ink); border-bottom-color: color-mix(in srgb, var(--ink) 22%, transparent); }
-.a tr:last-child td { border-bottom: 0; }
-.turns > .a:last-child > * { animation: rise .3s var(--ease) both; }
-.card.seen .turns > .a:last-child > *, .card:not(.busy) .turns > .a:last-child > * { animation: none; }
-@keyframes rise { from { opacity: 0; } to { opacity: 1; } }
 /* while an answer arrives it keeps at least the room the "thinking" lines took, so the note
    doesn't shrink when the first words replace them and then grow again */
-.card.busy .turns > .a:last-child { min-height: 50px; }
-/* …and a breathing dot at the end of the text (not under the "thinking" lines, not on its own line) */
-.card.busy .turns > .a:last-child > p:last-child::after, .card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child::after {
-  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-left: 5px; vertical-align: .1em;
-  background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
-}
-@keyframes breathe { 50% { opacity: .3; } }
-/* waiting for the answer: one small circle turning, calm enough to keep reading beside it */
-.skel { display: flex; align-items: center; min-height: 20px; padding: 2px 0; }
-.spin { display: block; animation: spin-in .3s ease .15s both, spin-turn 1.1s linear infinite; }
-.spin circle { fill: none; stroke-width: 2; stroke: color-mix(in srgb, var(--accent) 16%, transparent); }
-.spin .arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 39.3; stroke-dashoffset: 30; transform-origin: 8px 8px; animation: spin-arc 1.6s ease-in-out infinite; }
-@keyframes spin-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes spin-turn { to { transform: rotate(360deg); } }
-@keyframes spin-arc { 0% { stroke-dashoffset: 33; transform: rotate(0); } 50% { stroke-dashoffset: 13; transform: rotate(140deg); } 100% { stroke-dashoffset: 33; transform: rotate(360deg); } }
-@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-/* a formula still being written: a quiet placeholder until it's complete */
-.tex-wait { display: block; height: 22px; margin: 8px auto; width: 40%; border-radius: 6px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
-.tex-wait.inline { display: inline-block; height: .9em; width: 3em; margin: 0 2px; vertical-align: -.05em; }
-.tex-src { font: 12px ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; color: var(--muted); }
-
+.card.busy .turns > .a:last-child { min-height: 50px; overflow-x: clip; }
+/* (a new note: at least as high as the question box it comes from) */
+.card.busy:not(.folded, .tight, .sized) { min-height: var(--least, 0px); }
 /* on the note you're on, after its one-click follow-ups: which model answered, copy, its chat */
 .tail { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; min-width: 0; }
 /* (the simple version: copy, the model and the chat's link show when you point at the note, like its other buttons) */
@@ -310,7 +271,6 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.ticked .lv button.on { animation: tickpop .5s var(--spring); }
 .card.ticked .dot { animation: tickpop .5s var(--spring); }
 @keyframes tickpop { 0% { transform: scale(.8); } 45% { transform: scale(1.18); } 100% { transform: scale(1); } }
-.card:is(.folded, .tight) .lv-row { display: none; }
 /* a got-it note's dot is a little tick */
 .dot.got { width: 13px; height: 13px; margin: 5.5px 8px 0 -1px; }
 .dot.got::before { content: ""; position: absolute; left: 4.4px; top: 2.2px; width: 3px; height: 6px; border: solid #fff; border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); }
@@ -319,14 +279,17 @@ svg.wires .mk.on .u { opacity: .56; }
 .more { flex: none; display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows .26s var(--ease), opacity .2s ease, visibility 0s linear .26s; }
 .more-in { min-height: 0; overflow: hidden; }
 .more-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 16px 14px; }
+/* (in the slimmest notes: just "More", so the copy button keeps its place beside it) */
+@container (max-width: 237px) { .more-row .roomy { display: none; } }
 .card.focus .more { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows .26s var(--ease), opacity .2s ease .05s, visibility 0s; }
 .card.focus .more.fresh { animation: grow .3s var(--ease) both; }
 @keyframes grow { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
-.card:is(.folded, .tight) .more { display: none; }
 .more-row > button, .chips button {
   border: 0; background: var(--chip); color: var(--muted); border-radius: 999px; height: 28px; line-height: 28px; white-space: nowrap;
   font: inherit; font-size: 12.5px; font-weight: 500; padding: 0 12px; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease, transform .15s var(--spring);
 }
+/* (a slim note: a little closer together, so they and the copy button fit on one row in any font) */
+@container (max-width: 262px) { .more-row { gap: 6px; } .more-row > button { padding: 0 10px; } }
 /* Claude Code: hand the line and question to the session, which can act on the repo */
 .more-row > button.to-session { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
 .more button.to-session svg { width: 12px; height: 12px; flex: none; }
@@ -381,12 +344,12 @@ svg.wires .mk.on .u { opacity: .56; }
 .meta .model .arrow { color: var(--accent); }
 
 /* something went wrong: what happened, then what you can do */
-.err { margin-top: 6px; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; color: #b3261e; background: color-mix(in srgb, #d93025 7%, transparent); }
-.dark .err { color: #ff9b91; background: color-mix(in srgb, #ff6b5e 11%, transparent); }
+.err { margin-top: 6px; padding: 9px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; background: color-mix(in srgb, #d93025 7%, transparent); }
+.dark .err { background: color-mix(in srgb, #ff6b5e 11%, transparent); }
 .err-msg { display: block; }
 .err-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
 .err .link { font-size: 12px; color: var(--muted); }
-.err .link.strong { color: inherit; font-weight: 600; }
+.err .link.strong { color: var(--focus); font-weight: 600; }
 .err .link:hover { color: var(--ink); text-decoration: underline; }
 .dots::after { content: "…"; animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity: .2; } }
@@ -400,6 +363,8 @@ svg.wires .mk.on .u { opacity: .56; }
   font: inherit; font-size: 13px; line-height: 18px; padding: 8px 36px 8px 14px; resize: none;
 }
 .foot input:disabled { cursor: default; }
+/* (while an answer is on its way: there, but not yet) */
+.card.busy .field { opacity: .6; }
 .foot input::placeholder, .compose textarea::placeholder { color: var(--faint); }
 .go {
   position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
@@ -473,12 +438,12 @@ svg.wires .mk.on .u { opacity: .56; }
 .compose textarea { box-sizing: border-box; min-height: 42px; max-height: 140px; padding: 11px 44px 11px 14px; font-size: 14px; line-height: 20px; }
 .compose .go { width: 28px; height: 28px; right: 7px; bottom: 7px; }
 .compose .go svg { width: 15px; height: 15px; }
-/* quick questions: quiet outlines; they step aside once you start typing your own */
-.chips { display: flex; flex-wrap: nowrap; gap: 8px; overflow: hidden; }
+/* quick questions: quiet outlines; they fade back once you start typing your own (and keep their place, so nothing moves) */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; height: 28px; overflow: hidden; transition: opacity .2s ease; } /* (one row: a question there's no room for isn't there, rather than cut in half) */
 .chips button { flex: none; }
 .chips button { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .chips button:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
-.compose:has(.field.has-text) .chips { display: none; }
+.compose:has(.field.has-text) .chips:not(:hover, :focus-within) { opacity: .4; }
 .compose .row { min-height: 20px; padding: 0 4px; }
 .compose .row .len-name { color: var(--quiet, var(--faint)); }
 .card.composer { --quiet: #8a8a8f; }
@@ -510,7 +475,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .root.dark .card.tinted .title b { color: color-mix(in srgb, var(--accent) 45%, var(--ink)); }
 .root.dark .card .dot { background: color-mix(in srgb, var(--accent) 82%, #fff); }
 .card.tinted .dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent); }
-.card.tinted .quote { color: color-mix(in srgb, var(--accent) 22%, var(--muted)); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
+.card.tinted .quote { color: color-mix(in srgb, var(--accent) 22%, var(--muted)); border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
 .card.tinted .meta { color: color-mix(in srgb, var(--accent) 25%, var(--quiet)); }
 .card.tinted .q { border-top-color: color-mix(in srgb, var(--accent) 16%, transparent); }
 .card.tinted .field, .card.tinted .more-row > button { background: rgba(255,255,255,.78); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent); }
@@ -523,8 +488,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.tinted .hb:hover, .card.tinted .icon:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 
 @media (prefers-reduced-motion: reduce) {
-  .spin .arc, .tex-wait, .card.busy .turns > .a:last-child *::after, .more.fresh { animation: none !important; }
-  .spin, .card.busy .title::before { animation: spin-turn 2.4s linear infinite !important; }
+  .tex-wait, .card.busy .turns > .a:last-child *::after, .more.fresh { animation: none !important; }
   .more, .card.focus .more { transition: none; }
   .len-thumb, .chips, .grip, .quote, .hb, .hbs, .icon, .go, .len.compact .len-track { transition: none; }
 }
@@ -605,7 +569,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 .dark .toast-act { color: #b4532f; }
 
 @media (prefers-reduced-motion: reduce) {
-  .card, .palette, .welcome, .toast, .sel-chip, .card.settle, .turns > .a:last-child > * { animation: none !important; }
+  .card, .palette, .welcome, .toast, .sel-chip, .card.settle { animation: none !important; }
   .hover-mark, .go, .hb, .dot, .sw, .pin, .toast, svg.wires .mk rect { transition: none; }
 }
 `;

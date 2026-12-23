@@ -129,10 +129,17 @@ async function freshChat(st, url, originTab, force) {
   }
   ready.delete(st.workerTabId);
   let r = null;
+  let stuck = null; // a tab that can't be used any more
   if (alive) {
     r = readyFor(st.workerTabId);
-    // (closed just now: a new tab below)
-    if (!(await chrome.tabs.update(st.workerTabId, { url }).catch(() => null))) ready.delete(st.workerTabId), (r = null);
+    const load = () => chrome.tabs.update(st.workerTabId, { url }).catch(() => null);
+    let went = await load();
+    // (the browser can refuse for a moment, while you drag a tab, say)
+    for (let i = 0; !went && i < 5 && (await tabAlive(st.workerTabId)); i++) {
+      await new Promise((res) => setTimeout(res, 200));
+      went = await load();
+    }
+    if (!went) ready.delete(st.workerTabId), (r = null), (stuck = st.workerTabId); // (closed just now, or stuck: a new tab below)
   }
   if (!r) {
     const tab = await chrome.tabs.create({
@@ -143,7 +150,7 @@ async function freshChat(st, url, originTab, force) {
     }).catch(() => chrome.tabs.create({ url, active: false })); // (the window you asked from was closed)
     st.workerTabId = tab.id;
     r = readyFor(tab.id);
-    tuck(tab.id);
+    tuck(tab.id).then(() => stuck != null && putDown(stuck));
   }
   // Never let the browser unload a helper tab to save memory while Margin may ask in it.
   chrome.tabs.update(st.workerTabId, { autoDiscardable: false }).catch(() => {});
@@ -161,18 +168,43 @@ async function freshChat(st, url, originTab, force) {
   throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
 }
 
+// A tab of Margin's that it can't use any more: closed, unless you're looking at it.
+async function putDown(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab && !tab.active) await chrome.tabs.remove(tabId).catch(() => {});
+}
+
 // Answers Margin asks for itself (session notes, see askForMe) are read here, not passed to a tab.
 const captures = new Map(); // reqId -> (progress) => void
 function relay(tabId, msg) {
   const cap = msg && msg.type === "gpt-progress" && captures.get(msg.reqId);
   if (cap) return void cap(msg);
+  if (msg && msg.type === "gpt-progress") {
+    tabId = backIn.get(msg.reqId) || tabId;
+    if (msg.done) lately.set(msg.reqId, msg);
+    if (msg.done || msg.error) setTimeout(() => (lately.delete(msg.reqId), backIn.delete(msg.reqId)), 10 * 60e3);
+  }
   chrome.tabs.sendMessage(tabId, msg).catch(() => {});
+}
+// You reloaded a page while its answer was being written, or closed it and came back: it asks
+// for the answer again, under the same name (reqId). That isn't asked twice: one on its way goes
+// on, to the tab the page is in now, and one that's finished meanwhile is there.
+const lately = new Map(); // reqId -> its finished answer
+const backIn = new Map(); // reqId -> the tab its page came back in
+const onItsWay = new Set(); // questions from websites being answered
+function haveIt(msg, tabId) {
+  const done = lately.get(msg.reqId);
+  if (!done && !active.has(msg.reqId) && !pending.has(msg.reqId) && !onItsWay.has(msg.reqId)) return false;
+  backIn.set(msg.reqId, tabId);
+  if (done) relay(tabId, done);
+  return true;
 }
 
 // Which helper tab a question goes to: the one holding this note's chat (a follow-up),
 // else a free one (one already loaded and waiting first), else a new one, else the
 // least busy. Async-free, so two questions at once never pick the same free lane.
 const laneLoad = new Map(); // lane -> questions waiting or being answered there
+const asking = new Set(); // lanes with a question in their tab right now (the tab loads for it, or answers)
 function chooseLane(slot, key) {
   const lanes = [...Array(MAX_LANES).keys()].map((i) => laneKey(slot, i));
   const held = lanes.find((lk) => state[lk] && state[lk].heldKey === key && state[lk].workerTabId != null);
@@ -204,7 +236,11 @@ function wakeGroups(open) {
   if (open) apply();
   else foldTimer = setTimeout(apply, 1500);
 }
-async function tuck(tabId) {
+// One at a time: two questions at the same moment (both cut short by a restart, say) each open a
+// tab, and as neither saw the other's group yet, there were two "Margin" groups in your tab bar.
+let tucking = Promise.resolve();
+const tuck = (tabId) => (tucking = tucking.then(() => putAway(tabId)));
+async function putAway(tabId) {
   if (!chrome.tabs.group || !chrome.tabGroups) return;
   try {
     const tab = await chrome.tabs.get(tabId);
@@ -276,7 +312,6 @@ function runJob(d, pickedUp) {
       active.delete(d.reqId);
       saveJobs();
       if (d.slot.includes("#")) chrome.alarms.create("helper-extra", { delayInMinutes: EXTRA_IDLE_MINUTES });
-      chrome.tabs.get(d.workerTabId).then((t) => t.active && release(d.workerTabId)).catch(() => {});
       if (error) {
         if (st.workerTabId === d.workerTabId) st.heldKey = null;
         saveState();
@@ -398,7 +433,6 @@ function runJob(d, pickedUp) {
 }
 
 // After a restart of this background part: pick up the answers that were on their way.
-const adopted = new Map(); // slot -> answer picked up (new questions there wait for it)
 const loadJobs = loadState.then(async () => {
   const { jobs } = await chrome.storage.session.get("jobs").catch(() => ({}));
   for (const d of Object.values(jobs || {})) {
@@ -407,12 +441,12 @@ const loadJobs = loadState.then(async () => {
       relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, error: CLOSED(NAMES[d.site]) });
       continue;
     }
-    const p = runJob(d, true);
-    adopted.set(d.slot, p);
-    if (!queues.has(d.slot)) {
-      queues.set(d.slot, p);
-      p.then(() => queues.get(d.slot) === p && queues.delete(d.slot));
-    }
+    // (new questions in this lane wait for it, or go to a free one)
+    laneLoad.set(d.slot, (laneLoad.get(d.slot) || 0) + 1);
+    asking.add(d.slot);
+    const p = Promise.all([queues.get(d.slot), runJob(d, true).then(() => laneDone(d.slot))]);
+    queues.set(d.slot, p);
+    p.then(() => queues.get(d.slot) === p && queues.delete(d.slot));
   }
   saveJobs();
 });
@@ -426,27 +460,34 @@ async function warm(msg, originTab, site) {
   const project = cleanProject(site, msg.project);
   const slot = chooseLane(slotKey(site, project), undefined);
   if (queues.has(slot) || laneLoad.get(slot)) return;
+  // In line from this moment on, so a question that comes right after it (Enter) waits its turn.
+  // It used to load the same tab at the same time; the browser refuses that, and the question, or
+  // the next one, waited 40 seconds for a tab that had been given up.
+  const job = getReady(msg, originTab, site, project, slot).catch(() => {});
+  queues.set(slot, job);
+  job.then(() => queues.get(slot) === job && queues.delete(slot));
+}
+async function getReady(msg, originTab, site, project, slot) {
   if (slot.includes("#") && !(await tabAlive((state[slot] || {}).workerTabId))) return; // never opens an extra tab just to get ready
   const st = (state[slot] = state[slot] || { workerTabId: null, heldKey: null, url: null });
   const url = await helperUrl(site, project);
   const alive = await tabAlive(st.workerTabId);
   if (st.warm && st.url === url && alive) return; // already waiting for you
-  if (msg.soft && st.heldKey != null && alive) return;
-  const job = freshChat(st, url, originTab)
-    .then(() => {
-      st.warm = true;
-      st.warmError = null;
-      saveState();
-      chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
-    })
+  // You're only pointing at a line: a tab that's there gets ready (not one that holds a note's
+  // chat). None there? Then none opens, or a Margin tab shows up while you're just reading.
+  if (msg.soft && (!alive || st.heldKey != null)) return;
+  try {
+    await freshChat(st, url, originTab);
+    st.warm = true;
+    st.warmError = null;
+    saveState();
+    chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
+  } catch (e) {
     // Kept for a moment: a question asked right after gets the same answer (log in, no chat
     // box, …) at once, instead of loading the page again and waiting as long a second time.
     // (Not when you closed the tab: then the question opens a new one.)
-    .catch((e) => {
-      if (!/was closed/.test(e.message)) st.warmError = { at: Date.now(), url, message: e.message };
-    });
-  queues.set(slot, job);
-  job.then(() => queues.get(slot) === job && queues.delete(slot));
+    if (!/was closed/.test(e.message)) st.warmError = { at: Date.now(), url, message: e.message };
+  }
 }
 
 // You switched to the helper tab yourself (to read a side chat, or you kept using it):
@@ -455,18 +496,27 @@ async function warm(msg, originTab, site) {
 async function release(tabId) {
   await loadState;
   if (await lastTabsClosed(tabId)) return;
-  for (const st of Object.values(state)) {
+  for (const [slot, st] of Object.entries(state)) {
     if (st.workerTabId !== tabId) continue;
-    if ([...active.values()].some((a) => a.data.workerTabId === tabId)) return; // answering: let it finish first
+    if (asking.has(slot)) return; // a question is in there: let it finish first (see laneDone)
     st.workerTabId = null;
     st.heldKey = null;
     st.warm = false;
     saveState();
+    if (ready.has(tabId)) ready.get(tabId).resolve({ ok: false, closed: true }); // (getting ready: no need to wait for it any more)
     ready.delete(tabId);
     chrome.tabs.sendMessage(tabId, { type: "margin-released" }).catch(() => {});
   }
 }
 chrome.tabs.onActivated.addListener(({ tabId }) => release(tabId));
+// A question in a lane is done. You've switched to its tab meanwhile? Then it's yours now.
+async function laneDone(slot) {
+  laneLoad.set(slot, Math.max(0, (laneLoad.get(slot) || 1) - 1));
+  asking.delete(slot);
+  const id = (state[slot] || {}).workerTabId;
+  const tab = id != null && (await chrome.tabs.get(id).catch(() => null));
+  if (tab && tab.active) await release(id);
+}
 // You closed the last of your own tabs in a window, so the browser had only Margin's tabs left to
 // show: it unfolded the "Margin" group and put Margin's chat in front. Without Margin the window
 // would have closed, so Margin's tabs go and the window closes as usual. (Not while one of them
@@ -478,7 +528,7 @@ async function lastTabsClosed(tabId) {
   if (!tab) return false;
   const inWindow = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => []);
   if (!inWindow.length || inWindow.some((t) => !helpers.has(t.id))) return false;
-  if ([...active.values()].some((a) => inWindow.some((t) => t.id === a.data.workerTabId))) return false;
+  if (Object.entries(state).some(([slot, st]) => asking.has(slot) && inWindow.some((t) => t.id === st.workerTabId))) return false;
   await chrome.tabs.remove(inWindow.map((t) => t.id)).catch(() => {});
   return true;
 }
@@ -508,18 +558,25 @@ function heartbeat(originTabId, reqId) {
 // Puts a question in line for a helper tab of the site: the lane holding its note's chat,
 // else a free one (up to MAX_LANES side by side). Notes from chat sites and from other
 // websites share these lanes, so two questions never type into the same tab at once.
-function inLane(msg, origin, site) {
+async function inLane(msg, origin, site) {
   pending.add(msg.reqId);
+  await loadJobs; // (which note's chat each tab holds, and the answers picked up after a restart)
+  if (active.has(msg.reqId) && !captures.has(msg.reqId)) {
+    // sent again, and picked up just now: it isn't asked twice (see haveIt)
+    pending.delete(msg.reqId);
+    backIn.set(msg.reqId, origin.id);
+    return;
+  }
   const slot = chooseLane(slotKey(site, cleanProject(site, msg.project)), msg.key);
+  const first = !laneLoad.get(slot);
+  if (first) asking.add(slot); // (a tab that's getting ready does so for it)
   laneLoad.set(slot, (laneLoad.get(slot) || 0) + 1);
-  const prev = queues.get(slot);
-  const next = loadJobs
-    .then(() => prev || adopted.get(slot)) // (or an answer picked up after a restart)
-    .then(() => (pending.delete(msg.reqId), ask(msg, origin, site, slot)))
-    .finally(() => {
-      pending.delete(msg.reqId);
-      laneLoad.set(slot, Math.max(0, (laneLoad.get(slot) || 1) - 1));
-    });
+  // (behind another question: its note says so, until it's its turn)
+  const says = (step) => first || relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, step });
+  says("line");
+  const next = Promise.resolve(queues.get(slot))
+    .then(() => (asking.add(slot), pending.delete(msg.reqId), says("ask"), ask(msg, origin, site, slot)))
+    .finally(() => (pending.delete(msg.reqId), laneDone(slot)));
   const settled = next.catch(() => {});
   queues.set(slot, settled);
   settled.then(() => queues.get(slot) === settled && queues.delete(slot));
@@ -841,10 +898,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const web = /^margin-web:https?:\/\/./.test(msg.key || "") && /^https?:\/\//.test(msg.url || "");
   if (!chat && !web) return;
   (async () => {
-    if (web) return chrome.tabs.create({ url: msg.url });
-    await chrome.storage.local.set({ jumpOnOpen: { key: msg.key, id: String(msg.id || ""), at: Date.now() } });
+    const id = String(msg.id || "");
+    await chrome.storage.local.set({ jumpOnOpen: { key: msg.key, id, at: Date.now() } });
     const tabs = await chrome.tabs.query({}).catch(() => []);
-    const asks = tabs.map((t) => chrome.tabs.sendMessage(t.id, { type: "margin-jump", key: msg.key }).then((r) => (r && r.here ? t : null), () => null));
+    const asks = tabs.map((t) => chrome.tabs.sendMessage(t.id, { type: "margin-jump", key: msg.key, id, url: msg.url }).then((r) => (r && r.here ? t : null), () => null));
     const open = (await Promise.all(asks)).find(Boolean);
     if (open) {
       await chrome.tabs.update(open.id, { active: true });
@@ -900,7 +957,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "gpt-ask" && sender.tab) {
     const origin = sender.tab;
-    if (active.has(msg.reqId) || pending.has(msg.reqId)) return void reply({ queued: true }); // sent again, but we have it
+    if (haveIt(msg, origin.id)) return void reply({ queued: true }); // sent again
     const stopBeat = heartbeat(origin.id, msg.reqId);
     inLane(msg, origin, siteOf(sender))
       .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
@@ -941,10 +998,8 @@ chrome.tabs.onRemoved.addListener((id) => {
   // a helper page still loading (a fresh chat for a question): say so now, not after 40 s
   const r = ready.get(id);
   if (r) r.resolve({ ok: false, closed: true });
-  for (const a of [...active.values()]) {
-    if (a.data.workerTabId === id) a.finish(CLOSED(NAMES[a.data.site]));
-    else if (a.data.origin.id === id) a.finish(); // the page that asked is gone: nobody to answer
-  }
+  // (when it's the page that asked that is gone, its answer is still read to the end: you may be back for it)
+  for (const a of [...active.values()]) if (a.data.workerTabId === id) a.finish(CLOSED(NAMES[a.data.site]));
   for (const st of Object.values(state)) {
     if (st.workerTabId === id) {
       st.workerTabId = null;
@@ -1058,7 +1113,7 @@ const PAGE_SCRIPT = {
     "https://claude.ai/*", "https://*.claude.ai/*", "https://chatgpt.com/*", "https://*.chatgpt.com/*", "https://gemini.google.com/*",
     ...SENSITIVE_HOSTS.flatMap((h) => [`https://${h}/*`, `https://*.${h}/*`]),
   ],
-  js: ["src/page.js"],
+  js: ["src/md.js", "src/place.js", "src/page.js"],
   runAt: "document_idle",
   allFrames: false,
   persistAcrossSessions: true,
@@ -1066,7 +1121,9 @@ const PAGE_SCRIPT = {
 
 // "On every website": needs the browser's permission (asked once, from the welcome page or
 // Settings). Margin then shows a small "Ask Margin" button when you highlight text.
-async function syncEverywhere(injectOpenTabs) {
+let syncing = Promise.resolve(); // (one at a time: two at once would both try to register it)
+const syncEverywhere = (injectOpenTabs) => (syncing = syncing.then(() => syncNow(injectOpenTabs)));
+async function syncNow(injectOpenTabs) {
   try {
     const has = await chrome.permissions.contains({ origins: EVERYWHERE });
     const { everywhere, web } = await chrome.storage.local.get(["everywhere", "web"]);
@@ -1085,8 +1142,8 @@ async function syncEverywhere(injectOpenTabs) {
         try {
           host = new URL(t.url).hostname;
         } catch {}
-        if (!t.url || CHAT_RE.test(t.url) || sensitive.test(host) || t.discarded) continue;
-        chrome.scripting.executeScript({ target: { tabId: t.id }, files: PAGE_SCRIPT.js }).catch(() => {});
+        if (!t.url || CHAT_RE.test(t.url) || sensitive.test(host)) continue;
+        putInto(t.id, PAGE_SCRIPT.js, "__marginPage");
       }
     }
     return on;
@@ -1140,6 +1197,36 @@ chrome.runtime.onStartup.addListener(() => {
   makeMenu();
   syncEverywhere(false);
 });
+// ---------- pages that are open already ----------
+// The browser puts Margin only into pages that load after it was installed, updated or turned on.
+// You don't have to reload any: each time Margin starts anew (this storage is empty then, also
+// when the browser opens), it puts itself into your open chats, and into open websites if it's on
+// there. A copy from before an update steps aside for it (retire in content.js and page.js).
+chrome.storage.session
+  .get("started")
+  .then(async ({ started }) => {
+    if (started) return;
+    await chrome.storage.session.set({ started: true });
+    await closeLeftoverHelpers();
+    for (const { matches, js, world } of chrome.runtime.getManifest().content_scripts)
+      if (world !== "MAIN") for (const t of await chrome.tabs.query({ url: matches })) putInto(t.id, js, "__marginRole"); // (the other one is only for Margin's own background tab)
+    syncEverywhere(true);
+  })
+  .catch(() => {});
+// Puts Margin into a page, unless it's there (mark: what it leaves in the page's Margin space). A
+// page still loading may get it from the browser, so that's looked at when it has loaded.
+async function putInto(tabId, files, mark, tries = 40) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.discarded) return; // asleep: it loads when you go there, with Margin
+    if (tab.status === "loading" && tries) return void setTimeout(() => putInto(tabId, files, mark, tries - 1), 500);
+    const target = { tabId };
+    const [there] = await chrome.scripting.executeScript({ target, func: (m) => !!window[m], args: [mark] });
+    if (!there.result) await chrome.scripting.executeScript({ target, files });
+  } catch {
+    /* closed meanwhile, or a page no extension may touch */
+  }
+}
 // Puts Margin into one tab (if it isn't there yet) and tells it what to do.
 async function intoTab(tabId, frameId, msg) {
   if (!(await webOn())) return false; // Margin on websites is off
@@ -1184,10 +1271,12 @@ async function pageEngine() {
   return URLS[e] ? e : "claude";
 }
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  // a chat site's Margin starting up: remember which assistant you use
-  if (msg && msg.type === "margin-status" && sender.tab && CHAT_RE.test(sender.url || "")) {
+  // Which assistant you use: the one you last asked something, or whose chat you last opened.
+  // (Not every chat that starts up: after an update all that are open do, at once.)
+  if (msg && (msg.type === "usage-add" || msg.type === "margin-status") && sender.tab && CHAT_RE.test(sender.url || "")) {
     const site = siteOf(sender);
-    chrome.storage.local.get("lastChatSite").then((r) => r.lastChatSite !== site && chrome.storage.local.set({ lastChatSite: site })).catch(() => {});
+    const yours = msg.type === "usage-add" || sender.tab.active;
+    chrome.storage.local.get("lastChatSite").then((r) => r.lastChatSite !== site && (yours || !r.lastChatSite) && chrome.storage.local.set({ lastChatSite: site })).catch(() => {});
   }
 });
 
@@ -1225,6 +1314,7 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
     const listener = (m, sender) => {
       if (!m || m.type !== "proxy-progress" || m.reqId !== msg.reqId || !sender.tab || sender.tab.id !== tabId) return;
       if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0, noUpload: !!m.noUpload }));
+      if (m.step) return relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: m.step });
       relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, engine: "claude" } : {}) });
       if (m.done) end(resolve);
     };
@@ -1260,6 +1350,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 let pageApiBrokenUntil = 0;
+// On a website the question box is open (sure: you're typing, or about to tap a quick question):
+// get what the answer needs ready meanwhile, so it doesn't start loading only when you press
+// Enter. A double-click alone may just be a word you're selecting: it never opens a tab.
+async function pageWarm(sure, originTab) {
+  const engine = await pageEngine();
+  await loadState;
+  if (engine !== "claude" || Date.now() < pageApiBrokenUntil) return warm({ soft: !sure }, originTab, engine);
+  const there = (await tabAlive((state.claude || {}).workerTabId)) || (await chrome.tabs.query({ url: "https://claude.ai/*" }).catch(() => [])).some((t) => !t.discarded && t.status === "complete");
+  if (!sure && !there) return;
+  chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
+  await toClaudeTab(await claudeTab(originTab), { type: "proxy-warm" });
+}
 // pick: the assistant to ask (else the one for websites); ms: how long Claude's web API may take
 async function pageAsk(msg, originTab, pick, ms) {
   const engine = URLS[pick] ? pick : await pageEngine();
@@ -1271,7 +1373,7 @@ async function pageAsk(msg, originTab, pick, ms) {
         const tabId = await claudeTab(originTab, skip);
         return await askViaProxy(msg, originTab, tabId, ms);
       } catch (e) {
-        if (e.status === 429) throw new Error("You've hit your Claude usage limit for now. Try again later.");
+        if (e.status === 429) throw new Error(/usage limit/.test(e.message) ? e.message : "You've hit your Claude usage limit for now. Try again later."); // (with when it resets: claude-api.js)
         if (e.status === 409) throw e; // every side chat is busy answering: not a broken API
         if (e.status === 413) throw new Error(msg.image ? "That picture is too big for Claude. Try a smaller one." : "That's too much text to ask about at once. Highlight a shorter part.");
         // claude.ai wouldn't take the picture: ask in the claude.ai tab instead, pasting the
@@ -1384,15 +1486,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !sender.tab) return;
   if (msg.type === "page-ask") {
     const origin = sender.tab;
+    if (haveIt(msg, origin.id)) return void reply({ queued: true, engine: null });
     if (globalThis.MarginUsage) usageWrite((u) => MarginUsage.add(u, {})); // a question on a website: a day you used Margin
+    onItsWay.add(msg.reqId);
     const stopBeat = heartbeat(origin.id, msg.reqId);
     // (Claude answers through its web API in parallel; typed questions wait for a free lane.)
     pageAsk(msg, origin)
       .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
-      .finally(stopBeat);
+      .finally(() => (onItsWay.delete(msg.reqId), stopBeat()));
     reply({ queued: true, engine: null });
     return;
   }
+  if (msg.type === "page-warm") return void pageWarm(!!msg.sure, sender.tab).catch(() => {}); // (if it can't, the question itself will say why)
   if (msg.type === "page-engine") {
     pageEngine().then((engine) => reply({ engine, name: NAMES[engine] }));
     return true;

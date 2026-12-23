@@ -44,6 +44,18 @@ About 45 minutes. Everything here works against our test copies of the sites; th
 - Do: scroll to the end of a chat, double-click its last line and ask *explain in detail*. Then make the window about half as wide and do the same on another line near the bottom.
 - You should see: the whole note, beside its line. In the small window it's under the line, and the chat moves up just enough to show it.
 
+**08. While you wait**
+- Do: double-click a line, ask something that needs the web ("what's the latest on this?"), and watch the note.
+- You should see: three small orange dots swirling, and beside them words that fit what's going on (*On it*, then perhaps *Thinking* or *Searching the web*). Then the answer, without anything jumping.
+
+**09. Bigger, and back**
+- Do: point at a note and press the arrows at its top right. Then press them again.
+- You should see: the note large in the middle, then back in its place beside the line, with everything else where it was.
+
+**10. Fold, unfold**
+- Do: in a chat with five or more notes, open the notes list, **⋯**, **Fold**. Then **⋯**, **Unfold**. A few times.
+- You should see: every note closes to its title, and every note opens again.
+
 ## In the chats
 
 **A1. Double-click is instant**
@@ -111,6 +123,11 @@ About 45 minutes. Everything here works against our test copies of the sites; th
 | 03 Any website | | |
 | 04 Chat list stays clean | | |
 | 05 The notes list | | |
+| 06 Question after question | | |
+| 07 The last line of a chat | | |
+| 08 While you wait | | |
+| 09 Bigger, and back | | |
+| 10 Fold, unfold | | |
 | A1 Double-click is instant | | |
 | A2 Light, soft highlight | | |
 | A3 Test me keeps up | | |

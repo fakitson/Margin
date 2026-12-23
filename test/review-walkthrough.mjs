@@ -102,7 +102,7 @@ async function run(variant, w, h, dark) {
     deviceScaleFactor: 1,
     ignoreHTTPSErrors: true,
     colorScheme: dark ? "dark" : "light",
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`, "--ignore-certificate-errors"],
   });
   const page = ctx.pages()[0] || (await ctx.newPage());
   const errors = [];

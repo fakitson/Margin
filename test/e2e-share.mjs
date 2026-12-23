@@ -54,7 +54,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`,
     "--ignore-certificate-errors",
   ],
 });
@@ -173,7 +173,7 @@ await sp.locator("#copy").click();
 await sp.waitForFunction(() => window.__copied, null, { timeout: 3000 }).catch(() => {});
 const copied = await sp.evaluate(() => window.__copied);
 ok(!!copied && copied.text.startsWith(`Beam bending\nFrom a chat with Claude, ${day}\n\n1. Why the deflection grows as L³\n“δ = PL³/3EI”\nQ: Why the cube?\nA: Because the deflection adds up`) && !/slope is zero|In practice/.test(copied.text) && /\nMade with Margin, notes beside your AI chats: https:\/\/fakitson\.github\.io\/margin\/\n$/.test(copied.text), "Copy: as plain text (title, each finding, Margin last), only what you left in", copied && copied.text);
-ok(!!copied && /^<h1>Beam bending<\/h1>/.test(copied.html) && /<blockquote>δ = PL³\/3EI<\/blockquote>/.test(copied.html) && /\$\\delta = \\dfrac\{PL\^3\}\{3EI\}\$/.test(copied.html) && !/katex/.test(copied.html) && /<a href="https:\/\/fakitson\.github\.io\/margin\/">Margin<\/a>/.test(copied.html), "...and as rich text for a document (formulas as written)", copied && copied.html.slice(0, 400));
+ok(!!copied && /^<h1>Beam bending<\/h1>/.test(copied.html) && /<blockquote>δ = PL³\/3EI<\/blockquote>/.test(copied.html) && /δ = PL³\/\(3EI\)/.test(copied.html) && !/katex|\$/.test(copied.html) && /<a href="https:\/\/fakitson\.github\.io\/margin\/">Margin<\/a>/.test(copied.html), "...and as rich text for a document (formulas as you'd type them)", copied && copied.html.slice(0, 400));
 ok((await sp.locator("#said").innerText()) === "Copied 1 finding. Paste it in your group chat or a document.", "...saying what it did and where to paste it", await sp.locator("#said").innerText());
 
 // 6) Your own title, and Save .md (whole answer where you asked for it)
@@ -216,7 +216,7 @@ ok(!!sp2 && sp2.url().endsWith(`/src/share.html#${encodeURIComponent("session=s-
 await sp2.waitForSelector(".f");
 ok((await sp2.locator("#title").inputValue()) === "Beams revision" && /^From a study session across 3 chats with Claude, ChatGPT and Gemini · /.test(await sp2.locator("#sub").innerText()), "...titled as the session, from every chat and AI in it", await sp2.locator("#sub").innerText());
 ok((await sp2.locator(".f .ft").allInnerTexts()).join(" | ") === "1. Why the slope is zero ★ | 2. What EI means | 3. Why the deflection grows as L³ | 4. Cantilevers", "...its notes in the order you made them", await sp2.locator(".f .ft").allInnerTexts());
-ok((await sp2.locator(".f").nth(1).locator(".a b").innerText().catch(() => "")) === "bending stiffness" && (await sp2.locator(".f").nth(1).locator(".a .katex").count()) === 2, "...answers keep their bold and formulas");
+ok((await sp2.locator(".f").nth(1).locator(".a strong").innerText().catch(() => "")) === "bending stiffness" && (await sp2.locator(".f").nth(1).locator(".a .katex").count()) === 2, "...answers keep their bold and formulas");
 await sp2.setViewportSize({ width: 1100, height: 1300 });
 await sp2.screenshot({ path: path.join(out, "share-session.png") });
 await sp2.close();

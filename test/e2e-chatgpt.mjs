@@ -43,7 +43,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
   headless: !process.env.HEADFUL, // HEADFUL=1 (under xvfb-run): a real window, so the helper tab is a real background tab
   viewport: { width: 1680, height: 940 },
   ignoreHTTPSErrors: true,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`, "--ignore-certificate-errors"],
 });
 const ok = (c, m) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}`);

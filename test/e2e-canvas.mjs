@@ -48,7 +48,7 @@ const ctx = await chromium.launchPersistentContext(userDir, {
   headless: true,
   viewport: { width: 1680, height: 940 },
   deviceScaleFactor: 1,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
 });
 { // these tests use the colours: Study tools on
   const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
@@ -100,7 +100,8 @@ const shot = (name) => page.screenshot({ path: path.join(out, `canvas-${name}.pn
 
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 const stored = (k = KEY) => sw.evaluate((key) => chrome.storage.local.get(key).then((r) => r[key] || null), k);
-const putStore = (k, v) => sw.evaluate(([key, val]) => chrome.storage.local.set({ [key]: val }), [k, v]);
+// (with the time, like Margin's own saves: without it, the browser's sync takes what it has for newer)
+const putStore = (k, v) => sw.evaluate(([key, val]) => chrome.storage.local.set({ [key]: { ...val, updated: Date.now() } }), [k, v]);
 const storedNote = async (id, k = KEY) => ((await stored(k)) || { notes: [] }).notes.find((n) => n.id === id);
 
 const S = (sel, opts) => page.locator("margin-notes").locator(sel, opts);
@@ -130,7 +131,7 @@ const openMore = async () => {
 };
 const pick = async (name) => {
   await openMore();
-  await S(".mb-pop .mb-tool:not([hidden])", { hasText: name }).first().click();
+  await S(`.mb-pop .mb-tool:not([hidden]):is([aria-label="${name}"], :has-text("${name}"))`).first().click();
 };
 const visibleCards = () =>
   page.evaluate(() =>
@@ -382,31 +383,31 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   // ⤢ opens the note big in the middle of the screen; Esc puts it back as it was (nothing saved)
   const hb = (cid) => card(cid).locator('.hb[data-act="expand"]');
   await card(id.C).hover();
-  ok(!(await hb(id.C).isVisible()), "5. a note you can read whole has no ⤢");
+  ok(await hb(id.C).isVisible(), "5. every note has ⤢, also one you can read whole");
   id.E = await ask(pLine("Practice line 12:"), "LONGQ how do I do this one?");
   await wait(300);
   await card(id.E).hover();
-  ok(await hb(id.E).isVisible(), "5. ...one that's cut off does");
+  ok(await hb(id.E).isVisible(), "5. ...and one that's cut off");
   const w0 = (await box(card(id.E))).width;
   await hb(id.E).click();
-  await wait(400);
+  await wait(600);
   const b1 = await box(card(id.E));
   const vw = page.viewportSize().width;
   ok(b1.width > w0 + 200 && Math.abs(b1.x + b1.width / 2 - vw / 2) < 4, "5. ⤢ reads a docked note big, in the middle of the screen", `${w0} -> ${b1.width}`);
   await page.keyboard.press("Escape");
-  await wait(300);
+  await wait(500);
   ok(Math.abs((await box(card(id.E))).width - w0) < 3 && !(await storedNote(id.E)).expanded, "5. Esc puts it back, the same size; nothing saved");
   // the same note, moved
   await dragHead(id.E, -420, 40);
   const f0 = await box(card(id.E));
   await card(id.E).hover();
   await hb(id.E).click();
-  await wait(400);
-  ok((await card(id.E).evaluate((c) => c.classList.contains("free"))) && (await box(card(id.E))).width > f0.width + 200, "5. ⤢ reads a free note big too");
+  await wait(500);
+  ok((await card(id.E).evaluate((c) => c.classList.contains("big"))) && (await box(card(id.E))).width > f0.width + 200, "5. ⤢ reads a free note big too");
   await hb(id.E).click();
-  await wait(300);
+  await wait(500);
   const f2 = await box(card(id.E));
-  ok(Math.abs(f2.x - f0.x) < 3 && Math.abs(f2.width - f0.width) < 3, "5. ...and the button puts it back where it was", `${f0.x},${f0.width} -> ${f2.x},${f2.width}`);
+  ok((await card(id.E).evaluate((c) => c.classList.contains("free"))) && Math.abs(f2.x - f0.x) < 3 && Math.abs(f2.width - f0.width) < 3, "5. ...and the button puts it back where it was", `${f0.x},${f0.width} -> ${f2.x},${f2.width}`);
   await card(id.E).locator('[data-act="del"]').click();
   await wait(300);
   // resize a free note (B) via the grip (scroll first so the grip isn't below the chat's scroll area)
@@ -585,21 +586,31 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await wait(300);
   ok((await stored()).notes.every((n) => n.state === "folded"), "9. Show all brings them back (folded)");
   await openMore();
-  ok((await S(".mb-fold").innerText()) === "Unfold all notes", "9. with every note folded the menu says Unfold all notes");
+  ok((await S(".mb-fold").innerText()) === "Unfold", "9. with every note folded the menu says Unfold");
   await pick("Unfold all notes");
   await wait(300);
   await openMore();
-  ok((await stored()).notes.every((n) => n.state === "open") && (await S(".mb-fold").innerText()) === "Fold all notes", "9. Unfold all opens every note, and the menu says Fold all notes again");
+  ok((await stored()).notes.every((n) => n.state === "open") && (await S(".mb-fold").innerText()) === "Fold", "9. Unfold all opens every note, and the menu says Fold again");
   // Copy all
   await page.evaluate(() => navigator.clipboard.writeText("before"));
   await pick("Copy all notes");
   await wait(300);
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   ok(clip.startsWith("# Margin notes") && [Q.A, Q.B, Q.C].every((q) => clip.includes(q)), "9. Copy all puts every note on the clipboard as Markdown", clip.slice(0, 60).replace(/\n/g, "⏎"));
-  ok(/Copied/.test(await S(".mb-copy").innerText().catch(() => "")), "9. Copy all notes says Copied");
+  ok(/Copied/.test(await S(".mb-copy").innerText().catch(() => "")), "9. Copy says Copied");
   await wait(1200); // (then the menu closes)
   ok((await S(".mb-bar.mb-open").count()) === 1 && !(await S(".mb-bar.mb-more-open").count()), "9. ...then ⋯ closes and the list stays");
   await page.keyboard.press("Escape");
+  await wait(300);
+  // "Select all" on the page, with every note open: the page's own text, and nothing of Margin's
+  await pLine("Practice line 1:").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+c");
+  await wait(200);
+  const all = await page.evaluate(() => navigator.clipboard.readText());
+  const extra = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card .a, .card .quote, .card button, .mb-pill")].map((e) => e.textContent.trim()).filter(Boolean));
+  ok(extra.length > 8 && all.includes("Practice line 1:") && !/Follow up|Simpler|More detail|Margin/.test(all), "9. select all on the page copies the page's text, not the notes and buttons beside it", all.slice(-160).replace(/\n/g, "⏎"));
+  await page.mouse.click(4, 400);
   await wait(300);
 }
 
@@ -761,8 +772,8 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     info(`background tab: document.hasFocus() = ${await page.evaluate(() => document.hasFocus())}`);
     // a change made in this tab while it's in the background (e.g. an answer finishing)
     await page.evaluate((cid) => {
-      const b = () => document.querySelector("margin-notes").shadowRoot.querySelector(`.card[data-id="${cid}"] .hb[data-act="expand"]`);
-      b().click(); // read big, and back: the note is saved each time
+      const b = () => document.querySelector("margin-notes").shadowRoot.querySelector(`.card[data-id="${cid}"] .hb[data-act="pin"]`);
+      b().click(); // pinned, and back: the note is saved each time
       b().click();
     }, id.A);
     await wait(1200);

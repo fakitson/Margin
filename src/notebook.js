@@ -9,7 +9,8 @@ const S = globalThis.MarginSessions;
 const F = globalThis.MarginFolders;
 const SN = globalThis.MarginSessionNotes;
 const SO = globalThis.MarginSort;
-const { esc, inline, md } = globalThis.MarginMd;
+const { esc, line, md, dir, composing, dress } = globalThis.MarginMd;
+dress(document);
 const { said, mode } = globalThis.MarginStudy;
 const $ = (id) => document.getElementById(id);
 const AI = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
@@ -59,7 +60,14 @@ const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => null);
 const label = (name) => name || UNSORTED;
 const refOf = (it) => F.noteRef(it.key, it.id);
 const aiLabel = (chat) => (chat.site === "web" ? `<span class="ai host">${esc(hostOf(chat.url))}</span>` : `<span class="ai">${esc(AI[chat.site])}</span>`);
-const aisOf = (list) => [...new Set(list.map((it) => (it.chat.site === "web" ? "websites" : AI[it.chat.site])))];
+// Where notes are from: "" for one chat (its AI is named beside it), else "2 chats and a web page"
+function placesOf(chats) {
+  const pages = chats.filter((c) => c.site === "web").length;
+  const rest = chats.length - pages;
+  if (rest < 2 && !pages) return "";
+  return [rest && (rest === 1 ? "a chat" : `${rest} chats`), pages && (pages === 1 ? "a web page" : `${pages} web pages`)].filter(Boolean).join(" and ");
+}
+const aisOf = (sites) => [...new Set(sites.map((site) => AI[site]).filter(Boolean))].join(", ");
 const view = () => S.settle(sessions); // (one that ran out of time shows as ended; the background ends it for real)
 const newestFirst = (v) => [...v.list].sort((a, b) => b.startedAt - a.startedAt);
 const byName = (a, b) => (a.name === "") - (b.name === "") || a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
@@ -182,14 +190,14 @@ function noteHtml(it, o = {}) {
   const [first, ...rest] = said(note);
   if (!first) return "";
   const ref = refOf(it);
-  const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q">${note.quote.length > 400 ? esc(`${note.quote.slice(0, 399)}…`) : inline(note.quote)}</blockquote>` : "";
-  const turn = (t) => `<div class="ask">${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
-  const firstTurn = `<div class="ask">${esc(first.q)}</div><div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
+  const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q"${dir(note.quote)}>${line(note.quote, { max: 400 })}</blockquote>` : "";
+  const turn = (t) => `<div class="ask"${dir(t.q)}>${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
+  const firstTurn = `<div class="ask"${dir(first.q)}>${esc(first.q)}</div><div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
   const more = rest.length ? `<details class="more"${openedMore.has(ref) ? " open" : ""}><summary>${plural(rest.length, "more question")}</summary>${rest.map(turn).join("")}</details>` : "";
   const from = o.from ? `<div class="from">${aiLabel(it.chat)}<span class="ct">${esc(it.chat.title)}</span>${o.folder ? `<span class="in">· ${esc(label(it.folder))}</span>` : ""}</div>` : "";
   const when = o.time ? clock(o.at || it.at) : day(it.at);
   const show = /^https?:\/\//.test(it.chat.url) ? `<button class="go" type="button" data-ref="${esc(ref)}">Show in ${it.chat.site === "web" ? "page" : "chat"}</button>` : "";
-  return `<article class="note" data-ref="${esc(ref)}"><div class="nt">${note.importance === "key" ? '<span class="star" title="Key idea">★</span>' : ""}<span>${esc(titleOf(note))}</span><time>${esc(when)}</time></div>${from}${quote}${firstTurn}${more}<div class="na">${show}<button class="mv" type="button" data-ref="${esc(ref)}" title="Put this note in another folder">Move to…</button></div></article>`;
+  return `<article class="note" data-ref="${esc(ref)}"><div class="nt"${dir(titleOf(note))}>${note.importance === "key" ? '<span class="star" title="Key idea">★</span>' : ""}<span>${esc(titleOf(note))}</span><time>${esc(when)}</time></div>${from}${quote}${firstTurn}${more}<div class="na">${show}<button class="mv" type="button" data-ref="${esc(ref)}" title="Put this note in another folder">Move to…</button></div></article>`;
 }
 // Notes shown a page at a time: [html, how many are left]
 function paged(list, render) {
@@ -201,8 +209,8 @@ const moreBtn = (left) => (left ? `<button class="pill soft page-more" id="more"
 // ---------- a folder ----------
 function folderView(v, name) {
   const these = items.filter((it) => it.folder === name);
-  const chats = new Set(these.map((it) => it.key)).size;
-  const meta = these.length ? [`${plural(these.length, "note")}${chats > 1 ? ` from ${chats} chats` : ""}`, aisOf(these).join(", ")].filter(Boolean).join(" · ") : "No notes in it yet";
+  const from = placesOf([...new Set(these.map((it) => it.chat))]);
+  const meta = these.length ? [`${plural(these.length, "note")}${from && ` from ${from}`}`, aisOf(these.map((it) => it.chat.site))].filter(Boolean).join(" · ") : "No notes in it yet";
   const sess = name ? newestFirst(v).filter((s) => (sessFolder.get(s.id) || {}).name === name) : [];
   const head = `<div class="kicker">${name ? "Folder" : "Notes without a subject"}</div><h1 id="title">${esc(label(name))}</h1><div class="meta">${esc(meta)}</div>
 <div class="acts">${name ? '<button class="pill soft" id="rename" type="button">Rename</button>' : ""}${these.length ? '<button class="pill soft" id="copy" type="button" title="All these notes as Markdown, to paste anywhere">Copy all</button>' : ""}${name && these.length ? '<button class="pill soft" id="sheet" type="button" title="Where you got stuck first, then the key ideas, then the rest, from every chat: one page to print">Study sheet</button><button class="pill soft" id="share" type="button" title="A short summary for your group: the line, your question, the key answer">Share findings</button>' : ""}<span class="said" id="said" role="status"></span></div>${name ? "" : '<p class="hint">Margin couldn\'t tell their subject. <b>Move to…</b> on a note puts it in a folder.</p>'}`;
@@ -242,8 +250,8 @@ function contents(s) {
       if (!there && Date.now() - ref.at > 60e3) missing++; // (a note made a moment ago may not be saved yet)
       continue;
     }
-    if (!groups.has(ref.key)) groups.set(ref.key, { key: ref.key, chat: it.chat, notes: [] });
-    groups.get(ref.key).notes.push({ it, at: ref.at || it.at });
+    if (!groups.has(it.chat)) groups.set(it.chat, { key: ref.key, chat: it.chat, notes: [] });
+    groups.get(it.chat).notes.push({ it, at: ref.at || it.at });
   }
   return { groups: [...groups.values()], missing };
 }
@@ -252,9 +260,9 @@ function sessionView(v, id) {
   const on = v.active === s.id;
   const { groups, missing } = contents(s);
   const shown = groups.reduce((a, g) => a + g.notes.length, 0);
-  const ais = [...new Set(s.notes.map((n) => (n.site === "web" ? "websites" : AI[n.site])).filter(Boolean))];
   const span = on ? `Started ${S.when(s.startedAt).replace(/^(Today|Yesterday), /, (_, d) => `${d.toLowerCase()} at `)}` : `${S.when(s.startedAt)} – ${clock(s.endedAt)}`;
-  const meta = [span, `${plural(shown, "note")}${groups.length > 1 ? ` in ${groups.length} chats` : ""}`, ais.join(", ")].filter(Boolean).join(" · ");
+  const from = placesOf(groups.map((g) => g.chat));
+  const meta = [span, `${plural(shown, "note")}${from && ` in ${from}`}`, aisOf(s.notes.map((n) => n.site))].filter(Boolean).join(" · ");
   const sf = sessFolder.get(s.id) || { name: "" };
   const folderBtn = `<button class="pill soft" id="sfolder" type="button" title="${sf.picked ? "The folder you picked" : "Margin's guess, from its name and its notes"}">${sf.name ? `Folder: ${esc(sf.name)}` : "Pick a folder"}</button>`;
   const head = `<div class="kicker">${on ? '<i class="dot"></i>On now' : "Session"}</div><h1 id="title">${esc(s.name)}</h1><div class="meta">${esc(meta)}</div>
@@ -265,7 +273,7 @@ function sessionView(v, id) {
       groups
         .map((g) => {
           const url = /^https?:\/\//.test(g.chat.url) ? g.chat.url : "";
-          return `<section class="chat"><div class="chat-h">${aiLabel(g.chat)}<span class="chat-t">${esc(g.chat.title)}</span>${url ? `<button class="link" type="button" data-key="${esc(g.key)}">Open ${g.chat.site === "web" ? "page" : "chat"}</button>` : ""}</div>${g.notes.map(({ it, at }) => noteHtml(it, { time: true, at })).join("")}</section>`;
+          return `<section class="chat"><div class="chat-h">${aiLabel(g.chat)}<span class="chat-t">${esc(g.chat.title)}</span>${url ? `<button class="link" type="button" data-key="${esc(g.key)}" data-url="${esc(url)}">Open ${g.chat.site === "web" ? "page" : "chat"}</button>` : ""}</div>${g.notes.map(({ it, at }) => noteHtml(it, { time: true, at })).join("")}</section>`;
         })
         .join("")
     : `<div class="empty"><b>No notes yet</b>${on ? "Every note you make now, in any chat on Claude, ChatGPT or Gemini, comes here." : "This session has no notes left."}</div>`;
@@ -578,7 +586,7 @@ $("main").addEventListener("click", (e) => {
     b.hidden = true;
     opened.add(b.closest(".note").dataset.ref);
   } else if (b.classList.contains("card")) go({ kind: "session", id: b.dataset.session });
-  else if (b.classList.contains("link")) send({ type: "open-note", key: b.dataset.key, id: "", url: (all[b.dataset.key] || {}).url });
+  else if (b.classList.contains("link")) send({ type: "open-note", key: b.dataset.key, id: "", url: b.dataset.url });
 });
 $("main").addEventListener(
   "toggle",
@@ -647,6 +655,7 @@ function editTitle(value, name, max, save) {
     refresh();
   };
   input.onkeydown = (e) => {
+    if (composing(e)) return;
     if (e.key === "Enter") finish(true);
     if (e.key === "Escape") finish(false);
   };
@@ -719,6 +728,7 @@ function openMenu(anchor, { title, current, back, onPick }) {
   m.style.top = `${scrollY + (below ? r.bottom + 6 : r.top - 6 - m.offsetHeight)}px`;
   m.style.left = `${scrollX + Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
   m.addEventListener("keydown", (e) => {
+    if (composing(e)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       closeMenu();
@@ -814,7 +824,7 @@ $("q").addEventListener("input", () => {
   }, 80);
 });
 $("q").addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !$("q").value) return;
+  if (e.key !== "Escape" || !$("q").value || composing(e)) return;
   e.preventDefault();
   $("q").value = "";
   query = "";

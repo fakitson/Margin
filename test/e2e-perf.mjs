@@ -39,7 +39,7 @@ async function open(mode, withExt) {
     channel: "chromium",
     headless: true,
     viewport: { width: 1440, height: 860 },
-    args: withExt ? [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] : [],
+    args: [...(withExt ? [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] : []), "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
   });
   await ctx.route("https://claude.ai/**", (route) => {
     const p = new URL(route.request().url()).pathname;
@@ -143,6 +143,34 @@ const hoverTimes = (page, stream) =>
     times.sort((a, b) => a - b);
     return { n: times.length, p50: times[Math.floor(times.length / 2)], p95: times[Math.floor(times.length * 0.95)], max: times[times.length - 1] };
   }, stream);
+
+// A mouse moving slowly from line to line, as when you read along: each new line lights up at
+// once, so that's the work timed here. It's set against one look at what's at a point of this
+// page (the browser's own work, slow in a long chat full of formulas): Margin may only do that
+// a few times for a line.
+const litTimes = (page) =>
+  page.evaluate(async () => {
+    const lines = [...document.querySelectorAll("#col p")].filter((p) => {
+      const r = p.getBoundingClientRect();
+      return r.top > 0 && r.bottom < innerHeight - 120;
+    });
+    const times = [];
+    const looks = [];
+    for (let k = 0; k < 2; k++)
+      for (const p of lines) {
+        await new Promise((r) => setTimeout(r, 150));
+        const r = p.getBoundingClientRect();
+        const x = r.left + 40, y = r.top + r.height / 2;
+        let t0 = performance.now();
+        const target = document.elementFromPoint(x + 7, y); // (another point than Margin's)
+        looks.push(performance.now() - t0);
+        t0 = performance.now();
+        target.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY: y, view: window }));
+        times.push(performance.now() - t0);
+      }
+    const mid = (l) => l.sort((a, b) => a - b)[Math.floor(l.length / 2)];
+    return { n: times.length, p50: mid(times), look: mid(looks) };
+  });
 
 // The newest answer streams for `ms`: a few words every frame, a new paragraph now and then.
 // turns: every 40 frames a new question and answer arrive (the page changes outside the
@@ -298,6 +326,9 @@ for (const mode of modes) {
   const streaming = await bestOf(true, budget.hoverStreamP95);
   console.log(`      hover, while streaming: p50 ${fmt(streaming.p50)} ms, p95 ${fmt(streaming.p95)} ms, max ${fmt(streaming.max)} ms`);
   ok(streaming.p95 < budget.hoverStreamP95, `${tag} ...and while an answer streams in (p95 ${fmt(streaming.p95)} ms < ${budget.hoverStreamP95})`);
+  const lit = await litTimes(page);
+  console.log(`      a slow mouse lights up a new line: p50 ${fmt(lit.p50)} ms over ${lit.n} lines (one look at a point of this page: ${fmt(lit.look)} ms)`);
+  ok(lit.p50 < lit.look * 3.5 + 6, `${tag} ...and a slow mouse lights each line up without a hitch (p50 ${fmt(lit.p50)} ms < ${fmt(lit.look * 3.5 + 6)})`);
   // (14 double-clicks: the p95 is about the slowest one, so one pause of the browser's own can
   // miss the limit; measured twice more if so, keeping the best try)
   let dbl = await dblTimes(page);
@@ -364,7 +395,7 @@ if (!only || only === "known") {
       channel: "chromium",
       headless: true,
       viewport: { width: 1440, height: 860 },
-      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
     });
     const seen = []; // [time, what]
     await ctx.route("https://claude.ai/**", async (route) => {

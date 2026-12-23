@@ -65,7 +65,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
   headless: true,
   viewport: { width: 1440, height: 860 },
   ignoreHTTPSErrors: true,
-  args: [...(process.env.NOEXT ? [] : [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`]), "--no-proxy-server", `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
+  args: [...(process.env.NOEXT ? [] : [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`]), "--no-proxy-server", `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`, "--ignore-certificate-errors"],
 });
 const sw = process.env.NOEXT ? null : ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 if (process.env.NOEXT) {

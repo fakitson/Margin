@@ -111,7 +111,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
   channel: "chromium",
   headless: true,
   viewport: { width: 1500, height: 900 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
 });
 await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://claude.ai" });
 await ctx.route("https://claude.ai/**", async (route) => {
@@ -256,12 +256,22 @@ await page.goBack();
 await page.waitForTimeout(1200);
 ok((await S(".card").count()) === 1 && (await S('.card .a:has-text("clamps the beam")').count()) === 1, "going back shows the first thread's note again");
 
-// 6) a thread where Margin finds no answer: the notes bar offers Copy debug info,
+// 6) a thread that waits for its first answer: nothing to warn about. But text that Margin can't
+//    read as an answer (the site changed): your notes list says so and offers Copy debug info,
 //    and what it copies is the page's structure, never chat text
 await page.locator("#rail a", { hasText: "New thread" }).click();
 await page.waitForTimeout(1500);
+const hasBadge = () => S(".mb-bar").evaluate((b) => b.classList.contains("mb-has-badge"));
+await S(".mb-pill").click();
+await page.waitForTimeout(900);
+ok(!(await hasBadge()) && !(await S(".mb-notice").isVisible()), "a thread waiting for its first answer: no warning, on the button or in the list");
+await page.evaluate(() => {
+  const said = ["Entropy counts in how many ways the parts of a thing can be arranged without you noticing a difference.", "A tidy room has few such arrangements, a messy one has very many of them.", "Left alone, things drift to where most of the arrangements are.", "That is why heat spreads out, and why it never gathers in one place again by itself."];
+  document.getElementById("feed").append(Object.assign(document.createElement("div"), { innerHTML: said.map((t) => `<div>${t}</div>`).join("") }));
+});
+await S(".mb-notice-text").filter({ hasText: "Can't find" }).waitFor({ timeout: 6000 }).catch(() => {});
 const noticeText = await S(".mb-notice-text").textContent().catch(() => "");
-ok(/Can't find Claude's answers/.test(noticeText || ""), `no answers: the bar says so (${noticeText})`);
+ok(/Can't find Claude's answers/.test(noticeText || "") && (await hasBadge()), `an answer Margin can't read: the notes list says so (${noticeText})`);
 await page.evaluate(() => navigator.clipboard.writeText(""));
 await page.evaluate(() => document.querySelector("margin-notes").shadowRoot.querySelector(".mb-notice-act").click());
 await page.waitForTimeout(500);

@@ -53,6 +53,7 @@ const MARK_SRC = (content.match(/const MARK = ("[^"]*");/) || [])[1];
 const MARK = MARK_SRC && JSON.parse(MARK_SRC);
 ok(!!MARK, "content.js still has its answer MARK");
 const cs = vm.createContext({ URLSearchParams });
+vm.runInContext(`${read("src/md.js")}\nconst { dir, wordsIn, bare, composing, codeIn, asCode } = MarginMd;`, cs);
 vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("quoteAt")}\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
 ${cut("quizStep")}
 ${cut("subjectStep")}
@@ -77,6 +78,10 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const long = `Intro line.\n${"filler words here. ".repeat(1500)}\nTHE LINE YOU ASKED ABOUT is here.\n${"more after. ".repeat(50)}`;
   const kept = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: long }], 1, 8000, "THE LINE YOU ASKED ABOUT is here.");
   ok(kept.includes("Intro line.") && kept.includes("THE LINE YOU ASKED ABOUT") && kept.length <= 8200, "transcriptMd: a huge answer keeps its start and the part around your line", kept.length);
+  // (a line of code, too: it's kept as `code`, and the answer has it in a block)
+  const script = `Here it is:\n\n\`\`\`python\n${"x = step(x)\n".repeat(1500)}    v = np.cumsum(theta) * (L / n)\n${"y = step(y)\n".repeat(300)}\`\`\``;
+  const near = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: script }], 1, 8000, "`v = np.cumsum(theta) * (L / n)`");
+  ok(near.includes("\n    v = np.cumsum(theta) * (L / n)\n") && near.length <= 8200, "transcriptMd: ...and so does one with a long script, around your line of code", near.length);
   const big = transcriptMd([{ role: "assistant", text: "y".repeat(20000) }], 0, 4000);
   ok(big.length <= 4000 && big.includes("[…]"), "transcriptMd: one huge answer is cut too", big.length);
   const files = transcriptMd([{ role: "user", text: "see file", files: [{ name: "hw.pdf", text: "Problem 3" }] }], -1, 1e6);
@@ -297,15 +302,58 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(/id: version\b/.test(form) && /id: browser\b/.test(form), "popup: the bug form has the fields the link fills in");
 }
 
-// Website notes find formulas exactly as chat notes do (src/page.js keeps its own copy)
+// Every answer is drawn by one file (src/md.js), so it reads the same in a chat, on a website and on
+// Margin's own pages: it's loaded wherever answers are shown, before what uses it
 {
-  const mathRe = (f) => {
-    const s = read(f);
-    const i = s.indexOf("const MATH_RE = new RegExp(");
-    const j = s.indexOf('"g"', i);
-    return i < 0 || j < 0 ? null : vm.runInNewContext(`(${s.slice(i + "const MATH_RE = ".length, j)}"g"))`).source;
-  };
-  ok(mathRe("src/content.js") && mathRe("src/content.js") === mathRe("src/page.js"), "maths: website notes and chat notes find formulas the same way");
+  const all = JSON.parse(read("manifest.json")).content_scripts.map((c) => c.js).filter((js) => js.includes("src/content.js"));
+  const before = (js) => js.indexOf("src/md.js") >= 0 && js.indexOf("src/md.js") < js.indexOf("src/ui-css.js") && js.indexOf("src/md.js") < js.indexOf("src/content.js");
+  ok(all.length === 3 && all.every(before), "answers: every chat site loads src/md.js first");
+  ok(/js: \["src\/md\.js", "src\/place\.js", "src\/page\.js"\]/.test(read("src/background.js")), "answers: ...and so does every website");
+  const own = ["src/content.js", "src/page.js", "src/welcome.js", "src/notebook.js", "src/sheet.js", "src/share.js"].filter((f) => !/MarginMd/.test(read(f)) || /renderToString|<strong>\$1/.test(read(f)));
+  ok(!own.length, `answers: ...and nothing draws them in its own way${own.length ? ` (${own})` : ""}`);
+}
+
+// Websites that tell their pages apart by "?…" or "#/…": which page a note is from (src/place.js),
+// without what only counts visitors, and never with anything that could let someone in
+{
+  const g = vm.createContext({ URL, URLSearchParams });
+  vm.runInContext(read("src/place.js"), g);
+  const is = [
+    ["https://www.youtube.com/watch?v=abc&t=12s&list=PL1&pp=x", "?v=abc"],
+    ["https://moodle.example/mod/page/view.php?id=12&sesskey=k1", "?id=12"],
+    ["https://forum.example/viewtopic.php?t=7&f=2&sid=s1", "?f=2&t=7"],
+    ["https://news.example/a?utm_source=x&fbclid=1&ref=home", ""],
+    ["https://www.google.com/search?q=tide+pool&ei=abc&ved=1", "?q=tide%20pool"],
+    ["https://app.example/#/lesson/3?token=k1&tab=2", "#/lesson/3?tab=2"],
+    ["https://x.example/reset?token=1&email=a@b.example&access_token=2&apiKey=3&Signature=4&X-Amz-Credential=5&PHPSESSID=6&code=7&pwd=8&otp=9&passcode=10", ""],
+    ["https://moodle.example/mod/quiz.php?assessment=4&attempt=2", "?assessment=4&attempt=2"],
+    ["https://en.wikipedia.org/wiki/Tide#History", ""],
+    ["https://x.example/a#:~:text=hello", ""],
+    ["not an address", ""],
+  ].filter(([from, to]) => g.MarginPlace.at(from) !== to);
+  ok(!is.length, "pages: told apart by what matters in their address", is.map(([from]) => [from, g.MarginPlace.at(from)]));
+  ok(g.MarginPlace.at("https://x.example/?b=2&a=1") === g.MarginPlace.at("https://x.example/?a=1&b=2"), "pages: ...in whatever order it's written");
+
+  // your notes page: each such page on its own, with its own title, link and subject
+  vm.runInContext(read("src/folders.js"), g);
+  const n = (id, at, pageTitle, subject) => ({ id, at, pageTitle, subject, turns: [{ q: "why?", a: "Because." }], createdAt: 1 });
+  const its = g.MarginFolders.gather({
+    "margin-web:https://v.example/watch": { title: "Kelp - Talks", url: "https://v.example/watch", notes: [n("a", "?v=1", "Crabs - Talks", "Biology"), n("b", "?v=1", "Crabs - Talks"), n("c", "?v=2", "Kelp - Talks")] },
+    "margin-web:https://w.example/tide": { title: "Tide, updated", url: "https://w.example/tide", notes: [n("d", undefined, "Tide", "Sea"), n("e", "", "Tide", "")] },
+  });
+  const of = (id) => its.find((it) => it.id === id);
+  ok(of("a").chat.title === "Crabs - Talks" && of("a").chat.url === "https://v.example/watch?v=1" && of("a").chat === of("b").chat && of("c").chat.url === "https://v.example/watch?v=2" && of("b").home === "Biology" && of("c").home === "", "pages: ...on your notes page too, each with its own title, link and subject", its.map((it) => [it.id, it.chat.title, it.chat.url, it.home]));
+  ok(of("d").chat === of("e").chat && of("e").chat.title === "Tide, updated" && of("e").home === "Sea", "pages: a page with older notes stays one page", [of("d").chat, of("e").chat]);
+}
+
+// The tests only ever see their own copies of the sites, never the real ones
+{
+  const open = fs.readdirSync(here).filter((f) => f.endsWith(".mjs") && f !== "unit-pure.mjs").filter((f) => {
+    const t = read(`test/${f}`);
+    const n = (re) => (t.match(re) || []).length;
+    return n(/--load-extension/g) > Math.min(n(/--no-proxy-server/g), n(/MAP \* ~NOTFOUND/g));
+  });
+  ok(!open.length, `tests: no test browser can reach a real site${open.length ? ` (${open})` : ""}`);
 }
 
 // How long answers are: the same follow-up rules in chats and on websites (src/page.js keeps its
@@ -763,9 +811,9 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const mdText = FI.markdown(doc);
   ok(mdText.startsWith("# Beam bending\n\n_From a chat with Claude · ") && /· 2 findings_\n\n## 1\. Why the slope is zero ★\n\n> no deflection and no slope at the wall\n\n\*\*Why is the slope zero\?\*\*\n\nThe wall holds it level\.\n\n## 2\. Why the cube\?/.test(mdText) && /\n---\n_Made with Margin, notes beside your AI chats: \[Margin\]\(https:\/\/fakitson\.github\.io\/margin\/\)_\n$/.test(mdText), "findings: as Markdown: title, where from, then each finding, Margin last", mdText);
   const tx = FI.text(doc, doc.notes.slice(1));
-  ok(/^Beam bending\nFrom a chat with Claude, .+\n\n1\. Why the cube\?\n“δ ∝ L³”\nQ: Why the cube\?\nA: Since \$\\delta \\propto L\^3\$, doubling \$L\$ gives \$8\$ times\.\n\nMade with Margin/.test(tx) && !/\*\*|^#/m.test(tx), "findings: as plain text for a group chat (no marks), only the notes you left in", tx);
+  ok(/^Beam bending\nFrom a chat with Claude, .+\n\n1\. Why the cube\?\n“δ ∝ L³”\nQ: Why the cube\?\nA: Since δ ∝ L³, doubling L gives 8 times\.\n\nMade with Margin/.test(tx) && !/\*\*|^#/m.test(tx), "findings: as plain text for a group chat (no marks, formulas as you'd type them), only the notes you left in", tx);
   const h = FI.html(doc);
-  ok(/^<h1>Beam bending<\/h1>/.test(h) && /<blockquote>no deflection and no slope at the wall<\/blockquote><p><b>Why is the slope zero\?<\/b><\/p><p>The wall holds it level\.<\/p>/.test(h) && /\$\\delta \\propto L\^3\$/.test(h) && !/katex/.test(h), "findings: as rich text for a document, formulas as written", h.slice(0, 300));
+  ok(/^<h1>Beam bending<\/h1>/.test(h) && /<blockquote>no deflection and no slope at the wall<\/blockquote><p><b>Why is the slope zero\?<\/b><\/p><p>The wall holds it level\.<\/p>/.test(h) && /Since δ ∝ L³, doubling L gives 8 times\./.test(h) && !/katex|\$/.test(h), "findings: as rich text for a document, formulas as you'd type them", h.slice(0, 300));
   ok(FI.fromChat({ title: "Rates", url: "https://www.example.com/rates", notes: [{ id: "w", turns: [{ q: "Why?", a: "Because." }] }] }, "margin-web:https://www.example.com/rates").from === "From reading a web page (example.com)", "findings: a web page's notes say which site");
   {
     // an answer's own headings and marks
@@ -774,6 +822,17 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
     ok(/\n\*\*Short answer\*\*\n/.test(m) && /\n# not a heading\n/.test(m) && !/\n## Short/.test(m), "findings: Markdown: an answer's own headings become bold lines (code left alone)", m);
     const t = FI.text(marked);
     ok(/A: Short answer\nAir is a poor conductor, see the notes \(https:\/\/example\.com\/n\)\./.test(t) && /# not a heading/.test(t) && !/\*\*/.test(t), "findings: plain text: no heading or bold marks, links spelled out (code left alone)", t);
+  }
+
+  {
+    // lines of code you asked about
+    const FENCE = "`".repeat(3);
+    const lines = `${FENCE}\nif x < $a:\n    y = $b\n${FENCE}`;
+    const coded = FI.fromChat({ chatTitle: "Code", notes: [{ id: "c1", quote: "`const $a = $('#b');`", createdAt: T, turns: [{ q: "Why $?", a: "It's jQuery." }] }, { id: "c2", quote: lines, createdAt: T, turns: [{ q: "And this?", a: "A check." }] }] }, "margin:claude:code");
+    const [t, h, m] = [FI.text(coded), FI.html(coded), FI.markdown(coded)];
+    ok(t.includes("\nconst $a = $('#b');\nQ: Why $?") && t.includes("\nif x < $a:\n    y = $b\nQ: And this?"), "findings: as plain text, code you asked about is as it was written", t);
+    ok(h.includes("<blockquote><code>const $a = $(&#39;#b&#39;);</code></blockquote>") && h.includes("<code>if x &lt; $a:<br>&nbsp; &nbsp; y = $b</code>"), "findings: ...in a document too, line by line", h);
+    ok(m.includes("> `const $a = $('#b');`\n") && m.includes(`> ${FENCE}\n> if x < $a:\n>     y = $b\n> ${FENCE}\n`), "findings: ...and as a Markdown file", m);
   }
 
   // a session's findings, across chats and AIs

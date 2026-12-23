@@ -45,8 +45,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     res.writeHead(200, { "content-type": "text/html" });
     res.end(fs.readFileSync(path.join(here, host === "gemini.google.com" ? "mock-gemini.html" : "mock-chatgpt.html")));
   };
-  // a slow connection: the helper page takes 10 s to arrive
-  if (helperUrl && helperPage === "slow") return void setTimeout(send, 10000);
+  // a slow connection: the helper page takes 10 s to arrive (or 3)
+  if (helperUrl && /^slow/.test(helperPage)) return void setTimeout(send, helperPage === "slow" ? 10000 : 3000);
   send();
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -60,7 +60,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP gemini.google.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP gemini.google.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`,
     "--ignore-certificate-errors",
   ],
 });
@@ -173,6 +173,16 @@ for (const name of ["chatgpt", "gemini"]) {
   const b = await ask("Why do only odd n survive, again?", { typeMs: 1500 });
   console.log(`      ${name}: first question: text after ${a.first} ms, done after ${a.done} ms; next question: ${b.first} / ${b.done} ms`);
   ok(!a.error && !b.error && /for even/.test(a.text) && /for even/.test(b.text), `${name}: both answers arrive`);
+  // you're only reading, your mouse over the answer: Margin's tab (and its tab group) doesn't show up
+  await closeHelpers();
+  await page.reload();
+  await page.waitForSelector(`${SITES[name].answer} .katex-display`);
+  await page.waitForTimeout(1000);
+  const line = await page.locator(`${SITES[name].answer} p`).first().boundingBox();
+  for (let i = 0; i < 6; i++) await page.mouse.move(line.x + 60 + i * 12, line.y + line.height / 2, { steps: 2 }), await page.waitForTimeout(250);
+  const marked = await page.locator("margin-notes").locator(".hover-mark.on").count();
+  const shown = ctx.pages().filter((p) => p !== page && SITES[name].helper(p.url())).length;
+  ok(marked === 1 && !shown, `${name}: pointing at a line, without asking, opens no Margin tab (${shown})`);
   await page.close();
 }
 // ---------------- Gemini reveals the end of an answer with an animation ----------------
@@ -187,32 +197,38 @@ for (const name of ["chatgpt", "gemini"]) {
 }
 
 // ---------------- several questions at once ----------------
-// Three notes asked one right after the other are answered side by side, each in its own
-// helper tab (no more than 3), and the helper tabs sit in one collapsed "Margin" group.
+// Notes asked one right after the other are answered side by side, each in its own helper tab
+// (no more than 3), and the helper tabs sit in one collapsed "Margin" group. A fourth waits for
+// its turn, and its note says so until then.
 {
   const { page, S } = await open("chatgpt");
   const before = await S(".card:not(.composer)").count();
-  const paras = page.locator(`${SITES.chatgpt.answer} p`);
+  const lines = page.locator(`${SITES.chatgpt.answer} > *`);
   const t0 = Date.now();
-  for (let i = 0; i < 3; i++) {
-    const b = await paras.nth(i).boundingBox();
-    await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 3 });
+  for (let i = 0; i < 4; i++) {
+    await lines.nth(i).scrollIntoViewIfNeeded();
+    const b = await lines.nth(i).boundingBox();
+    const x = i === 2 ? b.x + b.width / 2 : b.x + 60; // (the third is a formula, in the middle)
+    await page.mouse.move(x, b.y + b.height / 2, { steps: 3 });
     await page.waitForTimeout(150);
-    await page.mouse.dblclick(b.x + 60, b.y + b.height / 2);
+    await page.mouse.dblclick(x, b.y + b.height / 2);
     await S(".compose textarea").waitFor();
     await page.keyboard.type(`SLOWLY question ${i + 1}`, { delay: 0 });
     await page.keyboard.press("Enter");
     await page.waitForTimeout(150);
   }
   let states = [];
+  const said = {}; // what each note says while it waits, by its question
   const end = Date.now() + 90000;
   while (Date.now() < end) {
-    states = await S(".card:not(.composer)").evaluateAll((cs, n) => cs.slice(n).map((c) => ({ text: ((c.querySelector(".a") || {}).innerText || "").trim(), err: (c.querySelector(".err") || {}).innerText || "", done: !!c.querySelector(".foot input") && !c.querySelector(".foot input").disabled })), before);
-    if (states.length >= 3 && states.every((x) => x.err || (x.done && x.text))) break;
+    states = await S(".card:not(.composer)").evaluateAll((cs, n) => cs.slice(n).map((c) => ({ q: (c.querySelector(".title").innerText.match(/question (\d)/) || [])[1], say: (c.querySelector(".turns .say > span:not(.out)") || {}).textContent || "", text: ((c.querySelector(".a:not(:has(.skel))") || {}).innerText || "").trim(), err: (c.querySelector(".err") || {}).innerText || "", done: !!c.querySelector(".foot input") && !c.querySelector(".foot input").disabled })), before);
+    for (const x of states) if (x.q && x.say && (said[x.q] ||= []).at(-1) !== x.say) said[x.q].push(x.say);
+    if (states.length >= 4 && states.every((x) => x.err || (x.done && x.text))) break;
     await page.waitForTimeout(100);
   }
   const took = Date.now() - t0;
-  ok(states.length === 3 && states.every((x) => !x.err && x.text), `three questions at once: all three answered (${took} ms) ${JSON.stringify(states.map((x) => x.err || x.text.slice(0, 30)))}`);
+  ok(states.length === 4 && states.every((x) => !x.err && x.text), `four questions at once: all answered (${took} ms) ${JSON.stringify(states.map((x) => x.err || x.text.slice(0, 30)))}`);
+  ok([1, 2, 3].every((i) => said[i] && said[i][0] === "On it" && !said[i].includes("Next in line")) && (said[4] || []).slice(0, 2).join(" → ") === "Next in line → On it", `...three of them right away; the fourth says it's next in line, until its turn comes (${JSON.stringify(said)})`);
   const helpers = ctx.pages().filter((p) => p !== page && SITES.chatgpt.helper(p.url()));
   ok(helpers.length >= 2 && helpers.length <= 3, `answered side by side in ${helpers.length} helper tabs (at most 3)`);
   const groups = await ctx.serviceWorkers()[0].evaluate(async () => {
@@ -225,6 +241,106 @@ for (const name of ["chatgpt", "gemini"]) {
   });
   ok(groups.same && groups.title === "Margin", `the helper tabs share one "Margin" tab group (${JSON.stringify(groups)})`);
   await page.close();
+}
+// ---------------- the quickest way to ask: double-click, Enter ----------------
+// Opening the question box gets Margin's tab ready; Enter right after it asks. On a computer with
+// a lot to do, both loaded the same tab at the same moment. The browser refused one of them, so
+// Margin opened a second tab, and the question, or the one after it, waited 40 s for a tab that
+// had been given up. (The background's look at a tab is slowed down here, so that it happens
+// every time instead of once in fifty.)
+{
+  await closeHelpers();
+  const { page, S, ask } = await open("chatgpt");
+  const sw = ctx.serviceWorkers().filter((w) => w.url().includes("background.js")).at(-1);
+  await sw.evaluate(() => {
+    const get = chrome.tabs.get.bind(chrome.tabs);
+    globalThis.__tabsGet = chrome.tabs.get;
+    chrome.tabs.get = (id) => new Promise((r) => setTimeout(r, 150)).then(() => get(id));
+  });
+  const took = [];
+  for (let i = 0; i < 3; i++) {
+    const r = await ask("", { wait: 9000 });
+    took.push(r.error || (r.done ? r.done : "no answer in 9 s"));
+    await page.waitForTimeout(300);
+  }
+  const tabs = ctx.pages().filter((p) => p !== page && SITES.chatgpt.helper(p.url())).length;
+  ok(took.every((t) => t < 4000), `double-click and Enter at once, three times: each one is answered without a wait (${took.join(", ")} ms)`);
+  ok(tabs === 1, `...all in Margin's one tab (${tabs})`);
+  await sw.evaluate(() => void (chrome.tabs.get = globalThis.__tabsGet));
+
+  // You look at Margin's tab while it's still loading for your question, and go back: the
+  // answer comes. (It used to wait 40 s and then say that ChatGPT took too long to open.)
+  await closeHelpers();
+  helperPage = "slowish";
+  let looked = 0;
+  const look = async () => {
+    if (looked) return;
+    looked = await sw.evaluate(async () => {
+      const ids = Object.values((await chrome.storage.session.get("helpers")).helpers || {}).map((x) => x.workerTabId);
+      const all = await chrome.tabs.query({});
+      const it = all.find((t) => ids.includes(t.id) && t.status === "loading");
+      const mine = all.find((t) => t.active);
+      if (!it || !mine) return 0;
+      await chrome.tabs.update(it.id, { active: true });
+      await new Promise((r) => setTimeout(r, 400));
+      await chrome.tabs.update(mine.id, { active: true });
+      return 1;
+    });
+  };
+  const r = await ask("Why do only odd n survive?", { during: look, wait: 12000 });
+  helperPage = "chat";
+  ok(looked === 1 && !r.error && /for even/.test(r.text) && r.done < 7000, `looking at Margin's tab while it loads doesn't lose the question (${r.done ? r.done + " ms" : "no answer in 12 s"}) ${r.error}`);
+
+  // The browser won't load anything in Margin's tab any more: the question goes to a new one, and
+  // the old one doesn't stay behind in your tab bar.
+  const stuck = await sw.evaluate(async () => {
+    const id = Object.values((await chrome.storage.session.get("helpers")).helpers || {}).map((x) => x.workerTabId).find((x) => x != null);
+    globalThis.__tabsUpdate = chrome.tabs.update;
+    const update = chrome.tabs.update.bind(chrome.tabs);
+    chrome.tabs.update = (i, o) => (i === id && o && o.url ? Promise.reject(new Error("Tabs cannot be edited right now (user may be dragging a tab).")) : update(i, o));
+    return id;
+  });
+  const next = await ask("Why do only odd n survive?", { wait: 12000 });
+  await page.waitForTimeout(500);
+  const left = ctx.pages().filter((p) => p !== page && SITES.chatgpt.helper(p.url())).length;
+  ok(stuck != null && !next.error && /for even/.test(next.text) && left === 1, `a tab of Margin's that can't be used any more is replaced, and closed (${next.done ? next.done + " ms" : "no answer in 12 s"}, ${left} tab${left === 1 ? "" : "s"}) ${next.error}`);
+  await sw.evaluate(() => void (chrome.tabs.update = globalThis.__tabsUpdate));
+  await page.close();
+  await closeHelpers();
+}
+
+// ---------------- two questions at the same moment ----------------
+// Two answers were on their way when the browser was closed: both are asked for again at the same
+// moment, as you look at that chat. Each gets its tab, and both tabs are in Margin's one group.
+// (Neither saw the other's group yet, so each made one. Making a group takes a moment longer here,
+// so that it happens every time instead of now and then.)
+{
+  const sw = ctx.serviceWorkers().filter((w) => w.url().includes("background.js")).at(-1);
+  const two = await sw.evaluate(async () => {
+    const group = chrome.tabs.group.bind(chrome.tabs);
+    globalThis.__tabsGroup = chrome.tabs.group;
+    chrome.tabs.group = (o) => new Promise((r) => setTimeout(r, 200)).then(() => group(o));
+    const [key, rec] = Object.entries(await chrome.storage.local.get(null)).find(([, v]) => v && Array.isArray(v.notes) && v.notes.length > 1 && v.notes.every((n) => n.turns.length === 1 && !/PAUSE|STALL|REVEAL/.test(n.turns[0].q)) && v.notes.some((n) => /SLOWLY/.test(n.turns[0].q)));
+    const ids = rec.notes.slice(-2).map((n) => n.id);
+    await chrome.storage.local.set({ [key]: { ...rec, updated: Date.now(), notes: rec.notes.map((n) => (ids.includes(n.id) ? { ...n, unfinished: Date.now(), reqId: `again-${n.id}`, turns: [{ ...n.turns[0], a: "" }] } : n)) } });
+    return ids;
+  });
+  const { page, S } = await open("chatgpt");
+  const texts = () => S(".card:not(.composer)").evaluateAll((cs, ids) => cs.filter((c) => ids.includes(c.dataset.id)).map((c) => (c.querySelector(".a:not(:has(.skel))") || { innerText: "" }).innerText.trim()), two);
+  let answers = [];
+  for (const end = Date.now() + 30000; Date.now() < end; await page.waitForTimeout(100)) {
+    answers = await texts();
+    if (answers.length === 2 && answers.every((t) => /for even|Simply/.test(t))) break;
+  }
+  const at = await sw.evaluate(async () => {
+    const groups = await chrome.tabGroups.query({ title: "Margin" });
+    return { groups: groups.length, tabs: (await Promise.all(groups.map((g) => chrome.tabs.query({ groupId: g.id })))).map((t) => t.length) };
+  });
+  ok(answers.length === 2 && answers.every((t) => /for even|Simply/.test(t)), `two questions cut short by a restart are both answered (${JSON.stringify(answers.map((t) => t.slice(0, 20)))})`);
+  ok(at.groups === 1 && at.tabs[0] === 2, `...side by side, in one "Margin" group (${JSON.stringify(at)})`);
+  await sw.evaluate(() => void (chrome.tabs.group = globalThis.__tabsGroup));
+  await page.close();
+  await closeHelpers();
 }
 if (timingOnly) {
   await ctx.close();

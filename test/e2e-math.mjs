@@ -36,16 +36,14 @@ const slice = (src, from, to) => {
 };
 const content = read("src/content.js");
 const helper = read("src/helper.js");
-const bar = read("src/notes-bar.js");
 const UNIT_SRC = [
   slice(content, "  const norm = ", "  const h = "),
   slice(content, "  // Math on the page -> its TeX", "  let domGen = 0;"),
   slice(content, "  function selectionText(sel)", "  function linesOf(msg)"),
-  slice(content, "  // ---------- markdown + math rendering for notes", "  // ---------- state ----------"),
+  slice(content, "  // ---------- answers (drawn by src/md.js", "  // ---------- state ----------"),
   'const SITE = { body: "div[data-response-body], .markdown, message-content" };', // toMd's stand-in for the site's answer bodies
   slice(helper, "    const TEX = ", "    // The answer's text: every body"),
-  slice(bar, "  const GREEK = ", "  const IS_MAC = "),
-  "return { renderMd, quoteHtml, lineText, selectionText, mathToTex, toMd, plain };",
+  "return { renderMd, quoteHtml, lineText, selectionText, mathToTex, toMd, plain: MarginMd.plain };",
 ].join("\n");
 
 // ---------------------------------------------------------------- 1. unit checks
@@ -57,6 +55,7 @@ const UNIT_SRC = [
   await page.setContent('<!doctype html><meta charset="utf-8"><body style="font:16px system-ui;margin:16px"><div id="host"></div></body>');
   await page.addStyleTag({ path: path.join(ext, "vendor/katex/katex.min.css") });
   await page.addScriptTag({ path: path.join(ext, "vendor/katex/katex.min.js") });
+  await page.addScriptTag({ path: path.join(ext, "src/md.js") });
   await page.evaluate((src) => (window.M = new Function(src)()), UNIT_SRC);
 
   // renderMd: input -> { tex: the formulas KaTeX rendered (in order), text: what must read,
@@ -172,6 +171,24 @@ const UNIT_SRC = [
   ok(md.includes('```python\nprint("$5")\n```') && !md.includes("Copy code"), "toMd: code block without the site's label and Copy button");
   ok(JSON.stringify(ex.tex) === JSON.stringify(["f(x) = x^2", "[0, 1]", "\\int_0^1 x^2\\,dx = \\frac{1}{3}", "\\frac{1}{", "a_n", "a_n = \\frac{2}{n}", "E=mc^2", "\\{x \\mid x>0\\}", "b_n", "\\frac{4}{\\pi}", "|x|", "y = mx + b"]), `toMd + renderMd: every formula rendered once, in order (${ex.tex.length}) ${JSON.stringify(ex.tex)}`);
   ok(ex.text.includes("it costs $5 and $10.") && ex.text.includes("a|b"), "toMd + renderMd: money and escaped pipes read as written");
+  // ...and everything else an answer has in it: links keep their addresses (and only real ones),
+  // a source's little button becomes a link to it, quotes, dividers, code in a list, two-line cells
+  const TO_MD = [
+    ["a link", '<p>See <a href="https://en.wikipedia.org/wiki/Beam_(structure)?utm_source=chatgpt.com">Beam [structure]</a>.</p>', "See [Beam (structure)](https://en.wikipedia.org/wiki/Beam_%28structure%29).", '<p>See <a href="https://en.wikipedia.org/wiki/Beam_%28structure%29" target="_blank" rel="noopener noreferrer">Beam (structure)</a>.</p>'],
+    ["...in bold, with bold in it, and a bare one", '<p><strong><a href="https://a.example/x?a=1&amp;b=2">One</a></strong> <a href="https://b.example"><em>two</em></a> <a href="https://c.example/d">https://c.example/d</a></p>', "**[One](https://a.example/x?a=1&b=2)** [*two*](https://b.example) https://c.example/d"],
+    ["...by way of Google", '<p><a href="https://www.google.com/url?sa=E&amp;q=https%3A%2F%2Fa.example%2Fp">it</a></p>', "[it](https://a.example/p)"],
+    ["...to nowhere on the web", '<p><a href="#part">here</a>, <a href="/c/123">chat</a>, <a href="javascript:alert(1)">run</a>, <a>none</a></p>', "here, chat, run, none"],
+    ["a source's button, named once", '<p>He showed it in 1671.<span data-testid="webpage-citation-pill"><a href="https://en.wikipedia.org/wiki/Prism?utm_source=chatgpt.com"><span>Wikipedia</span><span>+1</span></a></span></p><p>Twice.<span data-testid="webpage-citation-pill"><a href="https://en.wikipedia.org/wiki/Prism"><span>Wikipedia</span></a></span></p>', "He showed it in 1671. [en.wikipedia.org](https://en.wikipedia.org/wiki/Prism)\n\nTwice."],
+    ["a quote and a divider", "<blockquote><p>One.</p><p>Two.</p></blockquote><p>So.</p><hr><p>Then.</p>", "> One.\n>\n> Two.\n\nSo.\n\n---\n\nThen."],
+    ["crossed out, below and above", "<p><del>zone 1</del> H<sub>2</sub>O x<sup>2</sup></p>", "~~zone 1~~ H<sub>2</sub>O x<sup>2</sup>"],
+    ["points under a number", "<ol><li><p>First</p><ul><li>a</li><li>b</li></ul></li><li><p>Second</p><p>More on it.</p></li></ol>", "1. First\n  - a\n  - b\n2. Second\n\n   More on it.", "<ol><li>First<ul><li>a</li><li>b</li></ul></li><li>Second<p>More on it.</p></li></ol>"],
+    ["code whose lines end in a <br>", '<pre><div>python</div><div><button>Copy code</button></div><div><code class="language-python"><span>a = 1</span><br><br><span>if a:</span><br><span>    b = 2</span></code></div></pre>', "```python\na = 1\n\nif a:\n    b = 2\n```", "<pre><code>a = 1\n\nif a:\n    b = 2</code></pre>"],
+    ["code in a point keeps its columns", '<ol><li><p>Run:</p><pre><code class="language-sh">a    1\nbb   2\n</code></pre><p>Then look.</p></li><li>Done</li></ol>', "1. Run:\n   ```sh\n   a    1\n   bb   2\n   ```\n\n   Then look.\n2. Done", "<ol><li>Run:<pre><code>a    1\nbb   2</code></pre><p>Then look.</p></li><li>Done</li></ol>"],
+    ["a cell with two lines", "<table><tr><th>a</th></tr><tr><td>1<br>2</td></tr></table>", "| a |\n| --- |\n| 1<br>2 |"],
+    ["things to tick off", '<ul><li><input type="checkbox" checked disabled> done</li><li><input type="checkbox" disabled> open</li></ul>', "- [x] done\n- [ ] open"],
+  ];
+  const conv = await page.evaluate((C) => C.map(([, html]) => { const d = document.createElement("div"); d.innerHTML = html; const md = M.toMd(d); return [md, M.renderMd(md)]; }), TO_MD);
+  TO_MD.forEach(([name, , want, drawn], i) => ok(conv[i][0] === want && (!drawn || conv[i][1] === drawn), `toMd: ${name}${conv[i][0] === want ? "" : `\n      is     ${JSON.stringify(conv[i][0])}\n      wanted ${JSON.stringify(want)}`}${!drawn || conv[i][1] === drawn ? "" : `\n      drawn  ${conv[i][1]}`}`));
   ok(ex.gmd === "Let $f(x) = x^2$ on $[0, 1]$; it costs $5 and $10.\n\n$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$", `Gemini's data-math gives the same Markdown (${JSON.stringify(ex.gmd)})`);
 
   // ---- lines and selections on the page ----
@@ -221,15 +238,21 @@ const UNIT_SRC = [
     ["$b_n = \\frac{4}{n\\pi}$", "bₙ = 4/(nπ)"],
     ["\\(x^{2}\\) and \\[y_{1}\\]", "x² and y₁"],
     ["$e^{-x}$ and $e^{i\\pi}$", "e^(-x) and e^(iπ)"],
-    ["$\\mathbb{R}^n \\to \\mathcal{L}$", "Rⁿ → L"],
+    ["$\\mathbb{R}^n \\to \\mathcal{L}$", "ℝⁿ → L"],
     ["$$\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}$$", "a = b; c = d"],
     ["costs \\$5", "costs $5"],
-    ["$\\{x \\mid x>0\\}$", "{x | x>0}"],
+    ["$\\{x \\mid x>0\\}$", "{x | x > 0}"],
     ["$\\left( \\sqrt{2} \\right)$", "(√2)"],
-    ["$\\hat{\\beta}_1 = \\operatorname{argmin}$", "β₁ = argmin"],
+    ["$\\hat{\\beta}_1 = \\operatorname{argmin}$", "β\u0302₁ = argmin"],
     ["$\\theta = 90^\\circ$ and $\\frac{1}{\\pi}$", "θ = 90° and 1/π"],
-    ["$$G = \\boxed{\\dfrac{1}{2\\sqrt{\\pi\\tau}}\\, e^{-x^2/(4\\tau)}}$$", "G = 1/(2√(πτ)) e^(-x²/(4τ))"],
-    ["$$\\boxed{u_0(x) = \\left(e^{\\frac{k+1}{2}x} - e^{\\frac{k-1}{2}x}\\right)^+}$$", "u₀(x) = (e^((k+1)/2x) - e^((k-1)/2x))⁺"],
+    ["$$G = \\boxed{\\dfrac{1}{2\\sqrt{\\pi\\tau}}\\, e^{-x^2/(4\\tau)}}$$", "G = 1/(2√(πτ))·e^(-x²/(4τ))"],
+    ["$$\\boxed{u_0(x) = \\left(e^{\\frac{k+1}{2}x} - e^{\\frac{k-1}{2}x}\\right)^+}$$", "u₀(x) = (e^((k+1)/2·x) - e^((k-1)/2·x))⁺"],
+    // (a line that was cut in the middle of a formula, prices, TeX that lost its dollar signs)
+    ["The tip moves $\\delta = \\frac{PL^3}{3E", "The tip moves δ = PL³/(3E)"],
+    ["$$\\int_0^1 x^2 dx = \\frac{1}{3}$$ and then \\[ y = \\sqrt{2", "∫₀¹ x² dx = 1/3 and then y = √2"],
+    ["It costs $5 and $10, not \\$7", "It costs $5 and $10, not $7"],
+    ["the stiffness \\frac{EI}{L} matters", "the stiffness EI/L matters"],
+    ["what \\cancel{x} does", "what \\cancel{x} does"],
   ];
   const pl = await page.evaluate((P) => P.map(([s]) => M.plain(s)), P);
   P.forEach(([s, want], i) => ok(pl[i] === want, `plain: ${s} -> ${pl[i]}${pl[i] === want ? "" : ` (want ${want})`}`));
@@ -286,7 +309,7 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
     viewport: { width: 1680, height: 940 },
     ignoreHTTPSErrors: true,
     permissions: ["clipboard-read", "clipboard-write"],
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`, "--ignore-certificate-errors"],
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`, "--ignore-certificate-errors"],
   });
   await new Promise((r) => setTimeout(r, 800));
   for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
@@ -411,6 +434,34 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
   await page.mouse.move(1500, 900);
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(out, "math-chatgpt.png") });
+  // copied out of the note, every formula reads as you'd type it, and nothing of the note's looks comes along
+  const copied = async (act) => {
+    await page.evaluate(() => navigator.clipboard.writeText("(nothing)"));
+    await act();
+    await page.waitForTimeout(200);
+    return page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const get = async (type) => (item.types.includes(type) ? (await item.getType(type)).text() : "");
+      return { text: await get("text/plain"), html: await get("text/html") };
+    });
+  };
+  const READS = "Using bₙ = 2/π ∫₀^π sin(nx) dx we get:\n\nbₙ = 2/(nπ)·(1 - (-1)ⁿ)\n\n1. For even n: (-1)ⁿ = 1, so\n   bₙ = 0\n2. For odd n: bₙ = 4/(nπ).\n\nn\tbₙ\n1\t4/π\n2\t0\n\nSets: {x | sin x > 0}. A tutor costs $5 and a book $10.";
+  const first = await S(".card .a p").first().boundingBox();
+  const picked = await copied(async () => {
+    await page.mouse.click(first.x + 6, first.y + 8);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ControlOrMeta+c");
+  });
+  ok(picked.text === READS, "select all in the note and copy: every formula as you'd type it, steps numbered, the table in cells", picked.text);
+  if (picked.text !== READS) console.log(`     is     ${JSON.stringify(picked.text)}\n     wanted ${JSON.stringify(READS)}`);
+  ok(/^<p>Using bₙ = /.test(picked.html) && /<strong>For odd n<\/strong>/.test(picked.html) && !/class=|<span|font-|color:/.test(picked.html), "...and as rich text, without the note's font, size and colours");
+  const byButton = await copied(async () => {
+    await S(".card .head").first().hover();
+    await S('.card [data-act="copy"]').first().click();
+  });
+  ok(byButton.text.startsWith(`> bₙ = 2/π ∫₀^π sin(nx) dx = 2/(nπ)·(1 - (-1)ⁿ)\n\n`) && byButton.text.endsWith(READS) && /^<blockquote>bₙ = /.test(byButton.html), `Copy this note: the line, your question and the answer, the same way (${JSON.stringify(byButton.text.slice(0, 80))}…)`);
+  await page.mouse.click(5, 5);
+
   // the notes list shows the quote as readable text
   await S(".mb-pill").click();
   await S(".mb-item .mb-quote").first().waitFor({ timeout: 5000 }).catch(() => {});
@@ -440,7 +491,7 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
     channel: "chromium",
     headless: true,
     viewport: { width: 1680, height: 940 },
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
   });
   await ctx.route("https://claude.ai/**", async (route) => {
     const p = new URL(route.request().url()).pathname;
@@ -470,6 +521,7 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
   };
   // (in the page: Margin's own lineText, and the answers' lines)
   const finder = `(() => {
+    if (!window.MarginMd) new Function(${JSON.stringify(read("src/md.js"))})();
     const M = new Function(${JSON.stringify(UNIT_SRC)})();
     const msgs = [...document.querySelectorAll(".font-claude-response")];
     const lines = (m) => [...m.querySelectorAll("p, .katex-display, tr")].filter((e) => !(e.parentElement && e.parentElement.closest(".katex-display")));

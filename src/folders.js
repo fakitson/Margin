@@ -47,7 +47,8 @@
 
   // Every note in your storage with the folder it's in, newest first:
   // [{ key, id, i, note, chat: { key, site, title, url, updated }, folder, home, moved, topic, at }]
-  // (home = the folder it goes in by itself; moved = you put it in another one)
+  // (home = the folder it goes in by itself; moved = you put it in another one; chat: one object for
+  // each chat or page, so counting them is counting these)
   // (folder "" = not sorted yet). Notes still waiting for their first answer only with { unanswered: true }.
   function gather(all, f0, opts = {}) {
     const f = clean(f0 !== undefined ? f0 : all && all.folders);
@@ -58,18 +59,27 @@
       const notes = v.notes.filter((n) => n && typeof n.id === "string" && n.id && Array.isArray(n.turns) && n.turns.length && (opts.unanswered || answered(n)));
       if (!notes.length) continue;
       const site = m[1] || "web";
-      // a note without a subject of its own (older ones) takes the one most used in its chat
-      const count = new Map();
-      for (const n of notes) if (low(n.subject)) count.set(low(n.subject), (count.get(low(n.subject)) || 0) + 1);
-      const top = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
-      const main = top ? plain(notes.find((n) => low(n.subject) === top[0]).subject) : "";
       const url = typeof v.url === "string" ? v.url : "";
-      const chat = { key, site, title: plain(v.chatTitle || v.title, 200) || (site === "web" ? hostOf(url) : "Untitled chat"), url, updated: v.updated || 0 };
-      notes.forEach((n, i) => {
-        const moved = f.moved[noteRef(key, n.id)];
-        const home = named(f, plain(n.subject) || main); // (where it goes by itself)
-        items.push({ key, id: n.id, i, note: n, chat, folder: moved ? named(f, moved) : home, home, moved: !!moved, topic: plain(n.topic), at: n.createdAt || chat.updated || 0 });
-      });
+      // a website can tell its pages apart by "?…" alone (src/place.js): each is a chat of its own
+      const pages = new Map();
+      for (const n of notes) {
+        const at = (site === "web" && typeof n.at === "string" && n.at) || "";
+        pages.has(at) ? pages.get(at).push(n) : pages.set(at, [n]);
+      }
+      for (const [at, those] of pages) {
+        // a note without a subject of its own (older ones) takes the one most used in its chat
+        const count = new Map();
+        for (const n of those) if (low(n.subject)) count.set(low(n.subject), (count.get(low(n.subject)) || 0) + 1);
+        const top = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
+        const main = top ? plain(those.find((n) => low(n.subject) === top[0]).subject) : "";
+        const title = plain((pages.size > 1 && those.at(-1).pageTitle) || v.chatTitle || v.title, 200) || (site === "web" ? hostOf(url) : "Untitled chat");
+        const chat = { key, site, title, url: url && url + at, updated: v.updated || 0 };
+        for (const n of those) {
+          const moved = f.moved[noteRef(key, n.id)];
+          const home = named(f, plain(n.subject) || main); // (where it goes by itself)
+          items.push({ key, id: n.id, i: notes.indexOf(n), note: n, chat, folder: moved ? named(f, moved) : home, home, moved: !!moved, topic: plain(n.topic), at: n.createdAt || chat.updated || 0 });
+        }
+      }
     }
     items.sort((a, b) => b.at - a.at);
     // one folder whatever the case ("statistics" and "Statistics"): the name you chose, else the
@@ -102,7 +112,7 @@
       if (!map.has(it.folder)) map.set(it.folder, { name: it.folder, count: 0, chats: new Set(), sites: new Set(), newest: 0 });
       const e = map.get(it.folder);
       e.count++;
-      e.chats.add(it.key);
+      e.chats.add(it.chat);
       e.sites.add(it.chat.site);
       e.newest = Math.max(e.newest, it.at);
     }

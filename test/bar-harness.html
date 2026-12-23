@@ -11,6 +11,7 @@
   .col { max-width: 680px; margin: 0 auto; padding: 28px 24px 160px; }
   .col p { margin: 10px 0; }
 </style>
+<script src="../src/md.js"></script>
 <script src="../src/ui-css.js"></script>
 <script src="../src/notes-bar.js"></script>
 </head>
@@ -46,6 +47,8 @@ window.actions = {
   jump(id) { calls.push(["jump", id]); window.notes.forEach((n) => (n.focused = n.id === id)); bar.update(); },
   toggleHidden(id) { calls.push(["toggleHidden", id]); const n = find(id); if (n) n.hidden = !n.hidden; bar.update(); },
   remove(id) { calls.push(["remove", id]); window.notes = window.notes.filter((n) => n.id !== id); bar.update(); },
+  removeMany(ids) { calls.push(["removeMany", ids]); window.trash = [...window.notes.filter((n) => ids.includes(n.id)), ...window.trash]; window.notes = window.notes.filter((n) => !ids.includes(n.id)); bar.update(); },
+  restoreAll() { calls.push(["restoreAll"]); window.notes = [...window.trash, ...window.notes]; window.trash = []; bar.update(); },
   tidy() { calls.push(["tidy"]); },
   foldAll() { calls.push(["foldAll"]); },
   unfoldAll() { calls.push(["unfoldAll"]); },
@@ -57,7 +60,6 @@ window.actions = {
   clearGot() { calls.push(["clearGot"]); },
   restore(id) { calls.push(["restore", id]); window.trash = window.trash.filter((t) => t.id !== id); bar.update(); },
   emptyTrash() { calls.push(["emptyTrash"]); window.trash = []; bar.update(); },
-  exportAll() { calls.push(["exportAll"]); return window.notes.length; },
   shareFindings() { calls.push(["shareFindings"]); },
   studySheet() { calls.push(["studySheet"]); },
   allNotes() { calls.push(["allNotes"]); },
