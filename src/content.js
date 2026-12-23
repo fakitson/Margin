@@ -818,7 +818,7 @@ var __marginMain = () => {
   }
 
   // ---------- answers (drawn by src/md.js, the same everywhere) ----------
-  const { dir, wordsIn, bare, composing, copying, copyNote, asCode, codeIn } = window.MarginMd;
+  const { dir, wordsIn, bare, composing, copying, copyNote, asCode, codeIn, signed } = window.MarginMd;
   const renderMd = (src, live) => window.MarginMd.md(src, { note: true, live });
   const quoteHtml = (q) => window.MarginMd.line(q, { note: true });
 
@@ -4939,7 +4939,7 @@ ${followRule(note, turn.q)}`;
     list.forEach((n, i) => {
       const why = STUDY ? firstPerson(STUDY.struggle(n).why) : "";
       md.push(`## ${i + 1}. ${noteTitle(n)}`, "", `> ${String(n.quote || "").replace(/\n/g, "\n> ")}`, "", ...(why ? [`_Why it's hard for me: ${why}._`, ""] : []));
-      n.turns.forEach((t) => md.push(`**I asked:** ${t.q}`, "", t.a ? `**I was told:** ${t.a}` : "_(no answer yet)_", ""));
+      n.turns.forEach((t) => md.push(`**I asked:** ${t.q}`, "", t.a ? `**I was told:** ${signed(t.a)}` : "_(no answer yet)_", ""));
     });
     md.push(
       "---",
@@ -4991,7 +4991,7 @@ ${followRule(note, turn.q)}`;
     const md = [`${"#".repeat(level)} ${noteTitle(n)}`, "", `> ${String(n.quote || "").replace(/\n/g, "\n> ")}`, ""];
     n.turns.forEach((t, i) => {
       if (i || n.title) md.push(`**${i ? "Then:" : "Q:"}** ${t.q}`, "");
-      md.push(t.a || "_(no answer yet)_", "");
+      md.push(t.a ? signed(t.a) : "_(no answer yet)_", "");
     });
     return md;
   }
@@ -5034,7 +5034,7 @@ ${followRule(note, turn.q)}`;
   // File → Import → Import: cards land in a "Margin" deck, one sub-deck per subject. Anki knows
   // a card again by its front, so importing a newer file updates the cards you have, nothing doubles.
   const cardHtml = (t) =>
-    String(t || "")
+    signed(t)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")

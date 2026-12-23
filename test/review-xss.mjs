@@ -1,6 +1,6 @@
 // Review script (not part of the test suite): feeds hostile model output through
-// Margin's own renderMd/quoteHtml (copied out of src/content.js at run time, with the
-// real bundled KaTeX) and checks that nothing executable comes out.
+// Margin's own renderer (src/md.js, with the real bundled KaTeX) and checks that nothing
+// executable comes out.
 // Run: node test/review-xss.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -8,23 +8,11 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const src = fs.readFileSync(path.join(here, "../src/content.js"), "utf8");
-const grab = (start, endMarker) => {
-  const i = src.indexOf(start);
-  const j = src.indexOf(endMarker, i);
-  if (i < 0 || j < 0) throw new Error(`can't find ${start}`);
-  return src.slice(i, j);
-};
-const code = [
-  grab("  const esc = ", "\n") ,
-  grab("  const TEX_DISPLAY_ENV", "\n  const quoteHtml"), // texHtml, MATH_RE and renderMd
-  grab("  const quoteHtml = ", "\n"),
-].join("\n");
-const sandbox = { window: {}, String, Math };
+const sandbox = { console, URL, Intl };
+sandbox.globalThis = sandbox.self = sandbox;
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(here, "../vendor/katex/katex.min.js"), "utf8").replace(/^!function\(e,t\)\{/, "!function(e,t){"), Object.assign(sandbox, { self: sandbox, module: undefined, exports: undefined, define: undefined }));
-sandbox.window.katex = sandbox.katex;
-vm.runInContext(`${code}\nthis.renderMd = renderMd; this.quoteHtml = quoteHtml;`, sandbox);
+for (const f of ["vendor/katex/katex.min.js", "vendor/katex/contrib/mhchem.min.js", "src/md.js"]) vm.runInContext(fs.readFileSync(path.join(here, "..", f), "utf8"), sandbox);
+const { md, line } = sandbox.MarginMd;
 
 const attacks = [
   "<img src=x onerror=alert(1)>",
@@ -46,7 +34,7 @@ const attacks = [
 const bad = /<(script|img|iframe|svg|object|embed|a)\b|\son\w+\s*=|(href|src)\s*=\s*["']?\s*javascript:|<style|url\(/i;
 let fails = 0;
 for (const a of attacks) {
-  for (const [name, fn] of [["renderMd", sandbox.renderMd], ["renderMd (streaming)", (s) => sandbox.renderMd(s, true)], ["quoteHtml", sandbox.quoteHtml]]) {
+  for (const [name, fn] of [["an answer", (s) => md(s)], ["an answer arriving", (s) => md(s, { live: true })], ["a quote", (s) => line(s)]]) {
     const out = fn(a);
     // text content is fine: only flag the pattern when it appears as real markup (not &lt;...)
     const markup = out.replace(/&lt;[^]*?&gt;/g, "").replace(/<annotation[^]*?<\/annotation>/g, "");

@@ -475,7 +475,7 @@
     if (n.quote) md.push(`> ${String(n.quote).trim().replace(/\n/g, "\n> ")}`, "");
     n.turns.forEach((t, i) => {
       if (i || n.title) md.push(`**${i ? "Then:" : "Q:"}** ${plain(t.q)}`, "");
-      md.push(String(t.a || "_(no answer yet)_").trim(), "");
+      md.push(t.a ? globalThis.MarginMd.signed(t.a).trim() : "_(no answer yet)_", "");
     });
     return md;
   }

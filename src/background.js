@@ -1,5 +1,5 @@
 // Keeps your notes safe: sync across computers and the backup folder (src/vault.js).
-if (typeof importScripts === "function") importScripts("folders.js", "sort.js", "study.js", "session-notes.js", "vault.js", "usage.js", "sessions.js");
+if (typeof importScripts === "function") importScripts("md.js", "folders.js", "sort.js", "study.js", "session-notes.js", "vault.js", "usage.js", "sessions.js");
 
 // Margin's background worker. When a site has to be asked "by hand" (always on
 // ChatGPT and Gemini; on claude.ai only if its private API fails), it keeps a helper tab
@@ -1470,7 +1470,7 @@ async function mathFiles() {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "page-math" || !sender.tab) return;
   chrome.scripting
-    .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js"] })
+    .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js", "vendor/katex/contrib/mhchem.min.js"] })
     .then(mathFiles)
     .then(reply, (e) => reply({ error: String((e && e.message) || e) }));
   return true;

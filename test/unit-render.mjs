@@ -31,6 +31,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 await page.setContent('<!doctype html><meta charset="utf-8"><body></body>');
 await page.addScriptTag({ path: path.join(ext, "vendor/katex/katex.min.js") });
+await page.addScriptTag({ path: path.join(ext, "vendor/katex/contrib/mhchem.min.js") });
 await page.addScriptTag({ path: path.join(ext, "src/md.js") });
 await page.addScriptTag({ path: path.join(ext, "src/ui-css.js") });
 await page.evaluate(
@@ -413,7 +414,7 @@ ok((await page.evaluate(() => MarginMd.md("It costs $5 and $10, $x<y$ \\[z\\]", 
     ["a table goes into a spreadsheet, or a table in a document", ["| Load | $\\delta$ |\n|---|--:|\n| Point $P$ | $\\frac{PL^3}{3EI}$ |\n| Even | a<br>b |", "table"], "Load\tδ\nPoint P\tPL³/(3EI)\nEven\ta b", `<table${BOX}><tr><th>Load</th><th align="right">δ</th></tr><tr><td>Point P</td><td align="right">PL³/(3EI)</td></tr><tr><td>Even</td><td align="right">a<br>b</td></tr></table>`],
     ["code as it is, a quote, a link", ["```\nif x:\n    y = 1\n\n    z = 2\n```\n\n> One\n>\n> Two\n\nSee [the *notes*](https://a.example/n), https://a.example/a-page and `f(x)`."], "if x:\n    y = 1\n\n    z = 2\n\n> One\n>\n> Two\n\nSee the notes, https://a.example/a-page and f(x).", '<pre><code>if x:\n    y = 1\n\n    z = 2</code></pre><blockquote><p>One</p><p>Two</p></blockquote><p>See <a href="https://a.example/n">the <em>notes</em></a>, <a href="https://a.example/a-page">a.example/a-page</a> and <code>f(x)</code>.</p>'],
     ["several lines of a formula", ["So:\n\n$$\\begin{aligned} a &= b^2 \\\\ c &= d \\end{aligned}$$\n\nand on."], "So:\n\na = b²\nc = d\n\nand on.", "<p>So:</p><p>a = b²<br>c = d</p><p>and on.</p>"],
-    ["what can't be typed comes as TeX", ["Here $\\cancel{x}$ goes."], "Here $\\cancel{x}$ goes.", "Here $\\cancel{x}$ goes."],
+    ["what can't be typed comes as TeX", ["Here $\\widehat{ABC}$ goes."], "Here $\\widehat{ABC}$ goes.", "Here $\\widehat{ABC}$ goes."],
     ["an answer in Arabic", ["العزم **سالب** ($M < 0$).\n\n- أولًا"], "العزم سالب (M < 0).\n\n- أولًا", '<p dir="rtl">العزم <strong>سالب</strong> (M &lt; 0).</p><ul dir="rtl"><li>أولًا</li></ul>'],
   ];
   for (const [name, args, text, html] of COPIES) {

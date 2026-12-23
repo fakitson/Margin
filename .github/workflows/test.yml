@@ -26,6 +26,7 @@ jobs:
       - run: node test/check.mjs
       - run: node test/unit-api.mjs
       - run: node test/unit-pure.mjs
+      - run: node test/unit-formulas.mjs
       - run: node test/unit-sync.mjs
 
   e2e:

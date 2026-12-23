@@ -194,7 +194,7 @@
     notes.forEach((f, i) => {
       out.push(`## ${i + 1}. ${f.title}${f.key ? " ★" : ""}`, "");
       if (f.quote) out.push(quoteMd(f.quote), "");
-      out.push(`**${f.q}**`, "", demote(f.a), "");
+      out.push(`**${f.q}**`, "", demote(globalThis.MarginMd.signed(f.a)), "");
     });
     out.push("---", `_${FOOT}: [Margin](${SITE_URL})_`);
     return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;

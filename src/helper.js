@@ -373,6 +373,7 @@
     const toMd = (root) => {
       const sources = new Set(); // (a source named once isn't named again)
       const codes = []; // code blocks inside a list item, kept as they are while its spaces are tidied
+      let half = false; // inside a formula whose "=" made a heading of it (see H1)
       // two formulas side by side stay two ("$a$ $b$", not "$a$$b$")
       const cat = (parts) => parts.reduce((a, b) => (a.endsWith("$") && b.startsWith("$") ? `${a} ${b}` : a + b), "");
       // c.flow: inside a list item, table cell or heading, where blocks run on in one line
@@ -383,6 +384,7 @@
         return c.flow ? ` $$${t}$$ ` : `\n$$${t}$$\n`;
       };
       const walk = (n, c) => {
+        if (n.nodeType === 3 && n.textContent.includes("]")) half = false;
         if (n.nodeType === 3) return c.cell ? n.textContent.replace(/\s+/g, " ").replace(/\|/g, "\\|") : n.textContent;
         if (n.nodeType !== 1) return "";
         const tag = n.tagName.toUpperCase();
@@ -485,6 +487,8 @@
           case "H6": {
             const t = inner(flow).trim();
             if (SAID.test(norm(t))) return ""; // "ChatGPT said:", a label for screen readers
+            // (no heading: a line that's only "=" or "-" in a formula the page didn't typeset, "[ m\ddot q")
+            if (half || /^\[(?:\s|[^\]]*\\[A-Za-z])[^\]]*$/.test(t)) return (half = true), `\n${t}\n${tag === "H1" ? "=" : "-"}\u0002`;
             return c.flow ? `**${t}**` : `\n**${t}**\n`;
           }
           case "BR":
@@ -496,6 +500,7 @@
         }
       };
       return walk(root, {})
+        .replace(/\u0002\s*/g, "\n")
         .replace(/[^\S\n]+\n/g, "\n")
         .replace(/\n{3,}/g, "\n\n")
         .replace(/\s*\u0001(\d+)\u0001[^\S\n]*(\n*)/g, (m, i, after) => `\n${codes[i]}\n${after.length > 1 ? "\n" : ""}`)
@@ -896,6 +901,9 @@
     const NO_START_MS = 30000;
     const READ_MS = 4 * 60000;
     // head: the start of what was typed; old: what was on the page before sending
+    // TeX that the page hasn't typeset (yet), the first of it: in a fresh tab the part that does it
+    // comes late. "" if there is none.
+    const rawTex = (t) => (t.replace(/```[^]*?```|`[^`\n]*`|\$\$[^]*?\$\$|\$[^$\n]*\$/g, (m) => " ".repeat(m.length)).match(/^[^]*?\\[A-Za-z]{2}/) || [""])[0];
     async function readReply(id, before, wantUrl, head, old) {
       // the answer: the site's own reply blocks that are new, else one found by its shape
       let guessed = null;
@@ -945,6 +953,9 @@
       limitSince = 0;
       const readSince = Date.now();
       let cutOff = false; // stopped part way: you get what arrived, marked unfinished
+      let raw = "";
+      let rawSince = 0;
+      let doneAt = 0;
       const end = Date.now() + READ_MS;
       for (;;) {
         frame();
@@ -956,6 +967,8 @@
           last = text;
           changedAt = now;
           post({ id, text });
+          const r = rawTex(text);
+          if (r !== raw) [raw, rawSince] = [r, now];
         }
         const stop = !!stopBtn();
         const weak = ts.some((r) => (SITE.busy && (r.matches(SITE.busy) || !!r.querySelector(SITE.busy))) || !!r.querySelector('[aria-busy="true"]'));
@@ -967,12 +980,16 @@
         if (wantUrl && !url) url = chatUrlNow();
         const quiet = now - changedAt;
         if (last && !stop) {
-          if (!weak && final && quiet >= 100) break; // the site marked it finished
-          // its Stop button went away and the text has settled (Gemini keeps revealing the
-          // end of an answer for a moment after its Stop button goes)
-          if (!weak && sawStop && now - stopGoneAt >= 350 && quiet >= (SITE_NAME === "gemini" ? 1000 : 400)) break;
-          if (!weak && !sawStop && quiet >= 1200) break; // no signs at all: nothing new for a while
-          if (weak && quiet >= 8000) break; // a "still writing" mark that never clears
+          const done =
+            (!weak && final && quiet >= 100) || // the site marked it finished
+            // its Stop button went away and the text has settled (Gemini keeps revealing the
+            // end of an answer for a moment after its Stop button goes)
+            (!weak && sawStop && now - stopGoneAt >= 350 && quiet >= (SITE_NAME === "gemini" ? 1000 : 400)) ||
+            (!weak && !sawStop && quiet >= 1200) || // no signs at all: nothing new for a while
+            (weak && quiet >= 8000); // a "still writing" mark that never clears
+          doneAt = done ? doneAt || now : 0;
+          // (formulas still to be typeset get a moment: 1.5 s from when they were written)
+          if (done && (!raw || (now - rawSince >= 1500 && now - doneAt >= 600))) break;
         }
         if (!stop && pageProblem()) {
           problemSince = problemSince || now;

@@ -120,7 +120,7 @@
   // As a Markdown file: the session's name, when and by whom, then the notes.
   function markdown(s, sum, day) {
     const by = NAMES[sum.engine] ? ` · written by ${NAMES[sum.engine]}` : "";
-    return `# ${plain(s.name)}\n\n_Session notes · ${day}${by}_\n\n${String(sum.text || "").trim()}\n`;
+    return `# ${plain(s.name)}\n\n_Session notes · ${day}${by}_\n\n${globalThis.MarginMd.signed(sum.text).trim()}\n`;
   }
 
   globalThis.MarginSessionNotes = { BUDGET, NAMES, notesOf, engineFor, noteText, prompt, parse, markdown };

@@ -381,7 +381,8 @@ ${globalThis.MarginMd.css}
       .catch(() => (mathState = "failed"))
       .finally(() => {
         root.classList.remove("math-wait");
-        for (const n of notes) if (/\$/.test(n.quote || "") || n.turns.some((t) => t.a && /\$|\\[[(]|\\begin\{/.test(t.a))) render(n);
+        const FORMULAS = /[$\\]|[\^_]\{/;
+        for (const n of notes) if (FORMULAS.test(n.quote || "") || n.turns.some((t) => FORMULAS.test(t.a || ""))) render(n);
       });
   }
   // "Subject: …" and "Note title: …" on the answer's last lines sort and name the note (and are

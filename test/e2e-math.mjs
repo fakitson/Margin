@@ -5,7 +5,8 @@
 //     HTML copies, html-only, katex-error, Gemini data-math, lists, tables), lineText,
 //     selectionText on a selection that starts inside a formula, and the list preview plain().
 //  2. the real thing on a mocked chatgpt.com: a math-heavy answer through the helper tab
-//     (streamed), checked in the note, the quote, the notes list, Copy all and the context sent.
+//     (streamed), checked in the note, the quote, the notes list, Copy all and the context sent;
+//     and an answer whose formulas the page typesets only a moment after it's complete, or never.
 //  3. reopening a long math chat on a mocked claude.ai (test/mock-claude-long-math.html): notes
 //     on \boxed display formulas, \dfrac lines and a table row come back beside their lines
 //     after a reload, a slow load and leaving the chat and coming back; a lost note stays reachable.
@@ -55,6 +56,7 @@ const UNIT_SRC = [
   await page.setContent('<!doctype html><meta charset="utf-8"><body style="font:16px system-ui;margin:16px"><div id="host"></div></body>');
   await page.addStyleTag({ path: path.join(ext, "vendor/katex/katex.min.css") });
   await page.addScriptTag({ path: path.join(ext, "vendor/katex/katex.min.js") });
+  await page.addScriptTag({ path: path.join(ext, "vendor/katex/contrib/mhchem.min.js") });
   await page.addScriptTag({ path: path.join(ext, "src/md.js") });
   await page.evaluate((src) => (window.M = new Function(src)()), UNIT_SRC);
 
@@ -85,9 +87,9 @@ const UNIT_SRC = [
     ["\\label is dropped, not an error", "$$x = 1 \\label{eq:1}$$", { tex: ["x = 1 \\label{eq:1}"], src: 0 }],
     // (v0.19.1: a missing brace is repaired, so it's typeset instead of shown as source)
     ["broken TeX is repaired", "Bad $\\frac{1}{$ but then $y$", { tex: ["\\frac{1}{", "y"], src: 0 }],
-    ["TeX beyond repair falls back to readable TeX", "Bad $\\begin{bogus}$ but then $y$", { tex: ["y"], src: 1, text: ["\\begin{bogus}"] }],
-    ["unclosed $$ while streaming", "Partial $$\\int_0^", { tex: [], text: ["Partial $$\\int_0^"] }],
-    ["unclosed \\[ while streaming", "First $a$ then \\[ x = ", { tex: ["a"], text: ["\\[ x ="] }],
+    ["an environment that doesn't exist: what's in it", "Bad $\\begin{bogus} x+1 \\end{bogus}$ but then $y$", { tex: ["\\begin{bogus} x+1 \\end{bogus}", "y"], not: ["bogus"] }],
+    ["cut off in the middle of a display formula", "Partial $$\\int_0^", { tex: ["\\int_0^"], not: ["$"] }],
+    ["cut off right after its equals sign", "First $a$ then \\[ x = ", { tex: ["a", "x ="], not: ["["] }],
     ["two formulas side by side", "$a$ $b$ and $c$$d$", { tex: ["a", "b", "c", "d"] }],
     ["math inside table", "| n | $b_n$ |\n|---|---|\n| 1 | $\\frac{4}{\\pi}$ |\n| 2 | $0$ |", { tex: ["b_n", "\\frac{4}{\\pi}", "0"], html: ["<table>", "<th>", "<td>"] }],
     ["absolute value pipes in a table", "| x | $|x|$ |\n|---|---|\n| -2 | 2 |", { tex: ["|x|"], html: ["<th>"] }],
@@ -252,7 +254,7 @@ const UNIT_SRC = [
     ["$$\\int_0^1 x^2 dx = \\frac{1}{3}$$ and then \\[ y = \\sqrt{2", "∫₀¹ x² dx = 1/3 and then y = √2"],
     ["It costs $5 and $10, not \\$7", "It costs $5 and $10, not $7"],
     ["the stiffness \\frac{EI}{L} matters", "the stiffness EI/L matters"],
-    ["what \\cancel{x} does", "what \\cancel{x} does"],
+    ["what \\cancel{x} does", "what x\u0336 does"],
   ];
   const pl = await page.evaluate((P) => P.map(([s]) => M.plain(s)), P);
   P.forEach(([s, want], i) => ok(pl[i] === want, `plain: ${s} -> ${pl[i]}${pl[i] === want ? "" : ` (want ${want})`}`));
@@ -277,14 +279,29 @@ window.__mathReply = () => {
   ].join('');
 };
 </script>`;
+// An answer the page doesn't typeset: its Markdown took the \ before every sign, and made a heading of
+// what stands above a line that's only "=". LATE in the question: it's typeset after all, a moment
+// after the answer is complete (‖v‖ can't be read from what's left of it: only waiting helps).
+const EATEN = String.raw`<p>The equation is (m\ddot q-(-kq)=0), so (m\ddot q+kq=0).</p>
+<h1>[
+\frac{\partial L}{\partial q}</h1>
+<p>-kq
+]</p>
+<p>The length is (|v|=\sqrt{x^2}).</p>`;
+const TYPESET = String.raw`<p>The equation is ⟨m\ddot q-(-kq)=0⟩, so ⟨m\ddot q+kq=0⟩.</p>⟦\frac{\partial L}{\partial q} = -kq⟧<p>The length is ⟨\|v\|=\sqrt{x^2}⟩.</p>`;
+const EATEN_REPLY = `<script>
+window.__eaten = ${JSON.stringify(EATEN)};
+window.__typeset = () => ${JSON.stringify(TYPESET)}.replace(/⟨(.*?)⟩|⟦(.*?)⟧/g, (_, a, b) => katex.renderToString(a || b, { displayMode: !!b }));
+</script>`;
 const WANT_TEX = ["b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx", "b_n = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)", "n", "(-1)^n = 1", "b_n = 0", "n", "b_n = \\frac{4}{n\\pi}", "n", "b_n", "\\frac{4}{\\pi}", "0", "\\{x \\mid \\sin x > 0\\}"];
 const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)";
 {
   const mock = fs
     .readFileSync(path.join(here, "mock-chatgpt.html"), "utf8")
-    .replace("let i = 0; const full = inl(reply);", "let i = 0; const full = /MATHTEST/.test(q) ? window.__mathReply() : inl(reply);")
-    .replace("</body>", `${MATH_REPLY}</body>`);
-  if (!mock.includes("__mathReply() : inl(reply)")) throw new Error("mock-chatgpt.html changed: update the MATHTEST hook");
+    .replace("let i = 0; const full = inl(reply);", "let i = 0; const full = /EATEN|LATE/.test(asked(q)) ? window.__eaten : /MATHTEST/.test(q) ? window.__mathReply() : inl(reply);")
+    .replace("turn.setAttribute('data-final-response', ''); } }, 80);", "turn.setAttribute('data-final-response', ''); window.__finalAt = Date.now(); if (/LATE/.test(asked(q))) setTimeout(() => (body.innerHTML = window.__typeset()), 700); } }, 80);")
+    .replace("</body>", `${MATH_REPLY}${EATEN_REPLY}</body>`);
+  if (!mock.includes("__mathReply() : inl(reply)") || !mock.includes("window.__typeset()), 700)")) throw new Error("mock-chatgpt.html changed: update the MATHTEST and LATE hooks");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-math-cert-"));
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=chatgpt.com"], { stdio: "ignore" });
   const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
@@ -475,6 +492,44 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
   ok(md.includes(`> $$${DISPLAY_TEX}$$`) && md.includes("$$b_n = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)$$") && md.includes("| $n$ | $b_n$ |") && md.includes("2. **For odd $n$**") && md.includes("costs $5 and a book $10"), "Copy all notes: Markdown keeps every formula as TeX");
   if (!md.includes("| $n$ | $b_n$ |")) console.log("     copied:", JSON.stringify(md.slice(0, 600)));
   await page.screenshot({ path: path.join(out, "math-chatgpt-list.png") });
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
+
+  // the page typesets its formulas a moment after the answer is complete, or never: in the note they're formulas
+  const askAt = async (words, q) => {
+    const p = page.locator("div[data-response-body] p", { hasText: words }).first();
+    await p.scrollIntoViewIfNeeded();
+    const b = await p.boundingBox();
+    await page.mouse.dblclick(b.x + 30, b.y + 10);
+    await S(".compose textarea").waitFor();
+    await page.keyboard.type(q);
+    await page.keyboard.press("Enter");
+    const card = S(".card").filter({ has: page.locator(".q", { hasText: q }) }).last();
+    // (raw TeX, at any moment?)
+    let raw = "";
+    for (const until = Date.now() + 40000; Date.now() < until; await page.waitForTimeout(60)) {
+      const now = await card.evaluate((c) => {
+        const a = c.querySelector(".a:last-of-type") || c.querySelector(".a");
+        const input = c.querySelector(".foot input");
+        const t = a ? a.cloneNode(true) : document.createElement("div");
+        t.querySelectorAll("[data-tex]").forEach((k) => k.replaceWith("◆"));
+        return { text: t.textContent, done: !!(a && input && !input.disabled && a.querySelector("[data-tex]")) };
+      }).catch(() => null);
+      if (now && /\\[a-z]|\[\s*$/.test(now.text)) raw = raw || now.text;
+      if (now && now.done) break;
+    }
+    const tabs = ctx.pages().filter((x) => x.url().includes("temporary-chat"));
+    const finals = await Promise.all(tabs.map((x) => x.evaluate(() => window.__finalAt || 0)));
+    const took = Date.now() - Math.max(...finals);
+    return { tex: await card.locator(".a [data-tex]").evaluateAll((e) => e.map((x) => x.getAttribute("data-tex").replace(/\s+/g, " "))), text: await card.locator(".a").last().innerText(), raw, took };
+  };
+  const WANTED = [String.raw`m\ddot q-(-kq)=0`, String.raw`m\ddot q+kq=0`, String.raw`\frac{\partial L}{\partial q} = -kq`];
+  const late = await askAt("Take the odd square wave", "LATE what's the equation?");
+  ok(JSON.stringify(late.tex) === JSON.stringify([...WANTED, String.raw`\|v\|=\sqrt{x^2}`]) && !late.raw, `formulas typeset only after the answer was complete: the note waits for them (${JSON.stringify(late.tex)}, ${late.took} ms)${late.raw ? ` raw: ${late.raw}` : ""}`);
+  const never = await askAt("Because it is odd", "EATEN and again?");
+  ok(JSON.stringify(never.tex) === JSON.stringify([...WANTED, String.raw`|v|=\sqrt{x^2}`]) && !never.raw && !/[=\[\]]/.test(never.text.replace(/\s/g, "").replace(/[^[\]]/g, "")), `formulas never typeset, their signs eaten: in the note each one is drawn (${JSON.stringify(never.tex)}, ${never.took} ms)${never.raw ? ` raw: ${never.raw}` : ""}`);
+  ok(never.took < 2300, `...without a long wait (${never.took} ms after the answer was complete)`);
+  await page.screenshot({ path: path.join(out, "math-chatgpt-eaten.png") });
   ok(!errors.length, `no page errors (${errors.join(" | ")})`);
   await ctx.close();
   server.close();

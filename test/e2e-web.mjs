@@ -177,7 +177,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         }
         const mine = b.prompt.match(/My answer: (.*)/);
         const text = /My question about that part: FORMULA/.test(b.prompt)
-          ? "A mortgage's monthly payment is\n\n$$M = P\\,\\frac{r(1+r)^n}{(1+r)^n - 1}$$\n\nso a lower rate $r$ makes $M$ smaller. A deposit of $5 and $10 stays money.\n\nSubject: Economics\nNote title: The mortgage payment formula"
+          ? "A mortgage's monthly payment is\n\n$$M = P\\,\\frac{r(1+r)^n}{(1+r)^n - 1}$$\n\nso a lower rate $r$ makes $M$ smaller. A deposit of $5 and $10 stays money. Per month it's (\\alpha=\\frac{r}{12}).\n\nSubject: Economics\nNote title: The mortgage payment formula"
           : (b.files || []).length
           ? "I can see the picture: fishing boats in a harbour at dusk, with the sun low over the water.\n\nSubject: History\nNote title: The old harbour at dusk"
           : /Test me on this part/.test(b.prompt)
@@ -415,11 +415,13 @@ ok(/Write in the language of the page, even though these instructions are in Eng
     display: c.querySelectorAll(".a .katex-display").length,
     inline: c.querySelectorAll(".a .katex").length,
     raw: [...c.querySelectorAll(".a .tex-src")].map((e) => e.textContent),
+    lost: !!c.querySelector('.a .katex[data-tex="\\\\alpha=\\\\frac{r}{12}"]'),
     text: c.querySelector(".a").innerText,
     font: getComputedStyle(c.querySelector(".a .katex")).fontFamily,
   }));
   ok(m.display === 1 && m.inline >= 3 && !m.raw.length, `maths: the formula is typeset, display and inline (${JSON.stringify({ ...m, text: undefined })})`);
   ok(m.text.includes("$5 and $10"), "maths: prices stay prices");
+  ok(m.lost && !/\\/.test(m.text), "maths: a formula whose signs got lost is typeset too");
   ok(await page.evaluate(() => document.fonts.check("16px KaTeX_Main") && document.fonts.check("italic 16px KaTeX_Math") && [...document.fonts].some((f) => f.family.replace(/"/g, "") === "KaTeX_Main" && f.status === "loaded")), "maths: KaTeX's own fonts are in use");
   ok(!extReqs.length && (await page.evaluate(() => typeof window.katex)) === "undefined", `maths: the page itself never loads Margin's files or sees KaTeX (${extReqs.slice(0, 2)})`);
   ok((await katexIn()) === "object", "maths: ...it's loaded once a note needs it");
