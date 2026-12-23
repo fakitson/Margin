@@ -142,11 +142,12 @@ for (const [size, name] of [
   const o = after.find((c) => c.id === n.id);
   ok(o.all && o.field && o.top <= at.y && o.bottom >= at.y, "press one: it opens whole, with its follow-up field, under your mouse", { was: n, now: o, at });
   ok(!shut(after).length && apart(after), "...and the others stay open around it", after);
-  const press = await S(`.card[data-id="${before[4].id}"] .title`).boundingBox();
+  const next = after[after.indexOf(o) + 1]; // (the one right under it: its title is in view)
+  const press = await S(`.card[data-id="${next.id}"] .title`).boundingBox();
   await page.mouse.click(press.x + 20, press.y + 8);
   await wait(700);
-  const one = (await look()).find((c) => c.id === before[4].id);
-  ok(one && !one.text, "press its title: that one folds, as always", one);
+  const one = (await look()).find((c) => c.id === next.id);
+  ok(one && !one.text, "press another one's title: that one folds, as always", one);
 }
 
 // ---------------------------------------------------------------- 3. a chat far too short for all of them
