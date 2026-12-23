@@ -957,6 +957,56 @@ async function measure(label) {
   const wide = await measure("scroll, 60 notes, 1680x940");
   ok(wide.avg <= 25, `11. average frame while scrolling 60 notes (wide) <= 25ms`, `avg ${wide.avg.toFixed(1)}ms, worst ${wide.worst.toFixed(1)}ms, baseline avg ${base.avg.toFixed(1)}ms`);
   await checkDocked("11 (60 notes)");
+  // Where a note is beside its line depends on how high the others are, also those that were never on
+  // the screen: from the end of the chat up to its start, no note moves when others come into view.
+  const beside = () =>
+    page.evaluate(() => {
+      const lines = [...document.querySelectorAll(".font-claude-response p")];
+      return [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card:not(.composer, .free, .pinned)")]
+        .filter((c) => c.style.display !== "none")
+        .map((c) => [c.dataset.id, Math.round(c.getBoundingClientRect().top - lines.find((l) => l.textContent.startsWith(`Practice line ${+c.dataset.id.slice(4) + 1}:`)).getBoundingClientRect().top)]);
+    });
+  await scrollTo(9999);
+  await wait(400);
+  const seen = new Map();
+  let shifted = "";
+  for (let y = await page.evaluate(() => document.querySelector(".scroll").scrollTop); y > -250; y -= 250) {
+    await scrollTo(Math.max(0, y));
+    for (const [n, dy] of await beside()) {
+      if (seen.has(n) && Math.abs(seen.get(n) - dy) > 1) shifted = shifted || `${n} by ${dy - seen.get(n)}px, scrolled to ${y}`;
+      seen.set(n, dy);
+    }
+  }
+  ok(seen.size >= 40 && !shifted, "11. scrolling from the end to the start: every note stays where it is beside its line", shifted || `${seen.size} notes seen`);
+  // press one in the middle of that crowd: it opens right there, under the mouse
+  const at = (await visibleCards()).filter((c) => c.docked && c.y > 300 && c.y < 600 && c.id !== "perf0");
+  const folded = at.find((c) => notes[+c.id.slice(4)].state === "folded");
+  await page.mouse.move(folded.x + 120, folded.y + 22, { steps: 3 });
+  await page.evaluate((id) => {
+    const c = document.querySelector("margin-notes").shadowRoot.querySelector(`.card[data-id="${id}"]`);
+    window.__tops = [];
+    const f = () => (window.__tops.push(c.getBoundingClientRect().top), window.__tops.length < 50 && requestAnimationFrame(f));
+    f();
+  }, folded.id);
+  await page.mouse.click(folded.x + 120, folded.y + 22);
+  await wait(900);
+  const off = Math.max(...(await page.evaluate(() => window.__tops)).map((t) => Math.abs(t - folded.y)));
+  const opened = await box(card(folded.id));
+  ok(off < 1 && opened.height > 120, "11. press a folded note in that crowd: it opens right there, and doesn't move under your mouse", `moved up to ${off.toFixed(1)}px, ${Math.round(opened.height)}px high`);
+  // a title whose line isn't on the screen opens where it is too (beside its line you wouldn't see it)
+  const far = await page.evaluate(() => {
+    const lines = [...document.querySelectorAll(".font-claude-response p")];
+    return [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card.tight")]
+      .filter((c) => c.style.display !== "none")
+      .map((c) => ({ id: c.dataset.id, x: c.getBoundingClientRect().left + 120, y: c.getBoundingClientRect().top, line: lines.find((l) => l.textContent.startsWith(`Practice line ${+c.dataset.id.slice(4) + 1}:`)).getBoundingClientRect().top }))
+      .find((c) => c.y > 150 && c.y < 600 && c.line > innerHeight);
+  });
+  await page.mouse.click(far.x, far.y + 22);
+  await wait(900);
+  const there = await box(card(far.id));
+  ok(there && Math.abs(there.y - far.y) < 1 && there.height > 120, "11. ...so does one that showed only its title, with its line further down the chat", there ? `${far.id}: moved ${(there.y - far.y).toFixed(1)}px, ${Math.round(there.height)}px high, its line at ${Math.round(far.line)}` : `${far.id} is gone (its line is at ${Math.round(far.line)})`);
+  await page.mouse.move(400, 400);
+  await wait(400);
   await page.setViewportSize({ width: 1100, height: 800 });
   await wait(800);
   const narrow = await measure("scroll, 60 notes, 1100x800 (inline)");

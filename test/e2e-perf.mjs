@@ -209,14 +209,15 @@ async function dblTimes(page) {
     sc.scrollTop = sc.scrollHeight / 3;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
-  const pts = await page.evaluate(() =>
-    [...document.querySelectorAll("#col p")]
-      .map((p) => p.getBoundingClientRect())
-      .filter((r) => r.top > 40 && r.bottom < innerHeight - 160)
-      .map((r) => ({ x: r.left + 50, y: r.top + r.height / 2 }))
-  );
+  const lines = await page.evaluate(() => {
+    const seen = ({ top, bottom }) => top > 40 && bottom < innerHeight - 160;
+    window.__lines = [...document.querySelectorAll("#col p")].filter((p) => seen(p.getBoundingClientRect())).slice(0, 16);
+    return window.__lines.length;
+  });
   const out = { script: [], shown: [], opaque: [], sel: 0, early: 0, n: 0 };
-  for (const { x, y } of pts.slice(0, 16)) {
+  for (let i = 0; i < lines; i++) {
+    // (where it is now: near the foot of a small window the chat scrolls along to show the question box)
+    const { x, y } = await page.evaluate((i) => ((r) => ({ x: r.left + 50, y: r.top + r.height / 2 }))(window.__lines[i].getBoundingClientRect()), i);
     await page.mouse.move(x - 30, y, { steps: 3 });
     await page.mouse.move(x, y, { steps: 3 });
     await page.waitForTimeout(150);

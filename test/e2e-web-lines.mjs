@@ -38,6 +38,9 @@ endstream endobj
 5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
 trailer<</Root 1 0 R>>
 %%EOF`;
+// a page with a note on every few words of it
+const POOLS = Array.from({ length: 70 }, (_, i) => `Pool number ${i + 1} sits ${i * 3 + 4} cm above low water.`);
+const MANY = `<!doctype html><title>Many pools</title><style>body{font:16px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 80px 180px}</style><main><h1>Many pools</h1>${POOLS.map((t) => `<p>${t}</p>`).join("")}</main>`;
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const { pathname: p } = new URL(req.url, "https://x");
   const json = (obj) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -45,6 +48,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   req.on("data", (c) => (raw += c));
   req.on("end", async () => {
     if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
+    if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
     if (!(req.headers.host || "").startsWith("claude.ai")) return res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-wiki.html")));
     if (p === "/api/organizations") return json([{ uuid: "org-1", capabilities: ["chat"] }]);
     if (p.endsWith("/chat_conversations")) return json(req.method === "GET" ? [] : { uuid: JSON.parse(raw).uuid, name: JSON.parse(raw).name, is_temporary: true });
@@ -581,6 +585,55 @@ await clearAll();
   await dbl("#short", "band");
   ok((await look()).dark, "a dark page gets dark notes");
   await page.keyboard.press("Escape");
+}
+
+// ---------- more notes than there's room for: press a title and that note opens, where you can see it ----------
+{
+  const url = "https://wiki.example/wiki/Many_pools";
+  const notes = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, quote: POOLS[i >> 1].split(" sits ")[i % 2].replace(/^(\d+ cm).*/, "sits $1"), before: "", turns: [{ q: `Question ${i + 1}?`, a: `Answer ${i + 1}: the sea comes back later the higher a pool sits, so it warms up and dries out more before the next high tide.` }] }));
+  await sw.evaluate(([k, v]) => chrome.storage.local.set({ [k]: v }), [`margin-web:${url}`, { title: "Many pools", url, updated: 1, notes }]);
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto(url);
+  await page.waitForFunction(() => document.querySelector("margin-page")?.shadowRoot?.querySelectorAll(".card").length === 40, null, { timeout: 8000 });
+  await pause(500);
+  // (notes come back folded: open them all)
+  for (let i = 0; i < 40; i++) await S(".card").nth(i).evaluate((c) => c.querySelector("[data-act=fold]").click());
+  await pause(500);
+  // go to a line in the middle: its note opens beside it, those above it show only their title
+  const p = await page.evaluate(() => {
+    const words = [...document.querySelectorAll("main p")][18];
+    words.scrollIntoView({ block: "center" });
+    const r = document.createRange();
+    r.setStart(words.firstChild, 2);
+    r.setEnd(words.firstChild, 14);
+    const b = r.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  });
+  await page.mouse.click(p.x, p.y);
+  await pause(900);
+  const titles = () =>
+    page.evaluate(() =>
+      [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c, i) => {
+        const r = c.getBoundingClientRect();
+        return { i, tight: c.classList.contains("tight") && c.style.visibility !== "hidden", x: r.left + 60, y: r.top, bottom: r.bottom, high: r.height, line: document.querySelectorAll("main p")[i >> 1].getBoundingClientRect().top };
+      }),
+    );
+  // (up the page, until there's a title whose line is still below the window)
+  let one = null;
+  for (let y = await page.evaluate(() => scrollY); y >= 0 && !one; y -= 60) {
+    await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), y);
+    await pause(60);
+    one = (await titles()).find((c) => c.tight && c.y > 60 && c.y < 540 && c.line > 604);
+  }
+  await page.mouse.click(one.x, one.y + 22);
+  await pause(700);
+  const opened = (await titles())[one.i];
+  ok(near(opened.y, one.y) && opened.high > 120, "more notes than there's room for: press a title and it opens right there, also when its line is further down the page", { was: one, is: opened });
+  await page.mouse.move(30, 300);
+  await pause(600);
+  const rest = (await titles())[one.i];
+  ok(rest.y > 0 && rest.bottom <= 600 && rest.high > 120, "...and once your mouse leaves it, all of it is in the window", rest);
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 
 // ---------- a PDF in the browser's own viewer: Margin can't see inside it, and says so ----------

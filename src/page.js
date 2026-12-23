@@ -1196,11 +1196,15 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       remove(note);
     });
     for (const t of ["wheel", "touchmove"]) card.addEventListener(t, () => (rec.follow = false), { passive: true });
-    // only its title was showing, for want of room: it opens, right beside its line
+    // only its title was showing, for want of room: it opens, right beside its line (with its line
+    // out of sight the note would be too: then it opens where it is)
     const opens = () => {
       if (!rec.tight) return false;
       rec.openedAt = performance.now();
-      focusOn(note, true);
+      const r = rec.range && rec.range.getBoundingClientRect();
+      const lineSeen = !!r && r.bottom > 0 && r.top < innerHeight;
+      if (!lineSeen && card.matches(":hover")) stay = { id: note.id, dy: rec.dy };
+      focusOn(note, lineSeen);
       return true;
     };
     const focus = () => focusedId !== note.id && notes.includes(note) && focusOn(note);
@@ -1710,14 +1714,22 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       list.forEach((it, i) => {
         it.z = gap < 0 && i <= a ? i + 1 : "";
         if (i < a && it.y < top) (it.y = top), (it.behind = thin(it));
-        if (stay && stay.id === focusedId && it.n.id === stay.id) it.y = it.top + stay.dy;
         if (i) it.y = Math.max(it.y, list[i - 1].y + step(list[i - 1]));
       });
+      // the note under your mouse stays where it is: the ones above it and below it keep clear
+      const s = stay && stay.id === focusedId ? list.findIndex((it) => it.n.id === stay.id) : -1;
+      if (s >= 0) {
+        list[s].behind = false;
+        list[s].y = list[s].top + stay.dy;
+        for (let i = s - 1; i >= 0; i--) list[i].y = Math.min(list[i].y, list[i + 1].y - step(list[i]) + (thin(list[i]) ? 0 : list[i].more));
+        for (let i = s + 1; i < list.length; i++) list[i].y = Math.max(list[i].y, list[i - 1].y + step(list[i - 1]));
+      }
     }
     // when the note you're on changes, the others glide to their new places (scrolling, or a page
     // that grows, never animates: a note's place next to its line stays the same)
-    const slide = (anchorId !== lastAnchor || items.some((it) => !!it.tight !== !!it.rec.tight)) && !calm.matches;
-    lastAnchor = anchorId;
+    const nowAnchor = `${anchorId}:${focusedId}`;
+    const slide = (nowAnchor !== lastAnchor || items.some((it) => !!it.tight !== !!it.rec.tight)) && !calm.matches;
+    lastAnchor = nowAnchor;
     let svg = "";
     let lostEnd = 0;
     let moving = false;
@@ -1769,6 +1781,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         if (slide && rec.dy != null && Math.abs(rec.dy - dy) > 2) {
           const from = rec.dy - dy + glideOf(rec);
           rec.glide = card.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], { duration: 320, easing: EASE });
+          rec.glideBy = from;
         }
         rec.dy = dy;
       }
@@ -1800,7 +1813,9 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   // how far a note still is from its place while it glides there
   function glideOf(rec) {
     if (!rec.glide) return 0;
-    if (rec.glide.playState === "running") return new DOMMatrix(getComputedStyle(rec.card).transform).m42;
+    // (worked out, not read from the page: that would make the browser work out the page for every note)
+    const { progress } = rec.glide.effect.getComputedTiming();
+    if (rec.glide.playState === "running" && progress != null) return rec.glideBy * (1 - progress);
     rec.glide = null;
     return 0;
   }
