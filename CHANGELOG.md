@@ -48,6 +48,8 @@
 
 **Links you can press.** When an answer names a source, it's a link that opens in a new tab. So *Where's this from?* now takes you there, also on ChatGPT and Gemini, where the addresses used to get lost.
 
+**Copy it anywhere.** A formula you copied out of a note arrived as loose letters, with its fraction upside down, and the text brought the note's font and colours along. Now it pastes the way it reads: formulas as you'd type them, like δ = PL³/(3EI), with lists, tables and links intact. *Copy this note* does the same, and also works on sites without https now, where it did nothing. And *select all* on a page takes the page's own text, without the notes beside it. Printing a page leaves them out too.
+
 **Use an answer while it's still coming.** Select words in it, press a link or scroll a wide table: what's there stays put while the rest arrives. Before, every new word drew the whole answer again. Anything wider than the note fades at its edge, so you can see there's more.
 
 **No answer? The note says why.** At your Claude limit it says when it resets. Not logged in, it has a link to get there. Without internet it says so, and asks by itself as soon as you're back. It used to say "Claude is busy" for all kinds of things, and some sentences broke off halfway.

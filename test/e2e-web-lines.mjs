@@ -1,7 +1,8 @@
 // Double-click a line on any website, as in the chats (mocked, offline): which line you get, the
 // question box beside it, the thin line that joins a note to its text, notes that make room for
-// each other, narrow windows, boxes that scroll on their own, dark pages, coming back later, and
-// what Margin says on a PDF (it can't read those).
+// each other, narrow windows, boxes that scroll on their own, dark pages, coming back later, what
+// you copy (out of a note, and off a page with notes on it), and what Margin says on a PDF (it can't
+// read those).
 // The page is a stand-in encyclopedia article laid out like Wikipedia's (mock-wiki.html).
 // Run: node test/e2e-web-lines.mjs
 import { createRequire } from "node:module";
@@ -9,6 +10,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import http from "node:http";
 import https from "node:https";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -27,6 +29,7 @@ execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyo
 const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
 const LONG = Array.from({ length: 14 }, (_, i) => `- Point ${i + 1}: the pools higher up are refilled less often, so fewer species last there.`).join("\n");
 const SOURCE = "From the [tide tables](https://wiki.example/Tide_tables):\n\n| Zone | Covered |\n|---|---|\n| Low | mostly |\n\n1. **Low**\n   - always wet";
+const MATHS = "The pool loses $E = \\frac{V}{2t}$ litres an hour, **twice** as much at noon.\n\n1. Measure $V$.\n2. Wait.";
 const bodies = []; // what claude.ai was asked
 const calls = []; // everything asked of its web API
 let wait = 150; // ms before an answer starts
@@ -63,7 +66,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     const b = JSON.parse(raw);
     bodies.push(b.prompt);
     const n = bodies.length;
-    const text = /LONG/.test(b.prompt) ? LONG : /SOURCE/.test(b.prompt) ? SOURCE : /why is that\?/.test(b.prompt) ? `Because of the tide.\n\n${LONG}` : "The higher a pool sits, the longer it waits for the **next high tide**. By then its water has warmed, cooled or thinned with rain, so what lives there has to cope with all of it.\n\nLower pools are topped up twice a day.";
+    const text = /LONG/.test(b.prompt) ? LONG : /SOURCE/.test(b.prompt) ? SOURCE : /MATHS/.test(b.prompt) ? MATHS : /why is that\?/.test(b.prompt) ? `Because of the tide.\n\n${LONG}` : "The higher a pool sits, the longer it waits for the **next high tide**. By then its water has warmed, cooled or thinned with rain, so what lives there has to cope with all of it.\n\nLower pools are topped up twice a day.";
     await new Promise((r) => setTimeout(r, wait));
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.write(event("message_start", { message: { uuid: `a-${n}`, model: "claude-haiku-5-5" } }));
@@ -76,13 +79,16 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const to = `127.0.0.1:${server.address().port}`;
+// (the same article on a page that isn't https: there a page can't write to the clipboard the new way)
+const plain = http.createServer((req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-wiki.html")))));
+await new Promise((r) => plain.listen(0, "127.0.0.1", r));
 const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-lines-")), {
   channel: "chromium",
   headless: true,
   viewport: { width: 1440, height: 900 },
   ignoreHTTPSErrors: true,
   permissions: ["clipboard-read", "clipboard-write"],
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP claude.ai:443 ${to},MAP wiki.example:443 ${to},MAP * ~NOTFOUND`],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP claude.ai:443 ${to},MAP wiki.example:443 ${to},MAP plain.example:80 127.0.0.1:${plain.address().port},MAP * ~NOTFOUND`],
 });
 const ok = (c, m, extra) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}${c || extra === undefined ? "" : ` (${typeof extra === "string" ? extra : JSON.stringify(extra)})`}`);
@@ -327,6 +333,75 @@ await clearAll();
   ok(bodies[2].includes("the salinity is $S=S_{0}{\\frac {V}{V-Et}}$ for as long as") && /⟦Written as one line, the salinity is \$S=S_\{0\}/.test(bodies[2]), "...and the formula itself is sent, not a gap where its picture was", bodies[2] && bodies[2].slice(0, 300));
   await page.mouse.click(700, 6);
   await pause(80);
+}
+
+// ---------- copying ----------
+await clearAll();
+{
+  const clipboard = () =>
+    page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const get = async (type) => (item.types.includes(type) ? (await item.getType(type)).text() : "");
+      return { text: await get("text/plain"), html: await get("text/html") };
+    });
+  const forget = () => page.evaluate(() => navigator.clipboard.writeText("(nothing)"));
+  const copied = async (act) => {
+    await forget();
+    await act();
+    await pause(150);
+    return clipboard();
+  };
+  const press = (keys) => page.keyboard.press(keys);
+  const WORDS = "The pool loses E = V/(2t) litres an hour, twice as much at noon.";
+  await dbl("#lead", "cupful", false);
+  await ask("MATHS please");
+  const line = await S(".card .a p").first().boundingBox();
+  const drag = async () => {
+    await page.mouse.move(line.x + 1, line.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(line.x + 60, line.y + 10, { steps: 4 });
+    await page.mouse.move(line.x + line.width - 2, line.y + line.height - 6, { steps: 8 });
+    await page.mouse.up();
+    await press("ControlOrMeta+c");
+  };
+  const dragged = await copied(drag);
+  ok(dragged.text === WORDS && dragged.html.includes("<strong>twice</strong>") && !/style=|class=|katex/.test(dragged.html), "select a line of a note and copy it: its formula as you'd type it, bold kept, none of the note's font and colours", dragged);
+  const inNote = await copied(async () => {
+    await page.mouse.click(line.x + 30, line.y + 8);
+    await press("ControlOrMeta+a");
+    await press("ControlOrMeta+c");
+  });
+  ok(inNote.text === `${WORDS}\n\n1. Measure V.\n2. Wait.`, "select all in a note: that note's text", inNote.text);
+  const whole = await copied(async () => {
+    await page.mouse.click(700, 6);
+    await press("ControlOrMeta+a");
+    await press("ControlOrMeta+c");
+  });
+  ok(/A tide pool is a pocket/.test(whole.text) && !/The pool loses|Follow up|Simpler/.test(whole.text + whole.html), "select all on the page: the page's own text, not Margin's notes and buttons", whole.text.slice(-300));
+  await page.mouse.click(700, 6);
+  const button = async () => {
+    await S(".card .head").first().hover();
+    await S('.card [data-act="copy"]').first().click();
+  };
+  const NOTE = `> Some pools hold only a cupful, others are deep enough to swim in, and each is cut off from the sea for hours at a time.\n\nMATHS please\n\n${WORDS}\n\n1. Measure V.\n2. Wait.\n\n`;
+  const all = await copied(button);
+  ok(all.text.startsWith(NOTE) && all.text.endsWith(` (${URL1})`) && /^<blockquote>Some pools.*<\/blockquote><p><strong>MATHS please<\/strong><\/p>.*<ol><li>Measure V\.<\/li>/.test(all.html), "Copy this note: the line, your question, the answer and where it's from", all);
+  await page.emulateMedia({ media: "print" });
+  ok((await S(".root").evaluate((el) => getComputedStyle(el).display)) === "none", "printing the page prints the page: no notes across its text");
+  await page.emulateMedia({ media: null });
+  // on a page that isn't https (read back on one that is)
+  await forget();
+  await page.goto("http://plain.example/wiki/Tide_pool");
+  await page.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 });
+  await pause(500);
+  await dbl("#lead", "cupful", false);
+  await ask("MATHS please");
+  await button();
+  await pause(200);
+  const said = await S(".toast").innerText({ timeout: 2000 }).catch(() => "");
+  await open();
+  const there = await clipboard();
+  ok(said === "Copied" && there.text.startsWith(NOTE) && there.html.startsWith("<blockquote>"), "...on a page that isn't https too (nothing happened there)", { said, ...there });
 }
 
 // ---------- notes make room for each other, and stay joined to their lines ----------
@@ -1016,4 +1091,5 @@ await clearAll();
 
 await ctx.close();
 server.close();
+plain.close();
 console.log(process.exitCode ? "\nSOME CHECKS FAILED" : "\nALL PASS");

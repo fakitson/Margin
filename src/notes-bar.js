@@ -6,7 +6,7 @@
 // Plain JS, no dependencies. Everything is prefixed mb- so it can't clash.
 (() => {
   if (window.MarginBar) return;
-  const { dir, composing } = window.MarginMd;
+  const { dir, composing, plain } = window.MarginMd;
 
   const css = `
 :where(.mb-bar) button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -442,61 +442,6 @@
     folder: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 11.7V4.2a1.4 1.4 0 0 1 1.4-1.4h2.5l1.6 1.8h4.7a1.4 1.4 0 0 1 1.4 1.4v5.7a1.4 1.4 0 0 1-1.4 1.4H3.6a1.4 1.4 0 0 1-1.4-1.4z"/></svg>',
     save: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.4v7.2M5.2 7L8 9.8 10.8 7"/><path d="M2.7 10.9v1.3a1.5 1.5 0 0 0 1.5 1.5h7.6a1.5 1.5 0 0 0 1.5-1.5v-1.3"/></svg>',
   };
-
-  // Turn light LaTeX into readable plain text for the one-line quote preview.
-  // (No KaTeX here: the list should stay cheap.)
-  const GREEK = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(" ");
-  const GREEK_CH = "αβγδεζηθικλμνξπρστυφχψω";
-  const SYM = { cdot: "·", cdots: "⋯", times: "×", div: "÷", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", approx: "≈", equiv: "≡", sim: "∼", propto: "∝", infty: "∞", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", implies: "⇒", iff: "⇔", mapsto: "↦", pm: "±", mp: "∓", partial: "∂", int: "∫", iint: "∬", oint: "∮", sum: "Σ", prod: "Π", nabla: "∇", in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩", emptyset: "∅", varnothing: "∅", forall: "∀", exists: "∃", neg: "¬", land: "∧", lor: "∨", mid: "|", vert: "|", lvert: "|", rvert: "|", Vert: "‖", lVert: "‖", rVert: "‖", langle: "⟨", rangle: "⟩", lt: "<", gt: ">", ell: "ℓ", hbar: "ℏ", varepsilon: "ε", varphi: "φ", vartheta: "θ", Delta: "Δ", Sigma: "Σ", Omega: "Ω", Theta: "Θ", Phi: "Φ", Psi: "Ψ", Lambda: "Λ", Gamma: "Γ", Pi: "Π", ldots: "…", dots: "…", circ: "∘", quad: " ", qquad: " ",
-    longrightarrow: "→", longleftarrow: "←", Longrightarrow: "⇒", Leftarrow: "⇐", leftrightarrow: "↔", Leftrightarrow: "⇔", longleftrightarrow: "↔", Longleftrightarrow: "⇔", longmapsto: "↦", hookrightarrow: "↪", gets: "←", uparrow: "↑", downarrow: "↓",
-    simeq: "≃", cong: "≅", asymp: "≍", ll: "≪", gg: "≫", perp: "⊥", parallel: "∥", angle: "∠", prime: "′", ast: "∗", star: "⋆", bullet: "•", oplus: "⊕", otimes: "⊗", setminus: "∖", supset: "⊃", supseteq: "⊇", ni: "∋", wedge: "∧", vee: "∨", therefore: "∴", because: "∵",
-    lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉", vdots: "⋮", ddots: "⋱", colon: ":", iiint: "∭", bigcup: "⋃", bigcap: "⋂", Xi: "Ξ", Upsilon: "Υ", Re: "Re", Im: "Im" };
-  GREEK.forEach((g, i) => (SYM[g] = GREEK_CH[i]));
-  const SUP = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "+": "⁺", "-": "⁻", "−": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", n: "ⁿ", i: "ⁱ", T: "ᵀ" };
-  const SUB = { 0: "₀", 1: "₁", 2: "₂", 3: "₃", 4: "₄", 5: "₅", 6: "₆", 7: "₇", 8: "₈", 9: "₉", "+": "₊", "-": "₋", "−": "₋", "=": "₌", "(": "₍", ")": "₎", a: "ₐ", e: "ₑ", i: "ᵢ", j: "ⱼ", k: "ₖ", m: "ₘ", n: "ₙ", o: "ₒ", t: "ₜ", x: "ₓ" };
-  // x^{n+1} -> xⁿ⁺¹ when every character has a small form, else x^(n+1)
-  const ATOM = /^\s*(?:[^\s\\]|\\[A-Za-z]+)\s*$/; // one symbol: "x", "2" or "\\pi"
-  const script = (mark, map, g) => (g && [...g].every((c) => map[c]) ? [...g].map((c) => map[c]).join("") : ATOM.test(g) ? mark + g.trim() : `${mark}(${g})`);
-  // commands whose argument is simply shown (\mathbb{R} -> R, \hat{x} -> x)
-  const KEEP_ARG = /\\(?:text(?:rm|bf|it|sf|tt)?|math(?:rm|bf|it|sf|tt|bb|cal|frak|scr)|operatorname\*?|boldsymbol|bm|mbox|hat|bar|vec|tilde|dot|ddot|overline|underline|widehat|widetilde|overrightarrow|underbrace|overbrace|boxed|(?:text)?color\{[^{}]*\})\s*\{([^{}]*)\}/g;
-  function plain(s) {
-    s = String(s == null ? "" : s);
-    if (!/[$\\]/.test(s)) return s.replace(/\s+/g, " ").trim();
-    const wrap = (x) => (ATOM.test(x) ? x.trim() : `(${x.trim()})`);
-    // one-letter arguments without braces: \sqrt n, \sqrt2, \frac12, \frac1{x}
-    s = s
-      .replace(/\\sqrt\s*(\[[^\]]*\])?\s*([A-Za-z0-9]|\\[A-Za-z]+(?![A-Za-z{]))/g, (m, n, x) => (x[0] === "\\" && !(x.slice(1) in SYM) ? m : `\\sqrt${n || ""}{${x}}`))
-      .replace(/\\([dt]?frac)\s*([A-Za-z0-9])\s*([A-Za-z0-9]|\{[^{}]*\})/g, (_, f, a, b) => `\\${f}{${a}}${b[0] === "{" ? b : `{${b}}`}`)
-      .replace(/\\([dt]?frac)\s*(\{[^{}]*\})\s*([A-Za-z0-9])/g, "\\$1$2{$3}")
-      .replace(/\\sqrt\s*(\\[dt]?frac\s*\{[^{}]*\}\s*\{[^{}]*\})/g, "\\sqrt{$1}")
-      .replace(/([A-Za-z0-9)])\\(?=(?:ln|log|exp|lim|max|min|sup|inf|det|dim|ker|gcd|arg|(?:arc)?(?:sin|cos|tan)h?|sec|csc|cot)(?![A-Za-z]))/g, "$1 \\"); // n\ln n -> n ln n
-    for (let i = 0; i < 3; i++) {
-      s = s.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, a, b) => `${wrap(a)}/${wrap(b)}`);
-      s = s.replace(/\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}/g, "$1√($2)").replace(/\\sqrt\s*\{([^{}]*)\}/g, (_, x) => `√${wrap(x)}`);
-      s = s.replace(KEEP_ARG, "$1");
-    }
-    s = s
-      // a box or style around more than one level of braces: just its content (\boxed{…} -> …, not "boxed…")
-      .replace(/\\(?:boxed|text(?:rm|bf|it|sf|tt)?|math(?:rm|bf|it|sf|tt|bb|cal|frak|scr)|operatorname\*?|boldsymbol|bm|mbox|overline|underline|widehat|widetilde)\s*(?=\{)/g, "")
-      .replace(/\^\s*\{?\s*\\circ\s*\}?/g, "°") // 90^\circ -> 90°
-      .replace(/\\begin\{[^{}]*\}(\{[^{}]*\})?|\\end\{[^{}]*\}/g, " ") // \begin{aligned} … \end{aligned}
-      .replace(/\\\\(\[[^\]]*\])?/g, "; ") // line breaks in aligned / cases / matrices
-      .replace(/\\[()[\]]/g, " ") // \( \) \[ \]
-      .replace(/\$\$([\s\S]+?)\$\$|(?<!\\)\$(?!\s)((?:[^$\\]|\\.)*?[^\s$\\])\$(?!\d)/g, (_, a, b) => (a == null ? b : a)) // $…$ and $$…$$
-      .replace(/(?<!\\)\$+(?!\d)/g, "") // half a pair, where the line was cut (a price keeps its $)
-      .replace(/(?<!\\)&/g, " ") // alignment marks
-      .replace(/\\(?:left|right|[bB]igg?)[lr]?(?![A-Za-z])\.?/g, "")
-      .replace(/\\(?:displaystyle|textstyle|limits|nolimits)(?![A-Za-z])|\\!/g, "")
-      .replace(/\\[,;:> ]/g, " ")
-      .replace(/\^\{([^{}]*)\}/g, (_, g) => script("^", SUP, g))
-      .replace(/_\{([^{}]*)\}/g, (_, g) => script("_", SUB, g))
-      .replace(/\^([A-Za-z0-9+])/g, (_, g) => script("^", SUP, g)) // (x^+: the positive part)
-      .replace(/_([A-Za-z0-9])/g, (_, g) => script("_", SUB, g))
-      .replace(/(?<!\\)[{}]/g, "")
-      .replace(/\\([A-Za-z]+)/g, (m, w) => (w in SYM ? SYM[w] : w))
-      .replace(/\\([{}$%&#_|])/g, "$1");
-    return s.replace(/\s+/g, " ").replace(/ ([,.;:)])/g, "$1").replace(/\( /g, "(").trim();
-  }
 
   const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");
   const KEY_LABEL = () => ({ Control: "Ctrl", Alt: IS_MAC ? "⌥" : "Alt", Shift: "Shift", Meta: IS_MAC ? "⌘" : "Win", off: "Off" });

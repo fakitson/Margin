@@ -6,7 +6,7 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 
 | Part | Runs in | Job |
 | --- | --- | --- |
-| `src/md.js` | Everywhere an answer is shown | Draws every answer, the same in chats, on websites and on Margin's own pages: Markdown and KaTeX to HTML (`md`), its look (`css`), and adding only what's new while it arrives (`show`). The only place that knows Markdown. |
+| `src/md.js` | Everywhere an answer is shown | Draws every answer, the same in chats, on websites and on Margin's own pages: Markdown and KaTeX to HTML (`md`), its look (`css`), and adding only what's new while it arrives (`show`). Also what you copy out of a note (`copying`, `copyNote`), with formulas as you'd type them (`plain`, `inWords`). The only place that knows Markdown, and how a formula reads. |
 | `src/content.js` (+ `study.js`, `notes-bar.js`, `ui-css.js`, `claude-api.js`) | claude.ai, chatgpt.com, gemini.google.com tabs | Finds answer lines, double-click / selection, notes beside lines, Test me, Revise, the notes list. Builds each note's prompt from the chat. |
 | `src/page.js` | Any other website, only if allowed (or one page after right-click) | Double-click a line (`lineAt`: a short paragraph, a sentence, a table row, a line of code) or a picture, or highlight text, and ask; Summarise; website notes. The notes live in one layer at the page's top left, so they scroll with it natively; `layout` puts each beside its line, and a fine line joins them. |
 | `src/background.js` | Service worker | Right-click menu, routes website questions, opens and reuses helper tabs, downloads pictures, update check. |

@@ -144,9 +144,28 @@ How it was checked: a new suite `test/e2e-languages.mjs` (38 checks) in a chat, 
 
 **On the way: two tab groups.** The full run of the tests for part 6 ended with one failed check, about how fast the browser closes a window while three other suites run beside it. Repeating that suite showed something real: after a restart there were sometimes two *Margin* groups in the tab bar. Two questions that go out at the same moment each made their own. Now there's one.
 
+## Part 8: take an answer with you
+
+You ask to understand something, and then you want to use it: in an essay, a message, a spreadsheet. So this copied every kind of answer out of a note, with the mouse, with the keyboard and with the button.
+
+| You | v1.3.0 | Now |
+| --- | --- | --- |
+| copy a line with δ = PL³/3EI in it | "δ= 3EI PL 3", every piece on a line of its own | "δ = PL³/(3EI)" |
+| paste it into a document | the note's font, size and colours come along; from a dark page, a dark box | your document's own look; bold, lists, tables and links kept |
+| copy a table | formulas in pieces | rows and cells, for a spreadsheet or a document |
+| press *Copy this note* | Markdown marks and TeX (`$\frac{PL^3}{3EI}$`) | readable text, formatted where you paste it |
+| press it on a site without https | nothing | *Copied* |
+| *select all* on a page, and copy | the page, then the notes, "Follow up…", "Simpler", "✎" | the page |
+| *select all* in a note | the page and every note | that note's answers |
+| print a chat | strips of notes across the text | the chat |
+
+A formula is read piece by piece, so what belongs together stays together: a fraction gets brackets exactly where its bar made them unnecessary, √ and exponents too. What can't be typed at all (a crossed-out term, say) stays TeX.
+
+How it was checked: 197 formulas from calculus, statistics, physics, chemistry, finance and logic, each with the text it should give (`test/formulas.mjs`); 8,465 cut-off or nonsensical ones, none of which may fail or take long; 11 kinds of copied text with their formatting in `unit-render`; and real copying with a real mouse in a chat and on a website, read back from the clipboard (`e2e-math`, `e2e-web-lines`, `e2e-canvas`). The real ones fail on v1.3.0.
+
 ## Not tried
 
-The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them. The same goes for how wide their text and lists are, so from which window size on a note fits beside its line there. And whether each AI really answers a tapped question in the chat's language: Margin asks for it, the stand-ins can't show it. And Chrome's own sync between two real computers: the stand-in keeps one copy per chat and lets one of two win, which is how we understand it to work. The languages were tried with the browser's own controls for half-written words, not with a real Japanese or Chinese input method, and nobody who reads Arabic or Hebrew has looked at them yet. Margin's own buttons are in English only.
+The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them. The same goes for how wide their text and lists are, so from which window size on a note fits beside its line there. And whether each AI really answers a tapped question in the chat's language: Margin asks for it, the stand-ins can't show it. And Chrome's own sync between two real computers: the stand-in keeps one copy per chat and lets one of two win, which is how we understand it to work. The languages were tried with the browser's own controls for half-written words, not with a real Japanese or Chinese input method, and nobody who reads Arabic or Hebrew has looked at them yet. Margin's own buttons are in English only. What's on the clipboard was read back and checked, but not pasted into Word, Google Docs or Excel itself.
 
 ## Decision needed
 

@@ -36,7 +36,6 @@ const slice = (src, from, to) => {
 };
 const content = read("src/content.js");
 const helper = read("src/helper.js");
-const bar = read("src/notes-bar.js");
 const UNIT_SRC = [
   slice(content, "  const norm = ", "  const h = "),
   slice(content, "  // Math on the page -> its TeX", "  let domGen = 0;"),
@@ -44,8 +43,7 @@ const UNIT_SRC = [
   slice(content, "  // ---------- answers (drawn by src/md.js", "  // ---------- state ----------"),
   'const SITE = { body: "div[data-response-body], .markdown, message-content" };', // toMd's stand-in for the site's answer bodies
   slice(helper, "    const TEX = ", "    // The answer's text: every body"),
-  slice(bar, "  const GREEK = ", "  const IS_MAC = "),
-  "return { renderMd, quoteHtml, lineText, selectionText, mathToTex, toMd, plain };",
+  "return { renderMd, quoteHtml, lineText, selectionText, mathToTex, toMd, plain: MarginMd.plain };",
 ].join("\n");
 
 // ---------------------------------------------------------------- 1. unit checks
@@ -239,15 +237,21 @@ const UNIT_SRC = [
     ["$b_n = \\frac{4}{n\\pi}$", "bₙ = 4/(nπ)"],
     ["\\(x^{2}\\) and \\[y_{1}\\]", "x² and y₁"],
     ["$e^{-x}$ and $e^{i\\pi}$", "e^(-x) and e^(iπ)"],
-    ["$\\mathbb{R}^n \\to \\mathcal{L}$", "Rⁿ → L"],
+    ["$\\mathbb{R}^n \\to \\mathcal{L}$", "ℝⁿ → L"],
     ["$$\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}$$", "a = b; c = d"],
     ["costs \\$5", "costs $5"],
-    ["$\\{x \\mid x>0\\}$", "{x | x>0}"],
+    ["$\\{x \\mid x>0\\}$", "{x | x > 0}"],
     ["$\\left( \\sqrt{2} \\right)$", "(√2)"],
-    ["$\\hat{\\beta}_1 = \\operatorname{argmin}$", "β₁ = argmin"],
+    ["$\\hat{\\beta}_1 = \\operatorname{argmin}$", "β\u0302₁ = argmin"],
     ["$\\theta = 90^\\circ$ and $\\frac{1}{\\pi}$", "θ = 90° and 1/π"],
-    ["$$G = \\boxed{\\dfrac{1}{2\\sqrt{\\pi\\tau}}\\, e^{-x^2/(4\\tau)}}$$", "G = 1/(2√(πτ)) e^(-x²/(4τ))"],
-    ["$$\\boxed{u_0(x) = \\left(e^{\\frac{k+1}{2}x} - e^{\\frac{k-1}{2}x}\\right)^+}$$", "u₀(x) = (e^((k+1)/2x) - e^((k-1)/2x))⁺"],
+    ["$$G = \\boxed{\\dfrac{1}{2\\sqrt{\\pi\\tau}}\\, e^{-x^2/(4\\tau)}}$$", "G = 1/(2√(πτ))·e^(-x²/(4τ))"],
+    ["$$\\boxed{u_0(x) = \\left(e^{\\frac{k+1}{2}x} - e^{\\frac{k-1}{2}x}\\right)^+}$$", "u₀(x) = (e^((k+1)/2·x) - e^((k-1)/2·x))⁺"],
+    // (a line that was cut in the middle of a formula, prices, TeX that lost its dollar signs)
+    ["The tip moves $\\delta = \\frac{PL^3}{3E", "The tip moves δ = PL³/(3E)"],
+    ["$$\\int_0^1 x^2 dx = \\frac{1}{3}$$ and then \\[ y = \\sqrt{2", "∫₀¹ x² dx = 1/3 and then y = √2"],
+    ["It costs $5 and $10, not \\$7", "It costs $5 and $10, not $7"],
+    ["the stiffness \\frac{EI}{L} matters", "the stiffness EI/L matters"],
+    ["what \\cancel{x} does", "what \\cancel{x} does"],
   ];
   const pl = await page.evaluate((P) => P.map(([s]) => M.plain(s)), P);
   P.forEach(([s, want], i) => ok(pl[i] === want, `plain: ${s} -> ${pl[i]}${pl[i] === want ? "" : ` (want ${want})`}`));
@@ -429,6 +433,34 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
   await page.mouse.move(1500, 900);
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(out, "math-chatgpt.png") });
+  // copied out of the note, every formula reads as you'd type it, and nothing of the note's looks comes along
+  const copied = async (act) => {
+    await page.evaluate(() => navigator.clipboard.writeText("(nothing)"));
+    await act();
+    await page.waitForTimeout(200);
+    return page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const get = async (type) => (item.types.includes(type) ? (await item.getType(type)).text() : "");
+      return { text: await get("text/plain"), html: await get("text/html") };
+    });
+  };
+  const READS = "Using bₙ = 2/π ∫₀^π sin(nx) dx we get:\n\nbₙ = 2/(nπ)·(1 - (-1)ⁿ)\n\n1. For even n: (-1)ⁿ = 1, so\n   bₙ = 0\n2. For odd n: bₙ = 4/(nπ).\n\nn\tbₙ\n1\t4/π\n2\t0\n\nSets: {x | sin x > 0}. A tutor costs $5 and a book $10.";
+  const first = await S(".card .a p").first().boundingBox();
+  const picked = await copied(async () => {
+    await page.mouse.click(first.x + 6, first.y + 8);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ControlOrMeta+c");
+  });
+  ok(picked.text === READS, "select all in the note and copy: every formula as you'd type it, steps numbered, the table in cells", picked.text);
+  if (picked.text !== READS) console.log(`     is     ${JSON.stringify(picked.text)}\n     wanted ${JSON.stringify(READS)}`);
+  ok(/^<p>Using bₙ = /.test(picked.html) && /<strong>For odd n<\/strong>/.test(picked.html) && !/class=|<span|font-|color:/.test(picked.html), "...and as rich text, without the note's font, size and colours");
+  const byButton = await copied(async () => {
+    await S(".card .head").first().hover();
+    await S('.card [data-act="copy"]').first().click();
+  });
+  ok(byButton.text.startsWith(`> bₙ = 2/π ∫₀^π sin(nx) dx = 2/(nπ)·(1 - (-1)ⁿ)\n\n`) && byButton.text.endsWith(READS) && /^<blockquote>bₙ = /.test(byButton.html), `Copy this note: the line, your question and the answer, the same way (${JSON.stringify(byButton.text.slice(0, 80))}…)`);
+  await page.mouse.click(5, 5);
+
   // the notes list shows the quote as readable text
   await S(".mb-pill").click();
   await S(".mb-item .mb-quote").first().waitFor({ timeout: 5000 }).catch(() => {});

@@ -807,9 +807,9 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const mdText = FI.markdown(doc);
   ok(mdText.startsWith("# Beam bending\n\n_From a chat with Claude · ") && /· 2 findings_\n\n## 1\. Why the slope is zero ★\n\n> no deflection and no slope at the wall\n\n\*\*Why is the slope zero\?\*\*\n\nThe wall holds it level\.\n\n## 2\. Why the cube\?/.test(mdText) && /\n---\n_Made with Margin, notes beside your AI chats: \[Margin\]\(https:\/\/fakitson\.github\.io\/margin\/\)_\n$/.test(mdText), "findings: as Markdown: title, where from, then each finding, Margin last", mdText);
   const tx = FI.text(doc, doc.notes.slice(1));
-  ok(/^Beam bending\nFrom a chat with Claude, .+\n\n1\. Why the cube\?\n“δ ∝ L³”\nQ: Why the cube\?\nA: Since \$\\delta \\propto L\^3\$, doubling \$L\$ gives \$8\$ times\.\n\nMade with Margin/.test(tx) && !/\*\*|^#/m.test(tx), "findings: as plain text for a group chat (no marks), only the notes you left in", tx);
+  ok(/^Beam bending\nFrom a chat with Claude, .+\n\n1\. Why the cube\?\n“δ ∝ L³”\nQ: Why the cube\?\nA: Since δ ∝ L³, doubling L gives 8 times\.\n\nMade with Margin/.test(tx) && !/\*\*|^#/m.test(tx), "findings: as plain text for a group chat (no marks, formulas as you'd type them), only the notes you left in", tx);
   const h = FI.html(doc);
-  ok(/^<h1>Beam bending<\/h1>/.test(h) && /<blockquote>no deflection and no slope at the wall<\/blockquote><p><b>Why is the slope zero\?<\/b><\/p><p>The wall holds it level\.<\/p>/.test(h) && /\$\\delta \\propto L\^3\$/.test(h) && !/katex/.test(h), "findings: as rich text for a document, formulas as written", h.slice(0, 300));
+  ok(/^<h1>Beam bending<\/h1>/.test(h) && /<blockquote>no deflection and no slope at the wall<\/blockquote><p><b>Why is the slope zero\?<\/b><\/p><p>The wall holds it level\.<\/p>/.test(h) && /Since δ ∝ L³, doubling L gives 8 times\./.test(h) && !/katex|\$/.test(h), "findings: as rich text for a document, formulas as you'd type them", h.slice(0, 300));
   ok(FI.fromChat({ title: "Rates", url: "https://www.example.com/rates", notes: [{ id: "w", turns: [{ q: "Why?", a: "Because." }] }] }, "margin-web:https://www.example.com/rates").from === "From reading a web page (example.com)", "findings: a web page's notes say which site");
   {
     // an answer's own headings and marks

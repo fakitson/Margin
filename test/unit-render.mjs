@@ -8,12 +8,15 @@
 //  - long words, addresses, tables, code and formulas stay inside a note's width
 //  - Arabic, Hebrew and the like read from right to left, with their formulas, code and English names
 //    the right way round; words are counted in languages that write no spaces between them
+//  - what you copy out of a note pastes the way it reads: formulas as you'd type them (δ = PL³/(3EI)),
+//    lists, tables, quotes and links kept, and none of the note's own font, size and colours
 // Run: node test/unit-render.mjs
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { FORMULAS, ONLY_TEX } from "./formulas.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = path.resolve(here, "..");
@@ -334,6 +337,111 @@ ok(!cleanKinds.length, `...every tag opened is closed, every link safe${cleanKin
 // Margin's own pages: headings are headings; into a document, formulas go as written
 ok((await page.evaluate(() => MarginMd.md("## A\n### B", { levels: true }) + MarginMd.md("## A"))) === "<h3>A</h3><h4>B</h4><h4>A</h4>", "on Margin's own pages a heading is a heading");
 ok((await page.evaluate(() => MarginMd.md("It costs $5 and $10, $x<y$ \\[z\\]", { tex: true }))) === "<p>It costs $5 and $10, $x&lt;y$ $$z$$</p>", "for a document, formulas stay as written and prices stay prices");
+
+// a formula where nothing can be typeset: as you'd type it, or its TeX where that can't be
+{
+  const same = (a, b) => a.normalize("NFC") === b.normalize("NFC");
+  const inWords = (list) => page.evaluate((list) => list.map((t) => MarginMd.inWords(`\\(${t}\\)`)), list);
+  const got = await inWords(FORMULAS.map(([t]) => t));
+  const off = FORMULAS.map(([t, want], i) => (same(got[i], want) ? "" : `\n      ${t}\n      is     ${got[i]}\n      wanted ${want}`)).filter(Boolean);
+  ok(!off.length, `${FORMULAS.length} formulas read as you'd type them${off.length ? `, ${off.length} don't:${off.slice(0, 8).join("")}` : ""}`);
+  const kept = await inWords(ONLY_TEX);
+  ok(ONLY_TEX.every((t, i) => kept[i] === `\\(${t}\\)`), `what can't be typed stays TeX (${kept.join(", ")})`);
+  const rest = await page.evaluate(() => MarginMd.inWords("It costs $5 and $10, $x^2$ too: `$a$` and\n```\n$b^2$\n```\n$c^2$"));
+  ok(rest === "It costs $5 and $10, x² too: `$a$` and\n```\n$b^2$\n```\nc²", `prices and code are left alone (${JSON.stringify(rest)})`);
+  // cut off anywhere, or nonsense: never an error, never a wait
+  const odd = await page.evaluate((all) => {
+    const bits = ["{", "}", "\\frac", "\\left(", "\\right)", "^", "_", "&", "\\\\", "\\begin{cases}", "\\end{cases}", "\\sqrt[", "]", "|", "\\", "x", "2", " ", "\\text{", "\\hat"];
+    let seed = 7;
+    const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+    const list = all.flatMap((t) => Array.from({ length: t.length }, (_, i) => t.slice(0, i)));
+    for (let i = 0; i < 4000; i++) list.push(Array.from({ length: 1 + rnd(14) }, () => bits[rnd(bits.length)]).join(""));
+    let slowest = 0;
+    for (const t of list) {
+      const t0 = performance.now();
+      let s;
+      try {
+        s = MarginMd.plain(`$$${t}$$`);
+      } catch (e) {
+        return { t, e: String(e) };
+      }
+      slowest = Math.max(slowest, performance.now() - t0);
+      if (typeof s !== "string" || /undefined|\[object|NaN|\u0000/.test(s)) return { t, s };
+    }
+    return { n: list.length, slowest: Math.round(slowest) };
+  }, FORMULAS.map(([t]) => t));
+  ok(odd.n > 8000 && odd.slowest < 120, `...cut off anywhere or nonsense, a formula never fails (${JSON.stringify(odd)})`);
+}
+
+// ---------- copying out of a note ----------
+{
+  // copies what is selected in a note with this answer, as Ctrl+C would
+  await page.evaluate(() => {
+    const root = window.A.getRootNode();
+    MarginMd.copying(root);
+    root.querySelector(".card").classList.add("picking"); // (as when you press in it)
+    window.copyOf = (src, from, to, end) => {
+      window.A.innerHTML = window.M.renderMd(src);
+      const r = document.createRange();
+      const find = (words, after) => {
+        const w = document.createTreeWalker(window.A, NodeFilter.SHOW_TEXT);
+        for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data.includes(words)) return [n, n.data.indexOf(words) + (after ? words.length : 0)];
+      };
+      if (!from) r.selectNodeContents(window.A);
+      else if (typeof from === "string" && !to) r.selectNodeContents(window.A.querySelector(from));
+      else r.setStart(...find(from)), r.setEnd(...find(to, true));
+      const s = getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+      const e = new ClipboardEvent("copy", { bubbles: true, composed: true, cancelable: true, clipboardData: new DataTransfer() });
+      window.A.dispatchEvent(e);
+      const out = { text: e.clipboardData.getData("text/plain"), html: e.clipboardData.getData("text/html"), ours: e.defaultPrevented };
+      s.removeAllRanges();
+      window.A.innerHTML = "";
+      return out;
+    };
+  });
+  const BOX = ' border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse"';
+  const NOTE = "The deflection is $\\delta = \\frac{PL^3}{3EI}$, so it's **eight *times*** bigger.\n\n$$M(x) = -P(L - x)$$\n\n1. Find $M$ first.\n2. Then `integrate`:\n   - once\n   - twice\n3. Done.";
+  const COPIES = [
+    ["a line with a formula", [NOTE, "p"], "The deflection is δ = PL³/(3EI), so it's eight times bigger.", "The deflection is δ = PL³/(3EI), so it's <strong>eight <em>times</em></strong> bigger."],
+    ["...starting in the middle of the formula: all of it", [NOTE, "E", "bigger"], "δ = PL³/(3EI), so it's eight times bigger", "δ = PL³/(3EI), so it's <strong>eight <em>times</em></strong> bigger"],
+    ["a few words of a bold part stay bold", [NOTE, "igh", "tim"], "ight tim", "<strong>ight <em>tim</em></strong>"],
+    ["a whole answer: lines, a formula of its own, a list in a list", [NOTE], "The deflection is δ = PL³/(3EI), so it's eight times bigger.\n\nM(x) = -P(L - x)\n\n1. Find M first.\n2. Then integrate:\n   - once\n   - twice\n3. Done.", "<p>The deflection is δ = PL³/(3EI), so it's <strong>eight <em>times</em></strong> bigger.</p><p>M(x) = -P(L - x)</p><ol><li>Find M first.</li><li>Then <code>integrate</code>:<ul><li>once</li><li>twice</li></ul></li><li>Done.</li></ol>"],
+    ["part of a list keeps its numbers", [NOTE, "integrate", "Do"], "2. integrate:\n   - once\n   - twice\n3. Do", '<ol start="2"><li><code>integrate</code>:<ul><li>once</li><li>twice</li></ul></li><li>Do</li></ol>'],
+    ["...a point in it has none", [NOTE, "Find", "first"], "Find M first", "Find M first"],
+    ["a table goes into a spreadsheet, or a table in a document", ["| Load | $\\delta$ |\n|---|--:|\n| Point $P$ | $\\frac{PL^3}{3EI}$ |\n| Even | a<br>b |", "table"], "Load\tδ\nPoint P\tPL³/(3EI)\nEven\ta b", `<table${BOX}><tr><th>Load</th><th align="right">δ</th></tr><tr><td>Point P</td><td align="right">PL³/(3EI)</td></tr><tr><td>Even</td><td align="right">a<br>b</td></tr></table>`],
+    ["code as it is, a quote, a link", ["```\nif x:\n    y = 1\n\n    z = 2\n```\n\n> One\n>\n> Two\n\nSee [the *notes*](https://a.example/n), https://a.example/a-page and `f(x)`."], "if x:\n    y = 1\n\n    z = 2\n\n> One\n>\n> Two\n\nSee the notes, https://a.example/a-page and f(x).", '<pre><code>if x:\n    y = 1\n\n    z = 2</code></pre><blockquote><p>One</p><p>Two</p></blockquote><p>See <a href="https://a.example/n">the <em>notes</em></a>, <a href="https://a.example/a-page">a.example/a-page</a> and <code>f(x)</code>.</p>'],
+    ["several lines of a formula", ["So:\n\n$$\\begin{aligned} a &= b^2 \\\\ c &= d \\end{aligned}$$\n\nand on."], "So:\n\na = b²\nc = d\n\nand on.", "<p>So:</p><p>a = b²<br>c = d</p><p>and on.</p>"],
+    ["what can't be typed comes as TeX", ["Here $\\cancel{x}$ goes."], "Here $\\cancel{x}$ goes.", "Here $\\cancel{x}$ goes."],
+    ["an answer in Arabic", ["العزم **سالب** ($M < 0$).\n\n- أولًا"], "العزم سالب (M < 0).\n\n- أولًا", '<p dir="rtl">العزم <strong>سالب</strong> (M &lt; 0).</p><ul dir="rtl"><li>أولًا</li></ul>'],
+  ];
+  for (const [name, args, text, html] of COPIES) {
+    const got = await page.evaluate((args) => window.copyOf(...args), args);
+    got.html = got.html.replace(/&#39;/g, "'");
+    ok(got.ours && got.text === text && got.html === html, `copying: ${name}${got.text === text ? "" : `\n      is     ${JSON.stringify(got.text)}\n      wanted ${JSON.stringify(text)}`}${got.html === html ? "" : `\n      is     ${got.html}\n      wanted ${html}`}`);
+  }
+  // nothing selected in it, or a text field: the browser's own copy
+  const own = await page.evaluate(() => {
+    const field = document.createElement("input");
+    window.BODY.append(field);
+    const fire = (el) => {
+      const e = new ClipboardEvent("copy", { bubbles: true, composed: true, cancelable: true, clipboardData: new DataTransfer() });
+      el.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    getSelection().removeAllRanges();
+    const none = fire(window.A);
+    window.A.innerHTML = "<p>words</p>";
+    getSelection().selectAllChildren(window.A);
+    const inField = fire(field);
+    field.remove();
+    window.A.innerHTML = "";
+    return { none, inField };
+  });
+  ok(!own.none && !own.inField, "copying: with nothing selected, or in a text field, the browser does it");
+}
+
 // the line a note is about is no Markdown: it reads as it does on the page
 ok((await page.evaluate(() => MarginMd.line("1. a *b* `c` [d](https://a.example) <e> $5"))) === "1. a *b* `c` [d](https://a.example) &lt;e&gt; $5", "the line a note is about reads as it is on the page");
 

@@ -602,6 +602,16 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   ok((await S(".mb-bar.mb-open").count()) === 1 && !(await S(".mb-bar.mb-more-open").count()), "9. ...then ⋯ closes and the list stays");
   await page.keyboard.press("Escape");
   await wait(300);
+  // "Select all" on the page, with every note open: the page's own text, and nothing of Margin's
+  await pLine("Practice line 1:").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+c");
+  await wait(200);
+  const all = await page.evaluate(() => navigator.clipboard.readText());
+  const extra = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card .a, .card .quote, .card button, .mb-pill")].map((e) => e.textContent.trim()).filter(Boolean));
+  ok(extra.length > 8 && all.includes("Practice line 1:") && !/Follow up|Simpler|More detail|Margin/.test(all), "9. select all on the page copies the page's text, not the notes and buttons beside it", all.slice(-160).replace(/\n/g, "⏎"));
+  await page.mouse.click(4, 400);
+  await wait(300);
 }
 
 // ---------------------------------------------------------------- adversarial checks

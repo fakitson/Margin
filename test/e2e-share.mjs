@@ -173,7 +173,7 @@ await sp.locator("#copy").click();
 await sp.waitForFunction(() => window.__copied, null, { timeout: 3000 }).catch(() => {});
 const copied = await sp.evaluate(() => window.__copied);
 ok(!!copied && copied.text.startsWith(`Beam bending\nFrom a chat with Claude, ${day}\n\n1. Why the deflection grows as L³\n“δ = PL³/3EI”\nQ: Why the cube?\nA: Because the deflection adds up`) && !/slope is zero|In practice/.test(copied.text) && /\nMade with Margin, notes beside your AI chats: https:\/\/fakitson\.github\.io\/margin\/\n$/.test(copied.text), "Copy: as plain text (title, each finding, Margin last), only what you left in", copied && copied.text);
-ok(!!copied && /^<h1>Beam bending<\/h1>/.test(copied.html) && /<blockquote>δ = PL³\/3EI<\/blockquote>/.test(copied.html) && /\$\\delta = \\dfrac\{PL\^3\}\{3EI\}\$/.test(copied.html) && !/katex/.test(copied.html) && /<a href="https:\/\/fakitson\.github\.io\/margin\/">Margin<\/a>/.test(copied.html), "...and as rich text for a document (formulas as written)", copied && copied.html.slice(0, 400));
+ok(!!copied && /^<h1>Beam bending<\/h1>/.test(copied.html) && /<blockquote>δ = PL³\/3EI<\/blockquote>/.test(copied.html) && /δ = PL³\/\(3EI\)/.test(copied.html) && !/katex|\$/.test(copied.html) && /<a href="https:\/\/fakitson\.github\.io\/margin\/">Margin<\/a>/.test(copied.html), "...and as rich text for a document (formulas as you'd type them)", copied && copied.html.slice(0, 400));
 ok((await sp.locator("#said").innerText()) === "Copied 1 finding. Paste it in your group chat or a document.", "...saying what it did and where to paste it", await sp.locator("#said").innerText());
 
 // 6) Your own title, and Save .md (whole answer where you asked for it)

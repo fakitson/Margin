@@ -116,6 +116,361 @@
     return html || `<span class="tex-src">${esc(src)}</span>`;
   }
 
+  // ---------- a formula as you'd type it: δ = PL³/(3EI) ----------
+  // For where nothing can be typeset: text you copy out of a note, a line in the notes list. The TeX
+  // is read piece by piece, so what belongs together stays together, with brackets where a fraction
+  // bar or a root made them unnecessary. typed(TeX) => { s, sure }. Not sure: something in it can't
+  // be written this way, and its TeX says more.
+  const GREEK = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(" ");
+  const SIGN = {
+    varepsilon: "ε", vartheta: "θ", varphi: "φ", varrho: "ρ", varsigma: "ς", varpi: "ϖ", omicron: "ο", varkappa: "κ",
+    Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π", Sigma: "Σ", Upsilon: "Υ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+    infty: "∞", partial: "∂", nabla: "∇", hbar: "ℏ", ell: "ℓ", emptyset: "∅", varnothing: "∅", forall: "∀", exists: "∃", nexists: "∄", neg: "¬", lnot: "¬", angle: "∠", triangle: "△", prime: "'", degree: "°", dagger: "†", ddagger: "‡",
+    ldots: "…", dots: "…", dotsc: "…", dotso: "…", cdots: "⋯", dotsb: "⋯", dotsm: "⋯", dotsi: "⋯", vdots: "⋮", ddots: "⋱", star: "⋆", bullet: "•", top: "⊤", bot: "⊥", aleph: "ℵ", Re: "Re", Im: "Im", imath: "i", jmath: "j", square: "□", Box: "□", blacksquare: "■", checkmark: "✓", pounds: "£", S: "§", backslash: "\\", lbrack: "[", rbrack: "]",
+    cdot: "·", times: "×", div: "÷", pm: "±", mp: "∓", ast: "*", circ: "∘", cup: "∪", cap: "∩", land: "∧", wedge: "∧", lor: "∨", vee: "∨", oplus: "⊕", ominus: "⊖", otimes: "⊗", odot: "⊙", setminus: "∖", smallsetminus: "∖",
+    le: "≤", leq: "≤", leqslant: "≤", ge: "≥", geq: "≥", geqslant: "≥", ne: "≠", neq: "≠", lt: "<", gt: ">", ll: "≪", gg: "≫", approx: "≈", approxeq: "≊", equiv: "≡", sim: "∼", simeq: "≃", cong: "≅", asymp: "≍", propto: "∝", doteq: "≐", triangleq: "≜", coloneqq: "≔", lesssim: "≲", gtrsim: "≳", prec: "≺", succ: "≻", preceq: "⪯", succeq: "⪰",
+    to: "→", rightarrow: "→", longrightarrow: "→", leftarrow: "←", longleftarrow: "←", gets: "←", leftrightarrow: "↔", longleftrightarrow: "↔", Rightarrow: "⇒", Longrightarrow: "⇒", implies: "⇒", Leftarrow: "⇐", Longleftarrow: "⇐", impliedby: "⇐", iff: "⇔", Leftrightarrow: "⇔", Longleftrightarrow: "⇔", mapsto: "↦", longmapsto: "↦", hookrightarrow: "↪", uparrow: "↑", downarrow: "↓", rightleftharpoons: "⇌", nearrow: "↗", searrow: "↘",
+    in: "∈", notin: "∉", ni: "∋", subset: "⊂", subseteq: "⊆", subsetneq: "⊊", supset: "⊃", supseteq: "⊇", parallel: "∥", perp: "⊥", vdash: "⊢", models: "⊨", therefore: "∴", because: "∵",
+    int: "∫", iint: "∬", iiint: "∭", oint: "∮", sum: "Σ", prod: "Π", coprod: "∐", bigcup: "⋃", bigcap: "⋂", bigoplus: "⨁", bigotimes: "⨂", bigvee: "⋁", bigwedge: "⋀",
+    langle: "⟨", rangle: "⟩", lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉", lbrace: "{", rbrace: "}",
+  };
+  GREEK.forEach((g, i) => (SIGN[g] = "αβγδεζηθικλμνξπρστυφχψω"[i]));
+  // what kind of piece a sign is; the rest are ordinary letters and signs
+  const KIND = {};
+  for (const [k, all] of Object.entries({ rel: "=<>≤≥≠≪≫≈≊≡∼≃≅≍∝≐≜≔≲≳≺≻⪯⪰→←↔⇒⇐⇔↦↪↑↓⇌↗↘∈∉∋⊂⊆⊊⊃⊇∥⊥⊢⊨∴∵≢∌⊄⊅≮≯", bin: "+-−±∓×·⋅÷∪∩∧∨⊕⊖⊗⊙∖∘", open: "([{⟨⌊⌈", close: ")]}⟩⌋⌉", punct: ",;:", slash: "/", big: "∫∬∭∮∐⋃⋂⨁⨂⋁⋀" })) for (const c of all) KIND[c] = k;
+  const FN = /^(?:(?:arc)?(?:sin|cos|tan)|(?:sin|cos|tan|cot)h|cot|sec|csc|log|ln|lg|exp|lim|limsup|liminf|max|min|sup|inf|arg|det|dim|ker|gcd|deg|hom|Pr)$/;
+  const LOOKS = /^(?:[bB]igg?[lrm]?|(?:display|text|script|scriptscript)style|limits|nolimits|nonumber|notag|hline|hfill|strut|mathstrut|allowbreak|bf|rm|it|cal|sf|tt|!|negthinspace|math(?:open|close|bin|rel|ord|op|punct|inner)|smash|relax|protect|normalsize|small|large|Large|noindent)$/;
+  const STYLE = /^(?:math(?:rm|bf|it|sf|tt|cal|scr|frak|normal)|boldsymbol|bm|pmb|boxed|fbox|underline)$/;
+  const WORDS = /^(?:text(?:rm|bf|it|sf|tt|normal|up|md)?|mbox|hbox)$/;
+  const UNSEEN = /^(?:label|phantom|[hv]phantom|vspace|color|kern|rule)$/;
+  const ACCENT = { hat: "\u0302", widehat: "\u0302", bar: "\u0304", overline: "\u0304", tilde: "\u0303", widetilde: "\u0303", vec: "\u20d7", overrightarrow: "\u20d7", dot: "\u0307", ddot: "\u0308", check: "\u030c", breve: "\u0306", acute: "\u0301", grave: "\u0300", mathring: "\u030a" };
+  const DOUBLE = { R: "ℝ", N: "ℕ", Z: "ℤ", Q: "ℚ", C: "ℂ", P: "ℙ", H: "ℍ" };
+  const NOT = { "=": "≠", "∈": "∉", "≡": "≢", "⊂": "⊄", "⊃": "⊅", "<": "≮", ">": "≯", "∋": "∌", "∃": "∄" };
+  const FENCE = { pmatrix: "()", bmatrix: "[]", Bmatrix: "{}", vmatrix: "||", Vmatrix: "‖‖" };
+  const SUP = { "+": "⁺", "-": "⁻", "−": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", n: "ⁿ", i: "ⁱ", T: "ᵀ", "⊤": "ᵀ", "∘": "°", "°": "°", "'": "'", "*": "*", "†": "†" };
+  const SUB = { "+": "₊", "-": "₋", "−": "₋", "=": "₌", "(": "₍", ")": "₎", a: "ₐ", e: "ₑ", i: "ᵢ", j: "ⱼ", k: "ₖ", m: "ₘ", n: "ₙ", o: "ₒ", t: "ₜ", x: "ₓ" };
+  for (let i = 0; i < 10; i++) (SUP[i] = "⁰¹²³⁴⁵⁶⁷⁸⁹"[i]), (SUB[i] = "₀₁₂₃₄₅₆₇₈₉"[i]);
+  const tiny = (map, s) => (s && [...s].every((c) => map[c]) ? [...s].map((c) => map[c]).join("") : "");
+  const PIECE = /\\(?:begin|end)\{[^{}]*\}|\\[A-Za-z]+\*?|\\[^]|:=|\d+(?:[.,]\d+)*|\s+|[^]/gu;
+  function typed(tex, row = "\n") {
+    const T = String(tex).replace(/\\\\\s*\[\s*-?[\d.]+\s*(?:pt|em|ex|mm|cm|in|mu)\s*\]/g, "\\\\").match(PIECE) || [];
+    let i = 0;
+    let sure = true;
+    let small = 0; // in how many exponents and indices: no spaces around a = or a + there
+    let bars = 0; // open | … | and ‖ … ‖
+    const lefts = [];
+
+    // ---- pieces ----
+    // k: "ord" a letter or a sign, "num", "word", "fn" (sin), "big" (Σ), "frac", "root", "unit" (in
+    // brackets of its own), "rel" (=), "bin" (+), "punct", "slash", "open", "close", "sp" a space, "br"
+    // a new line. script: it has an exponent or an index; caret: one that ends open (x^a, P_cr);
+    // far: what's under a limit stands apart from what follows; op: d/dx
+    const seen = (list) => list.filter((x) => x.k !== "sp");
+    const operand = (x) => !!x && !/^(?:rel|bin|sign|open|punct|slash|br)$/.test(x.k);
+    function enclosed(l) {
+      if (!l.length || l[0].k !== "open") return false;
+      let deep = 0;
+      return l.findIndex((x) => !(deep += x.k === "open" ? 1 : x.k === "close" ? -1 : 0)) === l.length - 1;
+    }
+    const single = (l) => l.length === 1 && /^(?:ord|num|word|root|unit)$/.test(l[0].k);
+    // one thing, that needs no brackets under a fraction bar: x², (a + b), sin(x), f(x), P(B); not n(n + 1)
+    function one(l) {
+      if (single(l) || enclosed(l)) return true;
+      const [f, ...inside] = l;
+      if (!inside.length || !(enclosed(inside) || (inside.length === 1 && inside[0].k === "unit"))) return false;
+      return f.k === "fn" || (f.k === "word" && !/\s/.test(f.s)) || (f.k === "ord" && /^\p{L}/u.test(f.s) && (/^[fghFGPE]/.test(f.s) || !inside.some((x) => x.k === "bin")));
+    }
+    // …and above it, where a product needs none either
+    function product(l) {
+      let deep = 0;
+      return l.every((x, n) => {
+        if (x.k === "open") deep++;
+        if (x.k === "close") deep--;
+        if (deep || x.k === "close") return true;
+        return x.k === "bin" ? !n && l.length > 1 : x.k === "fn" ? !!l[n + 1] && /^(?:open|unit)$/.test(l[n + 1].k) : x.k === "word" ? !/\s/.test(x.s) || l.length === 1 : /^(?:ord|num|root|unit)$/.test(x.k);
+      });
+    }
+    const within = (s, bare) => (bare ? s : `(${s})`);
+
+    // ---- in a line ----
+    // What stands between two pieces
+    function between(prev, x, next, gap, tight, integral) {
+      if (!prev || /^(?:punct|close|slash)$/.test(x.k) || /^(?:open|slash|sign)$/.test(prev.k)) return "";
+      if (/^(?:rel|bin)$/.test(x.k) || /^(?:rel|bin|punct)$/.test(prev.k)) return tight ? "" : " ";
+      if (x.k === "word") return x.pre || prev.post || gap || (/\d$/.test(prev.s) && !/^(?:st|nd|rd|th)$/.test(x.s)) ? " " : ""; // 5 kN
+      if (prev.k === "word") return prev.post || gap || (/\p{L}{2}$/u.test(prev.s) && x.k !== "open") ? " " : "";
+      if (integral && x.s === "d" && next && next.k === "ord" && prev.s !== "d") return " "; // ∫ x² dx
+      if (/^(?:fn|big)$/.test(x.k) || prev.k === "big") return " ";
+      if (prev.k === "fn") return prev.far || !/^(?:open|unit)$/.test(x.k) ? " " : "";
+      if (prev.k === "frac") return prev.op || gap === "wide" ? " " : "·"; // 1/2·mv²: only the 2 is under the bar
+      if (x.k === "frac") return "·";
+      return gap || (prev.caret && /^(?:ord|num|open|root|unit)$/.test(x.k)) ? " " : "";
+    }
+    function say(list, tight = small > 0) {
+      const integral = list.some((x) => x.k === "big" && /^[∫∬∭∮]/.test(x.s));
+      let out = "";
+      let prev = null;
+      let gap = "";
+      list.forEach((x, n) => {
+        const next = list[n + 1];
+        if (x.k === "sp") return void (gap = x.wide ? "wide" : gap || "thin");
+        if (x.k === "br") return void ([out, prev, gap] = [out && out.trimEnd() + row, null, ""]);
+        if (x.k === "bin" && !operand(prev) && /^[-−+±∓]/.test(x.s)) x = { k: "sign", s: x.s }; // -b
+        if (x.k === "frac" && prev && prev.k === "fn" && !prev.far) x = { k: "unit", s: `(${x.s})` }; // sin(π/2)
+        if (x.s === ":" && prev && prev.k === "num" && next && next.k === "num") x = { k: "slash", s: ":" }; // 1:2
+        out += between(prev, x, next, gap, tight, integral) + x.s;
+        prev = x;
+        gap = "";
+      });
+      return out.trim();
+    }
+    function frac(a, b) {
+      const top = seen(a);
+      const under = seen(b);
+      if (!under.length) return { k: "unit", s: say(a) }; // (a line that was cut)
+      const d = (l) => l.length && /^[d∂Δδ](?:[²³⁴ⁿ]|\^.*)?$/.test(l[0].s) && l[0].s[0];
+      const by = !!d(top) && d(top) === d(under) && under.length === 2 && under[1].k === "ord"; // dy/dx
+      return { k: "frac", s: `${within(say(a), product(top))}/${within(say(b), by || one(under))}`, op: by && top.length === 1 };
+    }
+    // An exponent or an index: small if every sign of it can be, else x^a, P_cr or x^(a + b)
+    function script(mark, map, g) {
+      const s = say(g, true);
+      const l = seen(g);
+      const little = tiny(map, s) || (/^\d(?:,\d)+$/.test(s) && s.replace(/\d/g, (c) => map[c])); // x₁,₂
+      if (!s || little) return { s: little || "" };
+      if (mark === "^" && /^(?:st|nd|rd|th)$/.test(s)) return { s };
+      if (enclosed(l)) return { s: mark + s };
+      return (mark === "_" && /^\p{L}+$/u.test(s)) || (single(l) && !l[0].script) ? { s: mark + s, caret: true } : { s: `${mark}(${s})` };
+    }
+    function attach(out, sup, sub) {
+      while (out.length && out.at(-1).k === "sp") out.pop();
+      let b = out.at(-1);
+      if (!operand(b) && !(b && b.k === "rel")) out.push((b = { k: "ord", s: "" }));
+      if (b.k === "frac" || b.k === "root") Object.assign(b, { k: "unit", s: `(${b.s})` });
+      const lo = sub ? script("_", SUB, sub) : { s: "" };
+      const hi = sup ? script("^", SUP, sup) : { s: "" };
+      b.s += lo.s + hi.s;
+      b.caret = !!(hi.s ? hi.caret : lo.caret);
+      b.script = true;
+      b.far = !!lo.s && b.k === "fn" && /^(?:lim|max|min|sup|inf|arg)/.test(b.s);
+    }
+
+    // ---- reading ----
+    const peek = () => {
+      while (/^\s/.test(T[i] || "")) i++;
+      return T[i];
+    };
+    function pieces(stop) {
+      const out = [];
+      for (let t = peek(); t !== undefined && !stop(t); t = peek()) i++, read(t, out);
+      return out;
+    }
+    const upTo = (end) => {
+      const g = pieces((t) => t === end);
+      i++;
+      return g;
+    };
+    // what a command is about: {…}, or the one sign after it
+    function arg() {
+      const t = peek();
+      if (t === undefined || t === "}") return [];
+      if (/^\d./.test(t)) return (T[i] = t.slice(1).replace(/^[.,]/, "")), [{ k: "num", s: t[0] }]; // \frac12
+      i++;
+      if (t === "{") return upTo("}");
+      const g = [];
+      read(t, g);
+      return g;
+    }
+    function raw() {
+      if (peek() !== "{") return say(arg());
+      let s = "";
+      for (let deep = 0; i < T.length; i++) {
+        if (T[i] === "{" && !deep++) continue;
+        if (T[i] === "}" && !--deep) break;
+        s += T[i];
+      }
+      i++;
+      return s;
+    }
+    const words = () =>
+      raw()
+        .replace(/\$([^$]+)\$|\\\(([^]+?)\\\)/g, (_, a, b) => typed(a || b, row).s)
+        .replace(/\\text(?:bf|it|rm|sf|tt)?\{([^{}]*)\}/g, "$1")
+        .replace(/\\([%&_#${} ])/g, "$1")
+        .replace(/\\[,;:]|~|\s+/g, " ")
+        .replace(/[{}]/g, "");
+    const word = (s) => (s.trim() ? { k: "word", s: s.trim(), pre: /^\s/.test(s), post: /\s$/.test(s) } : { k: "sp" });
+    function environment(env, out) {
+      if (/^(?:array|alignedat|alignat|tabular)$/.test(env)) raw(); // (its columns)
+      let rows = [[]];
+      for (;;) {
+        rows.at(-1).push(pieces((t) => t === "&" || t === "\\\\" || t.startsWith("\\end{")));
+        const t = T[i++];
+        if (t === "\\\\") rows.push([]);
+        else if (t !== "&") break;
+      }
+      rows = rows.filter((r) => r.some((c) => seen(c).length));
+      if (/cases$/.test(env)) {
+        const line = (r) => r.reduce((s, c, n) => (n && seen(c).length ? `${s.replace(/[,;]$/, "")}${seen(c)[0].k === "word" ? " " : ", "}${say(c)}` : s), say(r[0]));
+        out.push({ k: "unit", s: `{${rows.map(line).join("; ")}}` });
+      } else if (/matrix$|^array$|^tabular$/.test(env)) {
+        const prev = seen(out).at(-1);
+        const [a, b] = FENCE[env] || (prev && prev.k === "open" ? ["", ""] : "[]");
+        out.push({ k: "unit", s: `${a}${rows.map((r) => r.map((c) => say(c)).join(", ")).join("; ")}${b}` });
+      } else rows.forEach((r, n) => out.push(...(n ? [{ k: "br" }] : []), ...r.flat()));
+    }
+    function sign(s, out) {
+      out.push({ k: KIND[s] || "ord", s });
+    }
+    // | and ‖ open, close or stand between: |x|, P(A|B)
+    function bar(s, out, side) {
+      const p = seen(out).at(-1);
+      const after = operand(p) && !/^(?:fn|big)$/.test(p.k);
+      const shut = side === "right" || (!side && bars > 0 && after);
+      if (!shut && !side && after) return void out.push({ k: "slash", s });
+      bars = Math.max(0, bars + (shut ? -1 : 1));
+      out.push({ k: shut ? "close" : "open", s });
+    }
+    function delimiter(side, out) {
+      const d = peek();
+      i++;
+      if (side === "middle") return void out.push({ k: "rel", s: String(d || "").replace(/^\\/, "") });
+      const from = side === "left" ? void lefts.push(d) : lefts.pop();
+      if (d === undefined || d === ".") return void (from === "\\{" && out.push({ k: "close", s: "}" }));
+      if (/^(?:\||\\[lr]?vert)$/.test(d)) return bar("|", out, side);
+      if (/^\\(?:\||[lr]?Vert)$/.test(d)) return bar("‖", out, side);
+      out.push({ k: side === "left" ? "open" : "close", s: SIGN[d.slice(1)] || { "<": "⟨", ">": "⟩" }[d] || d.replace(/^\\/, "") });
+    }
+    function read(t, out) {
+      if (t === "{") {
+        const g = upTo("}");
+        const l = seen(g);
+        const next = peek();
+        if (!l.length) return void out.push({ k: "ord", s: "" });
+        if (next === "^" || next === "_") return void out.push(single(l) ? l[0] : { k: "unit", s: `(${say(g)})` });
+        if (l.length === 1 && KIND[l[0].s]) return void out.push({ k: "slash", s: l[0].s }); // 1{,}000
+        return void out.push(...g);
+      }
+      if (t === "^" || t === "_") {
+        const s = {};
+        for (let c = t; ; i++) {
+          small++;
+          s[c] = (s[c] || []).concat(arg());
+          small--;
+          c = peek();
+          if (c !== "^" && c !== "_") break;
+        }
+        return attach(out, s["^"], s._);
+      }
+      if (t === "}" || t === "&" || t.startsWith("\\end{")) return;
+      if (t === "'" && out.length && operand(out.at(-1))) return void (out.at(-1).s += t);
+      if (/^\d/.test(t)) return void out.push({ k: "num", s: t });
+      if (t === ":=") return void out.push({ k: "rel", s: t });
+      if (t === "|") return bar(t, out);
+      if (t === "~") return void out.push({ k: "sp" });
+      if (t === "\\\\") return void out.push({ k: "br" });
+      if (t[0] !== "\\") return sign(t, out);
+      if (t.startsWith("\\begin{")) return environment(t.slice(7, -1).replace("*", ""), out);
+      command(t.slice(1).replace(/\*$/, ""), out);
+    }
+    function command(c, out) {
+      if (/^(?:[,;:>\s]|(?:thin|en|med|thick)space)$/.test(c)) return void out.push({ k: "sp" });
+      if (/^q?quad$/.test(c)) return void out.push({ k: "sp", wide: true });
+      if (/^(?:left|right|middle)$/.test(c)) return delimiter(c, out);
+      if (LOOKS.test(c)) return;
+      if (c === "mid") return void out.push({ k: "rel", s: "|" });
+      if (/^[lr]?vert$/.test(c)) return bar("|", out, { l: "left", r: "right" }[c[0]]);
+      if (/^(?:[lr]?Vert|\|)$/.test(c)) return bar("‖", out, { l: "left", r: "right" }[c[0]]);
+      if (c === "sum" || c === "prod") return void out.push({ k: "big", s: SIGN[c] });
+      if (c === "colon") return sign(":", out);
+      if (SIGN[c]) return sign(SIGN[c], out);
+      if (FN.test(c)) return void out.push({ k: "fn", s: c.replace(/^lim(?=sup|inf)/, "lim ") });
+      if (c === "operatorname") return void out.push({ k: "fn", s: words().trim() });
+      if (/^(?:[dtc]?frac|sfrac|nicefrac)$/.test(c)) return void out.push(frac(arg(), arg()));
+      if (/^[dt]?binom$/.test(c)) return void out.push({ k: "unit", s: `(${say(arg())} choose ${say(arg())})` });
+      if (c === "sqrt") {
+        const n = peek() === "[" ? (i++, say(upTo("]"), true)) : "";
+        const x = arg();
+        const s = say(x);
+        const bare = enclosed(seen(x)) || /^(?:\d+|.\p{M}*)?$/u.test(s.normalize("NFC"));
+        return void out.push({ k: "root", s: `${!n || n === "2" ? "√" : n === "3" ? "∛" : n === "4" ? "∜" : `${tiny(SUP, n) || `(${n})`}√`}${within(s, bare)}` });
+      }
+      if (WORDS.test(c)) return void out.push(word(words()));
+      if (c === "mathrm" && T[i] === "{" && /^[A-Za-z]{2,}\}$/.test(`${T.slice(i + 1, T.indexOf("}", i) + 1).join("").replace(/\s/g, "")}`)) return void out.push(word(raw().replace(/\s/g, ""))); // a name or a unit: kN, Var
+      if (c === "mathbb") return void out.push(...arg().map((x) => ({ ...x, s: x.s.replace(/^[A-Z]/, (l) => DOUBLE[l] || l) })));
+      if (c === "underbrace" || c === "overbrace") {
+        out.push(...arg());
+        if (/^[_^]$/.test(peek() || "")) i++, out.push(word(` (${say(arg())}) `)); // what it says there
+        return;
+      }
+      if (STYLE.test(c)) return void out.push(...arg());
+      if (ACCENT[c]) {
+        const g = arg();
+        const s = say(g);
+        if (/^.$/u.test(s)) return void out.push({ k: "ord", s: (s + ACCENT[c]).normalize("NFC") }); // x̄
+        if (c === "overline" && /^\p{L}{2,4}$/u.test(s)) return void out.push({ k: "word", s: s.replace(/./gu, "$&\u0305") }); // A̅B̅
+        sure = false;
+        return void out.push(...g);
+      }
+      if (/^(?:overset|stackrel|underset)$/.test(c)) {
+        const g = arg();
+        out.push(...arg());
+        return c === "underset" ? attach(out, null, g) : attach(out, g, null);
+      }
+      if (/^x(?:right|left)arrow$/.test(c)) {
+        if (peek() === "[") i++, upTo("]");
+        const s = say(arg());
+        return void out.push({ k: "rel", s: c === "xrightarrow" ? (s ? `—${s}→` : "→") : s ? `←${s}—` : "←" });
+      }
+      if (c === "substack") return void out.push({ k: "word", s: raw().split("\\\\").map((x) => typed(x, row).s).join(", ") });
+      if (c === "textcolor" || c === "colorbox") return raw(), void out.push(...arg());
+      if (c === "tag") return void out.push(word(` (${words()})`));
+      if (c === "pmod" || c === "pod") return void out.push(word(` (${c === "pod" ? "" : "mod "}${say(arg())})`));
+      if (c === "bmod" || c === "mod") return void out.push({ k: "rel", s: "mod" });
+      if (c === "hspace" || c === "mspace") return raw(), void out.push({ k: "sp" });
+      if (UNSEEN.test(c)) return void raw();
+      if (c === "not") {
+        const g = arg();
+        if (g[0] && NOT[g[0].s]) g[0] = { ...g[0], s: NOT[g[0].s] };
+        else sure = false;
+        return void out.push(...g);
+      }
+      if (/^[{}]$/.test(c)) return sign(c, out);
+      if (/^[%$#&_]$/.test(c)) return void out.push({ k: "ord", s: c });
+      sure = false;
+      out.push({ k: "word", s: c });
+    }
+    const s = say(pieces(() => false));
+    return { s: s.replace(/ +/g, " "), sure };
+  }
+
+  // One formula in plain text: as you'd type it, or as it's written (its TeX) where that can't be
+  const said = (t, as) => {
+    const r = typed(t);
+    return r.sure ? r.s : as;
+  };
+  // …and every formula of a text; the rest of it, and code, left alone
+  const inWords = (s) =>
+    String(s == null ? "" : s)
+      .split(/(```[^]*?(?:```|$)|`[^`\n]*`)/)
+      .map((part, i) => (i % 2 ? part : eachMath(part, (t, _, as) => said(t, as))))
+      .join("");
+  // A line in one line of a list: its formulas as you'd type them, as far as that goes
+  function plain(s) {
+    s = String(s == null ? "" : s);
+    if (/[$\\]/.test(s)) {
+      const done = [];
+      const put = (t) => `\u0000${done.push(typed(t, "; ").s) - 1}\u0000`;
+      s = eachMath(s.replace(/\u0000/g, ""), put)
+        .replace(/(?<!\\)(?:\$\$?(?=[^\s\d$])|\\[[(])([^\u0000]*)$/, (_, t) => put(t)) // half of one, where the line was cut
+        .replace(/(?<!\\)\$+(?!\d)|\\[[\]()]/g, "") // (a price keeps its $)
+        .replace(/\\[A-Za-z]+(?:\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*(?:[_^](?:\{[^{}]*\}|[^\s{}\\]))*/g, (m) => said(m, m)) // TeX on its own
+        .replace(/\\([!-/:-@[-`{-~])/g, "$1")
+        .replace(/\u0000(\d+)\u0000/g, (_, i) => done[+i]);
+    }
+    return s.replace(/\s+/g, " ").trim();
+  }
+
   // ---------- **bold**, *italic*, ***both***, _italic_, ~~crossed out~~ ----------
   // Each closing mark takes the nearest one it can close, so tags never cross, and a * or _ that's
   // only a character stays one (2*3, x**2, snake_case, __init__). live: the text is still being
@@ -495,6 +850,214 @@
     merge(el, t.content);
   }
 
+  // ---------- copying ----------
+  // What you copy out of a note pastes the way it reads. Paragraphs, lists, tables and links stay what
+  // they are, a formula is what you'd type (not the little pieces it's drawn with), and the note's own
+  // font, size and colours stay behind: from a dark page they'd be a dark box in your document.
+  const UNCOPIED = "button, svg, input, select, textarea, style, script, [hidden], .tex-wait";
+  const AS_IS = /^(?:STRONG|B|EM|I|U|DEL|S|CODE|BDI|SUB|SUP)$/;
+  // top's content (range: only what's in it) as { text, html }. addresses: in the text too.
+  function written(top, range, { addresses } = {}) {
+    let text = "";
+    let due = 0; // line ends before the next word
+    let mark = ""; // a list item's number or dash, for its first line
+    let exact = false; // in a block of code
+    const lead = []; // what a line starts with: a list's indent, a quote's >
+    let was = ""; // …and the line before it
+    const line = (n) => (due = Math.max(due, n));
+    const apart = () => line(/^ /.test(lead.at(-1)) ? 1 : 2); // a blank line between them, not in a list
+    function put(s) {
+      if (!s) return;
+      const at = lead.join("");
+      if (due || !text) {
+        const blank = at.startsWith(was) ? was : was.startsWith(at) ? at : "";
+        text = text && `${text.trimEnd()}${`\n${blank.trimEnd()}`.repeat(due - 1)}\n`;
+        text += at.slice(0, at.length - mark.length) + mark;
+        due = 0;
+        mark = "";
+        was = at;
+      }
+      text += exact ? s.replace(/\n/g, `\n${at}`) : s;
+    }
+    const inside = (el) => [...el.childNodes].map(walk).join("");
+    const around = (tag, h, attrs = "") => (h ? `<${tag}${attrs}>${h}</${tag}>` : "");
+    function formula(el, t) {
+      const display = el.matches(".katex-display");
+      const s = said(t, display ? `$$${t}$$` : `$${t}$`);
+      if (!display) return put(s), esc(s);
+      apart();
+      s.split("\n").forEach((l) => (put(l), line(1)));
+      apart();
+      const h = esc(s).replace(/\n/g, "<br>");
+      return el.closest("p") ? `<br>${h}<br>` : `<p>${h}</p>`;
+    }
+    function list(el, way) {
+      const ol = el.nodeName === "OL";
+      let n = ol ? el.start : 0;
+      let first = 0;
+      const items = [...el.children].map((li) => {
+        if (li.hasAttribute("value")) n = li.value;
+        mark = ol ? `${n}. ` : "- ";
+        lead.push(" ".repeat(mark.length));
+        line(1);
+        const h = around("li", walk(li), li.getAttribute("value") ? ` value="${n}"` : "");
+        lead.pop();
+        mark = "";
+        line(1);
+        if (h && !first) first = n;
+        n++;
+        return h;
+      });
+      return around(ol ? "ol" : "ul", items.join(""), `${way}${ol && first > 1 ? ` start="${first}"` : ""}`);
+    }
+    function row(el) {
+      const cells = [...el.children].filter((c) => !range || range.intersectsNode(c)).map((c) => [c, written(c, range, { addresses })]);
+      if (!cells.some(([, c]) => c.text)) return "";
+      line(1);
+      put(cells.map(([, c]) => c.text.replace(/\s*\n\s*/g, " ")).join("\t"));
+      line(1);
+      return `<tr>${cells.map(([c, { html }]) => `<${c.localName}${c.className === "r" ? ' align="right"' : c.className === "c" ? ' align="center"' : ""}>${html}</${c.localName}>`).join("")}</tr>`;
+    }
+    function link(el) {
+      const from = text.length;
+      const h = inside(el);
+      const to = el.getAttribute("href") || "";
+      if (!h || !WEB.test(to)) return h;
+      const words = text.slice(from).trim();
+      if (words === label(to)) text = text.slice(0, from) + text.slice(from).replace(words, () => to); // (it was shortened)
+      else if (addresses) put(` (${to})`);
+      return `<a href="${esc(to)}">${h}</a>`;
+    }
+    function walk(n) {
+      if (range && !range.intersectsNode(n)) return "";
+      if (n.nodeType === 3) {
+        if (range && getComputedStyle(n.parentElement).userSelect === "none") return "";
+        let t = n.data;
+        if (range && n === range.endContainer) t = t.slice(0, range.endOffset);
+        if (range && n === range.startContainer) t = t.slice(range.startOffset);
+        if (!exact) t = t.replace(/[\u200b\u2060\ufeff]/g, "").replace(/\s+/g, " ");
+        if (!exact && (due || !text || /\s$/.test(text))) t = t.trimStart();
+        put(t);
+        return esc(t);
+      }
+      if (n.nodeType !== 1 || n.matches(UNCOPIED)) return "";
+      const look = range && getComputedStyle(n);
+      if (look && (look.display === "none" || look.visibility === "hidden")) return "";
+      if (n.hasAttribute("data-tex")) return formula(n, n.getAttribute("data-tex"));
+      const tag = n.nodeName;
+      const way = n.getAttribute("dir") === "rtl" ? ' dir="rtl"' : "";
+      if (tag === "BR") return (due = Math.min(due + 1, 2)), "<br>";
+      if (tag === "HR") return apart(), "<hr>";
+      if (tag === "A") return link(n);
+      if (tag === "TR") return row(n);
+      if (/^T(?:HEAD|BODY|FOOT)$/.test(tag)) return inside(n);
+      if (tag === "SUB" || tag === "SUP") {
+        const s = tiny(tag === "SUB" ? SUB : SUP, n.textContent);
+        if (s) return put(s), around(tag.toLowerCase(), esc(n.textContent));
+      }
+      if (AS_IS.test(tag)) return around(n.localName, inside(n), way);
+      if (tag === "LI") return inside(n);
+      if (/^(?:P|H[1-6]|UL|OL|TABLE|PRE|BLOCKQUOTE)$/.test(tag)) {
+        apart();
+        if (tag === "BLOCKQUOTE") lead.push("> ");
+        exact = tag === "PRE";
+        const h = tag === "UL" || tag === "OL" ? list(n, way) : around(n.localName, inside(n), tag === "TABLE" ? `${way} border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse"` : way);
+        exact = false;
+        if (tag === "BLOCKQUOTE") lead.pop();
+        apart();
+        return h;
+      }
+      if (look ? /^(?:inline|contents)/.test(look.display) : tag !== "DIV") return inside(n);
+      line(1);
+      const h = around("div", inside(n), way);
+      line(1);
+      return h;
+    }
+    const html = /^(?:UL|OL|TABLE|PRE)$/.test(top.nodeName) || top.hasAttribute("data-tex") ? walk(top) : inside(top);
+    return { text: text.trimEnd(), html };
+  }
+  // What's selected in root (Margin's own box on a page, or one of its pages), and what it's in
+  function selected(root) {
+    const sel = root.getSelection ? root.getSelection() : getSelection();
+    let r = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+    if (sel && sel.getComposedRanges && root.host && !(r && root.contains(r.startContainer))) {
+      const [s] = sel.getComposedRanges({ shadowRoots: [root] });
+      r = document.createRange();
+      if (s) r.setStart(s.startContainer, s.startOffset), r.setEnd(s.endContainer, s.endOffset);
+    }
+    if (!r || r.collapsed || !root.contains(r.commonAncestorContainer)) return null;
+    let top = r.commonAncestorContainer;
+    if (top.nodeType !== 1) top = top.parentElement || top;
+    if (top.nodeType !== 1) top = root.body || root.firstElementChild;
+    const formula = [...root.querySelectorAll("[data-tex]")].find((f) => f.contains(top)); // (part of one: all of it)
+    if (formula) return { top: formula, range: null };
+    while (/^(?:STRONG|B|EM|I|U|DEL|S|CODE|BDI|SUB|SUP|A|SPAN|TBODY|THEAD|TR)$/.test(top.nodeName) && top.parentElement) top = top.parentElement;
+    return { top, range: r };
+  }
+  // …put on the clipboard this way whenever you copy in root. "Select all" on a page is about the page,
+  // and leaves its notes out; in a note (the one you pressed last: .picking) it's that note's text.
+  function copying(root, hear = (where, type, fn) => where.addEventListener(type, fn, true)) {
+    let on = null;
+    if (root.host) {
+      hear(window, "pointerdown", (e) => {
+        const card = e.composedPath().find((el) => el.matches && el.matches(".card") && root.contains(el));
+        if (on && on !== card) on.classList.remove("picking");
+        if ((on = card)) card.classList.add("picking");
+      }, true);
+      hear(window, "keydown", (e) => {
+        if (!on || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !(/^a$/i.test(e.key) || (e.code === "KeyA" && !/^[a-z]$/i.test(e.key)))) return;
+        const at = e.composedPath()[0];
+        const text = on.isConnected && on.querySelector(".turns");
+        if (!text || !text.offsetHeight || at.isContentEditable || (at.matches && at.matches("input, textarea, select"))) return;
+        getSelection().selectAllChildren(text);
+        e.preventDefault();
+      }, true);
+    }
+    root.addEventListener("copy", (e) => {
+      const at = e.composedPath()[0];
+      if (!e.clipboardData || (at.matches && at.matches("input, textarea"))) return;
+      const s = selected(root);
+      const { text, html } = s ? written(s.top, s.range) : {};
+      if (!text) return;
+      e.clipboardData.setData("text/plain", text);
+      e.clipboardData.setData("text/html", html);
+      e.preventDefault();
+    });
+  }
+  // Copy, from a button. Where a page doesn't let the clipboard be written to (or isn't https), the
+  // old way: a copy of our own making. => did it work?
+  async function clip({ text, html }) {
+    const data = { "text/plain": text, "text/html": html };
+    try {
+      await navigator.clipboard.write([new ClipboardItem(Object.fromEntries(Object.entries(data).map(([type, s]) => [type, new Blob([s], { type })])))]);
+      return true;
+    } catch {}
+    let done = false;
+    const give = (e) => {
+      for (const [type, s] of Object.entries(data)) e.clipboardData.setData(type, s);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      done = true;
+    };
+    addEventListener("copy", give, true);
+    try {
+      document.execCommand("copy");
+    } catch {}
+    removeEventListener("copy", give, true);
+    return done;
+  }
+  // Copy this note: the line, what you asked and the answers (and where it's from)
+  function copyNote({ quote, turns, from }) {
+    const box = document.createElement("div");
+    const o = { note: true };
+    box.innerHTML = [
+      quote ? `<blockquote${dir(quote)}>${line(quote, o)}</blockquote>` : "",
+      ...turns.map((t) => `<p${dir(t.q)}><strong>${line(t.q, o)}</strong></p>${md(t.a, o)}`),
+      from && WEB.test(from.url) ? `<p>${anchor(from.url, esc(from.title || label(from.url)))}</p>` : "",
+    ].join("");
+    return clip(written(box, null, { addresses: true }));
+  }
+
   // How an answer looks, wherever it is (in an element of class "a"). Long words and addresses wrap
   // instead of pushing a note wider; what really can't (a wide table, a line of code, a long
   // formula) scrolls sideways on its own, and fades out on the side where it goes on.
@@ -535,6 +1098,11 @@
 .a > :first-child { margin-top: 0; }
 .a > :last-child, .a :is(li, blockquote) > :last-child { margin-bottom: 0; }
 .tex-src { font: .89em ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); }
+/* On a page Margin's notes are beside its text, not in it: "select all" and printing leave them out.
+   A note's own text can be selected from the moment you press in it (see copying). */
+:host .root, .body button { user-select: none; }
+.picking .body { user-select: text; }
+@media print { :host .root { display: none; } }
 @media screen {
   @supports (animation-timeline: scroll()) {
     .a :is(table, pre, .katex-display) { mask: linear-gradient(90deg, #000 calc(100% - 28px), transparent) 0 0 / calc(100% + 28px) 100% no-repeat; animation: goes-on linear both; animation-timeline: scroll(self inline); }
@@ -556,8 +1124,10 @@
 }
 @keyframes breathe { 50% { opacity: .3; } }
 `;
-  // Margin's own pages (your notes, the study sheet, sharing): the same looks, and the page's own rules win
+  // Margin's own pages (your notes, the study sheet, sharing): the same looks, and the page's own rules
+  // win; and what you copy there pastes as from a note
   function dress(doc) {
+    copying(doc);
     const style = doc.createElement("style");
     style.textContent = css;
     doc.head.prepend(style);
@@ -569,5 +1139,5 @@
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, dir, wordsIn, lengthOf, bare, composing, show, css, dress, problem };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, problem };
 })();

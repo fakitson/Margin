@@ -186,7 +186,7 @@
   const HEAD = /^(\s*)#{1,6}\s+(.+?)(?:\s+#+)?\s*$/;
   // An answer's own headings as bold lines: the findings are the headings
   const demote = (a) => outsideCode(a, (l) => l.replace(HEAD, "$1**$2**"));
-  // An answer without marks that would show as they are in a group chat (formulas stay as written)
+  // An answer without marks that would show as they are in a group chat (its formulas read as typed by then)
   const unmark = (a) => outsideCode(a, (l) => l.replace(HEAD, "$1$2").replace(/\*\*(.+?)\*\*|__(.+?)__/g, "$1$2").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)"));
   // As a Markdown file
   function markdown(doc, notes = doc.notes) {
@@ -199,25 +199,27 @@
     out.push("---", `_${FOOT}: [Margin](${SITE_URL})_`);
     return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;
   }
-  // As plain text, for a group chat (no marks that would show as they are)
+  // As plain text, for a group chat: no marks that would show as they are, formulas as you'd type them
   function text(doc, notes = doc.notes) {
+    const { inWords } = globalThis.MarginMd;
     const out = [`${doc.title}`, `${doc.from}, ${doc.day}`, ""];
     notes.forEach((f, i) => {
-      out.push(`${i + 1}. ${f.title}${f.key ? " ★" : ""}`);
-      if (f.quote) out.push(`“${f.quote}”`);
-      out.push(`Q: ${f.q}`, `A: ${unmark(f.a).replace(/\n{2,}/g, "\n")}`, "");
+      out.push(`${i + 1}. ${inWords(f.title)}${f.key ? " ★" : ""}`);
+      if (f.quote) out.push(`“${inWords(f.quote)}”`);
+      out.push(`Q: ${inWords(f.q)}`, `A: ${unmark(inWords(f.a)).replace(/\n{2,}/g, "\n")}`, "");
     });
     out.push(`${FOOT}: ${SITE_URL}`);
     return `${out.join("\n").trim()}\n`;
   }
-  // As rich text, for a document (formulas as written: a document can't take typeset maths)
+  // As rich text, for a document (which can't take typeset maths: formulas as you'd type them)
   function html(doc, notes = doc.notes) {
-    const { esc, md, dir } = globalThis.MarginMd;
+    const { esc, md, dir, inWords } = globalThis.MarginMd;
+    const say = (s) => esc(inWords(s));
     const out = [`<h1>${esc(doc.title)}</h1>`, `<p><i>${esc(`${doc.from} · ${doc.day}`)}</i></p>`];
     notes.forEach((f, i) => {
-      out.push(`<h2${dir(f.title)}>${esc(`${i + 1}. ${f.title}${f.key ? " ★" : ""}`)}</h2>`);
-      if (f.quote) out.push(`<blockquote${dir(f.quote)}>${esc(f.quote)}</blockquote>`);
-      out.push(`<p${dir(f.q)}><b>${esc(f.q)}</b></p>`, md(f.a, { tex: true }));
+      out.push(`<h2${dir(f.title)}>${i + 1}. ${say(f.title)}${f.key ? " ★" : ""}</h2>`);
+      if (f.quote) out.push(`<blockquote${dir(f.quote)}>${say(f.quote)}</blockquote>`);
+      out.push(`<p${dir(f.q)}><b>${say(f.q)}</b></p>`, md(f.a, { tex: (t, _, as) => say(as) }));
     });
     out.push(`<p><i>${esc(FOOT)}: <a href="${SITE_URL}">Margin</a></i></p>`);
     return out.join("");

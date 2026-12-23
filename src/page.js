@@ -349,7 +349,8 @@ ${globalThis.MarginMd.css}
   // puts it into its own space (the page can't see it) and hands over its style and fonts as data,
   // so the page never loads Margin's files. Until then (or if it can't), a formula shows as its TeX.
   let mathState = ""; // "" · "loading" · "ready" · "failed"
-  const { md, line, show, tex, problem, dir, wordsIn, lengthOf, bare, composing } = globalThis.MarginMd;
+  const { md, line, show, tex, problem, dir, wordsIn, lengthOf, bare, composing, copying, copyNote } = globalThis.MarginMd;
+  copying(shadow, hear); // (what you copy out of a note pastes the way it reads)
   const typeset = (t, display, as) => {
     if (!window.katex && !mathState) setTimeout(loadMath);
     return tex(t, display, as);
@@ -1258,8 +1259,7 @@ ${globalThis.MarginMd.css}
       }
       if (act === "retry") askAgain(note);
       if (act === "copy") {
-        const text = [`> ${note.quote}`, "", ...note.turns.flatMap((t, i) => [...(i ? [`**${t.q}**`] : []), t.a, ""]), `${note.pageTitle} · ${note.url}${note.at || ""}`].join("\n");
-        navigator.clipboard.writeText(text).then(() => toast("Copied")).catch(() => toast("Couldn't copy here"));
+        copyNote({ ...note, from: { title: note.pageTitle, url: note.url + (note.at || "") } }).then((ok) => toast(ok ? "Copied" : "Couldn't copy here"));
       }
     });
     // you're writing, or resting on a quick question (not just passing over it): you're about to ask

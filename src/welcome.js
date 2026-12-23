@@ -42,12 +42,13 @@
   const SPIN = '<div class="skel" role="status" aria-label="Waiting for the answer"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><circle class="arc" cx="8" cy="8" r="6.25"/></svg></div>';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const md = (s) => window.MarginMd.md(s, { note: true });
-  const { dir, composing } = window.MarginMd;
+  const { dir, composing, copying } = window.MarginMd;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const night = matchMedia("(prefers-color-scheme: dark)");
 
   const host = document.createElement("margin-try");
   const shadow = host.attachShadow({ mode: "open" });
+  copying(shadow);
   shadow.innerHTML = `<style>${window.MarginCSS || ""}
     :host { position: absolute; inset: 0; pointer-events: none; }
     .root { position: absolute; contain: none; z-index: 1; --accent: var(--focus); }

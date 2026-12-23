@@ -643,7 +643,7 @@ var __marginMain = () => {
   }
 
   // ---------- answers (drawn by src/md.js, the same everywhere) ----------
-  const { dir, wordsIn, bare, composing } = window.MarginMd;
+  const { dir, wordsIn, bare, composing, copying, copyNote } = window.MarginMd;
   const renderMd = (src, live) => window.MarginMd.md(src, { note: true, live });
   const quoteHtml = (q) => window.MarginMd.line(q, { note: true });
 
@@ -764,6 +764,7 @@ var __marginMain = () => {
   // ---------- overlay UI ----------
   const host = document.createElement("margin-notes");
   const shadow = host.attachShadow({ mode: "open" });
+  copying(shadow, hear); // (what you copy out of a note pastes the way it reads)
   const style = document.createElement("style");
   style.textContent = window.MarginCSS + (window.MarginBar ? window.MarginBar.css || "" : "");
   shadow.appendChild(style);
@@ -2203,6 +2204,8 @@ var __marginMain = () => {
     while (out.length && !out[out.length - 1].trim()) out.pop();
     return out.join("\n");
   }
+  // A turn's answer as you see it: a Test me question never shows its answer early
+  const asShown = (t, live) => (t.kind === "quiz" || (t.maybeQuiz && mcOf(t.a)) ? quizShown(t.a, live) : t.a);
   const CHECK_ASK = (answer) =>
     `My answer: ${answer}\n\n(Check my answer to your test question. Start with exactly "✓ Right." or "✗ Not quite." Then in 1 to 3 short sentences: what I got right, what's missing or wrong, and the right answer if I missed it. If what I wrote is a question rather than an answer, start with "?" and just answer it. ${mathRule()} No "Note title:" line.)`;
   const lastTurn = (n) => n.turns[n.turns.length - 1];
@@ -3551,7 +3554,7 @@ ${followRule(note, turn.q)}`;
           return `<div class="q quiz"${dir(t.q)}>${esc(t.q)}</div><div class="a quiz">${renderMd(mc.stem)}<div class="mc">${btns}</div>${foot}</div>`;
         }
         if (t.kind === "check" && t.pick) return `<div class="a check${t.ok === true ? " ok" : t.ok === false ? " no" : " skip"}">${renderMd(t.a)}</div>`;
-        const shown = t.kind === "quiz" || (t.maybeQuiz && mcOf(t.a)) ? quizShown(t.a, last && note.busy) : t.a;
+        const shown = asShown(t, last && note.busy);
         const a = (shown && renderMd(shown, last && note.busy)) || (last && note.busy ? skeleton() : "");
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
         return `<div class="q${tag}"${dir(t.q)}>${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
@@ -3721,7 +3724,7 @@ ${followRule(note, turn.q)}`;
         const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight - left < 40;
         const high = turnsEl.offsetHeight;
         const lt = note.turns[note.turns.length - 1];
-        const t = lt.kind === "quiz" || (lt.maybeQuiz && mcOf(lt.a)) ? quizShown(lt.a, true) : lt.a; // a Test me question never shows its answer early
+        const t = asShown(lt, true);
         const text = t && renderMd(t, true); // ("" while there's only a mark: "1." or "-")
         if (text) window.MarginMd.show(lastA, text);
         else if (!lastA.querySelector(".skel")) lastA.innerHTML = skeleton();
@@ -3979,18 +3982,15 @@ ${followRule(note, turn.q)}`;
         rec.refocus = true; // the answer box is ready as soon as the question is
         return followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note) });
       case "copy": {
-        const text = [`On: ${note.quote}`, ...note.turns.map((t) => `Q: ${t.q}\nA: ${t.a}`)].join("\n\n");
-        navigator.clipboard.writeText(text).then(
-          () => {
-            actEl.innerHTML = ICON.done;
-            actEl.classList.add("done");
-            setTimeout(() => {
-              actEl.innerHTML = ICON.copy;
-              actEl.classList.remove("done");
-            }, 1400);
-          },
-          () => toast("Couldn't copy.")
-        );
+        copyNote({ ...note, turns: note.turns.map((t) => ({ q: t.q, a: asShown(t) })) }).then((ok) => {
+          if (!ok) return toast("Couldn't copy.");
+          actEl.innerHTML = ICON.done;
+          actEl.classList.add("done");
+          setTimeout(() => {
+            actEl.innerHTML = ICON.copy;
+            actEl.classList.remove("done");
+          }, 1400);
+        });
         return;
       }
       case "peek":
