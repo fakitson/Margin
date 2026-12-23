@@ -61,10 +61,14 @@ const queues = new Map(); // slot -> promise
 const active = new Map();
 const pending = new Set(); // questions waiting in line
 // How long the helper tab may answer Margin's taps without having the question before it
-// counts as lost (the tab reloaded or went to another page), and how long it may not answer
-// at all (busy: a long question keeps a big chat page busy for a while; or crashed).
+// counts as lost (the tab reloaded or went to another page); how long there may be nobody
+// there to answer (the page is loading, or crashed); and how long it may stay silent (busy, on
+// a computer with a lot to do, or put to sleep by the browser). Silent for ASLEEP_MS: Margin
+// opens the tab group, which wakes a tab that sleeps.
 const LOST_MS = 4000;
-const BUSY_MS = 20000;
+const GONE_MS = 20000;
+const BUSY_MS = 45000;
+const ASLEEP_MS = 8000;
 // You closed the helper tab (or its window) while it was asking. Try again opens a new one.
 const CLOSED = (name) => `The ${name} tab Margin asks in was closed before the answer came. Try again.`;
 
@@ -337,35 +341,51 @@ function runJob(d, pickedUp) {
     // Tap the helper tab a few times a second: it wakes it up (background tabs run their
     // timers slowly), and if it no longer has the question, it reloaded or crashed.
     const began = Date.now();
+    let tapping = false; // (one tap at a time: a busy tab gets to it when it can)
     const tick = setInterval(async () => {
       if (reloading) return void (lastHeard = Date.now());
-      const r = await askTab(d.workerTabId, { type: "gpt-tick", reqId: d.reqId }, 1000);
+      if (tapping) return;
+      tapping = true;
+      const tabId = d.workerTabId;
+      // its answer; null: nobody there; undefined: no answer yet (one that comes late still counts)
+      const tap = chrome.tabs.sendMessage(tabId, { type: "gpt-tick", reqId: d.reqId }).then(
+        (a) => {
+          if (a && a.has && tabId === d.workerTabId) lastHeard = Date.now();
+          return a || null;
+        },
+        () => null
+      );
+      const r = await Promise.race([tap, new Promise((res) => setTimeout(res, 1000))]);
+      tapping = false;
+      if (ended || reloading || (r && r.has)) return;
+      const t = await chrome.tabs.get(tabId).catch(() => null);
       if (ended || reloading) return;
-      if (r && r.has) return void (lastHeard = Date.now());
-      const t = await chrome.tabs.get(d.workerTabId).catch(() => null);
-      if (ended || reloading) return;
-      // Frozen after all (the browser rests some background tabs; a helper tab holds a lock
+      const quiet = Date.now() - lastHeard;
+      // Asleep after all (the browser rests some background tabs; a helper tab holds a lock
       // against that, see helper.js): open the "Margin" group, which wakes it, until it's done.
-      if (t && t.frozen && !awake.has(d.workerTabId)) {
-        awake.add(d.workerTabId);
+      // (Some browsers rest a tab without saying so: then its silence tells.)
+      if (t && (t.frozen || (r === undefined && quiet > ASLEEP_MS)) && !awake.has(tabId)) {
+        awake.add(tabId);
         wakeGroups(true);
       }
       // (the tab now shows a chat of its own: the question went out before it could say so)
       // A full page load after the question went out is fine when it landed on the new chat's
       // own page (ChatGPT does this): the answer is being written there.
-      const onChat = r && !r.has && Date.now() - began > 1500 && /\/(c|chat|app)\/[0-9a-z-]{8,}/i.test((t && t.url) || "");
+      const onChat = r && Date.now() - began > 1500 && /\/(c|chat|app)\/[0-9a-z-]{8,}/i.test((t && t.url) || "");
       if (onChat && (d.resumes || 0) < 3) {
         // pick the answer up there
         d.resumes = (d.resumes || 0) + 1;
         lastHeard = Date.now();
         saveJobs();
-        relay(d.workerTabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true });
-      } else if (Date.now() - lastHeard > (r ? LOST_MS : BUSY_MS)) {
-        // The tab answered but doesn't have the question (it reloaded or went to another page):
-        // lost after a few seconds. It doesn't answer at all: it's busy or frozen, so it gets
-        // much longer (a busy page used to be reloaded, losing a question that was going out).
+        relay(tabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true });
+      } else if (quiet > (r || (t && t.discarded) ? LOST_MS : r === null ? GONE_MS : BUSY_MS)) {
+        // It answers but doesn't have the question (it reloaded or went to another page), or the
+        // browser unloaded it: lost after a few seconds. Nobody there: longer (a page can take a
+        // while to load). Silent: longer still (a busy page used to be reloaded, losing a question
+        // that was going out).
         if (!d.gotText && !d.retried) retry(`${name} lost your question`);
         else if (t && (t.discarded || t.frozen)) finish(`The browser put the ${name} tab to sleep before the answer was done. Try again.`);
+        else if (r === undefined) finish(`The ${name} tab stopped responding before the answer was done (this computer may have a lot to do right now). Try again.`);
         else finish(`The ${name} tab stopped answering before the answer was done (it reloaded or crashed). Try again.`);
       }
     }, 250);
@@ -434,6 +454,7 @@ async function warm(msg, originTab, site) {
 // helper) and turns on in it like in any other tab.
 async function release(tabId) {
   await loadState;
+  if (await lastTabsClosed(tabId)) return;
   for (const st of Object.values(state)) {
     if (st.workerTabId !== tabId) continue;
     if ([...active.values()].some((a) => a.data.workerTabId === tabId)) return; // answering: let it finish first
@@ -446,6 +467,35 @@ async function release(tabId) {
   }
 }
 chrome.tabs.onActivated.addListener(({ tabId }) => release(tabId));
+// You closed the last of your own tabs in a window, so the browser had only Margin's tabs left to
+// show: it unfolded the "Margin" group and put Margin's chat in front. Without Margin the window
+// would have closed, so Margin's tabs go and the window closes as usual. (Not while one of them
+// is answering a question from another window.)
+async function lastTabsClosed(tabId) {
+  const helpers = new Set(Object.values(state).map((st) => st.workerTabId).filter((id) => id != null));
+  if (!helpers.has(tabId)) return false;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) return false;
+  const inWindow = await chrome.tabs.query({ windowId: tab.windowId }).catch(() => []);
+  if (!inWindow.length || inWindow.some((t) => !helpers.has(t.id))) return false;
+  if ([...active.values()].some((a) => inWindow.some((t) => t.id === a.data.workerTabId))) return false;
+  await chrome.tabs.remove(inWindow.map((t) => t.id)).catch(() => {});
+  return true;
+}
+// Chrome brings back the tabs you had open when it last closed, Margin's tabs too, in their
+// "Margin" group. Margin starts afresh and has forgotten them, so they'd stay in your tab bar for
+// good (and the next question would make a second group): they're closed as the browser starts.
+// Only a group of Margin's (its name and colour) that holds nothing but chat pages.
+async function closeLeftoverHelpers() {
+  if (!chrome.tabGroups) return;
+  await loadState;
+  const helpers = new Set(Object.values(state).map((st) => st.workerTabId).filter((id) => id != null));
+  for (const g of await chrome.tabGroups.query({ title: "Margin", color: "orange" }).catch(() => [])) {
+    const tabs = await chrome.tabs.query({ groupId: g.id }).catch(() => []);
+    if (!tabs.length || tabs.some((t) => helpers.has(t.id))) continue; // (one Margin is using now)
+    if (tabs.every((t) => !t.url || /^https:\/\/(chatgpt\.com|gemini\.google\.com|claude\.ai)\//.test(t.url))) await chrome.tabs.remove(tabs.map((t) => t.id)).catch(() => {});
+  }
+}
 
 // While a question waits or is answered, tell the page every few seconds that Margin is
 // still on it. The page gives up only when these stop (the background part was shut down),
@@ -965,16 +1015,15 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("src/popup.html#welcome") }).catch(() => {});
   if (reason === "update") settingsFromModes().catch(() => {});
 });
-// Margin used to have two modes, Simple and Study, with Study's extras on unless you chose
-// Simple. Now the notes are the whole thing and Study tools are one switch, off for everyone
-// until they turn it on. Picked Simple? Your answers stay short. Gave
-// Margin access to websites? It stays on there.
+// Settings from older versions. Margin used to have two modes, Simple and Study, then Study tools,
+// each with its own switch. Now the notes are the whole thing, and Study mode is one switch
+// (src/study.js reads what you had). Gave Margin access to websites? It stays on there.
 async function settingsFromModes() {
-  const r = await chrome.storage.local.get(["mode", "studyTools", "studyPick", "length", "web"]);
+  const r = await chrome.storage.local.get(["mode", "studyTools", "studyMode", "studyPick", "length", "web"]);
   const set = {};
-  // v0.29 had one Study tools switch; now each tool has its own. Had it on? Colours and
-  // flashcards stay on; Test me is yours to turn on.
+  // v0.29's Study tools switch: colours and flashcards stay on
   if (r.studyTools === true && r.studyPick === undefined) set.studyPick = { colors: true, quiz: false, cards: true };
+  if (r.studyMode === undefined && globalThis.MarginStudy.used(await chrome.storage.local.get(null))) set.studyMode = true;
   if (r.mode === "simple" && r.length === undefined) set.length = 0;
   if (r.web === undefined && (await chrome.permissions.contains({ origins: EVERYWHERE }).catch(() => false))) set.web = true;
   await chrome.storage.local.set(set);
@@ -1009,7 +1058,7 @@ const PAGE_SCRIPT = {
     "https://claude.ai/*", "https://*.claude.ai/*", "https://chatgpt.com/*", "https://*.chatgpt.com/*", "https://gemini.google.com/*",
     ...SENSITIVE_HOSTS.flatMap((h) => [`https://${h}/*`, `https://*.${h}/*`]),
   ],
-  js: ["src/waiting.js", "src/page.js"],
+  js: ["src/page.js"],
   runAt: "document_idle",
   allFrames: false,
   persistAcrossSessions: true,
@@ -1084,7 +1133,10 @@ chrome.runtime.onInstalled.addListener(() => {
   makeMenu();
   syncEverywhere(false);
 });
+// (also after an update or a reinstall: Margin restarts then too, and forgets the tabs it had open)
+chrome.runtime.onInstalled.addListener(() => closeLeftoverHelpers());
 chrome.runtime.onStartup.addListener(() => {
+  closeLeftoverHelpers();
   makeMenu();
   syncEverywhere(false);
 });
@@ -1099,9 +1151,13 @@ async function intoTab(tabId, frameId, msg) {
   await chrome.tabs.sendMessage(tabId, msg, { frameId }).catch(() => {});
   return true;
 }
-chrome.contextMenus.onClicked.addListener((info, tab) => {
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!tab || tab.id == null) return;
-  if (info.menuItemId === "ask-margin") intoTab(tab.id, info.frameId || 0, { type: "page-open", text: info.selectionText || "" });
+  if (info.menuItemId === "ask-margin") {
+    const ask = { type: "page-open", text: info.selectionText || "" };
+    // (the browser's own PDF viewer is a frame no extension may touch: the tab answers for it)
+    if (!(await intoTab(tab.id, info.frameId || 0, ask)) && info.frameId) intoTab(tab.id, 0, { ...ask, inFrame: true });
+  }
   if (info.menuItemId === "ask-picture") intoTab(tab.id, info.frameId || 0, { type: "page-picture-open", src: info.srcUrl || "" });
   if (info.menuItemId === "summarise") intoTab(tab.id, 0, { type: "page-summary" });
 });
@@ -1371,8 +1427,8 @@ async function dueChats() {
 }
 async function updateBadge() {
   if (!chrome.action || !chrome.action.setBadgeText) return;
-  const { dueBadge, studyPick } = await chrome.storage.local.get(["dueBadge", "studyPick"]).catch(() => ({}));
-  const total = dueBadge === false || !studyPick || studyPick.quiz !== true ? 0 : (await dueChats()).reduce((a, c) => a + c.due, 0);
+  const r = await chrome.storage.local.get(["dueBadge", "studyMode", "studyPick"]).catch(() => ({}));
+  const total = r.dueBadge === false || !globalThis.MarginStudy.mode(r).quiz ? 0 : (await dueChats()).reduce((a, c) => a + c.due, 0);
   chrome.action.setBadgeText({ text: total ? (total > 99 ? "99+" : String(total)) : "" }).catch(() => {});
   chrome.action.setBadgeBackgroundColor({ color: "#c96442" }).catch(() => {});
   if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: "#ffffff" }).catch(() => {});
@@ -1384,7 +1440,7 @@ const badgeSoon = () => {
   badgeTimer = setTimeout(updateBadge, 1500);
 };
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area === "local" && Object.keys(ch).some((k) => k.startsWith("margin:") || k === "dueBadge" || k === "studyPick")) badgeSoon();
+  if (area === "local" && Object.keys(ch).some((k) => k.startsWith("margin:") || k === "dueBadge" || k === "studyMode" || k === "studyPick")) badgeSoon();
 });
 chrome.alarms.create("due-check", { periodInMinutes: 60 }); // green notes fall due as time passes
 chrome.alarms.onAlarm.addListener((a) => a.name === "due-check" && updateBadge());

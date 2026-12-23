@@ -37,6 +37,7 @@ await ctx.addInitScript(() => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => void (window.copied = t) } });
 });
 const page = await ctx.newPage();
+page.setDefaultTimeout(5000);
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.goto(url);
@@ -48,14 +49,40 @@ const items = page.locator(".mb-item:not([hidden])");
 const calls = () => page.evaluate(() => window.calls.splice(0));
 const setNotes = (list) => page.evaluate((l) => window.setNotes(l), list);
 const isOpen = () => page.evaluate(() => window.bar.isOpen());
+// ⋯: what's in it, by name; press(name) opens it and picks one
+const more = page.locator(".mb-more");
+const pop = page.locator(".mb-pop");
+const tools = page.locator(".mb-pop .mb-tool:not([hidden])");
+const popOn = () => page.evaluate(() => window.shadowRootEl.querySelector(".mb-bar").classList.contains("mb-more-open"));
+const openMore = async () => {
+  if (!(await popOn())) await more.click();
+  await page.waitForTimeout(180);
+};
+const press = async (name) => {
+  await openMore();
+  await tools.filter({ hasText: name }).first().click();
+  await page.waitForTimeout(60);
+};
+const popShut = () => page.waitForFunction(() => !window.shadowRootEl.querySelector(".mb-bar").classList.contains("mb-more-open"), null, { timeout: 4000 });
+// the buttons between the top of the panel and the first note
+const above = (p = page) =>
+  p.evaluate(() => {
+    const tray = window.shadowRootEl.querySelector(".mb-tray");
+    const first = tray.querySelector(".mb-item:not([hidden])");
+    return [...tray.querySelectorAll("button")].filter((b) => b.checkVisibility() && b.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).map((b) => b.textContent.trim() || b.getAttribute("aria-label"));
+  });
 
 // ---- empty state ----
 ok((await pill.innerText()).trim() === "Margin", "empty: the pill just says Margin (the welcome card and the line hint teach the double-click)");
 await pill.click();
 ok(await tray.isVisible(), "empty: tray opens on click");
 ok(await page.locator(".mb-empty").isVisible(), "empty: empty state shown");
-ok((await page.locator(".mb-empty").innerText()).includes("Double-click any line of an answer to ask about just that line."), "empty: empty state text");
-ok(await page.locator(".mb-tools .mb-tool").first().isDisabled(), "empty: tools disabled with no notes");
+ok((await page.locator(".mb-empty").innerText()).includes("Double-click any line of an answer to ask about it"), "empty: says how to start");
+await openMore();
+ok(JSON.stringify(await tools.allInnerTexts()) === '["Notes from all chats","Settings"]', `empty: ⋯ has only what works without notes (${(await tools.allInnerTexts()).join(", ")})`);
+await page.keyboard.press("Escape");
+await page.waitForTimeout(200);
+ok(!(await pop.isVisible()) && (await isOpen()), "Esc closes ⋯ first, the list stays");
 await page.keyboard.press("Escape");
 await page.waitForTimeout(250);
 ok(!(await isOpen()) && !(await tray.isVisible()), "Esc closes the tray (focus inside the bar)");
@@ -73,7 +100,7 @@ await pill.click();
 await page.waitForTimeout(250);
 ok(await tray.isVisible(), "tray opens on pill click");
 ok((await pill.getAttribute("aria-expanded")) === "true", "pill aria-expanded=true when open");
-await page.locator(".mb-close:not(.mb-gear)").click();
+await page.locator(".mb-shut").click();
 await page.waitForTimeout(250);
 ok(!(await tray.isVisible()), "close (▾) button closes");
 await pill.click();
@@ -99,10 +126,27 @@ ok(!q5.includes("$") && q5.includes("PL³") && !q5.includes("\\frac"), `list: ma
 const qStyle = await page.locator('.mb-item[data-id="n3"] .mb-q').evaluate((e) => [getComputedStyle(e).webkitLineClamp, e.scrollHeight > e.clientHeight, e.clientHeight]);
 ok(qStyle[0] === "2" && qStyle[2] > 20 && qStyle[2] <= 40, `list: long title wraps to at most two lines (${qStyle.join(", ")})`);
 ok(await page.locator('.mb-item[data-id="n3"]').evaluate((e) => e.classList.contains("mb-focused")), "list: focused note highlighted");
-ok(await page.locator(".mb-count").innerText() === "· 8", "header: count");
+ok(await page.locator(".mb-count").innerText() === "8 notes", "under the title: how many notes");
+{
+  // "2 questions" and the like stay on one line, and maths reads as maths
+  await page.evaluate(() => {
+    window.notes[0].questions = 2;
+    window.notes[7].quote = "$\\int_{-\\sqrt n}^\\infty e^{g_n(x)}dx \\longrightarrow \\int_{-\\infty}^\\infty e^{-x^2/2}dx$";
+    window.bar.update();
+  });
+  const qs = page.locator('.mb-item[data-id="n1"] .mb-qs');
+  const box = await qs.boundingBox();
+  ok((await qs.innerText()) === "2 questions" && box.height < 22, `a note with a follow-up says "2 questions", on one line (${Math.round(box.height)}px)`);
+  const q8 = await page.locator('.mb-item[data-id="n8"] .mb-quote').innerText();
+  ok(q8.includes("√n") && q8.includes("→") && !/sqrt|longrightarrow/.test(q8), `maths in the list reads as maths (${q8})`);
+  await page.evaluate(() => {
+    window.notes[0].questions = 1;
+    window.bar.update();
+  });
+}
 
 // ---- indicators ----
-ok((await page.locator('.mb-item[data-id="n5"] .mb-status').innerText()).includes("Thinking…"), "status: busy shows Thinking…");
+ok((await page.locator('.mb-item[data-id="n5"] .mb-status .mb-spin').count()) === 1 && (await page.locator('.mb-item[data-id="n5"] .mb-status').innerText()).trim() === "", "status: busy shows a small circle, no words");
 ok((await page.locator('.mb-item[data-id="n7"] .mb-st-err').innerText()) === "!", "status: error shows !");
 ok((await page.locator('.mb-item[data-id="n7"] .mb-st-err').getAttribute("title")).includes("didn't answer"), "status: error message in tooltip");
 ok((await page.locator('.mb-item[data-id="n2"] .mb-status').innerText()).includes("📌"), "status: pinned shows 📌");
@@ -125,11 +169,14 @@ await page.evaluate(() => {
   window.notes.forEach((n) => (n.stuck = n.level === "focus"));
   window.bar.update();
 });
-ok((await page.locator(".mb-send").innerText()) === "Send to chat" && (await page.locator(".mb-stuck").isVisible()), "stuck notes: Send to chat at the top, and the stuck list as a file");
+ok((await page.locator(".mb-send").innerText()) === "Send to chat" && /stuck on 2/.test(await page.locator(".mb-sub").innerText()), "stuck notes: Send to chat at the top, and how many");
+await openMore();
+ok(await page.locator(".mb-stuck").isVisible(), "...and ⋯ has what you're stuck on, as a file");
+await page.keyboard.press("Escape");
 await calls();
 await page.locator(".mb-send").click();
 ok(JSON.stringify(await calls()) === '[["sendToChat"]]', "Send to chat fires sendToChat");
-ok(await page.locator(".mb-sec-act.mb-settle").isVisible() && (await page.locator(".mb-send").innerText()) === "Send again", "after sending: Send again, and tick them all off in one tap");
+ok(await page.locator(".mb-sec-act.mb-settle").isVisible() && (await page.locator(".mb-send").innerText()) === "Send to chat again" && (await page.locator(".mb-settle").innerText()) === "Mark all got it", "after sending: Send to chat again, and Mark all got it in one tap");
 await page.locator('.mb-item[data-id="n3"]').hover();
 await page.locator('.mb-item[data-id="n3"] .mb-tick').click();
 ok(JSON.stringify(await calls()) === '[["setLevel","n3","got"]]', "the row's ✓ ticks a note off");
@@ -138,7 +185,7 @@ await page.evaluate(() => {
   window.notes.forEach((n) => ((n.level = "got"), (n.stuck = false)));
   window.bar.update();
 });
-ok(await page.locator(".mb-prog-act").isVisible() && /All 8 green/.test(await page.locator(".mb-prog-txt").innerText()), "all green: says so and offers Export");
+ok(/All 8 green/.test(await page.locator(".mb-prog-txt").innerText()) && !(await page.locator(".mb-next").isVisible()), "all green: says so, and there's nothing left to press");
 await page.evaluate(() => {
   window.notes.forEach((n) => (n.level = undefined, n.askedAt = 0));
   window.trash = [{ id: "t1", title: "Old note about torque", quote: "x" }];
@@ -147,17 +194,22 @@ await page.evaluate(() => {
 // ---- topics: notes on the same thing sit together; Send to chat works without colours ----
 ok(!(await page.locator(".mb-topic").count()), "no topics yet: no topic labels");
 await page.evaluate(() => {
+  window.notes.forEach((n, i) => (n.topic = `Topic ${i}`));
+  window.bar.update();
+});
+ok(!(await page.locator(".mb-topic").count()) && JSON.stringify(await ids()) === '["n1","n2","n3","n4","n5","n6","n7","n8"]', "a topic for every single note: no labels, a plain list");
+await page.evaluate(() => {
   const t = { n1: "Bending moment", n2: "Boundary conditions", n4: "Bending moment", n8: "Boundary conditions" };
   window.notes.forEach((n) => (n.topic = t[n.id] || ""));
   window.bar.update();
 });
 ok(JSON.stringify(await ids()) === '["n1","n4","n2","n8","n3","n5","n6","n7"]' && JSON.stringify(await page.locator(".mb-topic:not([hidden]) .mb-topic-name").allInnerTexts()) === '["Bending moment","Boundary conditions","Other"]', `two topics: notes on the same topic sit together, in the order they came up, then Other (${(await ids()).join(",")})`);
-ok(!(await page.locator(".mb-send").isVisible()) && !(await page.locator(".mb-prog").isVisible()), "colours off and nothing stuck: no top row at all");
+ok(!(await page.locator(".mb-next").isVisible()) && !(await page.locator(".mb-prog").isVisible()), "nothing sorted and nothing stuck: no buttons and no bar at the top");
 await page.evaluate(() => {
   window.notes.forEach((n) => (n.stuck = n.id === "n4" || n.id === "n2"));
   window.bar.update();
 });
-ok((await page.locator(".mb-send").isVisible()) && /Stuck on 2/.test(await page.locator(".mb-prog-stuck").innerText()) && !(await page.locator(".mb-prog-bar").isVisible()) && !(await page.locator(".mb-prog-txt").isVisible()), `nothing sorted: Send to chat still shows, with how many you got stuck on (${await page.locator(".mb-prog").innerText()})`);
+ok((await page.locator(".mb-send").isVisible()) && /stuck on 2/.test(await page.locator(".mb-prog-stuck").innerText()) && !(await page.locator(".mb-prog-bar").isVisible()) && !(await page.locator(".mb-prog-txt").isVisible()), `nothing sorted: Send to chat still shows, with how many you got stuck on (${await page.locator(".mb-prog").innerText()})`);
 await page.screenshot({ path: path.join(out, "bar-topics.png") });
 await calls();
 await page.locator(".mb-topic", { hasText: "Bending moment" }).hover();
@@ -189,39 +241,80 @@ ok(await isOpen(), "tray stays open after a jump on a wide screen");
 await page.locator('.mb-item[data-id="n2"]').hover();
 await page.waitForTimeout(200);
 ok((await page.locator('.mb-item[data-id="n2"] .mb-acts').evaluate((e) => getComputedStyle(e).opacity)) === "1", "hover reveals the row actions");
-await page.locator('.mb-item[data-id="n2"] .mb-eye').click();
-c = await calls();
-ok(JSON.stringify(c) === '[["toggleHidden","n2"]]', "toggleHidden fires with the id");
-ok((await page.locator('.mb-item[data-id="n2"] .mb-status').innerText()).includes("hidden"), "hidden status appears after toggle");
-ok((await page.locator('.mb-item[data-id="n2"] .mb-eye').getAttribute("title")) === "Show note", "eye button flips to 'Show note'");
 await page.locator('.mb-item[data-id="n8"]').hover();
 await page.locator('.mb-item[data-id="n8"] .mb-del').click();
 c = await calls();
 ok(JSON.stringify(c) === '[["remove","n8"]]', "one click deletes (it goes to Recently deleted)");
 ok((await page.locator('.mb-item[data-id="n8"]').count()) === 0 && /7 notes/.test(await pill.innerText()), "removed note leaves the list and the count");
-await page.locator(".mb-tools .mb-tool", { hasText: "Put all back" }).click();
-await page.locator(".mb-tools .mb-tool", { hasText: "Fold all" }).click();
-ok((await page.locator(".mb-tools .mb-tool").nth(1).innerText()) === "Unfold all", "Fold all flips to Unfold all");
-await page.locator(".mb-tools .mb-tool", { hasText: "Unfold all" }).click();
-ok((await page.locator(".mb-tools .mb-tool").nth(1).innerText()) === "Fold all", "and back to Fold all");
-await page.locator(".mb-tools .mb-tool", { hasText: "Hide all" }).click();
-ok((await page.locator(".mb-tools .mb-tool", { hasText: /all$/ }).nth(1).innerText()) === "Show all", "Hide all flips to Show all");
-await page.locator(".mb-tools .mb-tool", { hasText: "Show all" }).click();
+// ---- ⋯: everything else, each named by what happens ----
+await openMore();
+const NAMES = ["Copy all notes", "Share a summary", "Study sheet to print", "Fold all notes", "Hide all notes", "Notes from all chats", "Save notes from all chats", "Settings"];
+ok(JSON.stringify(await tools.allInnerTexts()) === JSON.stringify(NAMES), `⋯ in Study mode (${(await tools.allInnerTexts()).join(", ")})`);
+{
+  const inside = await page.evaluate(() => {
+    const r = window.shadowRootEl.querySelector(".mb-pop").getBoundingClientRect();
+    const rows = [...window.shadowRootEl.querySelectorAll(".mb-pop .mb-tool:not([hidden])")].map((e) => Math.round(e.getBoundingClientRect().height));
+    return { in: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, rows };
+  });
+  ok(inside.in && new Set(inside.rows).size === 1, `the menu is inside the window, every item on one line (${JSON.stringify(inside)})`);
+}
+await page.keyboard.press("Escape");
+await calls();
+await page.evaluate(() => {
+  window.notes[1].moved = true;
+  window.bar.update();
+});
+await press("Put notes back");
+ok(JSON.stringify(await calls()) === '[["tidy"]]' && !(await popOn()), "Put notes back: only there once you've moved one, and the menu closes");
+await page.evaluate(() => {
+  window.notes[1].moved = false;
+  window.bar.update();
+});
+await press("Fold all notes");
+await openMore();
+ok(!(await tools.allInnerTexts()).includes("Put notes back") && (await page.locator(".mb-fold").innerText()) === "Unfold all notes", "Fold all notes becomes Unfold all notes");
+await press("Unfold all notes");
+await openMore();
+ok((await page.locator(".mb-fold").innerText()) === "Fold all notes", "and back");
+await press("Hide all notes");
+await openMore();
+ok((await page.locator(".mb-hide").innerText()) === "Show all notes", "Hide all notes becomes Show all notes");
+await press("Show all notes");
 c = await calls();
-ok(JSON.stringify(c) === '[["tidy"],["foldAll"],["unfoldAll"],["setAllHidden",true],["setAllHidden",false]]', "tidy / foldAll / unfoldAll / setAllHidden(true,false) fire");
+ok(JSON.stringify(c) === '[["foldAll"],["unfoldAll"],["setAllHidden",true],["setAllHidden",false]]', "foldAll / unfoldAll / setAllHidden(true, false) fire");
+for (const [name, call] of [["Share a summary", "shareFindings"], ["Study sheet to print", "studySheet"], ["Notes from all chats", "allNotes"]]) {
+  await press(name);
+  ok(JSON.stringify(await calls()) === `[["${call}"]]`, `${name}: ${call}`);
+}
 await page.evaluate(() => window.bar.setAllHidden(true));
-ok((await page.locator(".mb-tools .mb-tool").nth(2).innerText()) === "Show all", "bar.setAllHidden(true) reflected in button");
+await openMore();
+ok((await page.locator(".mb-hide").innerText()) === "Show all notes", "bar.setAllHidden(true) reflected in the menu");
 await page.evaluate(() => window.bar.setAllHidden(false));
-// Every note hidden: folding would change nothing you can see, so Fold all rests.
+// Every note hidden: folding would change nothing you can see, so it rests.
 await page.evaluate(() => window.bar.setFoldable(false));
-ok(await page.locator(".mb-tools .mb-tool").nth(1).isDisabled(), "Fold all is disabled while every note is hidden");
-ok(/hidden/i.test(await page.locator(".mb-tools .mb-tool").nth(1).getAttribute("title")), "and says why");
+ok((await page.locator(".mb-fold").isDisabled()) && /hidden/i.test(await page.locator(".mb-fold").getAttribute("title")), "Fold all notes is disabled while every note is hidden, and says why");
 await page.evaluate(() => window.bar.setFoldable(true));
-ok(!(await page.locator(".mb-tools .mb-tool").nth(1).isDisabled()), "Fold all comes back when notes are shown");
+ok(!(await page.locator(".mb-fold").isDisabled()), "...and comes back when notes are shown");
+await page.keyboard.press("Escape");
+// by keyboard: Enter opens it on the first item, arrows move, End goes last, Esc goes back to ⋯
+{
+  const on = () => page.evaluate(() => window.shadowRootEl.activeElement?.textContent.trim() || window.shadowRootEl.activeElement?.getAttribute("aria-label"));
+  await more.focus();
+  await page.keyboard.press("Enter");
+  const a = await on();
+  await page.keyboard.press("ArrowDown");
+  const b = await on();
+  await page.keyboard.press("End");
+  const z = await on();
+  await page.keyboard.press("Escape");
+  ok(a === NAMES[0] && b === NAMES[1] && z === "Settings" && /^More/.test(await on()) && !(await popOn()) && (await isOpen()), `⋯ by keyboard: ${[a, b, z, await on()].join(" → ")}`);
+}
 
-// ---- search (shows from 5 notes) ----
+// ---- search (shows from 8 notes: with fewer you see them all) ----
 const search = page.locator(".mb-search input");
-ok(await search.isVisible(), "search field shows with 7 notes");
+ok(!(await search.isVisible()), "7 notes: no search field, you see them all");
+await setNotes(sample());
+ok(await search.isVisible(), "8 notes: a search field");
 await search.fill("constants");
 ok(JSON.stringify(await page.locator(".mb-item:not([hidden])").evaluateAll((r) => r.map((x) => x.dataset.id))) === '["n2"]', "search finds a note by its title");
 await search.fill("young modulus");
@@ -229,31 +322,35 @@ ok(JSON.stringify(await page.locator(".mb-item:not([hidden])").evaluateAll((r) =
 await search.fill("photosynthesis");
 ok((await items.count()) === 0 && (await page.locator(".mb-nomatch").isVisible()), "no match: says so");
 await search.press("Escape");
-ok((await search.inputValue()) === "" && (await isOpen()) && (await items.count()) === 7, "first Esc clears the search and keeps the list open");
+ok((await search.inputValue()) === "" && (await isOpen()) && (await items.count()) === 8, "first Esc clears the search and keeps the list open");
 await search.fill("slope");
 await search.press("ArrowDown");
 ok(await page.evaluate(() => window.shadowRootEl.activeElement?.closest(".mb-item")?.dataset.id === "n6"), "ArrowDown from search goes to the first match");
 await search.fill("");
 await calls();
-await page.locator(".mb-export").click();
-await page.waitForTimeout(50);
-ok(JSON.stringify(await calls()) === '[["exportAll"]]' && (await page.locator(".mb-export").innerText()).includes("Saved"), "Export downloads everything in one tap and confirms");
-{
-  const t = await page.locator(".mb-tools").boundingBox();
-  const b = await page.locator(".mb-tools .mb-tool").first().boundingBox();
-  ok(t.height < b.height * 2, `the tools fit on one line (${Math.round(t.height)}px)`);
-}
-await page.locator(".mb-tools .mb-tool", { hasText: "Copy all" }).click();
-await page.waitForTimeout(50);
+await press("Save notes from all chats");
+ok(JSON.stringify(await calls()) === '[["exportAll"]]' && (await page.locator(".mb-export").innerText()).includes("Saved"), "Save notes from all chats: a file in one tap, and it says so");
+await popShut();
+await press("Copy all notes");
 c = await calls();
 const copied = await page.evaluate(() => window.copied);
-ok(JSON.stringify(c) === '[["exportMarkdown"]]' && copied && copied.includes("**Q:** Where does the minus sign come from?"), "Copy all copies exportMarkdown() to the clipboard");
-ok((await page.locator(".mb-tools .mb-tool").nth(3).innerText()).includes("Copied"), "Copy all confirms with 'Copied ✓'");
+ok(JSON.stringify(c) === '[["exportMarkdown"]]' && copied && copied.includes("**Q:** Where does the minus sign come from?"), "Copy all notes puts them on the clipboard");
+ok((await page.locator(".mb-copy").innerText()).includes("Copied"), "...and says Copied");
+await popShut();
+await openMore();
+ok((await page.locator(".mb-copy").innerText()) === "Copy all notes" && (await page.locator(".mb-export").innerText()) === "Save notes from all chats", "...then the menu closes, and its names are back");
+// closed and opened again right after: it stays open (the "Copied" from before doesn't close it)
+await press("Copy all notes");
+await more.click();
+await openMore();
+await page.waitForTimeout(1300);
+ok((await popOn()) && (await page.locator(".mb-copy").innerText()) === "Copy all notes", "opened again right after Copied: the menu stays open, with its own names");
+await page.keyboard.press("Escape");
+await calls();
 // Clipboard API blocked: quiet fallback, no exception.
 await page.evaluate(() => (navigator.clipboard.writeText = () => Promise.reject(new Error("blocked"))));
-await page.waitForTimeout(1700);
-await page.locator(".mb-tools .mb-tool", { hasText: "Copy all" }).click();
-await page.waitForTimeout(50);
+await press("Copy all notes");
+await popShut();
 ok(errors.length === 0, "clipboard fallback throws nothing");
 await calls();
 
@@ -271,11 +368,19 @@ ok((await page.locator(".mb-notice").innerText()).includes("Update available"), 
 ok(await page.locator(".mb-badge").isVisible() && (await page.locator(".mb-badge").innerText()) === "update", "notice badge on the pill");
 await page.locator(".mb-notice-act").click();
 ok(JSON.stringify(await calls()) === '[["notice"]]', "notice action runs");
+ok(!(await page.locator(".mb-notice-x").isVisible()), "what needs you can't be waved away");
 await page.evaluate(() => window.bar.setNotice(null));
 ok(!(await page.locator(".mb-notice").isVisible()) && !(await page.locator(".mb-badge").isVisible()), "setNotice(null) clears notice and badge");
+await page.evaluate(() => window.bar.setNotice({ text: "25 questions asked beside the line", quiet: true, action: { label: "Share", run() {} }, close: () => window.calls.push(["seen"]) }));
+{
+  const n = await page.locator(".mb-notice").boundingBox();
+  const l = await page.locator(".mb-list").boundingBox();
+  ok(n.y >= l.y + l.height - 1 && !(await page.locator(".mb-badge").isVisible()), "good news waits quietly at the foot of the list, no badge");
+  await page.locator(".mb-notice-x").click();
+  ok(!(await page.locator(".mb-notice").isVisible()) && JSON.stringify(await calls()) === '[["seen"]]', "...and ✕ puts it away for good");
+}
 
 // ---- screenshots: light ----
-await page.waitForTimeout(1700); // let "Copied ✓" settle back to "Copy all"
 await page.evaluate(() => window.bar.close());
 await setNotes(sample());
 await page.evaluate(() => window.bar.setNotice({ text: "Margin v0.9.0 is out.", badge: "update", action: { label: "Update", run() {} } }));
@@ -374,10 +479,16 @@ await rm.close();
   await p3.evaluate(() => window.bar.open());
   await p3.waitForTimeout(300);
   const help = p3.locator(".mb-ch");
-  ok(await p3.locator(".mb-cards").isVisible() && (await p3.locator(".mb-cards").getAttribute("title")).includes("Anki, the free flashcard app"), "Flashcards ↓ says in plain words what it's for");
+  const flash = async () => {
+    await p3.locator(".mb-more").click();
+    await p3.locator(".mb-cards").click();
+    await p3.waitForTimeout(200);
+  };
+  await p3.locator(".mb-more").click();
+  ok(await p3.locator(".mb-cards").isVisible() && (await p3.locator(".mb-cards").innerText()) === "Flashcards for Anki" && (await p3.locator(".mb-cards").getAttribute("title")).includes("Anki, the free flashcard app"), "⋯ → Flashcards for Anki says in plain words what it's for");
   ok(!(await help.isVisible()), "flashcards: no steps before you ask");
-  await p3.locator(".mb-cards").click();
-  await p3.waitForTimeout(200);
+  await p3.locator(".mb-more").click();
+  await flash();
   ok(await help.isVisible(), "flashcards: once the file is saved, the steps show in the notes list");
   const txt = await help.innerText();
   ok(/8 flashcards saved/.test(txt) && /Anki, a free flashcard app that shows each card again just before you'd forget it/.test(txt), "...saying how many, and what Anki is, in one line");
@@ -387,9 +498,9 @@ await rm.close();
   ok((await a.count()) === 1 && (await a.getAttribute("href")) === "https://apps.ankiweb.net" && (await a.getAttribute("target")) === "_blank" && /noopener/.test(await a.getAttribute("rel")), "...with a link to get Anki (new tab)");
   ok(/AnkiDroid \(free\).*AnkiMobile.*\(paid\).*AnkiWeb.*\(free\)/.test(txt), "...and what to use on a phone");
   ok(await help.locator(".mb-ch-alt").isVisible() && /No Anki\? Revise/.test(txt), "...and, with Revise on, that Revise does it right here");
-  await p3.evaluate(() => document.querySelector("margin-notes").shadowRoot.querySelector(".root").classList.add("noquiz"));
-  ok(!(await help.locator(".mb-ch-alt").isVisible()), "...but not with Revise off");
-  await p3.evaluate(() => document.querySelector("margin-notes").shadowRoot.querySelector(".root").classList.remove("noquiz"));
+  await p3.evaluate(() => (window.bar.setStudy({ on: true, colors: true, quiz: false, cards: true }), window.bar.showCardsHelp()));
+  ok(!(await help.locator(".mb-ch-alt").isVisible()), "...but not with Test me off");
+  await p3.evaluate(() => (window.bar.setStudy({ on: true, colors: true, quiz: true, cards: true }), window.bar.showCardsHelp()));
   ok(!(await help.locator(".mb-ch-save").isVisible()), "...no second save button once it's saved");
   const tb = await p3.locator(".mb-tray").boundingBox();
   const hb = await help.boundingBox();
@@ -404,11 +515,11 @@ await rm.close();
   await p3.locator(".mb-ch-ok").click();
   ok(!(await help.isVisible()) && JSON.stringify(await p3.evaluate(() => window.calls.splice(0))) === '[["cardsHelpDone"]]', "Got it: the steps go, and Margin remembers");
   ok(await p3.locator(".mb-list").isVisible(), "...and your notes are back");
-  await p3.locator(".mb-cards").click();
-  await p3.waitForTimeout(200);
-  ok(!(await help.isVisible()), "after Got it, saving again doesn't show them again");
-  await p3.locator(".mb-cards-how").click();
-  ok(await help.isVisible() && /8 flashcards saved/.test(await help.innerText()) && (await help.innerText()).includes("Margin flashcards 2026-12-05.txt"), "the ? beside Flashcards brings them back, for the file just saved");
+  await flash();
+  ok(!(await help.isVisible()) && (await p3.locator(".mb-cards").innerText()) === "Saved", "after Got it, saving again just says Saved");
+  await p3.waitForTimeout(1200);
+  await p3.evaluate(() => window.bar.showCardsHelp());
+  ok(await help.isVisible() && /8 flashcards saved/.test(await help.innerText()) && (await help.innerText()).includes("Margin flashcards 2026-12-05.txt"), "How? brings them back, for the file just saved");
   await p3.locator(".mb-ch-x").click();
   ok(!(await help.isVisible()), "✕ closes them too");
   await p3.evaluate(() => window.bar.close());
@@ -421,20 +532,97 @@ await rm.close();
   await p3.evaluate(() => window.bar.open());
   ok(!(await help.isVisible()), "closing the list puts the steps away");
   await fc.close();
-  // before any file: the ? explains, and offers to save
+  // before any file: the steps explain, and offer to save
   const fc2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const p4 = await fc2.newPage();
   p4.on("pageerror", (e) => errors.push(e.message));
   await p4.goto(url + "?cards");
   await p4.evaluate((l) => window.setNotes(l), sample());
   await p4.evaluate(() => window.bar.open());
-  await p4.locator(".mb-cards-how").click();
+  await p4.evaluate(() => window.bar.showCardsHelp());
   const t4 = await p4.locator(".mb-ch").innerText();
-  ok(/Flashcards for Anki/.test(t4) && /^Anki is a free flashcard app/m.test(t4) && /Margin flashcards/.test(t4) && (await p4.locator(".mb-ch-save").isVisible()), "before saving, the ? explains Anki and offers Save flashcards ↓");
+  ok(/Flashcards for Anki/.test(t4) && /^Anki is a free flashcard app/m.test(t4) && /Margin flashcards/.test(t4) && (await p4.locator(".mb-ch-save").isVisible()), "before saving, the steps explain Anki and offer Save flashcards ↓");
   await p4.locator(".mb-ch-save").click();
   await p4.waitForTimeout(150);
   ok((await p4.locator(".mb-ch").innerText()).includes("Margin flashcards 2026-12-05.txt") && !(await p4.locator(".mb-ch-save").isVisible()), "...which saves the file and names it");
   await fc2.close();
+}
+
+// ---- roomy: few buttons before your first note (it had 17) ----
+{
+  const rc = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  const p5 = await rc.newPage();
+  p5.on("pageerror", (e) => errors.push(e.message));
+  await p5.goto(url + "?cards&session");
+  // the state you're in while revising: some notes red, one green, some due
+  await p5.evaluate((l) => {
+    const lv = ["focus", "focus", "focus", "got"];
+    window.setNotes(l.slice(0, 4).map((n, i) => ({ ...n, focused: false, level: lv[i], stuck: i < 3, due: i < 3, key: i === 0, questions: i === 0 ? 2 : 1 })));
+    window.bar.setStreak(3);
+    window.bar.open();
+  }, sample());
+  await p5.waitForTimeout(300);
+  const study = await above(p5);
+  ok(study.length <= 5, `Study mode: ${study.length} buttons above the first note (${study.join(", ")})`);
+  ok((await p5.locator(".mb-revise").innerText()) === "Revise 3 notes" && /^1 of 4 got it · stuck on 3$/.test((await p5.locator(".mb-sub").innerText()).trim()), `the next step, and where you are, in words (${(await p5.locator(".mb-sub").innerText()).trim()})`);
+  ok(await p5.locator(".mb-streak").isVisible(), "Study mode: 🔥 with a streak");
+  // a session is started from ⋯, by name; while it's on, the list says so
+  await p5.evaluate(() => window.calls.splice(0));
+  await p5.locator(".mb-more").click();
+  await p5.locator(".mb-sess-start").click();
+  await p5.keyboard.type("Thermo Chapter 5");
+  await p5.keyboard.press("Enter");
+  await p5.waitForTimeout(100);
+  ok(JSON.stringify(await p5.evaluate(() => window.calls.splice(0))) === '[["startSession","Thermo Chapter 5"]]' && /Thermo Chapter 5/.test(await p5.locator(".mb-sess").innerText()), "⋯ → Start a study session: name it, Enter, and it's on");
+  await p5.locator(".mb-sess-act", { hasText: "End" }).click();
+  ok(!(await p5.locator(".mb-sess").isVisible()), "End: the row goes");
+
+  // as you download it
+  await p5.goto(url + "?simple&cards&session");
+  await p5.evaluate((l) => {
+    window.setNotes(l.slice(0, 4).map((n, i) => ({ ...n, focused: false, level: "focus", stuck: true, due: true, key: true, topic: i < 2 ? "A" : "B" })));
+    window.bar.setStreak(9);
+    window.bar.open();
+  }, sample());
+  await p5.waitForTimeout(300);
+  const plain = await above(p5);
+  ok(plain.length === 2 && /^More/.test(plain[0]) && /^Close/.test(plain[1]), `the simple version: 2 buttons above the first note (${plain.join(", ")})`);
+  const extras = await p5.evaluate(() => [".mb-prog", ".mb-next", ".mb-streak", ".mb-tick", ".mb-topic", ".mb-key", ".mb-sec-h", ".mb-sess"].filter((s) => [...window.shadowRootEl.querySelectorAll(s)].some((e) => e.checkVisibility())));
+  ok(!extras.length && (await p5.locator(".mb-sub").innerText()).trim() === "4 notes", `the simple version: just your notes, no study parts (${extras.join(", ") || "none"})`);
+  await p5.locator(".mb-more").click();
+  await p5.waitForTimeout(180);
+  const names = await p5.locator(".mb-pop .mb-tool:not([hidden])").allInnerTexts();
+  ok(JSON.stringify(names) === '["Copy all notes","Fold all notes","Hide all notes","Notes from all chats","Settings"]', `the simple version: ⋯ has five things (${names.join(", ")})`);
+  // quick settings: what each choice means is written under it, and Study mode is one switch
+  await p5.locator(".mb-pop .mb-set").click();
+  await p5.waitForTimeout(250);
+  const says = () => p5.locator(".mb-qsays").innerText();
+  const brief = await says();
+  await p5.locator('.mb-qlen button:has-text("Detailed")').click();
+  ok(/^One or two sentences/.test(brief) && /^Step by step/.test(await says()), `quick settings: Answer length says what you get (${brief} → ${await says()})`);
+  await p5.evaluate(() => window.calls.splice(0));
+  await p5.locator(".mb-qswitch").click();
+  ok(JSON.stringify(await p5.evaluate(() => window.calls.splice(0))) === '[["setPref","studyMode",true]]' && (await p5.locator(".mb-qswitch").getAttribute("aria-checked")) === "true", "quick settings: Study mode is one switch");
+  await p5.evaluate(() => window.bar.setStudy({ on: true, colors: true, quiz: true, cards: true }));
+  await p5.keyboard.press("Escape");
+  await p5.evaluate(() => window.bar.open());
+  await p5.waitForTimeout(250);
+  ok((await p5.locator(".mb-prog").isVisible()) && (await p5.locator(".mb-revise").isVisible()), "...and its parts are there at once");
+  // half a screen, and a low window: the menu stays inside it
+  for (const [w, h] of [[360, 640], [1280, 430]]) {
+    await p5.setViewportSize({ width: w, height: h });
+    await p5.waitForTimeout(120);
+    await p5.evaluate(() => window.bar.open());
+    await p5.locator(".mb-more").click();
+    await p5.waitForTimeout(180);
+    const r = await p5.evaluate(() => {
+      const b = window.shadowRootEl.querySelector(".mb-pop").getBoundingClientRect();
+      return { l: b.left, t: b.top, r: innerWidth - b.right, b: innerHeight - b.bottom };
+    });
+    ok(Math.min(r.l, r.t, r.r, r.b) >= 0, `${w}×${h}: ⋯ stays inside the window (${JSON.stringify(r)})`);
+    await p5.keyboard.press("Escape");
+  }
+  await rc.close();
 }
 
 ok(errors.length === 0, `no page errors${errors.length ? ": " + errors.join("; ") : ""}`);

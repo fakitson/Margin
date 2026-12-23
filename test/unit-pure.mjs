@@ -22,6 +22,7 @@ const stub = new Proxy(function () {}, {
   apply: () => Promise.resolve({}),
 });
 const bg = vm.createContext({ chrome: stub, console, setTimeout, clearTimeout, fetch: () => Promise.reject(new Error("offline")), URL, URLSearchParams, encodeURIComponent });
+vm.runInContext(read("src/study.js"), bg, { filename: "study.js" }); // (background.js loads it with importScripts)
 vm.runInContext(read("src/background.js"), bg, { filename: "background.js" });
 const { siteOf, cleanProject, newer, isTemporary } = vm.runInContext("({ siteOf, cleanProject, newer, isTemporary })", bg);
 // (no ?q= link any more: ChatGPT only fills the chat box from one when you're logged in)
@@ -38,13 +39,13 @@ ok(isTemporary("https://chatgpt.com/?temporary-chat=true") && !isTemporary("http
 const content = read("src/content.js");
 // the source of `function name(...) { ... }`, by matching braces (strings in these
 // functions don't contain unbalanced braces)
-function cut(name) {
-  const start = content.indexOf(`function ${name}(`);
-  if (start < 0) throw new Error(`no function ${name} in content.js`);
-  let i = content.indexOf("{", start);
-  for (let depth = 0; i < content.length; i++) {
-    if (content[i] === "{") depth++;
-    else if (content[i] === "}" && --depth === 0) return content.slice(start, i + 1);
+function cut(name, src = content) {
+  const start = src.indexOf(`function ${name}(`);
+  if (start < 0) throw new Error(`no function ${name}`);
+  let i = src.indexOf("{", start);
+  for (let depth = 0; i < src.length; i++) {
+    if (src[i] === "{") depth++;
+    else if (src[i] === "}" && --depth === 0) return src.slice(start, i + 1);
   }
   throw new Error(`unbalanced ${name}`);
 }
@@ -305,6 +306,94 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
     return i < 0 || j < 0 ? null : vm.runInNewContext(`(${s.slice(i + "const MATH_RE = ".length, j)}"g"))`).source;
   };
   ok(mathRe("src/content.js") && mathRe("src/content.js") === mathRe("src/page.js"), "maths: website notes and chat notes find formulas the same way");
+}
+
+// How long answers are: the same follow-up rules in chats and on websites (src/page.js keeps its
+// own copy), Brief unless you say otherwise, and "More detail" always gives more.
+{
+  const rules = (f) => {
+    const t = read(f);
+    const i = t.indexOf("const FOLLOW_BY_LEN = ");
+    const j = t.indexOf("];", t.indexOf("const MORE_BY_LEN = ", i)) + 2;
+    return i < 0 || j < 2 ? null : vm.runInNewContext(`${t.slice(i, j)}\n({ FOLLOW_BY_LEN, WANTS_MORE, MORE_BY_LEN })`);
+  };
+  const chat = rules("src/content.js");
+  const web = rules("src/page.js");
+  ok(chat && web && String(chat.WANTS_MORE) === String(web.WANTS_MORE) && JSON.stringify([chat.FOLLOW_BY_LEN, chat.MORE_BY_LEN]) === JSON.stringify([web.FOLLOW_BY_LEN, web.MORE_BY_LEN]), "answer length: website notes and chat notes follow up by the same rules");
+  const start = (f) => (read(f).match(/let defaultLen = (\d)/) || [])[1];
+  ok(start("src/content.js") === "0" && start("src/page.js") === "0", "answer length: Brief unless you say otherwise, in chats and on websites", [start("src/content.js"), start("src/page.js")]);
+  const more = ["More detail", "more details please", "can you go into more detail?", "Explain in more detail", "explain it in detail", "Go deeper", "elaborate", "expand on this", "Tell me more", "more"];
+  const not = ["Why?", "Explain more simply", "Is that true?", "What are the details of the loan?", "Why is there more pressure?", "Is a longer beam weaker?", "How do I expand this?"];
+  const wrong = [...more.filter((q) => !chat.WANTS_MORE.test(q)), ...not.filter((q) => chat.WANTS_MORE.test(q))];
+  ok(!wrong.length, "answer length: asking for more detail is recognised, a normal question isn't mistaken for it", wrong);
+  ok(/One or two sentences/.test(chat.FOLLOW_BY_LEN[0]) && chat.MORE_BY_LEN.every((r) => !/One or two sentences/.test(r) && /up to about \d{3} words/.test(r)), "answer length: with Brief notes, More detail isn't held to a sentence or two");
+}
+
+// Study mode (src/study.js): off as you download Margin, one switch, and nothing you used goes away
+{
+  const ST = vm.createContext({});
+  vm.runInContext(read("src/study.js"), ST);
+  const { mode, flip } = ST.MarginStudy;
+  const is = (r) => {
+    const m = mode(r);
+    return ["on", "colors", "quiz", "cards"].filter((k) => m[k]).join("+") || "off";
+  };
+  ok(is({}) === "off" && is(undefined) === "off" && is({ studyPick: null }) === "off" && is({ studyPick: { colors: false } }) === "off", "Study mode: off as you download Margin");
+  ok(is({ studyPick: { colors: true } }) === "on+colors" && is({ studyPick: { quiz: true, cards: true } }) === "on+quiz+cards", "Study mode: on for whoever already used the colours, Revise or flashcards, with just what they used");
+  ok(is({ studyMode: false, studyPick: { colors: true } }) === "off" && is({ studyMode: true, studyPick: { colors: true } }) === "on+colors" && is({ studyMode: true }) === "on", "Study mode: once you flip the switch, the switch decides");
+  const after = (r, on) => ({ ...r, ...flip(r, on) });
+  ok(is(after({}, true)) === "on+colors+quiz+cards", "Study mode: turned on the first time, all of it is there to try");
+  const mine = { studyMode: true, studyPick: { colors: true, quiz: false, cards: false } };
+  ok(is(after(mine, false)) === "off" && is(after(after(mine, false), true)) === "on+colors", "Study mode: off and on again keeps your choice of parts");
+  // an update, for people who used what needed no switch before (background.js, settingsFromModes)
+  const update = async (had) => {
+    const store = JSON.parse(JSON.stringify(had));
+    const local = {
+      get: async (k) => (k === null ? { ...store } : Object.fromEntries([].concat(k).filter((x) => x in store).map((x) => [x, store[x]]))),
+      set: async (o) => void Object.assign(store, o),
+      remove: async (k) => void [].concat(k).forEach((x) => delete store[x]),
+    };
+    const g = vm.createContext({ chrome: { storage: { local }, permissions: { contains: async () => false } }, EVERYWHERE: {} });
+    vm.runInContext(`${read("src/study.js")}\nasync ${cut("settingsFromModes", read("src/background.js"))}`, g);
+    await vm.runInContext("settingsFromModes()", g);
+    return is(store);
+  };
+  const tested = (tests) => ({ "margin:claude:c1": { notes: [{ id: "a" }, { id: "b", tests }] } });
+  const session = { sessions: { active: null, list: [{ id: "s1", name: "Thermo", notes: [] }] } };
+  ok((await update(session)) === "on" && (await update(tested([{ at: 1, ok: true }]))) === "on", "Study mode: after an update, on for whoever had study sessions or used Test me");
+  ok((await update({})) === "off" && (await update({ ...tested([]), sessions: { active: null, list: [] } })) === "off", "Study mode: ...and off for everyone else");
+  ok((await update({ ...session, studyMode: false })) === "off" && (await update({ studyTools: true })) === "on+colors+cards", "Study mode: ...the switch still decides, and the old Study tools switch still counts");
+}
+
+// The sentence you double-click in a long paragraph on a website (src/page.js): each list is a
+// paragraph, one string per sentence, and it has to be split exactly there.
+{
+  const sentenceEnds = vm.runInNewContext(`${cut("sentenceEnds", read("src/page.js"))}\nsentenceEnds`);
+  const split = (t) => sentenceEnds(t).map((end, i, all) => t.slice(i ? all[i - 1] : 0, end).trim());
+  for (const [what, ...want] of [
+    ["plain sentences", "The tide went out.", "Was it cold?", "Very!", "We stayed until dark."],
+    ["titles and initials", "Dr. Marsh met Prof. J. K. Lee and Mrs. Ito near St. Ives.", "They had never spoken before.", "Mr. Lee took notes."],
+    ["short forms inside a sentence", "It was built c. 1931 for Smith & Co. by hand, e.g. the walls, the roof, etc. and it still stands.", "Few others do."],
+    ["short forms that end a sentence", "They sold lamps, chairs, etc.", "The shop closed in May."],
+    ["U.S., Ph.D., a.m.", "The U.S. Coast Survey opened at 9 a.m. on Monday with one Ph.D. student.", "He stayed for years."],
+    ["a country at the end", "They moved to the U.S.", "The weather was better there."],
+    ["numbers", "It weighs 3.5 kg and costs $1.50 more than in Fig. 3 or on p. 12.", "Version 2.0 is lighter."],
+    ["footnotes", "Pools fill twice a day.[1][2]", "Some never do.[note 3]", "Others dry out.[citation needed]", "Nobody knows why."],
+    ["footnote numbers without brackets", "The rock is old.12", "It formed slowly.3,4", "Then the sea came."],
+    ["quotation marks and brackets", "\u201cWait for the tide.\u201d", "She waited (as she always did).", "\"It's here!\"", "He ran."],
+    ["names with an exclamation mark", "Yahoo! was founded in 1994 and grew fast.", "It was sold later."],
+    ["dots", "Well\u2026 it depends on the moon.", "And then... nothing happened for a week."],
+    ["a numbered start", "1. Fill the bucket to the line.", "Then wait."],
+    ["companies", "Apple Inc. said it would, and Alphabet Inc. did not.", "Both rose."],
+    ["German", "Am 3. Oktober war es z. B. in Bonn kalt.", "Dr. Weber blieb zu Hause.", "Das war klug."],
+    ["French", "M. Dupont est arriv\u00e9 \u00e0 l'heure\u00a0!", "Personne ne l'attendait.", "Il est reparti."],
+    ["Japanese", "\u6f6e\u304c\u5f15\u3044\u305f\u3002", "\u5ca9\u306e\u4e0a\u306b\u6c34\u304c\u6b8b\u308b\u3002", "\u9b5a\u3082\u3044\u308b\uff01"],
+  ]) {
+    const cjk = what === "Japanese";
+    const got = split(want.join(cjk ? "" : " "));
+    ok(JSON.stringify(got) === JSON.stringify(want), `sentences: ${what}`, got);
+  }
+  ok(JSON.stringify(Array.from(sentenceEnds("no full stop at all"))) === "[19]" && sentenceEnds("").length === 1, "sentences: text without an ending is one sentence");
 }
 
 // Your usage (src/usage.js): one counter for the 🔥 streak and the share card, honest numbers
@@ -705,42 +794,3 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(FI.fromFolder("Empty", []).notes.length === 0 && FI.fromFolder("Empty", []).from === "From your notes", "findings: an empty folder: nothing to share");
 }
 
-// Waiting words (src/waiting.js): while an answer comes, a few easy words that move on as it goes,
-// timed by how long this AI usually takes to start answering on this computer.
-{
-  const g = vm.createContext({});
-  vm.runInContext(read("src/waiting.js"), g);
-  const W = vm.runInContext("MarginWaiting", g);
-  const K = ["Reading your line…", "On it…"];
-  // the first moments: what it's doing for you, or just "On it…"
-  ok(K.includes(W.say("line", 0, 10000, 0)), "waiting: it starts with what it's doing", W.say("line", 0, 10000, 0));
-  ok(W.say("simpler", 0, 10000, 0) === "Finding a simpler way…" && W.say("test", 0, 10000, 0) === "Writing you a question…" && W.say("check", 0, 10000, 0) === "Checking your answer…", "waiting: the first words fit the question (simpler, test, check)");
-  ok(["Thinking it through…", "Connecting the dots…", "Untangling it…", "Making it make sense…"].includes(W.say("line", 5000, 10000, 0)), "waiting: about half way, it's thinking", W.say("line", 5000, 10000, 0));
-  ok(["Almost there…", "Putting it into words…", "Nearly ready…"].includes(W.say("line", 9000, 10000, 0)), "waiting: near the usual time, almost there", W.say("line", 9000, 10000, 0));
-  ok(["Taking its time…", "A thorough one, this…", "Still on it…"].includes(W.say("line", 20000, 10000, 0)), "waiting: past the usual time, it says it's taking longer", W.say("line", 20000, 10000, 0));
-  ok(["Hang tight…", "Worth the wait, hopefully…", "Still going. Big question!"].includes(W.say("line", 60000, 10000, 0)), "waiting: much longer, it stays light", W.say("line", 60000, 10000, 0));
-  // the words move on within a stretch, and notes side by side don't all say the same thing
-  const seen = new Set();
-  for (let t = 3000; t < 7500; t += 500) seen.add(W.say("line", t, 10000, 0));
-  ok(seen.size >= 2, "waiting: a new phrase every few seconds", [...seen]);
-  const seeds = new Set([0, 1, 2, 3].map((s) => W.say("line", 25000, 10000, s)));
-  ok(seeds.size >= 2, "waiting: two notes at once can say different things", [...seeds]);
-  ok(W.say("line", 1e9, 0, 0) && W.say("nonsense", 500, 10000, 0), "waiting: always says something");
-  // what kind of question it is
-  ok(W.kindOf({ turnKind: "quiz" }) === "test" && W.kindOf({ turnKind: "check" }) === "check" && W.kindOf({ noteKind: "summary" }) === "summary" && W.kindOf({ noteKind: "summary", follow: true, q: "why?" }) === "follow" && W.kindOf({ noteKind: "picture" }) === "picture", "waiting: test, check, summary, picture");
-  ok(W.kindOf({ q: "Explain more simply", follow: true }) === "simpler" && W.kindOf({ q: "Simpler" }) === "simpler" && W.kindOf({ q: "More detail" }) === "detail", "waiting: the quick questions");
-  ok(W.kindOf({ q: "why?", quote: "const x = items.map((i) => i * 2);" }) === "code" && W.kindOf({ q: "why?", quote: "δ = PL^3 / 3EI" }) === "maths" && W.kindOf({ q: "why?", quote: "The beam bends most at the wall." }) === "line", "waiting: a line of code, of maths, of words");
-  // how long is usual: a guess at first, then the middle of this AI's last answers
-  ok(W.usualFor({}, "claude", "line") === 6000 && W.usualFor({}, "chatgpt", "line") === 9000 && W.usualFor({}, "web-gemini", "line") === 10400, "waiting: a first guess for each AI");
-  ok(W.usualFor({ claude: [3000, 4000] }, "claude", "line") === 6000, "waiting: two answers aren't enough to go on");
-  ok(W.usualFor({ claude: [3000, 4000, 20000] }, "claude", "line") === 4000, "waiting: then the middle one (one slow answer doesn't skew it)");
-  ok(W.usualFor({ claude: [3000, 4000, 5000] }, "claude", "summary") === 6000, "waiting: a whole-page summary takes longer");
-  ok(W.usualFor({ claude: [10, 10, 10] }, "claude", "line") === 1500 && W.usualFor({ claude: [9e5, 9e5, 9e5] }, "claude", "line") === 90000 && W.usualFor({}, "mystery", "line") === 8000, "waiting: kept within sensible bounds");
-  // learning: kept per AI, the last 12, nothing silly
-  let t = {};
-  for (let i = 1; i <= 15; i++) t = W.learn(t, "claude", i * 1000);
-  ok(t.claude.length === 12 && t.claude[0] === 4000 && t.claude[11] === 15000, "waiting: remembers the last 12 answers", t.claude);
-  const before = JSON.stringify(t);
-  ok(JSON.stringify(W.learn(t, "claude", 50)) === before && JSON.stringify(W.learn(t, "claude", 3600e3)) === before && JSON.stringify(W.learn(t, "Bad Engine!", 3000)) === before && JSON.stringify(W.learn("junk", "claude", NaN)) === "{}", "waiting: ignores nonsense times and names");
-  ok(W.seedOf("n1") !== W.seedOf("n2") && W.seedOf("n1") === W.seedOf("n1"), "waiting: each note keeps its own order");
-}

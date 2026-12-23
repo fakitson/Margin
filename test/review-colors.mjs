@@ -107,7 +107,7 @@ const ok = (cond, msg) => {
   await new Promise((r) => setTimeout(r, 800));
 }
 const welcomeTab = ctx.pages().find((p) => p.url().includes("popup.html#welcome"));
-ok(!!welcomeTab && (await welcomeTab.locator("#step3").isVisible()), "installing opens a short welcome: what Margin does and where to start");
+ok(!!welcomeTab && (await welcomeTab.locator("#try").isVisible()), "installing opens the first page: a text to double-click");
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
 const page = ctx.pages()[0] || (await ctx.newPage());
 await page.bringToFront();

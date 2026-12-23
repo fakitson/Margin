@@ -13,10 +13,11 @@
   // make on claude.ai outside a project, each question its own branch: no history clutter.
   // claude.ai writes one answer at a time per chat (it says 409 while busy), so while that
   // chat is busy a question goes to a spare one ("✎ Margin notes 2", "3"), the same spares
-  // notes on claude.ai use: storage "sideChats" { "_": main, "_~1", "_~2": spares }.
+  // notes on claude.ai use: storage "sideChats" { "_i": main, "_i~1", "_i~2": spares }. They're
+  // incognito chats, which claude.ai keeps out of your chat list ("_" was the normal one before).
   const SHARED = "sideChats";
   const SPARES = 2;
-  const slotOf = (n) => (n ? `_~${n}` : "_");
+  const slotOf = (n) => (n ? `_i~${n}` : "_i");
   const making = new Map(); // slot -> promise
   async function sideChat(n, fresh) {
     const slot = slotOf(n);
@@ -26,7 +27,7 @@
     if (!making.has(slot))
       making.set(slot, (async () => {
         // (a fresh one when the old one is gone; else yours from before, if claude.ai has it)
-        const id = await API.createConversation(n ? `✎ Margin notes ${n + 1}` : "✎ Margin notes", { reuse: !fresh });
+        const id = await API.createConversation(n ? `✎ Margin notes ${n + 1}` : "✎ Margin notes", { reuse: !fresh, incognito: true });
         const now = (await chrome.storage.local.get(SHARED).catch(() => ({})))[SHARED] || {};
         await chrome.storage.local.set({ [SHARED]: { ...now, [slot]: id } }).catch(() => {});
         return id;
@@ -143,6 +144,8 @@
   // install made its own), except the ones Margin still uses: those this browser remembers,
   // and the newest of each ("✎ Margin notes", "2", "3") in each Project, the ones Margin on
   // your other computers picks up. Your notes keep their answers; nothing else is touched.
+  // Once Margin's side chat outside a Project is incognito (slot "_i"), the normal ones it
+  // used outside a Project before aren't in use any more: they go too.
   const OURS = /^✎ Margin notes(\s|$)/;
   const IN_USE = /^✎ Margin notes( [23])?$/;
   const projectOfChat = (c) => c.project_uuid || (c.project && c.project.uuid) || "";
@@ -151,11 +154,13 @@
       .filter((c) => OURS.test(String(c.name || "")))
       .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
     const r = await chrome.storage.local.get(SHARED).catch(() => ({}));
-    const keep = new Set(Object.values(r[SHARED] || {}));
+    const shared = r[SHARED] || {};
+    const incognitoNow = !!shared._i;
+    const keep = new Set(Object.entries(shared).filter(([slot]) => !(incognitoNow && /^_(~|$)/.test(slot))).map(([, id]) => id));
     const newest = new Set();
     for (const c of ours) {
       const k = `${c.name}|${projectOfChat(c)}`;
-      if (IN_USE.test(c.name) && !newest.has(k)) {
+      if (IN_USE.test(c.name) && !newest.has(k) && !(incognitoNow && !projectOfChat(c))) {
         newest.add(k);
         keep.add(c.uuid);
       }

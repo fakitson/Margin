@@ -1,6 +1,6 @@
 # Contributing to Margin
 
-Thanks for helping! Margin stays small on purpose: double-click a line, get a short answer beside it, using the user's own login. Ideas that keep it that simple are the most welcome.
+Thanks for helping! Margin stays small on purpose: double-click a line, get a short answer beside it, using the user's own login. That's the version everyone gets; anything more is optional (most of it sits behind *Study mode*). Ideas that keep it that simple are the most welcome.
 
 ## Run it
 
@@ -15,13 +15,14 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 | `src/claude-api.js` | The only code that calls claude.ai's private web API |
 | `src/helper.js` | The "helper tab" that asks ChatGPT and Gemini (always) or Claude (fallback) by typing like a person |
 | `src/background.js` | Opens/reuses helper tabs, update check, Ask Margin on websites (permission, right-click menu, routing questions) |
-| `src/page.js` | Ask Margin on any other website: the button, notes beside the text, saved per page |
+| `src/page.js` | Margin on any other website: the line you double-click, notes beside the text, saved per page |
+| `src/notes-bar.js` | The notes list in a chat, and what's behind its ⋯ |
+| `src/study.js` | Study mode (one switch, off by default) and where you got stuck |
 | `src/claude-proxy.js` | Runs in a claude.ai tab and answers website questions through `claude-api.js` |
-| `src/popup.*` | Toolbar popup |
+| `src/popup.*`, `src/welcome.js` | Settings (Margin's toolbar button), and the first page, where you try a double-click for real |
 | `src/sessions.js`, `src/notebook.*` | Study sessions (start, notes join, end) and your notes page: every note in folders by subject, search, and each session's notes from every chat |
 | `src/folders.js` | Folders: which folder each note is in (its subject, with your renames and moves laid over), and each session's folder |
 | `src/session-notes.js` | Session notes: the request for a session's one-page notes, which AI writes them, tidying the answer (asked by `background.js`, shown by `notebook.js`) |
-| `src/waiting.js` | The words a note says while it waits for its answer, timed by how long each AI usually takes (learnt in `waitTimes`); used by `content.js` (and the notes list through it) and `page.js` |
 | `src/findings.js`, `src/share.*` | *Share my findings*: a chat's, a session's or a folder's notes as a short summary for others (the key part of each answer, `keyAnswer`), copied as plain and rich text, saved as Markdown or printed; opened by `background.js` (`open-share`) |
 | `src/sort.js` | *Sort my notes into …*: the names you type, the request (a line per chat and topic), reading the answer, and what Keep writes to `folders` (asked by `background.js`, previewed by `notebook.js`) |
 | `src/md.js` | Answers as HTML (Markdown and maths), for the study sheet, the notes page and the share page (`tex`: formulas as written, for pasting into a document) |
@@ -43,10 +44,13 @@ node test/e2e-claude-fallback.mjs # Claude's API "breaks": answers must still ar
 node test/e2e-projects.mjs        # side chats go into the same Claude/ChatGPT project
 node test/e2e-markup.mjs          # ChatGPT and Gemini with all their markup renamed (--markup=known for the real names)
 node test/e2e-perf.mjs            # a 200-message chat: hover and streaming stay cheap
-node test/e2e-web.mjs             # Ask Margin on a stand-in news site, Simple mode, welcome page
+node test/e2e-web.mjs             # Margin on a stand-in news site, and Settings
+node test/e2e-web-lines.mjs       # double-click a line on a stand-in Wikipedia: the right line, notes beside it, smooth
+node test/e2e-bar.mjs             # the notes list: what shows, what's behind ⋯, small windows, the keyboard
 node test/e2e-vault.mjs           # sync across computers and the backup folder
 node test/e2e-sessions.mjs        # study sessions: notes from several chats together, See all, Show in chat, End, closing by itself
 node test/e2e-folders.mjs         # your notes page: folders by subject from every AI, All notes, search, Move to…, Rename, a session's folder
+xvfb-run -a node test/e2e-tabgroup.mjs  # a real window: the Margin tab group stays folded, closes with your last tab, and is tidied after a restart
 npm run test:fast                 # syntax + manifest + unit tests + two quick browser suites (~1 min)
 npm test                          # everything, one after another
 ```

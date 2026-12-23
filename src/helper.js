@@ -80,6 +80,19 @@
     const first = (list) => all(list).find(visible) || null;
     const post = (m) => chrome.runtime.sendMessage({ type: "gpt-progress", ...m, reqId: m.id }).catch(() => {});
 
+    // A form in this tab never loads another page. When ChatGPT ignores a Send (one made by a
+    // script, or one that comes while its page is still starting up), nothing stops the
+    // browser's own form submission, and a form with no address goes to the page's own address:
+    // the tab reloaded, the question sat unsent in the chat box, the temporary chat was gone, and
+    // Margin, having lost its question, reloaded the tab to try again. This listens last (on the
+    // window, after the page's own handlers), so a Send the site does take still works; only the
+    // page load is stopped.
+    addEventListener("submit", (e) => {
+      if (released || e.defaultPrevented || !(e.target instanceof HTMLFormElement)) return;
+      if (((e.submitter && e.submitter.formMethod) || e.target.method) === "dialog") return; // (closes a pop-up, stays on the page)
+      e.preventDefault();
+    });
+
     // ---- waking up ----
     // This is a background tab, where the browser runs timers about once a second at
     // best (once a minute after a few minutes hidden). So Margin never waits on a timer
@@ -199,6 +212,7 @@
       let mine = null;
       const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let t = tw.nextNode(); t; t = tw.nextNode()) {
+        if (mine && mine.contains(t)) continue; // (the rest of a question already found: it can be your whole chat)
         // (spaces and line breaks don't count: sites show them their own way; a short first
         // line can run on into the next element)
         let el = t.parentElement;
@@ -281,9 +295,10 @@
         if (!/limit|messages|requests|quota/i.test(t.textContent)) continue;
         let el = t.parentElement;
         if (!el || el.closest(skip)) continue;
+        if (t.length > 25 && asking.includes(norm(t.textContent))) continue; // a line of your own question
         // the whole notice: the largest wrapper around it (a few levels up) that is still short
         // and holds nothing else (no chat messages, no sidebar)
-        for (let i = 0, p = el.parentElement; i < 4 && p && p !== document.body && norm(p.innerText).length <= 300 && !p.querySelector(skip.replace(`${EDITABLE}, `, "")); i++, p = p.parentElement) el = p;
+        for (let i = 0, p = el.parentElement; i < 4 && p && p !== document.body && p.textContent.length <= 2000 && norm(p.innerText).length <= 300 && !p.querySelector(skip.replace(`${EDITABLE}, `, "")); i++, p = p.parentElement) el = p;
         const s = norm(el.innerText);
         if (s && visible(el) && LIMIT.test(s) && !SOFT_LIMIT.test(s) && !asking.includes(s)) return (limitSeen = s.slice(0, 200));
       }
@@ -472,6 +487,7 @@
       const b = sendBtn();
       return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null;
     };
+    const LONG_LINES = 20;
     async function typeInto(box, text) {
       box.focus();
       if (box.tagName === "TEXTAREA") {
@@ -504,6 +520,28 @@
         getSelection().selectAllChildren(box);
         document.execCommand("delete", false);
       };
+      // 0) A long question (the first one of a note takes your chat along) goes in all at once,
+      // as the paragraphs these editors keep themselves (ChatGPT's ProseMirror, Gemini's Quill).
+      // The browser's own typing lays it down line by line, with two events for every line, and
+      // the page does its work after each: with a long chat that's thousands, seconds in which the
+      // tab does nothing else, and with several questions at once on Gemini so long that Margin
+      // took the tab for lost.
+      const lines = text.split(/\r\n?|\n/);
+      if (lines.length > LONG_LINES) {
+        const all = document.createDocumentFragment();
+        for (const l of lines) {
+          const p = document.createElement("p");
+          p.append(l || document.createElement("br"));
+          all.append(p);
+        }
+        box.replaceChildren(all);
+        getSelection().selectAllChildren(box);
+        getSelection().collapseToEnd();
+        box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+        // (an editor that didn't keep it, or only a part of it, gets it typed instead)
+        if ((await taken()) && squash(box.textContent).length >= 0.9 * squash(text).length) return "put in";
+        clear();
+      }
       // 1) the normal way editors receive typing
       getSelection().selectAllChildren(box);
       document.execCommand("insertText", false, text);
@@ -705,31 +743,36 @@
         const t = c ? (c.tagName === "TEXTAREA" ? c.value : c.textContent) || "" : "";
         return !!t.trim() && (squash(t).includes(head.slice(0, 16)) || t.length >= prompt.length / 2);
       };
-      // The ways to send, in order. On ChatGPT a real Enter, then a real click on Send (it
-      // ignores a Send that a script makes); then the Send button, the form, a scripted Enter,
+      // The ways to send, in order. On ChatGPT a real Enter, then a real click on Send, then
+      // (after closing any pop-up) a real Enter again: it ignores a Send that a script makes, so
+      // when the first Enter came too early (the page still starting up, a pop-up over the box)
+      // only another real one can still send. Then the Send button, the form, a scripted Enter,
       // and Send again after closing a pop-up. Each way waits for proof before the next one: the
       // first up to 5 s (a background tab runs slowly, and a sent question can take a moment to
       // show), the others a few seconds. The next way is only tried while the question is still
-      // in the box, so it's never sent twice; and a tab is never reloaded to send it.
+      // in the box, so it's never sent twice; and the tab never loads another page to send it.
       const now = () => composer() || box;
+      const real = realKeysFirst
+        ? [
+            () => realKeys(now()),
+            () => {
+              const b = enabledSend();
+              if (!b) return null;
+              // (a click lands only inside the tab's window: bring the button into it first)
+              b.scrollIntoView({ block: "nearest", inline: "nearest" });
+              const r = b.getBoundingClientRect();
+              return r.width && r.bottom > 0 && r.top < innerHeight ? realKeys(now(), { x: r.left + r.width / 2, y: r.top + r.height / 2 }) : null;
+            },
+            async () => (await clearBlockers(), realKeys(now())),
+          ]
+        : [];
       const ways = [
-        ...(realKeysFirst
-          ? [
-              () => realKeys(now()),
-              () => {
-                const b = enabledSend();
-                if (!b) return null;
-                // (a click lands only inside the tab's window: bring the button into it first)
-                b.scrollIntoView({ block: "nearest", inline: "nearest" });
-                const r = b.getBoundingClientRect();
-                return r.width && r.bottom > 0 && r.top < innerHeight ? realKeys(now(), { x: r.left + r.width / 2, y: r.top + r.height / 2 }) : null;
-              },
-            ]
-          : []),
+        ...real,
         () => enabledSend() && (enabledSend().click(), "button"),
         () => {
           const f = now().closest("form");
-          // a form that posts to a real address would leave the page (and Margin with it)
+          // (a form that posts to another address is left alone; a submission that would reload
+          // this page is stopped, see the "submit" listener above)
           return f && f.requestSubmit && !f.getAttribute("action") && (f.requestSubmit(), "form");
         },
         () => (pressEnter(now()), "enter"),
@@ -740,7 +783,7 @@
       let retyped = false;
       let noRealKeys = false;
       for (let i = 0; i < ways.length; ) {
-        if (noRealKeys && realKeysFirst && i < 2) {
+        if (noRealKeys && i < real.length) {
           i++;
           continue;
         }

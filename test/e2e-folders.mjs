@@ -148,13 +148,15 @@ const S = (sel) => page.locator("margin-notes").locator(sel);
 const chat = await until(`margin:claude:${CONV_A}`, (v) => v && v.notes && v.notes[0] && v.notes[0].subject);
 ok(chat && chat.notes[0].subject === "Mechanics" && chat.notes[0].topic === "Boundary conditions", "a new note gets its subject (its folder) and topic from the answer", chat && chat.notes[0]);
 
-// 2) "All notes" in the chat's notes list: your notes page, on this chat's folder
+// 2) ⋯ → "Notes from all chats" in the chat's notes list: your notes page, on this chat's folder
 if (!(await S(".mb-bar.mb-open").count())) await S(".mb-pill").click();
 await page.waitForTimeout(300);
-ok(await S(".mb-sess-all").isVisible(), "the notes list offers All notes (no session on)");
+await S(".mb-more").click();
+await page.waitForTimeout(250);
+ok((await S(".mb-pop .mb-all").innerText()) === "Notes from all chats", "⋯ in the notes list has Notes from all chats (the simple version too)");
 await page.screenshot({ path: path.join(out, "folders-list.png"), clip: { x: 1400 - 400, y: 900 - 420, width: 400, height: 420 } });
 const opened = ctx.waitForEvent("page", { timeout: 8000 }).catch(() => null);
-await S(".mb-sess-all").click();
+await S(".mb-pop .mb-all").click();
 const nb = await opened;
 ok(!!nb && /\/src\/notebook\.html#chat=/.test(nb.url()), "it opens your notes page", nb && nb.url());
 await nb.waitForSelector("main h1");
@@ -186,6 +188,33 @@ ok(/3 notes · ChatGPT/.test(await nb.locator(".meta").innerText()) && /#folder=
   ok((await longNote.locator(".a").evaluate((a) => a.clientHeight)) > 420 && !(await longNote.locator(".rm").isVisible()), "Read more shows all of it");
 }
 await nb.screenshot({ path: path.join(out, "folders-page.png") });
+
+// 4b) As you download it: folders, search and your notes. Study mode adds its own things at once
+{
+  const names = () =>
+    nb.evaluate(() => {
+      const seen = [...document.querySelectorAll("button, input, summary, .star")].filter((e) => e.checkVisibility() && !e.closest(".note .body"));
+      const name = (e) => (e.matches(".star") ? "★" : e.textContent.trim() || e.getAttribute("aria-label") || e.placeholder || e.id);
+      return [...new Set(seen.filter((e) => !e.closest(".f-item") && !e.matches(".f-item")).map(name))];
+    });
+  const STUDY = /session|study sheet|share|★/i;
+  const plain = await names();
+  ok(!plain.some((t) => STUDY.test(t)) && plain.length <= 10, `the simple version: nothing for studying on your notes page (${plain.join(", ")})`);
+  await sw.evaluate(() => chrome.storage.local.set({ studyMode: true }));
+  await nb.locator("#sheet").waitFor({ timeout: 4000 }).catch(() => {});
+  const study = await names();
+  ok(["Study sheet", "Share findings", "★"].every((t) => study.some((x) => x.includes(t))) && study.some((t) => /session/i.test(t)), `Study mode: its study sheet, Share findings, sessions and ★ are there at once (${study.filter((t) => !plain.includes(t)).join(", ")})`);
+  await sw.evaluate(() => chrome.storage.local.remove(["studyMode", "studyPick"]));
+  await nb.locator("#sheet").waitFor({ state: "hidden", timeout: 4000 }).catch(() => {});
+  ok(!(await names()).some((t) => STUDY.test(t)), "...and gone again with it");
+  // everything as one file, folder by folder
+  const [dl] = await Promise.all([nb.waitForEvent("download"), nb.locator("#saveAll").click()]);
+  const md = fs.readFileSync(await dl.path(), "utf8");
+  const heads = md.split("\n").filter((l) => /^# /.test(l)).map((l) => l.slice(2));
+  const all = ["Why entropy always grows", "The Carnot limit", "Entropy is a state function", "Price elasticity of demand", "Why supply slopes up", "Why banks raise rates", "A note from long ago", "Why the constants vanish"];
+  ok(/^Margin notes \d{4}-\d\d-\d\d\.md$/.test(dl.suggestedFilename()) && heads.join() === "Economics,Mechanics,Microeconomics,Thermodynamics,Not sorted" && all.every((t) => md.split(t).length === 2) && md.includes("$\\Delta S_{20}$"), `Save all as a file: every note once, folder by folder, answers in full (${dl.suggestedFilename()}: ${heads.join(", ")})`, md.slice(0, 400));
+  ok(/^Saved 8 notes as a file\.$/.test((await nb.locator("#toastMsg, #toast").first().innerText()).split("\n")[0].trim()), "...and it says so", await nb.locator("#toast").innerText());
+}
 
 // 5) Search every note, as you type
 await nb.locator("#q").fill("elasticity");

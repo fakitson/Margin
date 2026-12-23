@@ -1,6 +1,6 @@
-// Settings (the toolbar popup, and the same page opened as a tab): the on/off shortcut first,
-// then the model and detail for new notes, colours, which sites, ChatGPT history.
-// Version and update notice, links.
+// Settings (the toolbar popup, and the same page opened as a tab). In front, what you'd actually
+// change: how long answers are, Margin on any website, and Study mode. Everything else is under
+// More settings. Each one says in plain words what it does.
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { claude: true, chatgpt: true, gemini: true };
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
@@ -12,7 +12,7 @@ const KEYS = ["Control", "Alt", "Shift", "Meta", "off"];
 if (window.innerWidth > 500) document.body.classList.add("page");
 // opened right after installing: say what Margin does and where to start
 if (location.hash === "#welcome") document.body.classList.add("welcome");
-document.body.classList.add("nocolors", "noquiz"); // until the setting is read: no flash of Study tools
+document.body.classList.add("nocolors", "noquiz"); // until the setting is read: no flash of Study mode
 
 // A segmented control (same look as quick settings on the page). set(value) moves the thumb.
 function seg(box, items, onPick) {
@@ -83,7 +83,12 @@ chrome.storage.local.get(["hotkey", "toggleKey"]).then(({ hotkey, toggleKey }) =
   $("hotkey").onchange = () => pick("hotkey", "toggleKey", $("hotkey").value);
 });
 
-// Model and detail for new notes
+// How long answers are (Brief unless you choose otherwise), and which Claude writes them
+const LENGTHS = [
+  { id: 0, name: "Brief", says: "One or two sentences. Tap More detail for more." },
+  { id: 1, name: "Normal", says: "A few sentences, more if the question needs it." },
+  { id: 2, name: "Detailed", says: "Step by step, with an example when it helps." },
+];
 chrome.storage.local.get(["length", "model"]).then(({ length, model }) => {
   const setModel = seg(
     $("model"),
@@ -91,23 +96,31 @@ chrome.storage.local.get(["length", "model"]).then(({ length, model }) => {
       { id: "", name: "Auto", hint: "Same as claude.ai" },
       { id: "claude-haiku-5-5", name: "Haiku", hint: "Fastest" },
       { id: "claude-sonnet-5-5", name: "Sonnet", hint: "Balanced" },
-      { id: "claude-opus-5-5", name: "Opus", hint: "Deepest" },
+      { id: "claude-opus-5-5", name: "Opus", hint: "Thinks the deepest" },
     ],
     (v) => chrome.storage.local.set({ model: v })
   );
   setModel(model || "");
-  const setLen = seg(
+  const says = (v) => ($("lengthSays").textContent = LENGTHS[v].says);
+  const setSeg = seg(
     $("length"),
-    ["Brief", "Normal", "Deep"].map((name, id) => ({ id, name })),
-    (v) => chrome.storage.local.set({ length: v })
+    LENGTHS.map(({ id, name, says }) => ({ id, name, hint: says })),
+    (v) => {
+      says(v);
+      chrome.storage.local.set({ length: v });
+    }
   );
-  setLen(Number.isInteger(length) ? length : 1);
+  const setLen = (v) => {
+    setSeg(v);
+    says(v);
+  };
+  setLen(LENGTHS[length] ? length : 0);
   // keep in step when quick settings on a page changes them
   chrome.storage.onChanged &&
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== "local") return;
       if (ch.model) setModel(ch.model.newValue || "");
-      if (ch.length && Number.isInteger(ch.length.newValue)) setLen(ch.length.newValue);
+      if (ch.length && LENGTHS[ch.length.newValue]) setLen(ch.length.newValue);
     });
 });
 
@@ -219,7 +232,7 @@ function showBackup(b) {
   st.classList.toggle("warn", !!(b.paused || b.error));
   if (!hasPicker) {
     st.hidden = false;
-    st.textContent = "This browser can't keep a folder up to date. Use Export in your notes list to save them all as one file.";
+    st.textContent = "This browser can't keep a folder up to date. On your notes page, Save all as a file keeps a copy.";
   } else if (b.paused) st.textContent = `Your browser wants one click to let Margin keep saving to “${b.name}”.`;
   else if (b.error) st.textContent = `Couldn't save to “${b.name}” just now. Try Change folder.`;
   else if (on) st.textContent = `Saving to “${b.name}”${b.at ? ` · ${plural(b.notes || 0, "note")} · updated ${ago(b.at)}` : ""}`;
@@ -275,6 +288,7 @@ chrome.storage.onChanged.addListener((ch, area) => {
 });
 if (location.hash === "#keep") {
   const k = $("keep");
+  $("more").open = true;
   k.scrollIntoView({ block: "center" });
   k.classList.add("flash");
   setTimeout(() => k.classList.remove("flash"), 1600);
@@ -309,38 +323,29 @@ chrome.runtime.sendMessage({ type: "margin-status" }).then((s) => {
 // Mac keyboards call Alt "Option" (⌥)
 if (IS_MAC) for (const k of document.querySelectorAll("kbd")) if (k.textContent === "Alt") k.textContent = "⌥ Option";
 
-// ---------- Study tools: each one its own switch, all off until you turn it on ----------
-chrome.storage.local.get("studyPick").then(({ studyPick }) => {
-  let pick = studyPick && typeof studyPick === "object" ? { ...studyPick } : {};
-  const NAMES = { colors: "Colours", quiz: "Revise", cards: "Flashcards" };
-  const show = () => {
-    document.body.classList.toggle("nocolors", pick.colors !== true);
-    document.body.classList.toggle("noquiz", pick.quiz !== true);
-    const on = Object.keys(NAMES).filter((k) => pick[k] === true).map((k) => NAMES[k]);
-    $("toolsSum").textContent = on.length ? `On: ${on.join(", ")}` : "Extras for studying, each one yours to turn on.";
+// ---------- Study mode: one switch, and its parts, which can each be turned off (src/study.js) ----------
+{
+  const STUDY = globalThis.MarginStudy;
+  const parts = { colors: $("pickColors"), quiz: $("pickQuiz"), cards: $("pickCards") };
+  const read = () => chrome.storage.local.get(["studyMode", "studyPick"]);
+  const show = (r) => {
+    const m = STUDY.mode(r);
+    $("studyMode").checked = m.on;
+    for (const [k, box] of Object.entries(parts)) box.checked = m[k];
+    document.body.classList.toggle("study", m.on);
+    document.body.classList.toggle("nocolors", !m.colors);
+    document.body.classList.toggle("noquiz", !m.quiz);
   };
-  const boxes = { colors: $("pickColors"), quiz: $("pickQuiz"), cards: $("pickCards") };
-  for (const [k, box] of Object.entries(boxes)) {
-    box.checked = pick[k] === true;
-    box.onchange = () => {
-      pick = { ...pick, [k]: box.checked };
-      chrome.storage.local.set({ studyPick: pick });
-      show();
-    };
-  }
-  show();
-});
+  read().then(show);
+  $("studyMode").onchange = () => read().then((r) => chrome.storage.local.set(STUDY.flip(r, $("studyMode").checked)));
+  for (const [k, box] of Object.entries(parts))
+    box.onchange = () => read().then(({ studyPick }) => chrome.storage.local.set({ studyMode: true, studyPick: { ...(studyPick || {}), [k]: box.checked } }));
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && (ch.studyMode || ch.studyPick) && read().then(show));
+}
 
 // ---------- Any website ----------
 const EVERYWHERE = ["https://*/*", "http://*/*"];
 const hasEverywhere = () => chrome.permissions.contains({ origins: EVERYWHERE }).catch(() => false);
-// Asks the browser once (it shows its own "read and change data on websites" prompt).
-async function turnOnEverywhere() {
-  let ok = await hasEverywhere();
-  if (!ok) ok = await chrome.permissions.request({ origins: EVERYWHERE }).catch(() => false);
-  await chrome.storage.local.set({ everywhere: !!ok });
-  return ok;
-}
 // The Summarise shortcut, as the browser has it now (you can change it on its shortcuts page).
 if (chrome.commands)
   chrome.commands.getAll().then((all) => {
@@ -348,28 +353,43 @@ if (chrome.commands)
     $("sumKey").textContent = key || "a shortcut you set";
     if (key) $("summ").title = `Summarise this page (${key})`;
   }).catch(() => {});
-// "Margin on websites": the one switch for all of it (off hides the rest of this card too)
-const showWeb = (on) => {
-  $("webCard").classList.toggle("weboff", !on);
-  document.body.classList.toggle("weboff", !on);
-};
-Promise.all([hasEverywhere(), chrome.storage.local.get(["everywhere", "pageEngine", "summaryChip", "web"])]).then(([has, { everywhere, pageEngine, summaryChip, web }]) => {
-  $("web").checked = web === true;
-  showWeb(web === true);
-  $("web").onchange = () => {
-    showWeb($("web").checked);
-    chrome.storage.local.set({ web: $("web").checked });
+// One switch turns it on; the browser then asks once whether Margin may work on websites. Say no,
+// or turn "Double-click on every page" off, and right-click → Ask Margin is still there.
+document.body.classList.add("weboff"); // (until the setting is read)
+{
+  let has = false; // the browser lets Margin onto websites
+  let quiet = false; // it does, but you want Margin there only by right-click
+  const read = () => chrome.storage.local.get(["everywhere", "pageEngine", "summaryChip", "web"]);
+  const show = ({ everywhere, pageEngine, summaryChip, web }) => {
+    quiet = has && everywhere === false;
+    $("web").checked = web === true;
+    $("webSays").textContent = web && quiet ? "Right-click some text on any page and choose Ask Margin." : "Double-click a line on any page and ask about it, like in your chats.";
+    document.body.classList.toggle("weboff", web !== true);
+    $("everywhere").checked = has && !quiet;
+    $("allowRow").classList.toggle("hide", has);
+    $("sumChip").checked = summaryChip !== false;
+    $("engine").value = pageEngine || "auto";
   };
-  $("everywhere").checked = has && everywhere !== false;
-  $("everywhere").onchange = async () => {
-    if ($("everywhere").checked) $("everywhere").checked = await turnOnEverywhere();
-    else chrome.storage.local.set({ everywhere: false });
+  const again = async () => {
+    has = await hasEverywhere();
+    show(await read());
   };
-  $("sumChip").checked = summaryChip !== false;
+  // The browser shows its own question the first time ("read and change data on websites"). It has to
+  // be asked right in the click, before anything is waited for.
+  const allow = async () => {
+    const asked = has ? Promise.resolve(true) : chrome.permissions.request({ origins: EVERYWHERE }).catch(() => false);
+    chrome.storage.local.set({ web: true });
+    await chrome.storage.local.set({ everywhere: !!(await asked) });
+    again();
+  };
+  again();
+  $("web").onchange = () => ($("web").checked && !quiet ? allow() : chrome.storage.local.set({ web: $("web").checked }));
+  $("allow").onclick = allow;
+  $("everywhere").onchange = () => ($("everywhere").checked ? allow() : chrome.storage.local.set({ everywhere: false }));
   $("sumChip").onchange = () => chrome.storage.local.set({ summaryChip: $("sumChip").checked });
-  $("engine").value = pageEngine || "auto";
   $("engine").onchange = () => chrome.storage.local.set({ pageEngine: $("engine").value });
-});
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && (ch.web || ch.everywhere || ch.summaryChip || ch.pageEngine) && again());
+}
 // In the toolbar popup on a website: a switch just for this site.
 if (!document.body.classList.contains("page") && chrome.tabs)
   chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
@@ -479,14 +499,22 @@ if ($("tidyCheck")) {
   };
 }
 
-// ---------- First run: one screen, and you're set ----------
+// ---------- The first page (right after installing, or "How to use"): Margin itself, to try (src/welcome.js) ----------
 if (document.body.classList.contains("welcome")) {
+  document.body.append(Object.assign(document.createElement("script"), { src: "welcome.js" }));
   $("showSettings").onclick = (e) => {
     e.preventDefault();
     document.body.classList.add("ready");
     $("first").style.display = "none";
+    scrollTo(0, 0);
   };
 }
+$("howTo").onclick = (e) => {
+  e.preventDefault();
+  if (!isPage) return chrome.tabs.create({ url: chrome.runtime.getURL("src/popup.html#welcome") }).then(() => window.close());
+  location.hash = "#welcome";
+  location.reload();
+};
 
 // 🔥 days in a row you've used Margin, top right; tap it for a card to share (src/usage.js)
 chrome.storage.local.get("usage").then(({ usage }) => {

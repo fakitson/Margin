@@ -1,6 +1,48 @@
 # Changelog
 
-## Next release
+## v1.3.0
+
+**Double-click a line, get a quick answer beside it. That's it.** Chats with an AI are one endless scroll, and the more you ask, the harder it is to find the answer you want. Margin has one job: a short answer right next to the line you're stuck on. From now on that's all you see when you install it. Everything else is optional.
+
+**Answers are brief.** A note says it in a sentence or two. Want more? Tap *More detail* under it, or just ask ("step by step", "explain in detail"). To always get more, Settings has *Normal* and *Detailed*. If you'd already picked a length, it stays.
+
+**Study mode: one switch for everything you study with.** Colours from red to green, Test me and Revise, flashcards, study sheets, study sessions, key ideas and the streak now come together, with *Study mode* in Settings, and stay out of sight until you want them. Were you using colours, Revise, flashcards, Test me or study sessions? Then it's on for you, and nothing you used goes away.
+
+**On any website, double-click a line.** On Wikipedia, the news or a job ad it now works just like in your chats. Double-click a line and the question box opens beside it, ready to type in; press Enter and the answer comes. In a long paragraph the line is the sentence you double-clicked; in a table it's the row. If a word in it is what stopped you, *What does "…" mean?* is one tap away. A fine line joins each note to its text, notes sit in the empty space beside the text when there is some, and they move with the page as you scroll. Click a line you've asked about to open its note again. The field under a note says who answers (*Follow up with Claude…*). Turn it on in Settings: *Use Margin on any website*.
+
+**Room to breathe.** The notes list had 17 buttons above your first note. Now it has your notes, and everything else is behind **⋯**, under names that say what they do (*Copy all notes*, *Fold all notes*, *Notes from all chats*). Notes and the question box have more space too, and a note shows just its answer until you point at it.
+
+**Try it before you use it.** The first page after installing is now a small text to double-click, with a real question box and a real note, so you know how Margin works before you've opened a chat. *How to use* in Settings brings it back. Nothing you type there is sent anywhere.
+
+**Settings on one screen.** How long answers are, whether Margin works on any website, and Study mode, each with a line that says what it does. The rest is under *More settings*.
+
+**Gemini: ask about several lines at once.** Asking about two or three lines at the same time could make the notes fail, most of all in a long chat (*The Gemini tab stopped answering before the answer was done…*). A question takes your chat along, and Margin put it into its Gemini tab line by line. That kept the tab so busy that Margin took it for lost and started over. Now the whole question goes in at once: the answers come sooner, and your own Gemini page doesn't freeze while Margin asks. Long questions to ChatGPT go in the same way. And when your computer has a lot to do, Margin waits longer before it gives up.
+
+**Margin's chats stay out of your Claude chat list.** Notes outside a Claude Project (and notes on websites) are now answered in an incognito chat, which Claude keeps out of your list. Inside a Project, notes still use "✎ Margin notes" there, so they can use the course's files. To remove the old ones: Settings → *More settings* → *Tidy your chat list*.
+
+**Notes on Gemini stay clear of the chat.** Notes beside the answers now start right of everything in the chat, your own questions included, so they don't cover anything.
+
+**The Summarise button stays put.** On pages that change as you click, like a LinkedIn post when you open its comments, the button could vanish. Now once it's on a page it stays there. If you hide it with its ✕, the message has an Undo and says where Summarise still is (Margin's toolbar button, or right-click). On a social post it says *Summarise this post*.
+
+**Fewer Summarise buttons where you don't want them.** The Summarise button showed up on pages full of text that aren't articles, like a course page on Canvas. Now it only comes on pages that really are articles, posts, papers, threads, recipes, job ads and emails, and never on sites you work in (Canvas, Moodle, Google Docs, Notion, GitHub and the like). Right-click → Summarise this page with Margin still works anywhere.
+
+**A small circle instead of words while you wait.** A note waiting for its answer no longer says things like *Thinking it through…*, which pulled your eye away from what you were reading. It shows one small circle, turning quietly where the answer will appear. The notes list shows a small circle too.
+
+**The Margin tab group stays out of your way.** After Chrome restarted, the "Margin" tab group came back with an old ChatGPT tab that Margin no longer used, and stayed there. Now Margin tidies it away when Chrome starts. And closing your last tab in a window closes the window, as usual, instead of opening the Margin group and showing its ChatGPT tab.
+
+**ChatGPT: Margin's tab no longer reloads itself while sending.** When ChatGPT didn't take a question at once (its page still starting up, or a pop-up in the way), Margin tried other ways to send it. ChatGPT ignores those, and the browser could then load the page again: the question sat there unsent, Margin lost it, reloaded the tab and the note failed. Now Margin's ChatGPT tab never leaves its page while sending, and Margin presses Enter for real once more instead (ChatGPT only takes real key presses).
+
+**One click is enough.** Clicking a button on a note you weren't on, like its ✕, sometimes did nothing: the notes moved to make room while you were still pressing, so the button slid away from under your mouse. Now nothing moves until you let go.
+
+**Every note stays within reach.** Ask about several lines at the start of a chat, and the first notes used to slide up past the top of the window, where you couldn't scroll to them. Now the ones there's no room for show just their title, like a small stack of cards, and the answer you just asked for is always right beside its line. Click a title, or its line, and that note opens there instead. And a line you ask about more than once keeps one soft tint; it used to get darker with every question.
+
+**The note you press stays put.** Pressing a note you weren't on could make it jump, because its suggestions opened and the other note's closed. Now it doesn't move at all: the others make room, and everything settles once your mouse has left.
+
+**Read every answer to its end.** A longer answer about a chat's last line ran past the end of the chat, where you can't scroll. Now a note near the end, or low in the window, starts high enough to be read whole, still beside its line, and it's never taller than the chat you see. In a small window, where notes sit under their line, the chat glides along just enough to show the question box and the answer. It stops the moment you scroll yourself.
+
+**Small messages in the right place.** On websites, Margin's short messages at the bottom of the window sat off to the right, sometimes over a note. They're in the middle now. In a slim note, the grey words in the box are shorter, so they're no longer cut off.
+
+**On a PDF, Margin says what it can't do.** With a PDF open in the browser, right-click → *Ask Margin* did nothing, and *Summarise* asked about an empty page. Now Margin tells you it can't read PDFs yet, and to add the PDF to a chat and ask there.
 
 ## v1.2.0
 

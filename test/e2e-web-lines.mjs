@@ -1,0 +1,664 @@
+// Double-click a line on any website, as in the chats (mocked, offline): which line you get, the
+// question box beside it, the thin line that joins a note to its text, notes that make room for
+// each other, narrow windows, boxes that scroll on their own, dark pages, coming back later, and
+// what Margin says on a PDF (it can't read those).
+// The page is a stand-in encyclopedia article laid out like Wikipedia's (mock-wiki.html).
+// Run: node test/e2e-web-lines.mjs
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import https from "node:https";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const src = path.join(here, "..");
+// (a copy of Margin with "every website" already allowed: a test can't click the browser's own prompt)
+const ext = fs.mkdtempSync(path.join(os.tmpdir(), "margin-lines-ext-"));
+for (const f of ["src", "vendor", "icons"]) fs.cpSync(path.join(src, f), path.join(ext, f), { recursive: true });
+const manifest = JSON.parse(fs.readFileSync(path.join(src, "manifest.json"), "utf8"));
+manifest.host_permissions = manifest.optional_host_permissions;
+fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest));
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-lines-cert-"));
+execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=claude.ai"], { stdio: "ignore" });
+const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+const LONG = Array.from({ length: 14 }, (_, i) => `- Point ${i + 1}: the pools higher up are refilled less often, so fewer species last there.`).join("\n");
+const bodies = []; // what claude.ai was asked
+let wait = 150; // ms before an answer starts
+const PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 49>>stream
+BT /F1 18 Tf 72 700 Td (Tides and the moon) Tj ET
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R>>
+%%EOF`;
+// a page with a note on every few words of it
+const POOLS = Array.from({ length: 70 }, (_, i) => `Pool number ${i + 1} sits ${i * 3 + 4} cm above low water.`);
+const MANY = `<!doctype html><title>Many pools</title><style>body{font:16px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 80px 180px}</style><main><h1>Many pools</h1>${POOLS.map((t) => `<p>${t}</p>`).join("")}</main>`;
+const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
+  const { pathname: p } = new URL(req.url, "https://x");
+  const json = (obj) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", async () => {
+    if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
+    if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
+    if (!(req.headers.host || "").startsWith("claude.ai")) return res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-wiki.html")));
+    if (p === "/api/organizations") return json([{ uuid: "org-1", capabilities: ["chat"] }]);
+    if (p.endsWith("/chat_conversations")) return json(req.method === "GET" ? [] : { uuid: JSON.parse(raw).uuid, name: JSON.parse(raw).name, is_temporary: true });
+    if (!p.endsWith("/completion")) return p.startsWith("/api/") ? json({}) : (res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-claude.html"))));
+    const b = JSON.parse(raw);
+    bodies.push(b.prompt);
+    const n = bodies.length;
+    const text = /LONG/.test(b.prompt) ? LONG : /why is that\?/.test(b.prompt) ? `Because of the tide.\n\n${LONG}` : "The higher a pool sits, the longer it waits for the **next high tide**. By then its water has warmed, cooled or thinned with rain, so what lives there has to cope with all of it.\n\nLower pools are topped up twice a day.";
+    await new Promise((r) => setTimeout(r, wait));
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(event("message_start", { message: { uuid: `a-${n}`, model: "claude-haiku-5-5" } }));
+    for (const t of `${text}\n\nSubject: Biology\nNote title: Answer ${n}`.match(/[\s\S]{1,60}/g)) {
+      res.write(event("content_block_delta", { index: 0, delta: { type: "text_delta", text: t } }));
+      await new Promise((r) => setTimeout(r, 12));
+    }
+    res.end(event("message_stop", {}));
+  });
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const to = `127.0.0.1:${server.address().port}`;
+const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-lines-")), {
+  channel: "chromium",
+  headless: true,
+  viewport: { width: 1440, height: 900 },
+  ignoreHTTPSErrors: true,
+  permissions: ["clipboard-read", "clipboard-write"],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP claude.ai:443 ${to},MAP wiki.example:443 ${to}`],
+});
+const ok = (c, m, extra) => {
+  console.log(`${c ? "PASS" : "FAIL"}  ${m}${c || extra === undefined ? "" : ` (${typeof extra === "string" ? extra : JSON.stringify(extra)})`}`);
+  if (!c) process.exitCode = 1;
+};
+const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+await new Promise((r) => setTimeout(r, 1000));
+await sw.evaluate(() => chrome.storage.local.set({ web: true, onboarded: true }));
+for (let i = 0; i < 40 && !(await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length)); i++) await new Promise((r) => setTimeout(r, 100));
+const page = await ctx.newPage();
+page.on("pageerror", (e) => ok(false, "no errors on the page", e.message));
+const URL1 = "https://wiki.example/wiki/Tide_pool";
+const open = async () => {
+  await page.goto(URL1);
+  await page.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 });
+  await page.waitForTimeout(500);
+};
+await open();
+await page.bringToFront();
+
+// ---------- helpers ----------
+const HEAD = 24; // a note's first line of text, this far below its top (HEAD_Y in page.js)
+const pause = (ms) => page.waitForTimeout(ms);
+// the middle of a word on the page (scrolled into view first, unless told not to)
+const at = (sel, text, scroll = true) =>
+  page.evaluate(
+    ([s, t, scroll]) => {
+      const el = document.querySelector(s);
+      if (scroll) el.scrollIntoView({ block: "center" });
+      const r = document.createRange();
+      if (!t) r.selectNode(el);
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = t && w.nextNode(); n; n = w.nextNode()) {
+        const i = n.data.indexOf(t);
+        if (i < 0) continue;
+        r.setStart(n, i);
+        r.setEnd(n, i + t.length);
+        break;
+      }
+      const b = r.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    },
+    [sel, text, scroll]
+  );
+const dbl = async (sel, text, scroll) => {
+  const pt = await at(sel, text, scroll);
+  await page.mouse.dblclick(pt.x, pt.y);
+  await pause(140);
+};
+// everything of Margin's on the page, as you'd see it
+const look = () =>
+  page.evaluate(() => {
+    const s = document.querySelector("margin-page").shadowRoot;
+    const box = (el) => (({ left, top, right, bottom, width, height }) => ({ left, top, right, bottom, width, height }))(el.getBoundingClientRect());
+    const notes = [...s.querySelectorAll(".card")].map((c) => ({
+      ...box(c),
+      shown: getComputedStyle(c).visibility === "visible",
+      asking: c.classList.contains("asking"),
+      tight: c.classList.contains("tight"),
+      quote: (c.querySelector(".quote") || {}).textContent || "",
+      title: (c.querySelector(".title") || {}).textContent || "",
+      chips: [...c.querySelectorAll(".more button")].filter((b) => b.getClientRects().length).map((b) => b.textContent),
+      typing: !!s.activeElement && c.contains(s.activeElement),
+    }));
+    // the lines, piece by piece, in window coordinates
+    const wires = [...s.querySelectorAll(".wires g")].map((g) => {
+      const p = g.querySelector("path");
+      const o = p.ownerSVGElement.getBoundingClientRect();
+      const at = (i) => ((q) => ({ x: q.x + o.left, y: q.y + o.top }))(p.getPointAtLength(i));
+      const len = p.getTotalLength();
+      const dot = g.querySelector("circle");
+      return { from: at(0), to: at(len), points: Array.from({ length: Math.ceil(len / 4) }, (_, i) => at(i * 4)), dot: dot ? box(dot) : null, strong: g.classList.contains("on"), seen: +getComputedStyle(p).opacity > 0.3 && getComputedStyle(p).stroke !== "none" };
+    });
+    return { notes, wires, pill: !!s.querySelector(".pill"), dots: [...s.querySelectorAll(".dot")].map(box), dark: s.querySelector(".root").classList.contains("dark") };
+  });
+const rectOf = (sel) => page.evaluate((s) => (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(document.querySelector(s).getBoundingClientRect()), sel);
+const S = (sel) => page.locator("margin-page").locator(sel);
+const answered = () => page.waitForFunction(() => ![...document.querySelector("margin-page").shadowRoot.querySelectorAll(".field input")].some((i) => i.disabled), null, { timeout: 15000 });
+const ask = async (q = "") => {
+  if (q) await page.keyboard.type(q);
+  await page.keyboard.press("Enter");
+  await pause(60);
+  await answered();
+  await pause(420); // (settled)
+};
+const clearAll = async () => {
+  await sw.evaluate(async () => chrome.storage.local.remove(Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith("margin-web:"))));
+  await open();
+};
+const near = (a, b, d = 2) => Math.abs(a - b) <= d;
+
+// ---------- which line ----------
+{
+  const wrong = [];
+  const cases = [
+    ["#lead", "cupful", "Some pools hold only a cupful, others are deep enough to swim in, and each is cut off from the sea for hours at a time."],
+    ["#lead", "tide pool", "A tide pool is a pocket of seawater left behind on a rocky shore when the tide goes out.[1]"],
+    ["#abbr", "mapped", "Dr. Ines Marsh mapped the first full set of zones c. 1931, working near St. Ives with a rope, a level and a notebook."],
+    ["#abbr", "method", "The U.S. Coast Survey copied her method a decade later."],
+    ["#short", "band", "Each band has its own name."],
+    ["#li2", "covered", "High zone: covered only at high tide"],
+    ["#li2a", "limpets", "barnacles and limpets hold on here"],
+    ["#li3", "beds", "Most of the famous residents live here, from ochre stars to beds of mussels that can be a metre deep."],
+    ["#life", "Life", "Life"],
+    ["#row1", "Splash", "Rough periwinkle | Splash | Several weeks"],
+    ["#fact", "Rocky", "Found on | Rocky shores"],
+    ["#br", "Surveyed", "Surveyed at low tide"],
+    ["#code", "volume - loss", "left = volume - loss * hours"],
+    ["#scroller #in1", "crabs", "Pool 14 was half empty by noon. Two crabs had moved into the shade under the overhang, and the anemones on the sunny side were shut."],
+  ];
+  for (const [sel, word, want] of cases) {
+    await dbl(sel, word);
+    const { notes, pill } = await look();
+    const [n] = notes;
+    if (notes.length !== 1 || n.quote !== want || !n.typing || pill || n.left < 0 || n.right > 1440 || n.top < 0 || n.bottom > 900) wrong.push([sel, word, n ? n.quote : "no box", n && !n.typing ? "not ready to type" : ""].join(" "));
+    await page.keyboard.press("Escape");
+    await pause(30);
+    if ((await look()).notes.length) wrong.push(`${sel}: Esc didn't close it`);
+  }
+  ok(!wrong.length, `double-click a line: a sentence, a short paragraph, a list item, a heading, a table's row, a line of code… (${cases.length} spots); the box opens inside the window, ready to type, and Esc closes it`, wrong);
+}
+{
+  const opened = [];
+  for (const [what, sel, word] of [["a link", "#lead", "salinity"], ["a button", "#plus", ""], ["something else you click", "#fakebtn", "map"]]) {
+    await dbl(sel, word);
+    const now = await look();
+    if (now.notes.length || (what === "a button" && now.pill)) opened.push(what);
+    await page.mouse.click(700, 6);
+  }
+  await open();
+  ok(!opened.length, "not on a link, a button or anything else you click", opened);
+  await dbl("#plus", "");
+  ok((await page.evaluate(() => document.getElementById("count").textContent)) === "5", "...pressing a button twice still does its own job, twice");
+  await page.evaluate(() => document.querySelector("#short").scrollIntoView({ block: "center" }));
+  const r = await rectOf("#short");
+  await page.mouse.dblclick(r.right - 60, (r.top + r.bottom) / 2);
+  await pause(140);
+  ok(!(await look()).notes.length, "nor on a blank spot beside a short line");
+  await page.evaluate(() => (window.__ownDbl = true));
+  await dbl("#short", "band");
+  ok(!(await look()).notes.length, "a page that uses the double-click itself keeps it");
+  await page.evaluate(() => (window.__ownDbl = false));
+}
+
+// ---------- the question box ----------
+await clearAll();
+{
+  // in its place in the very next frame (no button in between, no jump)
+  await page.evaluate(() => {
+    window.__box = [];
+    addEventListener("dblclick", () => {
+      const t = performance.now();
+      const frame = () => {
+        const c = document.querySelector("margin-page").shadowRoot.querySelector(".card");
+        const r = c && c.getBoundingClientRect();
+        window.__box.push(c ? { left: Math.round(r.left), top: Math.round(r.top), ms: Math.round(performance.now() - t) } : null);
+        if (window.__box.length < 12) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }, true);
+  });
+  await dbl("#second", "anemones", false);
+  await pause(300);
+  const f = (await page.evaluate(() => window.__box)).filter((_, i) => i < 12);
+  ok(f[0] && f.every((x) => x && x.left === f[0].left && Math.abs(x.top - f[0].top) <= 2), `the box is there in the next frame, already in its place (${f[0] && f[0].ms} ms)`, f);
+  const { notes: [n], wires } = await look();
+  const text = await rectOf("#second");
+  const mid = (await at("#second", "Lower down", false)).y;
+  ok(n.left > text.right && n.top < mid && n.bottom > mid && near(n.top + HEAD, mid, 4), "the box sits beside its line, level with it, and never over the text", { box: n, mid });
+  ok(n.chips.join("|") === "What does “anemones” mean?|Explain simply|Is that true?", "its first button asks about the word you double-clicked", n.chips);
+  // the thin line that joins them
+  const [w] = wires;
+  ok(wires.length === 1 && w.seen && w.strong && w.dot && near(w.to.x, n.left, 1.5) && w.to.y > n.top && w.to.y < n.bottom && near(w.from.y, mid, 4) && w.from.x < text.right, "a thin line joins the box to the text", w && { from: w.from, to: w.to, dot: w.dot });
+  const fact = await rectOf(".infobox");
+  ok(w.points.length > 5 && !w.points.some((q) => q.x > fact.left + 2 && q.x < fact.right - 2), "...and passes behind a fact box, never through its words");
+  await page.mouse.click(700, 6);
+  await pause(60);
+  ok(!(await look()).notes.length, "an empty box closes when you click elsewhere");
+  await dbl("#second", "anemones", false);
+  await page.keyboard.type("half a question");
+  await page.mouse.click(700, 6);
+  await pause(60);
+  ok((await look()).notes.length === 1, "...one you've typed in stays");
+  await dbl("#lead", "cupful", false);
+  ok((await look()).notes.length === 2 && (await S(".card .field input").first().inputValue()) === "half a question", "...even when you double-click another line");
+  await clearAll();
+  await dbl("#lead", "cupful", false);
+  const y0 = await page.evaluate(() => scrollY);
+  await page.keyboard.press("PageDown");
+  await pause(400);
+  ok(!(await look()).notes.length && (await page.evaluate(() => scrollY)) > y0 + 200, "Page Down (or the arrows, or the space bar) in an empty box closes it and scrolls the page");
+  await page.evaluate(() => scrollTo(0, 0));
+  await dbl("#lead", "cupful", false);
+  await page.keyboard.press("ControlOrMeta+c");
+  await pause(80);
+  ok((await page.evaluate(() => navigator.clipboard.readText())) === "cupful" && !(await look()).notes.length, "copying right after a double-click still copies the word");
+}
+
+// ---------- asking ----------
+{
+  bodies.length = 0;
+  await dbl("#lead", "cupful", false);
+  wait = 700;
+  await page.keyboard.press("Enter");
+  await pause(350);
+  const circle = await S(".spin .arc").evaluate((el) => ({ stroke: getComputedStyle(el).stroke, seen: el.getBoundingClientRect().width > 4 }));
+  ok(/^rgb\(217, 119, 87\)$/.test(circle.stroke) && circle.seen, "while it answers, the small circle shows (it was invisible on websites)", circle);
+  await answered();
+  wait = 150;
+  ok(/<the_part_i_mean>\nSome pools hold only a cupful,[^\n]* at a time\.\n<\/the_part_i_mean>/.test(bodies[0]) && /My question about that part: Explain this\./.test(bodies[0]) && /goes out\.\[1\] ⟦Some pools hold only a cupful,[^⟧]*⟧ Because/.test(bodies[0]), "Enter on its own asks to explain that line, marked where it is on the page", bodies[0] && bodies[0].slice(0, 300));
+  await pause(420);
+  // the word instead of its line
+  await dbl("#second", "mussels", false);
+  await S('.card.asking [data-word="1"]').click();
+  await pause(60);
+  await answered();
+  ok(/<the_part_i_mean>\nmussels\n<\/the_part_i_mean>/.test(bodies[1]) && /My question about that part: What does this mean here\?/.test(bodies[1]), "the word's button asks what that word means here", bodies[1] && bodies[1].slice(0, 200));
+  ok((await page.evaluate(() => [...CSS.highlights.get("margin-note")].map(String).sort().join("|").replace(/\s+/g, " "))).endsWith("|mussels"), "...and the note is about the word: only that is tinted");
+  // a formula
+  await dbl("#m2", "Written");
+  await S(".card.asking .quote .katex").waitFor({ timeout: 5000 }).catch(() => {});
+  ok((await S(".card.asking .quote .katex").count()) === 1, "a line with a formula: the box shows it typeset");
+  await ask();
+  ok(bodies[2].includes("the salinity is $S=S_{0}{\\frac {V}{V-Et}}$ for as long as") && /⟦Written as one line, the salinity is \$S=S_\{0\}/.test(bodies[2]), "...and the formula itself is sent, not a gap where its picture was", bodies[2] && bodies[2].slice(0, 300));
+  await page.mouse.click(700, 6);
+  await pause(80);
+}
+
+// ---------- notes make room for each other, and stay joined to their lines ----------
+await clearAll();
+{
+  const lines = [["#lead", "pocket"], ["#lead", "cupful"], ["#second", "anemones"], ["#abbr", "bands"]];
+  for (const [sel, word] of lines) {
+    await dbl(sel, word, false);
+    await ask();
+  }
+  const check = async (which) => {
+    const { notes, wires } = await look();
+    const mids = [];
+    for (const [sel, word] of [["#lead", "A "], ["#lead", "Some pools"], ["#second", "Lower down"], ["#abbr", "She split"]]) mids.push((await at(sel, word, false)).y);
+    const sorted = [...notes].sort((a, b) => a.top - b.top);
+    const overlap = sorted.some((n, i) => i && n.top < sorted[i - 1].bottom - 1);
+    const n = notes[which];
+    // (level: beside its line, or as low as a tall note fits in the window)
+    const joined = wires.length === 4 && wires.every((w) => notes.some((c) => near(w.to.x, c.left, 1.5) && w.to.y >= c.top && w.to.y <= c.bottom) && mids.some((m) => near(w.from.y, m, 4)));
+    return { overlap, joined, level: (near(n.top + HEAD, mids[which], 4) || (n.top + HEAD < mids[which] && near(n.bottom, 888, 2))) && !n.tight, tight: notes.map((c) => c.tight), onPage: sorted[0].top >= 0, tops: notes.map((c) => Math.round(c.top)), mids: mids.map(Math.round), n };
+  };
+  const last = await check(3);
+  ok(!last.overlap && last.joined && last.level && last.onPage, "four notes: none overlap, each is joined to its line, and the one you just asked is right beside its line", last);
+  ok(last.tight.join() === "true,true,false,false", "...near the top of the page, the ones there's no room for fold to their title", last.tight);
+  const c = await at("#lead", "swim", false);
+  await page.mouse.click(c.x, c.y);
+  await pause(300);
+  // while the others glide to their new places, their lines stay with them
+  const loose = await page.evaluate(async () => {
+    const s = document.querySelector("margin-page").shadowRoot;
+    let worst = 0;
+    let moved = 0;
+    const y0 = new Map();
+    for (let i = 0; i < 25; i++) {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+      const cards = [...s.querySelectorAll(".card")].map((c) => c.getBoundingClientRect());
+      cards.forEach((r, k) => (y0.has(k) ? (moved = Math.max(moved, Math.abs(r.top - y0.get(k)))) : y0.set(k, r.top)));
+      for (const p of s.querySelectorAll(".wires g path")) {
+        const q = p.getPointAtLength(p.getTotalLength());
+        const y = q.y - scrollY;
+        worst = Math.max(worst, Math.min(...cards.map((r) => (y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0))));
+      }
+    }
+    return { worst, moved };
+  });
+  ok(loose.moved > 20 && loose.worst < 3, `clicking a line you asked about: the notes glide to make room, and their lines stay attached (moved ${Math.round(loose.moved)} px)`, loose);
+  await pause(200);
+  const second = await check(1);
+  ok(!second.overlap && second.joined && second.level, "...and that line's note is now right beside it", second);
+  ok(second.n.chips.length === 3 && (await look()).notes.filter((n) => n.chips.length).length === 1, "only the note you're on shows its suggestions");
+  // scrolling: notes are part of the page
+  const rel = async () => (await look()).notes[1].top - (await at("#lead", "swim", false)).y;
+  const r0 = await rel();
+  await page.mouse.move(500, 500);
+  await page.mouse.wheel(0, 137);
+  await pause(300);
+  ok(near(await rel(), r0, 0.6), "scrolling: a note moves with its text, exactly");
+  await page.evaluate(() => scrollTo(0, 0));
+  // back later
+  await page.reload();
+  await page.waitForFunction(() => (document.querySelector("margin-page")?.shadowRoot.querySelectorAll(".card").length || 0) === 4, null, { timeout: 8000 });
+  await pause(500);
+  const back = await look();
+  const tinted = await page.evaluate(() => [...CSS.highlights.get("margin-note")].map((r) => String(r).replace(/\s+/g, " ").trim().slice(0, 12)));
+  ok(back.wires.length === 4 && tinted.join("|") === "A tide pool |Some pools h|Lower down, |She split th", "after a reload the notes are back at their lines, joined again", tinted);
+}
+
+// ---------- a press lasts a moment: what you press stays under your mouse until you let go ----------
+await clearAll();
+{
+  const press = async (loc) => {
+    for (let i = 0; i < 2; i++) {
+      const b = await loc.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 });
+      await pause(200);
+    }
+    await page.mouse.down();
+    await pause(110); // (about as long as a person's)
+    await page.mouse.up();
+    await pause(450);
+  };
+  for (const [sel, word] of [["#lead", "pocket"], ["#lead", "cupful"], ["#second", "anemones"], ["#abbr", "bands"]]) {
+    await dbl(sel, word, false);
+    await ask();
+  }
+  const had = (await look()).notes[0];
+  await press(S(".card .title").first());
+  const [n] = (await look()).notes;
+  ok(had.tight && !n.tight && n.height > 100, "press a note that shows only its title: it opens, and stays open", { had: had.tight, now: n.tight, height: n.height });
+  await press(S(".card").nth(1).locator('[data-act="del"]'));
+  const { notes } = await look();
+  ok(notes.length === 3 && !notes.some((c) => /^Some pools/.test(c.quote)), "press the ✕ of a note you're not on: it closes the first time", notes.map((c) => c.quote.slice(0, 20)));
+  // reading on from note to note: the one you press doesn't move, its suggestions open below it
+  await clearAll();
+  for (const [sel, word] of [["#second", "anemones"], ["#abbr", "bands"], ["#short", "band"]]) {
+    await dbl(sel, word, false);
+    await ask();
+  }
+  const moved = [];
+  for (const i of [1, 2, 1, 2]) {
+    const b = await S(".card .a").nth(i).boundingBox();
+    await page.mouse.move(b.x + 60, b.y + 8, { steps: 6 });
+    await pause(350);
+    const track = page.evaluate(async (i) => {
+      const card = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")][i];
+      const top = () => card.getBoundingClientRect().top;
+      const was = top();
+      let off = 0;
+      for (const t0 = performance.now(); performance.now() - t0 < 800; ) {
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+        off = Math.max(off, Math.abs(top() - was));
+      }
+      return { off, on: card.classList.contains("on"), more: [...card.querySelectorAll(".more button")].some((b) => b.getClientRects().length) };
+    }, i);
+    await pause(120);
+    await page.mouse.down();
+    await pause(110);
+    await page.mouse.up();
+    moved.push(await track);
+  }
+  const { notes: three } = await look();
+  const apart = [...three].sort((a, b) => a.top - b.top).every((n, i, all) => !i || n.top >= all[i - 1].bottom + 5);
+  ok(apart && moved.every((m) => m.on && m.more && m.off <= 1.5), "press a note you're not on: it stays exactly where it is under your mouse, and the others make room", moved);
+}
+
+// ---------- question after question about one line at the top of the page ----------
+await clearAll();
+{
+  await page.evaluate(() => scrollTo(0, 0));
+  for (let i = 0; i < 8; i++) {
+    await dbl("#lead", "pocket", false);
+    await ask();
+  }
+  const stack = await page.evaluate(() => {
+    const line = document.querySelector("#lead").getClientRects()[0].top + 13;
+    const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => ({ top: Math.round(c.getBoundingClientRect().top), on: c.classList.contains("on"), title: c.offsetHeight < 60 })).sort((a, b) => a.top - b.top);
+    return { line, cards };
+  });
+  const last = stack.cards[stack.cards.length - 1];
+  ok(last.on && !last.title && near(last.top + 24, stack.line, 6), "eight questions about the page's first line: the last answer is level with it", stack);
+  ok(stack.cards.length >= 4 && stack.cards.slice(0, -1).every((c, i) => c.title && c.top >= 8 && stack.cards[i + 1].top - c.top >= 33), "...and the ones above it are a small stack of titles you can read", stack.cards);
+  await S(".card.tight .title").last().click(); // (the one right above it)
+  await pause(450);
+  const opened = await page.evaluate(() => ((c) => ({ top: Math.round(c.getBoundingClientRect().top), height: c.offsetHeight }))(document.querySelector("margin-page").shadowRoot.querySelector(".card.on")));
+  ok(near(opened.top + 24, stack.line, 6) && opened.height > 100, "...one click on a title there: that note is beside the line instead", opened);
+}
+
+// ---------- a table's row, a list item and code are found again too ----------
+await clearAll();
+{
+  for (const [sel, word] of [["#row1", "Splash"], ["#fact", "Rocky"], ["#m2", "Written"], ["#code", "volume - loss"], ["#li2", "covered"]]) {
+    await dbl(sel, word);
+    await ask();
+  }
+  await page.reload();
+  await page.waitForFunction(() => (document.querySelector("margin-page")?.shadowRoot.querySelectorAll(".card").length || 0) === 5, null, { timeout: 8000 });
+  await pause(500);
+  const inside = await page.evaluate(() => [...CSS.highlights.get("margin-note")].map((r) => ["row1", "fact", "m2", "code", "li2"].find((id) => document.getElementById(id).contains(r.startContainer) && document.getElementById(id).contains(r.endContainer)) || String(r)));
+  ok(inside.join() === "row1,fact,m2,code,li2", "after a reload: a table's row, a line with a formula, a line of code and a list item are found again", inside);
+}
+
+// ---------- a long answer ----------
+await clearAll();
+{
+  await dbl("#abbr", "bands", false);
+  await ask("LONG please");
+  const body = S(".card .body");
+  const m = await body.evaluate((b) => ({ top: b.scrollTop, more: b.scrollHeight - b.clientHeight }));
+  ok(m.more > 60 && m.top === 0, "a long answer stays at its start when it's done (it used to jump to its end)", m);
+  await S(".card .field input").click();
+  await ask("why is that?");
+  const q = await body.evaluate((b) => ({ q: [...b.querySelectorAll(".turns .q")].pop().getBoundingClientRect().top - b.getBoundingClientRect().top, scrolled: b.scrollTop }));
+  ok(q.scrolled > 60 && q.q >= -1 && q.q < 30, "after a follow-up, its question is at the top, with the answer below it", q);
+  // near the foot of the window it grows upwards
+  await clearAll();
+  await page.evaluate(() => document.querySelector("#life1").scrollIntoView({ block: "end" }));
+  await dbl("#life1", "clamps", false);
+  await ask("LONG please");
+  const { notes: [n], wires: [w] } = await look();
+  ok(n.bottom <= 900 && n.top >= 0 && w.to.y > n.top && w.to.y < n.bottom && near(w.to.y, w.from.y, 1), "near the foot of the window the note grows upwards, all of it in view, and its line stays level", { n, w: w && { from: w.from, to: w.to } });
+  // moved: it says which line it's about, and stays joined to it
+  const h = { x: n.left + 80, y: n.top + 20 };
+  await page.mouse.move(h.x, h.y);
+  await page.mouse.down();
+  await page.mouse.move(h.x - 420, h.y - 180, { steps: 6 });
+  await page.mouse.up();
+  await pause(350);
+  const moved = await look();
+  const [mv] = moved.notes;
+  const [mw] = moved.wires;
+  ok(near(mv.left, n.left - 420, 3) && (await S(".card .body .quote").isVisible()) && mw && mw.to.x > mv.left - 3 && mw.to.x < mv.right + 3 && mw.to.y > mv.top - 3 && mw.to.y < mv.bottom + 3, "a note you move shows the line it's about and stays joined to it", { mv, to: mw && mw.to });
+  await page.mouse.dblclick(mv.left + 80, mv.top + 20);
+  await pause(400);
+  ok(near((await look()).notes[0].left, n.left, 3), "...and a double-click on its title puts it back", (await look()).notes[0]);
+}
+
+// ---------- a box that scrolls on its own ----------
+await clearAll();
+{
+  await dbl("#scroller #in1", "crabs");
+  await ask();
+  const gap = async () => (await look()).notes[0].top - (await at("#in1", "crabs", false)).y;
+  const g0 = await gap();
+  const lag = await page.evaluate(async () => {
+    const s = document.querySelector("margin-page").shadowRoot;
+    const box = document.getElementById("scroller");
+    const rel = () => s.querySelector(".card").getBoundingClientRect().top - document.getElementById("in1").getBoundingClientRect().top;
+    const r0 = rel();
+    let worst = 0;
+    for (let i = 0; i < 8; i++) {
+      box.scrollTop += 6;
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+      worst = Math.max(worst, Math.abs(rel() - r0));
+    }
+    return worst;
+  });
+  ok(near(await gap(), g0, 1) && lag <= 1, `inside a box that scrolls, the note keeps up in the same frame (at most ${lag.toFixed(1)} px off)`);
+  await page.evaluate(() => (document.getElementById("scroller").scrollTop = 1000));
+  await pause(200);
+  const gone = await look();
+  ok(!gone.notes[0].shown && !gone.wires.length, "...and leaves with its line when that scrolls out of the box", { shown: gone.notes[0].shown, wires: gone.wires.length, line: await rectOf("#in1"), box: await rectOf("#scroller") });
+}
+
+// ---------- little room beside the text: a slim note, and its grey words still fit ----------
+await clearAll();
+{
+  const slim = await page.addStyleTag({ content: ".panel { display: none; } .body { grid-template-columns: minmax(0, 948px); } .page { max-width: 1240px; margin-left: 0; padding-right: 0; }" });
+  await page.setViewportSize({ width: 1240 + 14, height: 900 });
+  await page.evaluate(() => (document.querySelector(".body").style.marginRight = "230px"));
+  await pause(300);
+  const words = () =>
+    page.evaluate(() => {
+      const card = document.querySelector("margin-page").shadowRoot.querySelector(".card");
+      const field = card.querySelector(".field input");
+      const cs = getComputedStyle(field);
+      const g = document.createElement("canvas").getContext("2d");
+      g.font = cs.font;
+      return { note: card.offsetWidth, words: field.placeholder, needs: Math.ceil(g.measureText(field.placeholder).width), has: field.clientWidth };
+    });
+  await dbl("#lead", "pocket");
+  const asking = await words();
+  ok(asking.note < 232 && asking.needs <= asking.has && /Enter/.test(asking.words), "a slim note: the grey words in the question box fit, and still say to press Enter", asking);
+  await ask();
+  const after = await words();
+  ok(after.needs <= after.has && /Follow up/.test(after.words), "...and so do the ones under the answer", after);
+  await slim.evaluate((el) => el.remove());
+  await page.evaluate(() => (document.querySelector(".body").style.marginRight = ""));
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+// ---------- a narrow window: no room beside the text ----------
+await clearAll();
+{
+  await page.setViewportSize({ width: 720, height: 900 });
+  await pause(300);
+  await dbl("#lead", "pocket", false);
+  await ask();
+  await dbl("#second", "refilled", false);
+  await ask();
+  const two = await look();
+  ok(two.notes.filter((n) => n.shown).length === 1 && two.dots.length === 1 && two.notes[1].shown, "a narrow window: only the note you're on is open, the other waits as a small ✎ at its line", { shown: two.notes.map((n) => n.shown), dots: two.dots.length });
+  const first = await at("#lead", "A ", false);
+  ok(near(two.dots[0].top + two.dots[0].height / 2, first.y, 4) && two.notes[1].left >= 0 && two.notes[1].right <= 720, "...level with its line, and the note is inside the window", two.dots);
+  const p = await at("#short", "band", false);
+  await page.mouse.click(p.x, p.y);
+  await pause(250);
+  ok((await look()).notes.every((n) => !n.shown) && (await look()).dots.length === 2, "...click anywhere else and it's out of your way");
+  await S(".dot").first().click();
+  await pause(300);
+  ok((await look()).notes[0].shown, "...click it to open its note again");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await pause(400);
+  const wide = await look();
+  ok(wide.notes.every((n) => n.shown) && !wide.dots.length, "...and in a wide window they're all back beside the text");
+}
+
+// ---------- a dark page ----------
+await clearAll();
+{
+  await page.evaluate(() => document.documentElement.classList.add("night"));
+  await dbl("#short", "band");
+  ok((await look()).dark, "a dark page gets dark notes");
+  await page.keyboard.press("Escape");
+}
+
+// ---------- more notes than there's room for: press a title and that note opens, where you can see it ----------
+{
+  const url = "https://wiki.example/wiki/Many_pools";
+  const notes = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, quote: POOLS[i >> 1].split(" sits ")[i % 2].replace(/^(\d+ cm).*/, "sits $1"), before: "", turns: [{ q: `Question ${i + 1}?`, a: `Answer ${i + 1}: the sea comes back later the higher a pool sits, so it warms up and dries out more before the next high tide.` }] }));
+  await sw.evaluate(([k, v]) => chrome.storage.local.set({ [k]: v }), [`margin-web:${url}`, { title: "Many pools", url, updated: 1, notes }]);
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto(url);
+  await page.waitForFunction(() => document.querySelector("margin-page")?.shadowRoot?.querySelectorAll(".card").length === 40, null, { timeout: 8000 });
+  await pause(500);
+  // (notes come back folded: open them all)
+  for (let i = 0; i < 40; i++) await S(".card").nth(i).evaluate((c) => c.querySelector("[data-act=fold]").click());
+  await pause(500);
+  // go to a line in the middle: its note opens beside it, those above it show only their title
+  const p = await page.evaluate(() => {
+    const words = [...document.querySelectorAll("main p")][18];
+    words.scrollIntoView({ block: "center" });
+    const r = document.createRange();
+    r.setStart(words.firstChild, 2);
+    r.setEnd(words.firstChild, 14);
+    const b = r.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  });
+  await page.mouse.click(p.x, p.y);
+  await pause(900);
+  const titles = () =>
+    page.evaluate(() =>
+      [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c, i) => {
+        const r = c.getBoundingClientRect();
+        return { i, tight: c.classList.contains("tight") && c.style.visibility !== "hidden", x: r.left + 60, y: r.top, bottom: r.bottom, high: r.height, line: document.querySelectorAll("main p")[i >> 1].getBoundingClientRect().top };
+      }),
+    );
+  // (up the page, until there's a title whose line is still below the window)
+  let one = null;
+  for (let y = await page.evaluate(() => scrollY); y >= 0 && !one; y -= 60) {
+    await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), y);
+    await pause(60);
+    one = (await titles()).find((c) => c.tight && c.y > 60 && c.y < 540 && c.line > 604);
+  }
+  await page.mouse.click(one.x, one.y + 22);
+  await pause(700);
+  const opened = (await titles())[one.i];
+  ok(near(opened.y, one.y) && opened.high > 120, "more notes than there's room for: press a title and it opens right there, also when its line is further down the page", { was: one, is: opened });
+  await page.mouse.move(30, 300);
+  await pause(600);
+  const rest = (await titles())[one.i];
+  ok(rest.y > 0 && rest.bottom <= 600 && rest.high > 120, "...and once your mouse leaves it, all of it is in the window", rest);
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+// ---------- a PDF in the browser's own viewer: Margin can't see inside it, and says so ----------
+{
+  await page.goto("https://wiki.example/tides.pdf").catch(() => {});
+  await page.waitForFunction(() => document.contentType === "application/pdf" && !!document.querySelector("margin-page"), null, { timeout: 8000 });
+  await pause(500);
+  const says = () => S(".toast").innerText({ timeout: 2500 }).catch(() => "");
+  const before = bodies.length;
+  // right-click → Ask Margin: the click comes from a frame of the viewer that no extension may touch
+  await sw.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ url: "https://wiki.example/*" });
+    chrome.contextMenus.onClicked.dispatch({ menuItemId: "ask-margin", frameId: 999999, selectionText: "Tides and the moon" }, tab);
+  });
+  const asked = await says();
+  ok(/can't read PDFs/.test(asked), "a PDF, right-click → Ask Margin: it says Margin can't read PDFs yet, and what to do instead", asked);
+  await pause(400);
+  const msg = await S(".toast").boundingBox();
+  ok(msg && near(msg.x + msg.width / 2, 720, 1), "...in the middle of the window, at the bottom", msg);
+  await S(".toast").evaluateAll((all) => all.forEach((t) => t.remove()));
+  await sw.evaluate(async () => intoTab((await chrome.tabs.query({ url: "https://wiki.example/*" }))[0].id, 0, { type: "page-summary" }));
+  const summed = await says();
+  ok(/can't read PDFs/.test(summed) && bodies.length === before && !(await S(".card").count()), "...Summarise there says the same (no question about an empty page)", { summed, asked: bodies.length - before });
+}
+
+await ctx.close();
+server.close();
+console.log(process.exitCode ? "\nSOME CHECKS FAILED" : "\nALL PASS");

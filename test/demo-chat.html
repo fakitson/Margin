@@ -1,0 +1,130 @@
+<!doctype html>
+<html data-mode="light">
+<head>
+<meta charset="utf-8">
+<title>Noise-cancelling headphones - Claude</title>
+<link rel="stylesheet" href="/__mock/katex.min.css">
+<script src="/__mock/katex.min.js"></script>
+<!-- A plain stand-in for a chat page, only used to record the demo (test/demo.mjs) offline. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #faf9f5; color: #29261b; font: 17px/1.6 Georgia, "Times New Roman", serif; }
+  .app { display: flex; height: 100%; }
+  .side { width: 196px; background: #f0eee6; border-right: 1px solid #e5e1d6; padding: 18px 12px; font: 13.5px/1.5 Inter, system-ui, sans-serif; color: #6b675c; box-sizing: border-box; }
+  .side b { display: block; color: #29261b; margin: 0 8px 14px; font-size: 14px; }
+  .side div { padding: 6px 8px; border-radius: 6px; } .side .on { background: #e6e2d6; color: #29261b; }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .scroll { flex: 1; overflow-y: auto; }
+  .col { width: 600px; margin: 0 0 0 64px; padding: 26px 0 60px; }
+  [data-margin-user] { background: #efece3; border-radius: 14px; padding: 10px 16px; margin: 0 0 20px auto; width: fit-content; max-width: 80%; font: 15.5px/1.5 Inter, system-ui, sans-serif; }
+  .font-claude-response { margin-bottom: 30px; }
+  .font-claude-response h3 { font-size: 18px; margin: 18px 0 4px; }
+  .font-claude-response p { margin: 8px 0; }
+  .font-claude-response ol, .font-claude-response ul { padding-left: 24px; margin: 8px 0; }
+  .font-claude-response li { margin: 5px 0; }
+  .composer { padding: 12px 0 18px 64px; background: #faf9f5; }
+  .composer div[contenteditable] { width: 600px; box-sizing: border-box; background: #fff; border: 1px solid #ddd8ca; border-radius: 16px; padding: 13px 16px; min-height: 48px; font: 15.5px/1.4 Inter, system-ui, sans-serif; color: #29261b; outline: none; box-shadow: 0 2px 10px rgba(60, 50, 20, .05); }
+  .composer div[contenteditable]:empty::before { content: "Reply to Claude…"; color: #a19c8e; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="side"><b>Chats</b><div class="on">Noise-cancelling headphones</div><div>Rental contract</div><div>Thermo chapter 5</div><div>Sourdough</div></div>
+  <div class="main">
+    <div class="scroll" id="scroll"><div class="col" id="col"></div></div>
+    <div class="composer"><div class="ProseMirror" contenteditable="true"></div></div>
+  </div>
+</div>
+<script>
+const inl = (s) => s.replace(/\$([^$]+)\$/g, (_, t) => katex.renderToString(t, { throwOnError: false })).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+const col = document.getElementById("col");
+const box = document.getElementById("scroll");
+const bubble = (q) => col.appendChild(Object.assign(document.createElement("div"), { textContent: q })).setAttribute("data-margin-user", "");
+// md: [tag, text] or ["ol" | "ul", [items]]
+function answer(md, stream) {
+  const w = document.createElement("div");
+  w.setAttribute("data-is-streaming", stream ? "true" : "false");
+  const a = w.appendChild(Object.assign(document.createElement("div"), { className: "font-claude-response" }));
+  col.appendChild(w);
+  const put = ([t, s]) => {
+    const n = document.createElement(t);
+    n.innerHTML = Array.isArray(s) ? s.map((x) => `<li>${inl(x)}</li>`).join("") : inl(s);
+    a.appendChild(n);
+  };
+  if (!stream) return md.forEach(put), w;
+  let i = 0;
+  return new Promise((done) => {
+    const t = setInterval(() => {
+      if (i < md.length) return put(md[i++]), (box.scrollTop = box.scrollHeight);
+      clearInterval(t);
+      w.setAttribute("data-is-streaming", "false");
+      done(w);
+    }, stream);
+  });
+}
+const MAIN = [
+  ["p", "They play the **opposite** of the noise around you, so the two cancel out before they reach your ear."],
+  ["h3", "Step by step"],
+  ["ol", [
+    "A tiny microphone on the outside picks up the noise, like the hum of a plane.",
+    "A chip works out that sound wave and flips it: every peak becomes a dip.",
+    "The speaker plays the flipped wave on top of your music.",
+    "Peak meets dip, and they add up to nothing: $p + (-p) = 0$.",
+  ]],
+  ["h3", "Why it isn't perfect"],
+  ["p", "It works best on low, steady sounds, like engines and fans."],
+  ["p", "Voices and sudden sounds change too fast for the chip, so some of them get through."],
+  ["p", "And all that listening costs power: with it on, the battery lasts about a third less."],
+];
+bubble("How do noise-cancelling headphones work?");
+answer(MAIN);
+if (/^\/(new|project\/)/.test(location.pathname)) col.innerHTML = ""; // (a fresh chat, as in Margin's own tab)
+
+// ---------- the endless scroll: what asking in the chat itself looks like ----------
+const LONG = {
+  "why does playing MORE sound make it quieter?": [
+    ["p", "Great question! It does sound backwards, so let's take it from the start."],
+    ["h3", "First, what is sound?"],
+    ["p", "Sound is a pressure wave. When something vibrates it pushes the air next to it, that air pushes the air next to it, and so on, until the push reaches your ear."],
+    ["p", "If you could draw the pressure over time you would see a curve that goes up and down. The height is how loud it is, and how often it goes up and down is the pitch."],
+    ["h3", "Two waves at once"],
+    ["p", "When two waves are in the same place, the pressures add up. This is called the principle of superposition:"],
+    ["ul", ["If both push at the same moment, you get a bigger push. That is constructive interference.", "If one pushes while the other pulls, they work against each other. That is destructive interference.", "If they are exactly equal and opposite, nothing is left at all."]],
+    ["h3", "What the headphones do"],
+    ["p", "The chip therefore does not add just any sound. It adds the one sound that is equal and opposite to the noise. In the language of waves, it is shifted by half a period, or 180 degrees."],
+    ["p", "The timing has to be very precise. For a 100 Hz hum, half a period is 5 milliseconds, but for a 5,000 Hz hiss it is only a tenth of a millisecond."],
+    ["h3", "A picture that may help"],
+    ["p", "Imagine two people pushing a swing. If both push in the same direction, it goes higher. If one pushes while the other holds against it, it hardly moves."],
+    ["h3", "In summary"],
+    ["ul", ["Sound is air being pushed and pulled.", "Two sounds add up.", "An equal and opposite sound leaves silence.", "So more sound can mean less noise."]],
+    ["p", "Would you like me to go into how the chip works out the opposite wave, or what happens at higher frequencies?"],
+  ],
+  "ok but why do voices get through?": [
+    ["p", "Voices are harder for a few reasons, and it helps to look at them one by one."],
+    ["h3", "1. They change all the time"],
+    ["p", "An engine hums the same note for hours, so the chip can predict it. Speech changes many times a second: vowels, consonants, pauses."],
+    ["h3", "2. They are higher"],
+    ["p", "Much of what makes speech clear sits between 1,000 and 4,000 Hz. The higher the sound, the less time there is to answer it."],
+    ["h3", "3. They come from everywhere"],
+    ["p", "A voice reaches the outer microphone and your ear by slightly different paths, so the two waves are never quite the same."],
+    ["ul", ["Low and steady: cancelled well.", "High or sudden: mostly blocked by the padding instead.", "Speech: somewhere in between."]],
+    ["p", "Some models let voices through on purpose. This is often called a transparency or ambient mode."],
+  ],
+  "and the battery?": [
+    ["p", "Noise cancelling uses power in three places:"],
+    ["ol", ["The microphones, which are always on.", "The chip, which works out the opposite wave thousands of times a second.", "The speaker, which now has to play that wave as well as your music."]],
+    ["p", "As a rule of thumb, expect about a third less battery life with it switched on. The exact figure depends on the model, the volume and how noisy it is around you."],
+    ["h3", "Tips"],
+    ["ul", ["Turn it off in quiet rooms.", "Lower the volume: with less noise around you, you will not need as much.", "Many models have an adaptive mode that does this for you."]],
+  ],
+};
+window.ask = (q, stream) => {
+  document.querySelector(".ProseMirror").textContent = "";
+  bubble(q);
+  box.scrollTop = box.scrollHeight;
+  return answer(LONG[q], stream);
+};
+window.asked = Object.keys(LONG);
+window.scrollBox = box;
+</script>
+</body>
+</html>

@@ -34,13 +34,13 @@
   :focus { outline: none; }
   :focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 75%, transparent); outline-offset: 2px; }
 
-  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px; }
+  header { display: flex; align-items: center; gap: 10px; padding: 16px 18px 14px; }
   header img { width: 32px; height: 32px; image-rendering: pixelated; }
   header b { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
   header span { margin-left: auto; color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-  .streak { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; font-weight: 650; height: 26px; padding: 0 8px; margin-right: -6px; border-radius: 999px; cursor: pointer; font-variant-numeric: tabular-nums; }
+  .streak { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; font-weight: 650; height: 28px; padding: 0 10px; margin: 0 -8px 0 0; border-radius: 999px; cursor: pointer; font-variant-numeric: tabular-nums; }
   .streak:hover, .streak[aria-expanded="true"] { background: var(--chip); }
-  .share { margin: 0 12px 14px; padding: 10px; background: var(--paper); border-radius: 12px; box-shadow: var(--shadow); }
+  .share { margin: 0 14px 12px; padding: 10px; background: var(--paper); border-radius: 12px; box-shadow: var(--shadow); }
   .share canvas { display: block; width: 100%; height: auto; border-radius: 8px; box-shadow: 0 0 0 .5px var(--line); }
   .share .hint { display: block; margin: 8px 2px 0; }
   .share-acts { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
@@ -48,20 +48,20 @@
   .share-acts button.main { background: var(--focus); color: #fff; }
   .share-acts span { margin-left: 4px; font-size: 12px; color: var(--muted); }
 
-  main { padding: 0 12px 4px; }
-  .group { margin: 0 0 14px; }
-  .group > h2 { margin: 0 4px 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
-  .card { background: var(--paper); border-radius: 12px; box-shadow: var(--shadow); }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 8px 12px; }
-  .row + .row, .row + .block, .block + .row, .block + .block { border-top: .5px solid var(--line); }
-  .row > span { min-width: 0; overflow-wrap: anywhere; }
-  .block { padding: 11px 12px 12px; }
-  .block .t { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-weight: 600; }
-  .block .t small { font-weight: 400; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
-  .hint { display: block; margin-top: 7px; color: var(--muted); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
+  main { padding: 0 14px 2px; }
+  .group { margin: 0 0 12px; }
+  .group > h2 { margin: 0 4px 7px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .card { background: var(--paper); border-radius: 14px; box-shadow: var(--shadow); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 46px; padding: 11px 16px; }
+  .row + .row, .row + .block, .block + .row, .block + .block, .row + .parts { border-top: .5px solid var(--line); }
+  .row > span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+  .block { padding: 13px 16px 14px; }
+  .block .t { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 9px; font-weight: 600; }
+  .block .t small { font-weight: 400; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .hint { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.45; }
   /* small inline links: a taller hit area without moving the text */
   .hint a, .step small a { padding: 6px 0; }
-  .row .hint { margin-top: 2px; }
+  .row .hint { margin-top: 3px; }
   label.row { cursor: pointer; }
   button.row { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
   button.row:hover { background: color-mix(in srgb, #c96442 7%, transparent); }
@@ -69,7 +69,11 @@
   #reviseList { overflow: hidden; } /* row hover stays inside the rounded card */
   .rv-t { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rv-n { flex: none; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: #c96442; color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
-  .card.weboff .webdep, body.weboff #summ { display: none !important; }
+  body.weboff .webdep { display: none !important; }
+  body:not(.study) .study-only { display: none !important; }
+  /* a small button at the end of a row */
+  .row .pill { flex: none; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: #c96442; color: #fff; font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+  .row .pill:hover { filter: brightness(1.06); }
   .lvl { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
   .lvl input[type=color] { width: 28px; height: 28px; padding: 3px; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
   .lvl input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
@@ -77,21 +81,17 @@
   .lvl input[type=text] { flex: 0 1 120px; width: 120px; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--chip, rgba(0,0,0,.05)); color: inherit; font: inherit; font-size: 12.5px; font-weight: 600; }
   .lvl small { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; line-height: 1.3; }
 
-  /* the one you'll change most: the on/off shortcut */
-  .hero .block { padding: 13px 12px 12px; }
-  .hero .t { font-size: 13.5px; }
-
   /* segmented control, like the one in quick settings */
-  .seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 2px; border-radius: 9px; background: var(--chip); }
+  .seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 2px; border-radius: 10px; background: var(--chip); }
   .seg .thumb {
-    position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--n, 1)); border-radius: 7px;
+    position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--n, 1)); border-radius: 8px;
     background: var(--paper); box-shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.12);
     transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .34s var(--spring);
   }
   @media (prefers-color-scheme: dark) { .seg .thumb { background: #5a5853; } }
   .seg button {
-    position: relative; min-width: 0; height: 28px; padding: 0 2px; border: 0; border-radius: 7px; background: none; cursor: pointer;
-    font: inherit; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    position: relative; min-width: 0; height: 30px; padding: 0 2px; border: 0; border-radius: 8px; background: none; cursor: pointer;
+    font: inherit; font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .seg button:hover { color: var(--ink); }
   .seg button[aria-checked="true"] { color: var(--ink); font-weight: 600; }
@@ -114,76 +114,97 @@
     height: 28px; padding: 0 8px; cursor: pointer; text-overflow: ellipsis;
   }
 
-  .note { margin: 0 12px 14px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--focus) 10%, var(--paper)); box-shadow: var(--shadow); }
+  .note { margin: 0 14px 12px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--focus) 10%, var(--paper)); box-shadow: var(--shadow); }
   .upd { display: none; }
   .upd a { font-weight: 600; }
   .upd small { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; }
 
-  /* first run: two quick choices, then done */
-  .first { display: none; margin: 0 12px 16px; }
+  /* the first page: Margin itself, to try */
+  .first { display: none; margin: 0 14px 16px; }
   body.welcome .first { display: block; }
   body.welcome main, body.welcome footer { display: none; }
-  body.welcome.ready main, body.welcome.ready footer { display: block; }
+  body.welcome.ready main { display: block; }
   body.welcome.ready footer { display: flex; }
-  .step { display: none; animation: rise .4s var(--spring) both; }
-  .step.on { display: block; }
-  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  .step h1 { margin: 4px 4px 4px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
-  .step > p { margin: 0 4px 14px; color: var(--muted); font-size: 13px; }
-  .pick { display: grid; gap: 10px; }
-  .choice {
-    display: block; width: 100%; text-align: left; padding: 14px 16px; border: 0; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow);
-    font: inherit; color: var(--ink); cursor: pointer; transition: transform .2s var(--spring), box-shadow .2s ease;
-  }
-  .choice:hover { transform: translateY(-1px); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--focus) 60%, transparent), 0 6px 18px rgba(0,0,0,.08); }
-  .choice b { display: block; font-size: 15px; font-weight: 650; margin-bottom: 2px; }
-  .choice span { color: var(--muted); font-size: 12.5px; }
-  .choice i { font-style: normal; margin-right: 6px; }
-  .acts { margin: 0 4px; }
-  .summ { display: block; width: 100%; height: 38px; margin: 0 0 14px; border: 0; border-radius: 12px; background: #c96442; color: #fff; font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; box-shadow: var(--shadow); }
+  .first h1 { margin: 6px 4px 6px; font-size: 26px; line-height: 1.2; font-weight: 700; letter-spacing: -.022em; }
+  .first > p { margin: 0 4px 20px; color: var(--muted); font-size: 14px; }
+  .summ { display: block; width: 100%; height: 40px; margin: 0 0 12px; border: 0; border-radius: 14px; background: #c96442; color: #fff; font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; box-shadow: var(--shadow); }
   .summ:hover { filter: brightness(1.06); }
-  .sheet-here { display: block; width: 100%; height: 34px; margin: -6px 0 14px; border: 0; border-radius: 12px; background: var(--paper); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow); }
+  .sheet-here { display: block; width: 100%; height: 36px; margin: -4px 0 12px; border: 0; border-radius: 14px; background: var(--paper); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow); }
   .sheet-here:hover { filter: brightness(0.97); }
   /* your notes page: every note, in folders by subject (IDEAS step 10) */
-  .all-notes { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 14px; padding: 9px 12px 9px 14px; border: 0; border-radius: 12px; background: var(--paper); color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: var(--shadow); }
-  .all-notes:hover { filter: brightness(0.97); }
-  .all-notes b { display: block; font-size: 13.5px; font-weight: 650; }
-  .all-notes small { display: block; color: var(--muted); font-size: 12px; }
-  .all-notes i { margin-left: auto; color: var(--muted); font-style: normal; font-size: 18px; line-height: 1; }
+  .all-notes { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; margin: 0 0 12px; padding: 11px 16px; border: 0; border-radius: 14px; background: var(--paper); color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: var(--shadow); }
+  .all-notes:hover, .more summary:hover { background: color-mix(in srgb, var(--ink) 3%, var(--paper)); }
+  .all-notes b { display: block; font-weight: 600; }
+  .all-notes small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+  .all-notes i, .chev { margin-left: auto; flex: none; color: var(--faint); font-style: normal; font-size: 18px; line-height: 1; }
   .big { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 22px; border: 0; border-radius: 999px; background: #c96442; color: #fff; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
   .big:hover { filter: brightness(1.06); }
   .quiet { margin-left: 8px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; padding: 8px; }
   .quiet:hover { color: var(--ink); }
-  .promise { margin: 14px 4px 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
-  .promise li { position: relative; padding-left: 20px; }
-  .promise li + li { margin-top: 5px; }
-  .promise li::before { content: "✓"; position: absolute; left: 2px; color: var(--on); font-weight: 700; }
-  .step .go { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 4px 10px; }
-  .step .go a { height: 30px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 999px; background: #c96442; color: #fff; font-weight: 600; font-size: 13px; }
-  .step .go a:hover { text-decoration: none; filter: brightness(1.06); }
-  .step small { display: block; margin: 0 4px; color: var(--muted); font-size: 12px; }
+  /* a chat answer in miniature (src/welcome.js puts the note beside its line) */
+  .try { position: relative; margin: 0 0 26px; padding: 22px 24px 24px; border-radius: 18px; background: var(--paper); box-shadow: var(--shadow); transition: margin-bottom .24s cubic-bezier(.22,.8,.24,1); }
+  .try-q { width: fit-content; margin: 0 0 18px auto; padding: 9px 15px; border-radius: 16px; background: var(--chip); font-size: 14px; }
+  .try p { margin: 0 0 12px; font-size: 15.5px; line-height: 1.65; transition: margin-bottom .24s cubic-bezier(.22,.8,.24,1); }
+  .try p:last-of-type { margin-bottom: 0; }
+  .ln { padding: 2px 3px; margin: 0 -3px; border-radius: 5px; cursor: default; user-select: none; -webkit-user-select: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background .16s ease; }
+  .ln:hover { background: color-mix(in srgb, var(--focus) 9%, transparent); }
+  .ln.noted { background: color-mix(in srgb, var(--focus) 17%, transparent); }
+  .ln.invite { animation: invite 2.2s ease-in-out infinite; }
+  @keyframes invite { 50% { background: color-mix(in srgb, var(--focus) 15%, transparent); } }
+  .start { margin: 0 4px; }
+  .start p { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; font-weight: 600; font-size: 14px; }
+  .start a { height: 34px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 999px; background: #c96442; color: #fff; font-size: 13.5px; }
+  .start a:hover { text-decoration: none; filter: brightness(1.06); }
+  .start small { display: block; color: var(--muted); font-size: 12px; }
+  .tips { margin: 26px 4px 0; }
+  .tips > summary { display: inline-block; list-style: none; cursor: pointer; font-weight: 600; color: var(--muted); }
+  .tips > summary::after { content: "›"; display: inline-block; margin-left: 7px; font-weight: 400; font-size: 16px; line-height: 1; transition: transform .2s ease; }
+  .tips[open] > summary::after { transform: rotate(90deg); }
+  .tips > summary:hover { color: var(--ink); }
+  .tips > summary::-webkit-details-marker { display: none; }
+  .to-settings { margin: 14px 4px 0 !important; }
   body.nocolors .colors-only, body.noquiz .quiz-only { display: none; }
-  .tools summary { cursor: pointer; list-style: none; }
-  .tools summary::-webkit-details-marker { display: none; }
-  .tools summary > span:first-child { font-weight: 650; }
-  .tools .chev { font-size: 18px; color: var(--muted); transition: transform .2s ease; }
-  .tools[open] .chev { transform: rotate(90deg); }
+  /* what's inside Study mode: each part can be turned off again */
+  .parts { padding: 3px 0 5px; }
+  .parts .row { min-height: 0; padding: 9px 16px; border-top: 0; }
+  .parts .row > span { font-weight: 500; }
+  .parts input[type=checkbox] { width: 32px; height: 20px; }
+  .parts input[type=checkbox]::after { width: 16px; height: 16px; }
+  .parts input[type=checkbox]:checked::after { transform: translateX(12px); }
+  .in { padding: 0 16px 12px; }
+  .in > summary { display: inline-block; list-style: none; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--focus); }
+  .in > summary::-webkit-details-marker, .more summary::-webkit-details-marker { display: none; }
+  .parts .sub { padding-left: 32px; }
+  /* the rest, folded away */
+  .more > summary { list-style: none; cursor: pointer; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); }
+  .chev { transition: transform .2s ease; }
+  .more[open] > summary .chev { transform: rotate(90deg); }
+  .more[open] > summary { margin-bottom: 16px; }
+  .more > .group { margin-bottom: 16px; }
+  .more > .group:last-child { margin-bottom: 18px; }
   .hide { display: none !important; }
 
-  .how { margin: 0; padding: 10px 12px 10px 28px; color: var(--muted); font-size: 12px; }
-  .how li + li { margin-top: 4px; }
+  .how { margin: 12px 0 0; padding: 0 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .how li + li { margin-top: 8px; }
   .how b { color: var(--ink); font-weight: 600; }
   kbd { background: var(--chip); border-radius: 4px; padding: 0 4px; font: 500 11px -apple-system, system-ui, sans-serif; color: var(--ink); }
 
-  footer { display: flex; flex-wrap: wrap; column-gap: 16px; padding: 0 16px 10px; font-size: 12px; }
+  footer { display: flex; flex-wrap: wrap; column-gap: 16px; padding: 0 18px 12px; font-size: 12px; }
   footer a { padding: 6px 0; color: var(--muted); }
   footer a:hover { color: var(--ink); text-decoration: none; }
 
   /* opened as its own tab (Settings, or the welcome page): a centred column */
   body.page { width: auto; max-width: 440px; margin: 0 auto; padding: 28px 0 24px; }
-  body.page header { padding: 0 16px 16px; }
+  body.page header { padding: 0 18px 18px; }
   body.page header img { width: 32px; height: 32px; }
   body.page header b { font-size: 18px; }
+  /* the first page: a column of text, and room beside it for the note */
+  body.page.welcome:not(.ready) { max-width: 880px; padding-top: 40px; }
+  body.page.welcome .first h1 { font-size: 34px; }
+  body.page.welcome .first > p { font-size: 15px; }
+  body.page.welcome .first > * { max-width: 470px; }
+  body.page.welcome:not(.ready) header span { display: none; }
+  @media (max-width: 860px) { body.page.welcome:not(.ready) { max-width: 498px; } } /* no room beside it: a centred column, the note goes under its line */
   /* Keep your notes: sync and the backup folder */
   .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
   .btns button { height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--chip); color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -204,37 +225,61 @@
   .sess-t .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--on); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 22%, transparent); }
   #sessOn .hint { margin-top: 3px; }
   #keep.flash .card { box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 60%, transparent); transition: box-shadow .4s ease; }
-  @media (prefers-reduced-motion: reduce) { .seg .thumb, input[type=checkbox], input[type=checkbox]::after { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .seg .thumb, input[type=checkbox], input[type=checkbox]::after, .try, .try p { transition: none; } .ln.invite { animation: none; background: color-mix(in srgb, var(--focus) 12%, transparent); } }
 </style>
 </head>
 <body>
-  <header><img src="../icons/32.png" srcset="../icons/32.png 1x, ../icons/128.png 2x" alt=""><b>Margin</b><span id="ver"></span><button class="streak hide" id="streak" aria-expanded="false"></button></header>
-  <section class="share hide" id="share" aria-label="How you're doing">
+  <header><img src="../icons/32.png" srcset="../icons/32.png 1x, ../icons/128.png 2x" alt=""><b>Margin</b><span id="ver"></span><button class="streak hide study-only" id="streak" aria-expanded="false"></button></header>
+  <section class="share hide study-only" id="share" aria-label="How you're doing">
     <div class="share-pic" id="sharePic"></div>
     <p class="hint">Only on this device: the questions you asked beside the line, how far you'd have scrolled down to each answer and back, and the words Margin quoted for you.</p>
     <div class="share-acts"><button class="main" id="shareImg">Copy image</button><button id="shareText">Copy text</button><span id="shareSaid" role="status"></span></div>
   </section>
   <div class="note upd" id="upd"></div>
   <div class="first" id="first">
-    <section class="step on" id="step3">
-      <h1>You're set.</h1>
-      <p>Open a chat and <b>double-click any line</b> of an answer. Your question and its answer stay right beside that line.</p>
-      <p class="go"><a href="https://claude.ai/new" target="_blank">Claude</a><a href="https://chatgpt.com/" target="_blank">ChatGPT</a><a href="https://gemini.google.com/app" target="_blank">Gemini</a></p>
-      <small>Already had a chat open? Reload that tab once. <a href="#" id="showSettings">Settings</a></small>
-    </section>
+    <h1 id="firstTitle">Double-click a line.</h1>
+    <p id="firstSays">Try it here. It's the same in Claude, ChatGPT and Gemini.</p>
+    <div class="try" id="try">
+      <div class="try-q">Why is the sky blue?</div>
+      <p><span class="ln">Sunlight looks white, but it's a mix of every colour.</span></p>
+      <p><span class="ln">Air scatters blue light far more than red, so blue reaches you from all over the sky.</span></p>
+      <p><span class="ln">At sunset the light crosses much more air, and mostly red is left.</span></p>
+    </div>
+    <div class="start" id="firstGo">
+      <p>Now in a real chat:</p>
+      <p><a href="https://claude.ai/new" target="_blank">Claude</a><a href="https://chatgpt.com/" target="_blank">ChatGPT</a><a href="https://gemini.google.com/app" target="_blank">Gemini</a></p>
+      <small>Already had a chat open? Reload that tab once.</small>
+    </div>
+    <details class="tips" id="tips">
+      <summary>A few more things</summary>
+      <ul class="how">
+        <li><b>All your notes</b> are behind <b>Margin</b>, bottom right in a chat. Click one to jump to its line.</li>
+        <li>Only some words? Select them, then press <kbd>Alt</kbd> <kbd>Q</kbd>.</li>
+        <li><b>Drag</b> a note by its title. The pin keeps it on screen while you scroll.</li>
+        <li>Point at the round <b>✎</b> to turn Margin off or change something. Drag it anywhere.</li>
+        <li>On other websites it works the same once you turn on <b>Use Margin on any website</b> in Settings. There you can also double-click a <b>picture</b>, or tap <b>Summarise</b>.</li>
+        <li><b>Study mode</b> in Settings adds the rest: colours, Test me, flashcards, study sheets and study sessions.</li>
+      </ul>
+    </details>
+    <p class="to-settings"><a href="#" id="showSettings">Settings</a></p>
   </div>
   <main>
-    <button class="summ hide" id="summ">✎ Summarise this page</button>
-    <button class="sheet-here hide" id="sheetHere" title="This page's notes on one printable page">Study sheet for this page</button>
+    <button class="summ hide webdep" id="summ">✎ Summarise this page</button>
+    <button class="sheet-here hide study-only" id="sheetHere" title="This page's notes on one printable page">Study sheet for this page</button>
 
-    <button class="all-notes hide" id="allNotes" type="button"><span><b>Your notes</b><small>Every note from every chat, in folders by subject</small></span><i aria-hidden="true">›</i></button>
+    <button class="all-notes hide" id="allNotes" type="button"><span><b>Your notes</b><small>Everything you've asked, in one place</small></span><i aria-hidden="true">›</i></button>
 
-    <section class="group hide" id="sess">
+    <section class="group study-only quiz-only hide" id="revise">
+      <h2 id="reviseHead">To revise</h2>
+      <div class="card" id="reviseList"></div>
+    </section>
+
+    <section class="group study-only hide" id="sess">
       <h2>Study session</h2>
       <div class="card">
         <form class="block" id="sessOff">
           <div class="sess-row"><input id="sessName" type="text" maxlength="80" placeholder="Name it, like Thermo Chapter 5" aria-label="Session name" autocomplete="off" spellcheck="false"><button class="go" type="submit">Start</button></div>
-          <small class="hint">Every note you make after that, in any chat on any AI, goes into it until you end it, or after 2 hours without a new note.</small>
+          <small class="hint">Keeps the notes you make from now on together, whichever chat they're in.</small>
         </form>
         <div class="block hide" id="sessOn">
           <div class="sess-t"><span class="dot" aria-hidden="true"></span><b id="sessTitle"></b></div>
@@ -244,145 +289,126 @@
       </div>
     </section>
 
-    <section class="group quiz-only hide" id="revise">
-      <h2 id="reviseHead">To revise</h2>
-      <div class="card" id="reviseList"></div>
-    </section>
-
-
-    <section class="group">
-      <h2>Any website</h2>
-      <div class="card" id="webCard">
-        <label class="row"><span>Margin on websites<small class="hint">Ask Margin about text on any website too, not just in Claude, ChatGPT and Gemini. Off: your notes there stay saved.</small></span><input type="checkbox" id="web"></label>
-        <label class="row webdep"><span>Ask Margin on every website<small class="hint">Highlight text, tap Ask Margin. Never on banking or sign-in pages. Right-click → Ask Margin works anyway.</small></span><input type="checkbox" id="everywhere"></label>
-        <label class="row webdep"><span>Summarise button<small class="hint">Beside the headline of an article, an email, a recipe or a job ad, never on search pages. Any other page: right-click → Summarise, or press <span id="sumKey">Alt+Shift+S</span>.</small></span><input type="checkbox" id="sumChip"></label>
-        <label class="row webdep hide" id="hereRow"><span id="hereName">On this site</span><input type="checkbox" id="here"></label>
-        <label class="row webdep"><span>Answers from</span>
-          <select id="engine" aria-label="Answers on websites come from">
-            <option value="auto">Where I last used Margin</option>
-            <option value="claude">Claude</option>
-            <option value="chatgpt">ChatGPT</option>
-            <option value="gemini">Gemini</option>
-          </select>
-        </label>
+    <section class="group card">
+      <div class="block">
+        <div class="t">Answer length</div>
+        <div class="seg" id="length" role="radiogroup" aria-label="Answer length"></div>
+        <small class="hint" id="lengthSays"></small>
       </div>
     </section>
 
-    <section class="group hero">
-      <h2>Shortcut</h2>
-      <div class="card">
-        <div class="block">
-          <div class="t">Turn Margin on and off <small>double-tap</small></div>
-          <div class="seg" id="toggleKey" role="radiogroup" aria-label="Turn Margin on and off: double-tap"></div>
-          <small class="hint">Off stops the highlight and double-click. Your notes always stay.</small>
-        </div>
-        <label class="row"><span>Open your notes <small class="hint">double-tap</small></span>
-          <select id="hotkey" aria-label="Open your notes: double-tap"></select>
-        </label>
+    <section class="group card" id="webCard">
+      <label class="row"><span>Use Margin on any website<small class="hint" id="webSays">Double-click a line on any page and ask about it, like in your chats.</small></span><input type="checkbox" id="web"></label>
+      <div class="row webdep hide" id="allowRow"><span><small class="hint" id="allowWhy">Your browser has to allow it first. Until then, right-click some text and choose Ask Margin.</small></span><button type="button" class="pill" id="allow">Allow</button></div>
+      <label class="row webdep hide" id="hereRow"><span id="hereName">On this site</span><input type="checkbox" id="here"></label>
+    </section>
+
+    <section class="group card" id="tools">
+      <label class="row"><span>Study mode<small class="hint" id="toolsSum">For studying: colours, Test me, flashcards and study sheets.</small></span><input type="checkbox" id="studyMode"></label>
+      <div class="parts study-only">
+        <label class="row"><span>Colours<small class="hint">Under each answer, mark it Focus, Review or Got it.</small></span><input type="checkbox" id="pickColors"></label>
+        <details class="in colors-only"><summary>Change the names and colours</summary><div id="levels"></div><small class="hint"><a href="#" id="levelsReset">Put them back</a></small></details>
+        <label class="row"><span>Revise<small class="hint">Your notes list tells you when it's time to test yourself on a note again.</small></span><input type="checkbox" id="pickQuiz"></label>
+        <label class="row sub quiz-only"><span>Count on Margin's icon<small class="hint">How many notes are waiting to be revised.</small></span><input type="checkbox" id="dueBadge"></label>
+        <label class="row"><span>Flashcards<small class="hint">Save your notes as cards for Anki, a free flashcard app. It's under ⋯ in your notes list.</small></span><input type="checkbox" id="pickCards"></label>
       </div>
     </section>
 
-    <section class="group">
-      <h2>Answers</h2>
-      <div class="card">
-        <div class="block">
-          <div class="t">Model <small>claude.ai notes</small></div>
-          <div class="seg" id="model" role="radiogroup" aria-label="Claude model"></div>
-          <small class="hint">Auto uses claude.ai's own choice. Each note shows which model answered.</small>
-        </div>
-        <div class="block">
-          <div class="t">Detail <small>answer length</small></div>
-          <div class="seg" id="length" role="radiogroup" aria-label="Detail"></div>
-          <small class="hint">Where a new note starts. Each note has its own slider too.</small>
-        </div>
-      </div>
-    </section>
+    <details class="group more" id="more">
+      <summary class="row"><span>More settings<small class="hint">Shortcuts, Claude model, backup</small></span><span class="chev" aria-hidden="true">›</span></summary>
 
-    <section class="group">
-      <details class="card tools" id="tools">
-        <summary class="row"><span>Study tools<small class="hint" id="toolsSum">Extras for studying, each one yours to turn on.</small></span><span class="chev" aria-hidden="true">›</span></summary>
-        <label class="row"><span>Colours<small class="hint">Mark each note red, amber or green as you understand it.</small></span><input type="checkbox" id="pickColors"></label>
-        <label class="row"><span>Revise<small class="hint">Reminds you to test yourself again when a note is due: a count on Margin's icon, and Revise in your notes list.</small></span><input type="checkbox" id="pickQuiz"></label>
-        <label class="row"><span>Flashcards<small class="hint">Your notes as flashcards for Anki, the free app that shows each card just before you'd forget it. One tap in your notes list.</small></span><input type="checkbox" id="pickCards"></label>
-        <div class="block colors-only">
-          <div class="t">How well you get it <small>under every answer</small></div>
-          <div id="levels"></div>
-          <small class="hint">Tick each note as you go. Work from red to green; your notes list shows what's left. <a href="#" id="levelsReset">Reset</a></small>
+      <section class="group">
+        <h2>Shortcuts</h2>
+        <div class="card">
+          <div class="block">
+            <div class="t">Turn Margin on or off <small>double-tap</small></div>
+            <div class="seg" id="toggleKey" role="radiogroup" aria-label="Turn Margin on or off: double-tap"></div>
+            <small class="hint">When it's off, double-clicking a line does nothing. Your notes stay.</small>
+          </div>
+          <label class="row"><span>Open your notes<small class="hint">double-tap</small></span>
+            <select id="hotkey" aria-label="Open your notes: double-tap"></select>
+          </label>
         </div>
-        <label class="row quiz-only"><span>Count to revise on Margin's icon<small class="hint">How many notes are due for Revise, across your chats.</small></span><input type="checkbox" id="dueBadge"></label>
-      </details>
-    </section>
+      </section>
 
-    <section class="group" id="keep">
-      <h2>Keep your notes</h2>
-      <div class="card">
-        <label class="row"><span>Sync to my other computers<small class="hint" id="syncHint">Through your browser login, like your bookmarks.</small></span><input type="checkbox" id="syncOn"></label>
-        <div class="block">
-          <div class="t">Backup folder <small id="backupTag">off</small></div>
-          <small class="hint" id="backupWhat" style="margin-top:0">Pick one folder and Margin keeps it up to date with your notes as small text files, sorted red, amber, green and by subject. Drag a file into your AI to get quizzed, or to make flashcards.</small>
-          <span class="state" id="backupState" hidden></span>
-          <div class="btns" id="backupBtns">
-            <button type="button" class="main" id="pickFolder">Choose a folder…</button>
-            <button type="button" class="main" id="resumeBackup" hidden>Resume backup</button>
-            <button type="button" id="changeFolder" hidden>Change folder</button>
-            <button type="button" id="stopBackup" hidden>Turn off</button>
+      <section class="group">
+        <h2>Use Margin in</h2>
+        <div class="card">
+          <label class="row"><span>Claude</span><input type="checkbox" id="claude"></label>
+          <label class="row"><span>ChatGPT</span><input type="checkbox" id="chatgpt"></label>
+          <label class="row"><span>Gemini</span><input type="checkbox" id="gemini"></label>
+        </div>
+      </section>
+
+      <section class="group webdep">
+        <h2>On websites</h2>
+        <div class="card">
+          <label class="row"><span>Double-click on every page<small class="hint">Off: only when you right-click some text and choose Ask Margin. Never on banking or sign-in pages.</small></span><input type="checkbox" id="everywhere"></label>
+          <label class="row"><span>Summarise button<small class="hint">Beside the headline of an article, an email, a recipe or a job ad. On any other page, right-click and choose Summarise, or press <span id="sumKey">Alt+Shift+S</span>.</small></span><input type="checkbox" id="sumChip"></label>
+          <label class="row"><span>Answers from</span>
+            <select id="engine" aria-label="Answers on websites come from">
+              <option value="auto">The one I used last</option>
+              <option value="claude">Claude</option>
+              <option value="chatgpt">ChatGPT</option>
+              <option value="gemini">Gemini</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>Claude</h2>
+        <div class="card">
+          <div class="block">
+            <div class="t">Model</div>
+            <div class="seg" id="model" role="radiogroup" aria-label="Claude model"></div>
+            <small class="hint">Which Claude answers your new notes. Auto leaves it to claude.ai.</small>
+          </div>
+          <div class="block">
+            <div class="t">Tidy your chat list</div>
+            <small class="hint" id="tidyHint" style="margin-top:0">Margin used to ask in chats called “✎ Margin notes”, and they may still be in your list. This finds the ones it no longer needs and deletes them. Your notes keep their answers.</small>
+            <div class="btns">
+              <button type="button" class="main" id="tidyCheck">Find extra Margin chats</button>
+              <button type="button" class="main" id="tidyGo" hidden>Delete them</button>
+              <button type="button" id="tidyNo" hidden>Keep them</button>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
-    <section class="group">
-      <h2>Use Margin on</h2>
-      <div class="card">
-        <label class="row"><span>claude.ai</span><input type="checkbox" id="claude"></label>
-        <label class="row"><span>chatgpt.com</span><input type="checkbox" id="chatgpt"></label>
-        <label class="row"><span>gemini.google.com</span><input type="checkbox" id="gemini"></label>
-      </div>
-    </section>
+      </section>
 
-    <section class="group">
-      <h2>ChatGPT</h2>
-      <div class="card">
-        <label class="row"><span>Save side chats in my history<small class="hint">Off: temporary chats. Chats in a project always go to that project.</small></span><input type="checkbox" id="saveGptHistory"></label>
-      </div>
-    </section>
+      <section class="group">
+        <h2>ChatGPT</h2>
+        <div class="card">
+          <label class="row"><span>Keep Margin's questions in my chat history<small class="hint">Off: Margin asks in temporary chats, so your history stays clean. In a project, they always stay in that project.</small></span><input type="checkbox" id="saveGptHistory"></label>
+        </div>
+      </section>
 
-    <section class="group">
-      <h2>Claude</h2>
-      <div class="card">
-        <div class="block">
-          <div class="t">Tidy your chat list</div>
-          <small class="hint" id="tidyHint" style="margin-top:0">Margin asks in a few side chats called “✎ Margin notes”. Older versions made many more. This deletes the extra ones on claude.ai and keeps the ones Margin still uses. Your notes keep their answers.</small>
-          <div class="btns">
-            <button type="button" class="main" id="tidyCheck">Find extra Margin chats</button>
-            <button type="button" class="main" id="tidyGo" hidden>Delete them</button>
-            <button type="button" id="tidyNo" hidden>Keep them</button>
+      <section class="group" id="keep">
+        <h2>Keep your notes safe</h2>
+        <div class="card">
+          <label class="row"><span>Sync to my other computers<small class="hint" id="syncHint">Through your browser login, like your bookmarks.</small></span><input type="checkbox" id="syncOn"></label>
+          <div class="block">
+            <div class="t">Backup folder <small id="backupTag">off</small></div>
+            <small class="hint" id="backupWhat" style="margin-top:0">Pick a folder, and Margin keeps a copy of your notes in it as small text files.</small>
+            <span class="state" id="backupState" hidden></span>
+            <div class="btns" id="backupBtns">
+              <button type="button" class="main" id="pickFolder">Choose a folder…</button>
+              <button type="button" class="main" id="resumeBackup" hidden>Resume backup</button>
+              <button type="button" id="changeFolder" hidden>Change folder</button>
+              <button type="button" id="stopBackup" hidden>Turn off</button>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </details>
 
-    <section class="group">
-      <h2>How to use</h2>
-      <div class="card">
-        <ul class="how">
-          <li><b>Double-click</b> any line of an answer to ask about it</li>
-          <li>Or select some words, or press <kbd>Alt</kbd> <kbd>Q</kbd></li>
-          <li><b>Start a session</b> (top of your notes list, or here): every note you make after that, in any chat, comes together on one page</li>
-          <li><b>Study sheet</b> in your notes list: one printable page, starting with where you got stuck</li>
-          <li><b>Test me</b> under an answer: one quick question, tap your answer, and the note turns green when you've got it. Say “give me another one” for more</li>
-          <li class="quiz-only"><b>Revise</b> in your notes list goes through all that's due</li>
-          <li>On websites (turn on <b>Any website</b> above): highlight words to ask, double-click a <b>picture</b> to ask about it, or tap <b>Summarise</b> by the headline</li>
-          <li><b>Drag</b> a note by its title. <b>📌</b> pins it to the screen</li>
-          <li>All your notes are in <b>Margin</b>, bottom right</li>
-          <li>Point at the round <b>✎</b> for <b>Turn off</b> and <b>Settings</b>. Drag it anywhere</li>
-        </ul>
-      </div>
-    </section>
   </main>
   <footer>
+    <a id="howTo" href="#welcome">How to use</a>
     <a href="https://github.com/fakitson/margin" target="_blank">Star on GitHub</a>
     <a id="issue" href="https://github.com/fakitson/margin/issues/new/choose" target="_blank">Report a problem</a>
   </footer>
+  <script src="study.js"></script>
   <script src="usage.js"></script>
   <script src="sessions.js"></script>
   <script src="popup.js"></script>

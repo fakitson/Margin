@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tide pool - The Open Encyclopedia</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta property="og:type" content="article">
+<!-- A stand-in for an encyclopedia page, laid out like Wikipedia's on a computer: contents on the
+     left, a wide column of long paragraphs with footnotes, links and a fact box floating beside
+     them, and a panel on the right. The text is written for these tests. -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.625 sans-serif; color: #202122; background: #fff; }
+  a { color: #36c; text-decoration: none; }
+  .page { max-width: 1596px; margin: 0 auto; padding: 0 44px; }
+  header { display: flex; align-items: center; gap: 24px; height: 66px; font-weight: 600; }
+  header input { width: 420px; height: 32px; border: 1px solid #a2a9b1; padding: 0 8px; }
+  .inner { display: grid; grid-template-columns: 196px minmax(0, 1fr); column-gap: 36px; }
+  .side { font-size: 14px; }
+  .side ul { list-style: none; padding: 0; margin: 0; }
+  .side li { padding: 4px 0; }
+  .toc { position: sticky; top: 12px; align-self: start; padding-top: 24px; }
+  .body { display: grid; grid-template-columns: minmax(0, 948px) 196px; column-gap: 36px; }
+  .panel { padding-top: 24px; font-size: 14px; }
+  h1 { font: 400 29px/1.35 Georgia, serif; margin: 0; border-bottom: 1px solid #a2a9b1; padding-bottom: 4px; }
+  h2 { font: 400 24px/1.35 Georgia, serif; border-bottom: 1px solid #a2a9b1; margin: 24px 0 8px; }
+  h3 { font-size: 19px; margin: 18px 0 4px; }
+  .tabs { display: flex; gap: 14px; font-size: 14px; padding: 8px 0 14px; }
+  p { margin: 8px 0 16px; }
+  sup { font-size: 80%; line-height: 1; white-space: nowrap; }
+  .infobox { float: right; clear: right; width: 300px; margin: 4px 0 16px 24px; padding: 4px; border: 1px solid #a2a9b1; background: #f8f9fa; font-size: 14px; line-height: 1.5; border-collapse: collapse; }
+  .infobox caption { font-weight: 700; padding: 6px; }
+  .infobox td, .infobox th { padding: 5px 8px; vertical-align: top; text-align: left; }
+  .infobox .img { height: 170px; background: linear-gradient(#9cc7e0, #3b6f86 60%, #6d5a48); }
+  .wikitable { border-collapse: collapse; margin: 12px 0; background: #f8f9fa; }
+  .wikitable td, .wikitable th { border: 1px solid #a2a9b1; padding: 5px 10px; }
+  .wikitable th { background: #eaecf0; }
+  pre { background: #f8f9fa; border: 1px solid #eaecf0; padding: 12px; font: 14px/1.5 monospace; }
+  .counter button { font: 600 16px sans-serif; padding: 6px 14px; }
+  .inner-scroll { height: 220px; overflow: auto; border: 1px solid #a2a9b1; padding: 0 14px; }
+  @media (max-width: 1119px) { .inner { display: block; } .toc { display: none; } .body { display: block; } .panel { display: none; } .page { padding: 0 24px; } }
+  html.night body { color: #eaecf0; background: #101418; }
+  html.night a { color: #88a3e8; }
+  html.night .infobox, html.night .wikitable, html.night pre { background: #202122; }
+  html.night .wikitable th { background: #27292d; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header><span>The Open Encyclopedia</span><input id="search" placeholder="Search the encyclopedia"><a href="#donate">Donate</a><a href="#login">Log in</a></header>
+  <div class="inner">
+    <nav class="side toc"><b>Contents</b><ul><li><a href="#top">(Top)</a></li><li><a href="#zones">Zones</a></li><li><a href="#life">Life</a></li><li><a href="#study">Study</a></li><li><a href="#model">A simple model</a></li></ul></nav>
+    <main class="body">
+      <div>
+        <h1 id="top">Tide pool</h1>
+        <div class="tabs"><a href="#a">Article</a><a href="#t">Talk</a><a href="#r">Read</a><a href="#e">Edit</a><a href="#h">View history</a></div>
+        <table class="infobox">
+          <caption>Tide pool</caption>
+          <tr><td colspan="2"><div class="img"></div></td></tr>
+          <tr id="fact"><th>Found on</th><td>Rocky shores</td></tr>
+          <tr><th>Usual depth</th><td>A few centimetres to 3 m</td></tr>
+          <tr><th>Water temperature</th><td>Can swing by 15 °C in a day</td></tr>
+          <tr><th>Refilled by</th><td>The rising tide</td></tr>
+        </table>
+        <p id="lead">A <b>tide pool</b> is a pocket of seawater left behind on a rocky shore when the tide goes out.<sup><a href="#n1">[1]</a></sup> Some pools hold only a cupful, others are deep enough to swim in, and each is cut off from the sea for hours at a time. Because the water warms, cools, evaporates and is rained on while the sea is away, its <a href="#salinity">salinity</a> and oxygen can change more in one afternoon than the open ocean does in a year.<sup><a href="#n2">[2]</a></sup><sup><a href="#n3">[3]</a></sup> Animals that live there must cope with all of it.</p>
+        <p id="second">Pools near the top of the shore are refilled only by the highest tides, about twice a month, so few species last there. Lower down, the sea returns every six hours or so, and the pools are crowded: anemones, mussels, crabs and small fish compete for a place on the rock.<sup><a href="#n4">[4]</a></sup> Ecologists have used this steep change over a few metres to study how competition and stress decide who lives where.</p>
+        <h2 id="zones">Zones</h2>
+        <p id="abbr">Dr. Ines Marsh mapped the first full set of zones c. 1931, working near St. Ives with a rope, a level and a notebook. She split the shore into four bands, e.g. the splash zone, which is wetted only by spray. The U.S. Coast Survey copied her method a decade later.</p>
+        <p id="short">Each band has its own name.</p>
+        <ul>
+          <li id="li1">Splash zone: wetted by spray, almost never covered</li>
+          <li id="li2">High zone: covered only at high tide
+            <ul><li id="li2a">barnacles and limpets hold on here</li></ul>
+          </li>
+          <li id="li3">Middle zone: covered and uncovered twice a day. Most of the famous residents live here, from ochre stars to beds of mussels that can be a metre deep. It's also the band where people do the most damage, usually by turning rocks and not turning them back.</li>
+        </ul>
+        <h2 id="life">Life</h2>
+        <p id="life1">An anemone closes when the water drains away, trapping a little of it inside. Mussels do the same with their shells. A limpet clamps down so tightly that it can take a force of more than 70 newtons to pull it off the rock, and it grinds its shell to fit one exact spot, to which it returns after feeding.</p>
+        <table class="wikitable">
+          <tr><th>Animal</th><th>Zone</th><th>Longest time out of water</th></tr>
+          <tr id="row1"><td>Rough periwinkle</td><td>Splash</td><td>Several weeks</td></tr>
+          <tr id="row2"><td>Common limpet</td><td>High</td><td>About 12 hours</td></tr>
+          <tr><td>Beadlet anemone</td><td>Middle</td><td>About 6 hours</td></tr>
+        </table>
+        <h2 id="study">Study</h2>
+        <blockquote id="quote">Give me one pool and one summer, and I will show you the whole sea.</blockquote>
+        <p id="study1">In 1966 a now classic experiment removed every ochre star from one stretch of shore and left the next stretch alone. Within a year mussels had taken over the cleared rock, and the number of species fell by almost half. The star was named a <i>keystone</i> species: one whose effect on its community is far larger than its numbers suggest.</p>
+        <p id="br">One pool, 40 cm deep<br>Surveyed at low tide<br>Eleven species found</p>
+        <h2 id="model">A simple model</h2>
+        <p id="m1">If a pool of volume <i>V</i> loses water at a rate <i>E</i>, its salinity after a time <i>t</i> is roughly the starting salinity times <i>V</i> / (<i>V</i> − <i>E t</i>).</p>
+        <p id="m2">Written as one line, the salinity is <span class="mwe-math-element"><span style="display: none"><math xmlns="http://www.w3.org/1998/Math/MathML" alttext="{\displaystyle S=S_{0}{\frac {V}{V-Et}}}"><semantics><mrow><mi>S</mi><mo>=</mo><msub><mi>S</mi><mn>0</mn></msub><mfrac><mi>V</mi><mrow><mi>V</mi><mo>−</mo><mi>E</mi><mi>t</mi></mrow></mfrac></mrow><annotation encoding="application/x-tex">{\displaystyle S=S_{0}{\frac {V}{V-Et}}}</annotation></semantics></math></span><img id="formula" alt="{\displaystyle S=S_{0}{\frac {V}{V-Et}}}" style="vertical-align: -14px; width: 118px; height: 40px" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='118' height='40' font-family='Georgia' font-style='italic' font-size='16'%3E%3Ctext x='2' y='25'%3ES = S₀%3C/text%3E%3Ctext x='78' y='15'%3EV%3C/text%3E%3Cpath d='M58 20h56' stroke='%23202122'/%3E%3Ctext x='60' y='36'%3EV − Et%3C/text%3E%3C/svg%3E"></span> for as long as the pool stays cut off from the sea.</p>
+        <pre id="code"><code>def salinity(s0, volume, loss, hours):
+    left = volume - loss * hours
+    return s0 * volume / left
+
+print(salinity(35, 100, 1.5, 6))</code></pre>
+        <p class="counter">How many pools? <button id="minus">−</button> <span id="count">3</span> <button id="plus">+</button> <span id="fakebtn" style="cursor:pointer">Show the map of every pool</span></p>
+        <div class="inner-scroll" id="scroller">
+          <p>Notes from the survey, newest first. The survey ran for nine summers, and each entry gives the pool, the time and what was seen there.</p>
+          <p id="in1">Pool 14 was half empty by noon. Two crabs had moved into the shade under the overhang, and the anemones on the sunny side were shut.</p>
+          <p>Pool 9 had fresh water on top after the rain, with the sea still salty below it. The fish stayed near the bottom.</p>
+          <p>Pool 3 was the warmest all summer, at 29 °C. It held only green weed and periwinkles.</p>
+          <p id="in5">Pool 21 was found last, behind the fallen slab. It's the deepest of them all, and the only one with an octopus.</p>
+          <p>Pool 2 was dry on every visit in July, and full again by the first storm of August.</p>
+          <p>Pool 17 lost its biggest anemone in the second summer. It was back, or one just like it, the year after.</p>
+          <p>Pool 6 was counted twice by mistake. The two counts differ by one crab.</p>
+        </div>
+        <p id="tail">The pools are easy to visit at low tide. Check the tide table first, wear shoes with grip, and leave every rock as you found it.</p>
+        <p style="height:900px"></p>
+      </div>
+      <aside class="side panel"><b>Appearance</b><ul><li>Text: Standard</li><li>Width: Standard</li><li>Colour: Automatic</li></ul></aside>
+    </main>
+  </div>
+</div>
+<script>
+  let n = 3;
+  const show = () => (document.getElementById("count").textContent = n);
+  document.getElementById("plus").onclick = () => (n++, show());
+  document.getElementById("minus").onclick = () => (n--, show());
+  // a part of the page with its own double-click
+  document.getElementById("short").addEventListener("dblclick", (e) => window.__ownDbl && e.preventDefault());
+</script>
+</body>
+</html>

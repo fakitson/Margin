@@ -219,6 +219,8 @@ await waitAnswer("clamps the beam");
 const made = creates.filter((c) => /Margin notes/.test(c.name || ""));
 ok(madeBefore === 1 && made.length === 1, `two chats, one side chat in your history (${made.length})`);
 ok(completions[0].conv === made[0].uuid, "the second chat's note asked in that same side chat");
+ok(made[0].is_temporary === true && !made[0].project_uuid, "outside a Project, that side chat is incognito: claude.ai keeps it out of your chat list");
+ok((await S('.card a[href^="/chat/"]').count()) === 0, "a note answered in an incognito side chat doesn't offer ↗ (claude.ai may not open it later)");
 
 // 6) you deleted the side chat in claude.ai: Margin makes a new one and answers anyway
 completions.length = 0;
@@ -228,7 +230,20 @@ await waitAnswer("clamps the beam");
 const made2 = creates.filter((c) => /Margin notes/.test(c.name || ""));
 ok(made2.length === 2 && completions.at(-1).conv === made2[1].uuid, `deleted side chat -> a new one, and the answer arrives (${made2.length})`);
 const shared = await sw.evaluate(() => chrome.storage.local.get("sideChats").then((r) => r.sideChats));
-ok(shared && shared._ === made2[1].uuid, "the new side chat is remembered for next time");
+ok(shared && shared._i === made2[1].uuid && made2[1].is_temporary === true, "the new side chat is incognito too, and remembered for next time");
+
+// 6b) a chat that had Margin's normal "✎ Margin notes" from before: its next note goes to the
+// incognito one, not the old chat in your list
+await sw.evaluate(async (k) => {
+  const r = await chrome.storage.local.get(k);
+  await chrome.storage.local.set({ [k]: { ...(r[k] || { notes: [] }), sideConvId: "old-normal-side-chat", sideProject: null, sideSlot: undefined } });
+}, `margin:claude:${CONV_Y}`);
+await openClaude(CONV_Y);
+completions.length = 0;
+plan = ["ok"];
+await ask("And why is the slope zero?");
+await waitAnswer("clamps the beam");
+ok(completions.length >= 1 && completions.at(-1).conv === made2[1].uuid, `a chat's old normal side chat isn't used for new notes: the incognito one is (${completions.at(-1) && completions.at(-1).conv})`);
 
 // 7) speed: what a question needs is fetched while you type, so Enter sends at once
 await deleteAll();

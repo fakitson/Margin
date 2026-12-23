@@ -34,6 +34,7 @@ const mockHtml = () => {
 };
 
 const ANSWER = "Short version: this line follows from the one above it by **integrating once** with respect to $x$.\n\nThe constant comes from the boundary condition at the wall.";
+const LONG = Array.from({ length: 14 }, (_, i) => `Step ${i + 1}: write the moment at this point, integrate it once for the slope and once more for the deflection, then check the wall.`).join("\n\n");
 const sse = (text) => {
   const parts = text.match(/.{1,18}/gs) || [];
   let s = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { uuid: `a-${Date.now()}-${Math.random()}` } })}\n\n`;
@@ -68,7 +69,7 @@ await ctx.route("https://claude.ai/**", async (route) => {
     const body = req.postDataJSON();
     const slow = /SLOWQ/.test(body.prompt);
     await new Promise((r) => setTimeout(r, slow ? 2500 : 250));
-    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse(slow ? "The slow answer arrived: integrate twice." : ANSWER) });
+    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse(slow ? "The slow answer arrived: integrate twice." : /LONGQ/.test(body.prompt) ? LONG : ANSWER) });
   }
   if (p.startsWith("/api/")) return route.fulfill({ json: {} });
   return route.fulfill({ contentType: "text/html", body: mockHtml() });
@@ -121,6 +122,16 @@ const idOf = (q) =>
     const c = [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card:not(.composer)")].find((c) => (c.querySelector(".title") || {}).textContent?.includes(q));
     return c ? c.dataset.id : null;
   }, q);
+// ⋯ in the notes list: open the list if it's closed, then ⋯, then pick something
+const openMore = async () => {
+  if (!(await S(".mb-bar.mb-open").count())) await S(".mb-pill").click();
+  if (!(await S(".mb-bar.mb-more-open").count())) await S(".mb-more").click();
+  await wait(250);
+};
+const pick = async (name) => {
+  await openMore();
+  await S(".mb-pop .mb-tool:not([hidden])", { hasText: name }).first().click();
+};
 const visibleCards = () =>
   page.evaluate(() =>
     [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card:not(.composer)")]
@@ -370,27 +381,37 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
 {
   // ⤢ opens the note big in the middle of the screen; Esc puts it back as it was (nothing saved)
   const hb = (cid) => card(cid).locator('.hb[data-act="expand"]');
-  const w0 = (await box(card(id.C))).width;
-  await hb(id.C).click();
+  await card(id.C).hover();
+  ok(!(await hb(id.C).isVisible()), "5. a note you can read whole has no ⤢");
+  id.E = await ask(pLine("Practice line 12:"), "LONGQ how do I do this one?");
+  await wait(300);
+  await card(id.E).hover();
+  ok(await hb(id.E).isVisible(), "5. ...one that's cut off does");
+  const w0 = (await box(card(id.E))).width;
+  await hb(id.E).click();
   await wait(400);
-  const b1 = await box(card(id.C));
+  const b1 = await box(card(id.E));
   const vw = page.viewportSize().width;
   ok(b1.width > w0 + 200 && Math.abs(b1.x + b1.width / 2 - vw / 2) < 4, "5. ⤢ reads a docked note big, in the middle of the screen", `${w0} -> ${b1.width}`);
   await page.keyboard.press("Escape");
   await wait(300);
-  ok(Math.abs((await box(card(id.C))).width - w0) < 3 && !(await storedNote(id.C)).expanded, "5. Esc puts it back, the same size; nothing saved");
-  // free note (B)
+  ok(Math.abs((await box(card(id.E))).width - w0) < 3 && !(await storedNote(id.E)).expanded, "5. Esc puts it back, the same size; nothing saved");
+  // the same note, moved
+  await dragHead(id.E, -420, 40);
+  const f0 = await box(card(id.E));
+  await card(id.E).hover();
+  await hb(id.E).click();
+  await wait(400);
+  ok((await card(id.E).evaluate((c) => c.classList.contains("free"))) && (await box(card(id.E))).width > f0.width + 200, "5. ⤢ reads a free note big too");
+  await hb(id.E).click();
+  await wait(300);
+  const f2 = await box(card(id.E));
+  ok(Math.abs(f2.x - f0.x) < 3 && Math.abs(f2.width - f0.width) < 3, "5. ...and the button puts it back where it was", `${f0.x},${f0.width} -> ${f2.x},${f2.width}`);
+  await card(id.E).locator('[data-act="del"]').click();
+  await wait(300);
+  // resize a free note (B) via the grip (scroll first so the grip isn't below the chat's scroll area)
   await L.bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await wait(250);
-  const f0 = await box(card(id.B));
-  await hb(id.B).click();
-  await wait(400);
-  ok((await box(card(id.B))).width > f0.width + 200, "5. ⤢ reads a free note big too");
-  await hb(id.B).click();
-  await wait(300);
-  const f2 = await box(card(id.B));
-  ok(Math.abs(f2.x - f0.x) < 3 && Math.abs(f2.width - f0.width) < 3, "5. ...and the button puts it back where it was", `${f0.x},${f0.width} -> ${f2.x},${f2.width}`);
-  // resize via the grip (scroll first so the grip isn't below the chat's scroll area)
   await scrollBy(300);
   const r0 = await box(card(id.B));
   const g = await box(card(id.B).locator(".grip"));
@@ -436,13 +457,11 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await wait(400);
   const row = S(`.mb-item[data-id="${id.D}"]`);
   ok((await row.locator(".mb-status").innerText()).includes("hidden"), "6. the bar lists the minimized note as hidden");
-  await row.hover();
-  await wait(200);
-  await row.locator(".mb-eye").click();
-  await wait(400);
-  ok(await card(id.D).isVisible(), "6. restoring it from the bar brings the card back");
+  await row.locator(".mb-main").click();
+  await wait(900);
+  ok(await card(id.D).isVisible(), "6. clicking it in the list brings the card back");
   ok((await storedNote(id.D)).state === "open", "6. restored state saved");
-  await S(".mb-close:not(.mb-gear)").click();
+  if (await S(".mb-bar.mb-open").count()) await S(".mb-shut").click(); // (it gets out of the way by itself when it would cover the note)
   await wait(250);
 }
 
@@ -538,44 +557,48 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     if (overlap(cb, tr)) info(`WARN 9. the open tray covers the bottom ${Math.round(cb.y + cb.height - tr.y)}px of the note you jumped to`);
   }
   await shot("flow-tray");
-  // (a note that would sit under the tray closes it; open it again for the tools)
-  if (!(await S(".mb-bar").evaluate((b) => b.classList.contains("mb-open")))) await S(".mb-pill").click(), await wait(300);
   // Tidy
-  await S(".mb-tool", { hasText: "Put all back" }).click();
+  await pick("Put notes back");
   await wait(500);
   const s = await stored();
   const newest = s.notes.reduce((a, b) => ((b.createdAt || 0) >= (a.createdAt || 0) ? b : a));
-  ok(s.notes.every((n) => n.mode === "dock"), "9. Tidy docks every note");
-  ok(s.notes.every((n) => (n.id === newest.id ? n.state === "open" : n.state === "folded")), "9. Tidy folds all but the newest", s.notes.map((n) => `${n.id}:${n.state}`).join(" "));
-  await checkDocked("9 (after Tidy)");
+  ok(s.notes.every((n) => n.mode === "dock"), "9. Put notes back docks every note");
+  ok(s.notes.every((n) => (n.id === newest.id ? n.state === "open" : n.state === "folded")), "9. Put notes back folds all but the newest", s.notes.map((n) => `${n.id}:${n.state}`).join(" "));
+  await checkDocked("9 (after Put notes back)");
+  await openMore();
+  ok(!(await S(".mb-tidy").isVisible()), "9. every note in its place: no Put notes back in the menu");
+  await page.keyboard.press("Escape");
   await S(".toast-act").click();
   await wait(500);
   const u = Object.fromEntries((await stored()).notes.map((n) => [n.id, n]));
-  ok(u[id.A].mode === "free" && u[id.B].mode === "pin" && u[id.B].state === "folded", "9. Undo restores the layout before Tidy");
+  ok(u[id.A].mode === "free" && u[id.B].mode === "pin" && u[id.B].state === "folded", "9. Undo restores the layout from before");
   // Fold all / Hide all / Show all
-  await S(".mb-pill").click();
-  await wait(300);
-  if (!(await S(".mb-tray").isVisible())) await S(".mb-pill").click();
-  await S(".mb-tool", { hasText: "Fold all" }).click();
+  await openMore();
+  ok(await S(".mb-tidy").isVisible(), "9. ...and Put notes back is there again, as they're moved again");
+  await pick("Fold all notes");
   await wait(300);
   ok((await stored()).notes.every((n) => n.state !== "open"), "9. Fold all folds every open note");
-  await S(".mb-tool", { hasText: "Hide all" }).click();
+  await pick("Hide all notes");
   await wait(300);
   ok((await visibleCards()).length === 0 && (await stored()).notes.every((n) => n.state === "min"), "9. Hide all hides every card");
-  await S(".mb-tool", { hasText: "Show all" }).click();
+  await pick("Show all notes");
   await wait(300);
   ok((await stored()).notes.every((n) => n.state === "folded"), "9. Show all brings them back (folded)");
-  ok(await S(".mb-tool", { hasText: "Unfold all" }).isVisible(), "9. with every note folded the button says Unfold all");
-  await S(".mb-tool", { hasText: "Unfold all" }).click();
+  await openMore();
+  ok((await S(".mb-fold").innerText()) === "Unfold all notes", "9. with every note folded the menu says Unfold all notes");
+  await pick("Unfold all notes");
   await wait(300);
-  ok((await stored()).notes.every((n) => n.state === "open") && (await S(".mb-tool", { hasText: /^Fold all$/ }).isVisible()), "9. Unfold all opens every note, and the button says Fold all again");
+  await openMore();
+  ok((await stored()).notes.every((n) => n.state === "open") && (await S(".mb-fold").innerText()) === "Fold all notes", "9. Unfold all opens every note, and the menu says Fold all notes again");
   // Copy all
   await page.evaluate(() => navigator.clipboard.writeText("before"));
-  await S(".mb-tool", { hasText: "Copy all" }).click();
+  await pick("Copy all notes");
   await wait(300);
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   ok(clip.startsWith("# Margin notes") && [Q.A, Q.B, Q.C].every((q) => clip.includes(q)), "9. Copy all puts every note on the clipboard as Markdown", clip.slice(0, 60).replace(/\n/g, "⏎"));
-  ok(/Copied/.test(await S(".mb-tool", { hasText: "Copied" }).innerText().catch(() => "")), "9. Copy all button confirms");
+  ok(/Copied/.test(await S(".mb-copy").innerText().catch(() => "")), "9. Copy all notes says Copied");
+  await wait(1200); // (then the menu closes)
+  ok((await S(".mb-bar.mb-open").count()) === 1 && !(await S(".mb-bar.mb-more-open").count()), "9. ...then ⋯ closes and the list stays");
   await page.keyboard.press("Escape");
   await wait(300);
 }
@@ -934,6 +957,56 @@ async function measure(label) {
   const wide = await measure("scroll, 60 notes, 1680x940");
   ok(wide.avg <= 25, `11. average frame while scrolling 60 notes (wide) <= 25ms`, `avg ${wide.avg.toFixed(1)}ms, worst ${wide.worst.toFixed(1)}ms, baseline avg ${base.avg.toFixed(1)}ms`);
   await checkDocked("11 (60 notes)");
+  // Where a note is beside its line depends on how high the others are, also those that were never on
+  // the screen: from the end of the chat up to its start, no note moves when others come into view.
+  const beside = () =>
+    page.evaluate(() => {
+      const lines = [...document.querySelectorAll(".font-claude-response p")];
+      return [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card:not(.composer, .free, .pinned)")]
+        .filter((c) => c.style.display !== "none")
+        .map((c) => [c.dataset.id, Math.round(c.getBoundingClientRect().top - lines.find((l) => l.textContent.startsWith(`Practice line ${+c.dataset.id.slice(4) + 1}:`)).getBoundingClientRect().top)]);
+    });
+  await scrollTo(9999);
+  await wait(400);
+  const seen = new Map();
+  let shifted = "";
+  for (let y = await page.evaluate(() => document.querySelector(".scroll").scrollTop); y > -250; y -= 250) {
+    await scrollTo(Math.max(0, y));
+    for (const [n, dy] of await beside()) {
+      if (seen.has(n) && Math.abs(seen.get(n) - dy) > 1) shifted = shifted || `${n} by ${dy - seen.get(n)}px, scrolled to ${y}`;
+      seen.set(n, dy);
+    }
+  }
+  ok(seen.size >= 40 && !shifted, "11. scrolling from the end to the start: every note stays where it is beside its line", shifted || `${seen.size} notes seen`);
+  // press one in the middle of that crowd: it opens right there, under the mouse
+  const at = (await visibleCards()).filter((c) => c.docked && c.y > 300 && c.y < 600 && c.id !== "perf0");
+  const folded = at.find((c) => notes[+c.id.slice(4)].state === "folded");
+  await page.mouse.move(folded.x + 120, folded.y + 22, { steps: 3 });
+  await page.evaluate((id) => {
+    const c = document.querySelector("margin-notes").shadowRoot.querySelector(`.card[data-id="${id}"]`);
+    window.__tops = [];
+    const f = () => (window.__tops.push(c.getBoundingClientRect().top), window.__tops.length < 50 && requestAnimationFrame(f));
+    f();
+  }, folded.id);
+  await page.mouse.click(folded.x + 120, folded.y + 22);
+  await wait(900);
+  const off = Math.max(...(await page.evaluate(() => window.__tops)).map((t) => Math.abs(t - folded.y)));
+  const opened = await box(card(folded.id));
+  ok(off < 1 && opened.height > 120, "11. press a folded note in that crowd: it opens right there, and doesn't move under your mouse", `moved up to ${off.toFixed(1)}px, ${Math.round(opened.height)}px high`);
+  // a title whose line isn't on the screen opens where it is too (beside its line you wouldn't see it)
+  const far = await page.evaluate(() => {
+    const lines = [...document.querySelectorAll(".font-claude-response p")];
+    return [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card.tight")]
+      .filter((c) => c.style.display !== "none")
+      .map((c) => ({ id: c.dataset.id, x: c.getBoundingClientRect().left + 120, y: c.getBoundingClientRect().top, line: lines.find((l) => l.textContent.startsWith(`Practice line ${+c.dataset.id.slice(4) + 1}:`)).getBoundingClientRect().top }))
+      .find((c) => c.y > 150 && c.y < 600 && c.line > innerHeight);
+  });
+  await page.mouse.click(far.x, far.y + 22);
+  await wait(900);
+  const there = await box(card(far.id));
+  ok(there && Math.abs(there.y - far.y) < 1 && there.height > 120, "11. ...so does one that showed only its title, with its line further down the chat", there ? `${far.id}: moved ${(there.y - far.y).toFixed(1)}px, ${Math.round(there.height)}px high, its line at ${Math.round(far.line)}` : `${far.id} is gone (its line is at ${Math.round(far.line)})`);
+  await page.mouse.move(400, 400);
+  await wait(400);
   await page.setViewportSize({ width: 1100, height: 800 });
   await wait(800);
   const narrow = await measure("scroll, 60 notes, 1100x800 (inline)");

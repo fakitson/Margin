@@ -125,6 +125,7 @@ const extId = new URL(sw.url()).host;
 const pop = await ctx.newPage();
 await pop.goto(`chrome-extension://${extId}/src/popup.html`);
 await pop.waitForTimeout(500);
+await pop.locator("#more > summary").click(); // (More settings)
 ok(await pop.locator("#gemini").isChecked(), "popup has a gemini.google.com switch, on by default");
 await pop.locator("#gemini").click();
 await page.bringToFront();
@@ -181,5 +182,76 @@ await page.keyboard.press("Enter");
 await S('.card .a:has-text("for even")').waitFor({ timeout: 30000 });
 ok(appLoads() - loadsBefore === 1, `the question used the chat loaded ahead: no second page load (${appLoads() - loadsBefore})`);
 console.log(`      (answer shown ${Date.now() - t0} ms after typing started)`);
+
+// Where your next question reaches further right than the answer's text (Gemini puts your
+// questions on the right), a note beside the answer covers neither the text nor your question.
+await page.evaluate(() => localStorage.setItem("narrowAnswers", "1"));
+await page.reload();
+await page.waitForSelector(`${ANSWER} .katex-display`);
+await page.waitForTimeout(1200);
+const last = page.locator(`${ANSWER} p`, { hasText: "only odd" }).first();
+const lb = await last.boundingBox();
+await page.mouse.move(lb.x + 60, lb.y + lb.height / 2, { steps: 5 });
+await page.waitForTimeout(300);
+await page.mouse.dblclick(lb.x + 60, lb.y + lb.height / 2);
+await S(".compose textarea").waitFor();
+await page.keyboard.type("Why do only odd n survive?");
+await page.keyboard.press("Enter");
+await S('.card .a:has-text("for even")').last().waitFor({ timeout: 30000 });
+await page.mouse.move(5, 5);
+await page.waitForTimeout(1200);
+const hit = await page.evaluate(() => {
+  const cards = [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card:not(.composer)")].map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.bottom > 0 && r.top < innerHeight);
+  const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const out = [];
+  for (const e of document.querySelectorAll(".user-query-bubble-with-background, model-response p, model-response .math-block"))
+    for (const r of cards) if (over(r, e.getBoundingClientRect())) out.push((e.innerText || e.className).slice(0, 40));
+  return { cards: cards.length, out };
+});
+ok(hit.cards >= 1 && hit.out.length === 0, `a note beside the answer covers none of the chat, your question on the right included (${hit.cards} notes; covers: ${hit.out.join(" | ") || "nothing"})`);
+await page.evaluate(() => localStorage.removeItem("narrowAnswers"));
+
+// Several lines asked at once in a long chat (reported Dec 22). The chat goes along with every
+// question: typed line by line, with two events for each line and the page busy after every one,
+// it kept each Gemini tab from answering Margin for longer than Margin waits. Margin took the
+// questions for lost, started them again the same slow way, and gave up: "The Gemini tab stopped
+// answering…". Now a long question goes in all at once; and a tab that's only busy (the third one
+// here, for 22 s) is waited for.
+await page.evaluate(() => localStorage.setItem("longChat", "1"));
+await page.goto("https://gemini.google.com/app/2b3c4d5e6f7a8b9c"); // (another chat: no notes yet)
+await page.waitForSelector(`${ANSWER} .katex-display`);
+await page.waitForTimeout(1500);
+const loadsThen = appLoads();
+const askedAt = Date.now();
+const asks = [["cosine coefficient", "Why do only odd n survive?"], ["only odd", "ALSO why do only odd n survive?"], ["odd square wave", "BUSYME why do only odd n survive?"]];
+for (const [on, q] of asks) {
+  const r = await page.locator(`${ANSWER} p`, { hasText: on }).first().boundingBox();
+  await page.mouse.move(r.x + 60, r.y + r.height / 2, { steps: 4 });
+  await page.waitForTimeout(150);
+  await page.mouse.dblclick(r.x + 60, r.y + r.height / 2);
+  await S(".compose textarea").waitFor();
+  await page.keyboard.type(q);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+}
+const notes = () =>
+  S(".card:not(.composer)").evaluateAll((cs) => cs.map((c) => ({ err: ((c.querySelector(".err") || {}).innerText || "").split("\n")[0], text: ((c.querySelector(".a:not(.wait)") || {}).innerText || "").trim(), done: !!c.querySelector(".foot input:not(:disabled)") })));
+const settled = (n) => n.err || (n.done && n.text);
+let two = 0;
+let all = [];
+for (const end = Date.now() + 100000; Date.now() < end; await page.waitForTimeout(100)) {
+  all = await notes();
+  if (!two && all.filter(settled).length >= 2) two = Date.now() - askedAt;
+  if (all.length === 3 && all.every(settled)) break;
+}
+console.log(`      (long chat, three lines at once: two answered in ${two} ms, all three in ${Date.now() - askedAt} ms)`);
+ok(all.length === 3 && all.every((n) => !n.err && /for even/.test(n.text)), `three lines asked at once in a long chat are all answered (${all.map((n) => n.err || "answered").join(" | ")})`);
+ok(two > 0 && two < 15000, `...without the tabs being held up by the long question (two of them in ${two} ms)`);
+ok(appLoads() - loadsThen <= 3, `...and none was started over: a busy tab isn't taken for a lost one (${appLoads() - loadsThen} fresh chats for 3 questions)`);
+const longQs = [];
+for (const p of ctx.pages()) if (p !== page) longQs.push(await p.evaluate(() => window.__lastQ || "").catch(() => ""));
+const longOnes = longQs.filter((q) => q.length > 40000);
+ok(longOnes.length === 3 && longOnes.every((q) => /What is the Fourier series/.test(q) && /Point 42\.14/.test(q) && /only odd n survive\?\s*$|My question about that part/.test(q)), `...with the whole chat in each question (${longQs.map((q) => q.length).join(", ")} characters)`);
+await page.evaluate(() => localStorage.removeItem("longChat"));
 await ctx.close();
 server.close();

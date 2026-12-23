@@ -1,8 +1,9 @@
-// Ask Margin on any website: highlight some text, tap "Ask Margin" (or right-click → Ask
-// Margin), and a short answer appears beside it as a note, from your own Claude (or
-// ChatGPT / Gemini). Notes stay with the page: come back and they're still there.
+// Ask Margin on any website: double-click a line, as in the chats (or highlight some text and
+// tap "Ask Margin", or right-click → Ask Margin), and a short answer appears beside it as a note,
+// joined to its line, from your own Claude (or ChatGPT / Gemini). Notes stay with the page: come
+// back and they're still there.
 //
-// What leaves this page, and only when you ask: the text you highlighted, the paragraph
+// What leaves this page, and only when you ask: the line or text you asked about, the paragraph
 // around it, the page's text (with its pictures' descriptions and captions where they sit),
 // and the page's title and address (without the part after "?"). A picture itself goes only
 // when you ask about that picture (double-click it, or right-click it), never from a
@@ -22,7 +23,7 @@
   const sensitive = () => SENSITIVE_HOST.test(location.hostname) || SENSITIVE_PATH.test(location.pathname) || [...document.querySelectorAll('input[type="password"]')].some((i) => i.getClientRects().length); // a sign-in form on screen
 
   // ---------- settings ----------
-  let defaultLen = 1;
+  let defaultLen = 0; // how long answers are: Brief unless you say otherwise (Settings → Answer length)
   let offHere = false; // you said "not on this site"
   let auto = false; // "Ask Margin on every website" is on
   let chipOn = true; // the "Summarise" button beside an article's headline
@@ -41,13 +42,13 @@
       .catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
-    if (ch.studyPick || ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
+    if (ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
     if (ch.web) readSettings().then(applyWeb);
   });
   // Off: everything of Margin's leaves this page (your notes stay saved). On again: they come back.
   async function applyWeb() {
     host.style.display = webOn ? "" : "none";
-    if (marks) webOn ? CSS.highlights.set("margin-note", marks) : CSS.highlights.delete("margin-note");
+    for (const [name, h] of [["margin-note", marks], ["margin-note-on", markOn]]) if (h) webOn ? CSS.highlights.set(name, h) : CSS.highlights.delete(name);
     if (!webOn) {
       hidePill();
       hideChip();
@@ -68,14 +69,20 @@
   // Constructed style sheets: allowed even on pages whose security policy blocks <style>.
   const sheet = new CSSStyleSheet();
   shadow.adoptedStyleSheets = [sheet];
-  // The text a note is about gets a soft highlight (the CSS Highlight API: the page itself isn't changed).
+  // The text a note is about gets the chats' soft tint with a hairline at its foot, a little
+  // stronger for the note you're on (the CSS Highlight API: the page itself isn't changed).
   const pageSheet = new CSSStyleSheet();
   try {
-    pageSheet.replaceSync("::highlight(margin-note) { background-color: rgba(201,100,66,.20); }");
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, pageSheet];
   } catch {}
-  const marks = typeof Highlight === "function" && CSS.highlights ? new Highlight() : null;
-  if (marks) CSS.highlights.set("margin-note", marks);
+  const canMark = typeof Highlight === "function" && !!CSS.highlights;
+  const marks = canMark ? new Highlight() : null;
+  const markOn = canMark ? new Highlight() : null;
+  if (canMark) {
+    markOn.priority = 1;
+    CSS.highlights.set("margin-note", marks);
+    CSS.highlights.set("margin-note-on", markOn);
+  }
   const mount = () => {
     if (!host.isConnected) (document.documentElement || document.body).append(host);
   };
@@ -84,36 +91,50 @@
   for (const t of ["keydown", "keypress", "keyup", "input", "beforeinput", "paste", "copy", "cut", "mousedown", "mouseup", "pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"])
     host.addEventListener(t, (e) => e.stopPropagation());
 
-  function isDark() {
-    for (const el of [document.body, document.documentElement]) {
-      if (!el) continue;
+  // Dark or light: what's really behind the line (the first solid background from there up).
+  function isDark(from) {
+    for (let el = from && from.isConnected ? from : document.body; el; el = el.parentElement) {
       const m = getComputedStyle(el).backgroundColor.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
       if (m && (m[4] == null || +m[4] > 0.5)) return 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] < 110;
     }
-    return matchMedia("(prefers-color-scheme: dark)").matches && !document.body?.style.backgroundColor;
+    const scheme = getComputedStyle(document.documentElement).colorScheme || "";
+    return /dark/.test(scheme) && (!/light/.test(scheme) || matchMedia("(prefers-color-scheme: dark)").matches);
   }
-  const paint = () => root.classList.toggle("dark", isDark());
+  let paintedBy = null; // the text Margin last looked behind
+  let painted = null;
+  const paint = (from) => {
+    if (from) paintedBy = from;
+    const dark = isDark(paintedBy);
+    if (dark === painted) return;
+    painted = dark;
+    root.classList.toggle("dark", dark);
+    const tint = (name, a, u) => `::highlight(${name}) { background-color: rgba(${dark ? "240,160,126" : "217,119,87"},${a}); text-decoration: underline 1px rgba(${dark ? "240,160,126" : "217,119,87"},${u}); text-underline-offset: 5px; }`;
+    try {
+      pageSheet.replaceSync(dark ? `${tint("margin-note", 0.17, 0.42)} ${tint("margin-note-on", 0.12, 0.3)}` : `${tint("margin-note", 0.13, 0.4)} ${tint("margin-note-on", 0.1, 0.3)}`);
+    } catch {}
+  };
 
   sheet.replaceSync(`
 .root {
-  --ink: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6; --paper: #fffefb; --chip: #f2f1ee; --line: rgba(0,0,0,.08);
-  --focus: #c96442; --shadow: 0 0 0 .5px rgba(0,0,0,.07), 0 2px 6px rgba(0,0,0,.05), 0 12px 28px rgba(0,0,0,.10);
+  --ink: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6; --quiet: #8a8a8f; --bg: #fff; --paper: #fffefb; --chip: #f2f1ee; --line: rgba(0,0,0,.08); --hair: rgba(0,0,0,.06);
+  --focus: #c96442; --accent: #d97757; --shadow: 0 0 0 .5px rgba(0,0,0,.07), 0 2px 6px rgba(0,0,0,.05), 0 12px 28px rgba(0,0,0,.10);
   --lift: 0 0 0 .5px rgba(0,0,0,.08), 0 4px 10px rgba(0,0,0,.06), 0 24px 56px rgba(0,0,0,.16);
   --spring: cubic-bezier(.32,1.28,.54,1); --ease: cubic-bezier(.22,.8,.24,1);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   color: var(--ink); -webkit-font-smoothing: antialiased; letter-spacing: -.003em; text-align: left;
 }
 .root.dark {
-  --ink: #f5f5f7; --muted: #a1a1a6; --faint: #6e6e73; --paper: #2a2927; --chip: #3a3936; --line: rgba(255,255,255,.10);
-  --focus: #e08a67; --shadow: 0 0 0 .5px rgba(255,255,255,.09), 0 2px 6px rgba(0,0,0,.3), 0 14px 36px rgba(0,0,0,.4);
+  --ink: #f5f5f7; --muted: #a1a1a6; --faint: #6e6e73; --quiet: #8e8e93; --bg: #1c1c1e; --paper: #2a2927; --chip: #3a3936; --line: rgba(255,255,255,.10); --hair: rgba(255,255,255,.07);
+  --focus: #e08a67; --accent: #f0a07e; --shadow: 0 0 0 .5px rgba(255,255,255,.09), 0 2px 6px rgba(0,0,0,.3), 0 14px 36px rgba(0,0,0,.4);
   --lift: 0 0 0 .5px rgba(255,255,255,.12), 0 6px 14px rgba(0,0,0,.35), 0 28px 64px rgba(0,0,0,.5);
 }
 * { box-sizing: border-box; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
 button:focus { outline: none; }
-button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, transparent); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, transparent); outline-offset: 2px; }
 
 /* the little "Ask Margin" button that appears when you highlight text */
+.pill, .toast { z-index: 999; }
 .pill {
   position: absolute; display: flex; align-items: center; height: 30px; border-radius: 999px; background: var(--paper);
   box-shadow: var(--shadow); white-space: nowrap; animation: pop .26s var(--spring) both; transform-origin: top left;
@@ -135,29 +156,76 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .sumchip:hover .no, .sumchip .no:focus-visible { width: 24px; margin-left: -4px; }
 .sumchip .no:hover { color: var(--ink); }
 
+/* the thin line from a note to its text: quiet unless it's the note you're on */
+.wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.wires path { fill: none; stroke: var(--accent); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: .38; }
+.wires circle { fill: var(--accent); opacity: .6; }
+.wires .on path { opacity: .7; }
+.wires .on circle { opacity: 1; }
+
+/* in a window with no room beside the text, a note opens over it, and only while you're in it:
+   the others wait as Margin's pen at the end of their line */
+.dot { position: absolute; width: 20px; height: 20px; margin-top: -10px; display: grid; place-items: center; border-radius: 50%; color: var(--focus); background: var(--paper); box-shadow: 0 0 0 .5px color-mix(in srgb, var(--focus) 34%, transparent), 0 1px 4px rgba(0,0,0,.12); animation: dot-in .2s var(--ease) backwards; transition: transform .18s var(--ease), box-shadow .18s ease; }
+.dot::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; } /* (easier to hit than it looks) */
+.dot:hover { transform: scale(1.12); box-shadow: 0 0 0 1px color-mix(in srgb, var(--focus) 55%, transparent), 0 2px 8px rgba(0,0,0,.16); }
+.dot .spin { width: 12px; height: 12px; }
+@keyframes dot-in { from { opacity: 0; transform: scale(.5); } }
+
 /* a note */
 .card {
-  position: absolute; width: 320px; max-width: calc(100vw - 24px); background: var(--paper); border-radius: 14px; box-shadow: var(--shadow);
-  border-top: 3px solid var(--focus); animation: grow .32s var(--spring) both; transform-origin: top left;
-  transition: top .28s var(--ease), left .28s var(--ease), box-shadow .2s ease;
+  position: absolute; display: flex; flex-direction: column; width: 320px; max-height: max(260px, calc(100vh - 24px)); overflow: hidden; background: var(--paper); border-radius: 18px; box-shadow: var(--shadow);
+  animation: card-in .32s var(--ease) backwards; transform-origin: 0 0; transition: box-shadow .25s var(--ease), opacity .16s ease, transform .16s var(--ease), visibility 0s; contain: layout paint style; will-change: transform;
 }
-.card.drag { transition: none; box-shadow: var(--lift); }
+.card.away { opacity: 0; transform: translateY(-3px) scale(.98); visibility: hidden; transition: opacity .12s ease, transform .12s ease, visibility 0s .12s; }
+.card.on { z-index: 1; }
+@keyframes card-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
+/* the question box is there the moment you double-click: a quick settle, never a slow fade-in */
+.card.box { animation: box-in .1s var(--ease); }
+@keyframes box-in { from { opacity: .6; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+.card:hover, .card.pinned, .card.drag { box-shadow: var(--lift); }
+.card.drag { transition: none; }
 /* pinned: stays on screen as you scroll */
-.card.pinned { position: fixed; transition: box-shadow .2s ease; box-shadow: var(--lift); }
+.card.pinned { position: fixed; }
 .card.pinned .body { max-height: min(360px, calc(100vh - 190px)); }
-.hb.on { color: var(--focus); }
-.card:hover { box-shadow: var(--lift); }
-@keyframes grow { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
-.head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 4px 12px; cursor: grab; user-select: none; }
-.head .title { flex: 1; min-width: 0; font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.hb { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--faint); flex: none; }
+.head { position: relative; flex: none; display: flex; align-items: flex-start; padding: 12px 16px 7px; cursor: grab; user-select: none; touch-action: none; }
+.head .title { flex: 1; min-width: 0; padding-top: 3px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; cursor: pointer; }
+.folded .head .title, .tight .head .title { display: block; white-space: nowrap; }
+/* the buttons come over the end of the title when you point at the note, so at rest the title has the whole width */
+.hbs { position: absolute; top: 12px; right: 10px; display: flex; gap: 1px; padding-left: 28px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--paper) 26px); opacity: 0; transition: opacity .18s ease; }
+.card:hover .hbs, .card:focus-within .hbs, .asking .hbs { opacity: 1; }
+.pinned .head .title { padding-right: 24px; }
+.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding-left: 0; }
+.pinned:not(:hover):not(:focus-within) .hbs .hb:not(.on) { display: none; }
+.hb { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); flex: none; pointer-events: auto; transition: background .15s ease, color .15s ease; }
 .hb:hover { color: var(--ink); background: var(--chip); }
-.body { padding: 0 12px 10px; max-height: 360px; overflow: auto; overscroll-behavior: contain; }
-.folded .body, .folded .foot, .folded .more { display: none; }
-.folded .head { padding-bottom: 8px; }
-.quote { margin: 2px 0 8px; padding-left: 8px; border-left: 2px solid color-mix(in srgb, var(--focus) 45%, transparent); color: var(--muted); font-size: 12.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.q { margin: 8px 0 4px; font-weight: 600; font-size: 13px; }
-.q:first-child { margin-top: 0; }
+.hb.on { color: var(--focus); }
+.body { flex: 1 1 auto; min-height: 0; padding: 0 16px 14px; max-height: 360px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+/* folded: only its title (tight: folded by itself, because there's no room for it above the note you're on) */
+.folded .body, .folded .foot, .folded .more, .tight .body, .tight .foot, .tight .more, .card:not(.on) .more { display: none; }
+.folded .head, .tight .head { padding-bottom: 12px; }
+/* ...and while its answer is on the way, a small circle in front of it */
+.card.busy:is(.folded, .tight) .title::before { content: ""; display: inline-block; width: 12px; height: 12px; margin: 0 8px 0 0; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }
+.quote { padding-left: 10px; box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 50%, transparent); color: var(--muted); font-size: 12px; line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.quote .katex { font-size: 1em; }
+/* beside its line, joined to it: no need to repeat the line in the note (one you moved or pinned says which line it's about) */
+.body .quote { margin: 1px 0 12px; }
+.card:not(.free):not(.pinned) .body .quote { display: none; }
+/* the question box: the line, then the field (the thing that matters), then quieter extras */
+.asking .head { padding: 15px 16px 0; }
+.asking .hbs { background: none; padding: 0; }
+.asking .head .quote { flex: 1; min-width: 0; margin-right: 26px; }
+.asking .head .title { padding: 0 26px 0 0; }
+.asking .body { padding-top: 10px; padding-bottom: 0; }
+.asking .foot { padding: 12px 14px 0; }
+.asking .field { height: 42px; border-radius: 13px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); padding-right: 6px; }
+.asking .field input { font-size: 14px; }
+.asking .go { width: 28px; height: 28px; }
+.asking .more { padding: 12px 14px 14px; }
+.asking .more button { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.asking .more button:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+/* a follow-up starts a new little section: a hairline, then your question */
+.q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 14px 0 6px; padding-top: 14px; border-top: 1px solid var(--hair); }
+.q:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .a { font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
 .a p { margin: 0 0 8px; } .a p:last-child { margin-bottom: 0; }
 .a ul, .a ol { margin: 0 0 8px; padding-left: 20px; } .a li + li { margin-top: 2px; }
@@ -168,30 +236,34 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .a .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; scrollbar-width: thin; }
 .a .tex-src { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .root.math-wait .a .tex-src { color: transparent; }
-.skel { display: grid; gap: 7px; padding: 4px 0 2px; }
-.skel i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--chip) 25%, color-mix(in srgb, var(--chip) 40%, var(--paper)) 50%, var(--chip) 75%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
-.skel i:nth-of-type(2) { width: 86%; } .skel i:nth-of-type(3) { width: 58%; }
-.skel-say { font-size: 12px; line-height: 1.3; color: var(--muted); animation: say-in .5s var(--ease) both; }
-@keyframes say-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
-@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-.meta { margin-top: 8px; color: var(--faint); font-size: 11.5px; }
-.err { margin-top: 6px; padding: 8px 10px; border-radius: 9px; background: color-mix(in srgb, #d6443a 10%, var(--paper)); font-size: 12.5px; }
+/* waiting for the answer: one small circle turning, calm enough to keep reading beside it */
+.skel { display: flex; align-items: center; min-height: 20px; padding: 2px 0; }
+.spin { display: block; animation: spin-in .3s ease .15s both, spin-turn 1.1s linear infinite; }
+.spin circle { fill: none; stroke-width: 2; stroke: color-mix(in srgb, var(--accent) 16%, transparent); }
+.spin .arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 39.3; stroke-dashoffset: 30; transform-origin: 8px 8px; animation: spin-arc 1.6s ease-in-out infinite; }
+@keyframes spin-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spin-turn { to { transform: rotate(360deg); } }
+@keyframes spin-arc { 0% { stroke-dashoffset: 33; transform: rotate(0); } 50% { stroke-dashoffset: 13; transform: rotate(140deg); } 100% { stroke-dashoffset: 33; transform: rotate(360deg); } }
+.err { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, #d6443a 10%, var(--paper)); font-size: 12.5px; }
 .err button { color: var(--focus); font-weight: 600; margin-left: 6px; }
-.foot { display: flex; align-items: center; gap: 6px; padding: 0 10px 10px; }
-.field { flex: 1; display: flex; align-items: center; height: 32px; border-radius: 999px; background: var(--chip); padding: 0 4px 0 12px; }
-.field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; outline: none; }
+.foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 16px 14px; }
+.field { flex: 1; min-width: 0; display: flex; align-items: center; height: 34px; border-radius: 17px; background: var(--chip); padding: 0 5px 0 14px; transition: box-shadow .2s ease, background .2s ease; }
+.field:focus-within, .asking .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
+.field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; outline: none; text-overflow: ellipsis; }
 .field input::placeholder { color: var(--faint); }
-.go { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--focus); color: #fff; flex: none; }
-.go:disabled { opacity: .35; cursor: default; }
-.more { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
-.more button { height: 26px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 9%, var(--chip)); font-size: 12px; font-weight: 550; color: var(--ink); }
-.more button:hover { background: color-mix(in srgb, var(--focus) 16%, var(--chip)); }
+.go { transition: opacity .18s ease, filter .15s ease; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; }
+.go:hover { filter: brightness(1.06); }
+/* (under an answer, the arrow comes once there's something to send) */
+.card:not(.asking) .field input:placeholder-shown + .go { opacity: 0; pointer-events: none; }
+.more { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 14px; }
+.more button { max-width: 100%; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
+.more button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 /* a picture you asked about: its thumbnail sits at the top of the note */
 .pic { position: relative; width: fit-content; max-width: 100%; margin: 2px 0 10px; border-radius: 10px; background: var(--chip); overflow: hidden; }
 .pic::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 .5px var(--line); pointer-events: none; }
 .pic canvas { display: block; max-width: 100%; opacity: 0; transition: opacity .22s var(--ease); }
 .pic canvas.on { opacity: 1; }
-.pic .ph { display: grid; place-items: center; width: 296px; max-width: 100%; height: 64px; color: var(--faint); }
+.pic .ph { display: grid; place-items: center; width: 292px; max-width: 100%; height: 64px; color: var(--faint); }
 .pic-cap { margin: -4px 0 8px; color: var(--muted); font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .nopic { margin-top: 8px; padding: 7px 10px; border-radius: 9px; background: var(--chip); color: var(--muted); font-size: 12px; line-height: 1.45; }
 /* for a moment, a soft ring around the picture you're asking about */
@@ -201,12 +273,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
 .a.check.ok { border-left: 2.5px solid #2e9c5a; padding-left: 9px; }
 .a.check.no { border-left: 2.5px solid #d6443a; padding-left: 9px; }
 
+/* (centred by its margins: the animation moves it, which would undo a centring by transform) */
 .toast {
-  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
-  padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: pop .26s var(--spring) both;
+  position: fixed; left: 0; right: 0; bottom: 24px; margin: 0 auto; width: fit-content; max-width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px;
+  padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: toast-in .3s var(--spring) both;
 }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 .toast button { color: var(--focus); font-weight: 650; }
-@media (prefers-reduced-motion: reduce) { .pill, .card, .toast, .ring, .skel-say { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .spin { animation: spin-turn 2.4s linear infinite; } .card.busy .title::before { animation-duration: 2.4s; } .spin .arc { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
 
   // ---------- small helpers ----------
@@ -219,56 +293,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     pen: svg('<path d="M10.8 2.7a1.6 1.6 0 0 1 2.3 2.3L5.6 12.5l-3 .8.8-3z"/><path d="M9.6 3.9l2.5 2.5"/>', 15),
     close: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>'),
     small: svg('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 11),
+    note: svg('<path d="M10.8 2.7a1.6 1.6 0 0 1 2.3 2.3L5.6 12.5l-3 .8.8-3z"/>', 11),
     copy: svg('<rect x="5.5" y="5.5" width="7.5" height="7.5" rx="2"/><path d="M10.5 3.5A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5"/>'),
     up: svg('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" stroke-width="1.9"/>', 13),
     pin: svg('<path d="M10 2.5 13.5 6l-1.6.6-2.3 2.3.2 2.6-1.1 1.1L4.4 8.3l1.1-1.1 2.6.2 2.3-2.3z"/><path d="M6.2 10.2 2.75 13.65"/>'),
     photo: svg('<rect x="2.25" y="3" width="11.5" height="10" rx="2"/><circle cx="6" cy="6.6" r="1.15"/><path d="M13.6 10.6 10.4 7.6 4.2 13"/>', 22),
   };
-  // While an answer is on its way: shimmer lines, and above them a few easy words that move on as
-  // it goes ("On it…", "Almost there…"), timed by how long this AI usually takes (waiting.js).
-  const WAIT = globalThis.MarginWaiting || null;
-  let waitTimes = {};
-  if (WAIT) {
-    chrome.storage.local.get(WAIT.KEY).then((r) => (waitTimes = r[WAIT.KEY] || {})).catch(() => {});
-    chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch[WAIT.KEY] && (waitTimes = ch[WAIT.KEY].newValue || {}));
-  }
-  const waits = new Map(); // note id -> { from, kind, engine, seed, said, got }
-  let waitTick = 0;
-  const sayNow = (w) => WAIT.say(w.kind, Date.now() - w.from, WAIT.usualFor(waitTimes, w.engine, w.kind), w.seed);
-  function startWait(note, turn) {
-    if (!WAIT) return;
-    const kind = WAIT.kindOf({ turnKind: turn.kind, q: turn.q, quote: note.quote, noteKind: note.kind, follow: note.turns.length > 1 });
-    const w = { from: Date.now(), kind, engine: `web-${String(engineName).toLowerCase()}`, seed: WAIT.seedOf(note.id) + note.turns.length, got: false };
-    w.said = sayNow(w);
-    waits.set(note.id, w);
-    if (!waitTick) waitTick = setInterval(tickWaits, 1000);
-  }
-  function firstWords(note) {
-    const w = waits.get(note.id);
-    if (!w || w.got) return;
-    w.got = true;
-    waitTimes = WAIT.learn(waitTimes, w.engine, Date.now() - w.from);
-    chrome.storage.local.set({ [WAIT.KEY]: waitTimes }).catch(() => {});
-  }
-  function tickWaits() {
-    if (!waits.size) return (clearInterval(waitTick), (waitTick = 0));
-    for (const [id, w] of waits) {
-      const said = sayNow(w);
-      if (said === w.said) continue;
-      w.said = said;
-      const rec = cards.get(id);
-      const el = rec && rec.card && rec.card.querySelector(".skel-say");
-      if (!el) continue;
-      const d = document.createElement("div");
-      d.className = "skel-say";
-      d.textContent = said;
-      el.replaceWith(d);
-    }
-  }
-  const skeleton = (note) => {
-    const w = waits.get(note.id);
-    return `<div class="skel" role="status" aria-label="Waiting for the answer"><div class="skel-say">${esc(w ? w.said : "One moment…")}</div><i></i><i></i><i></i></div>`;
-  };
+  // While an answer is on its way: one small circle turning where the answer will be.
+  const SPIN = '<svg class="spin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><circle class="arc" cx="8" cy="8" r="6.25"/></svg>';
+  const skeleton = () => `<div class="skel" role="status" aria-label="Waiting for the answer">${SPIN}</div>`;
 
   // ---------- formulas: typeset with KaTeX, as in the chats ----------
   // The same formula finder as the chat notes (src/content.js; a unit check keeps them in step):
@@ -319,7 +352,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       .catch(() => (mathState = "failed"))
       .finally(() => {
         root.classList.remove("math-wait");
-        for (const n of notes) if (n.turns.some((t) => t.a && /\$|\\[[(]|\\begin\{/.test(t.a))) render(n);
+        for (const n of notes) if (/\$/.test(n.quote || "") || n.turns.some((t) => t.a && /\$|\\[[(]|\\begin\{/.test(t.a))) render(n);
       });
   }
   // While an answer streams in, a formula that isn't closed yet is held back, so raw TeX never flashes up.
@@ -368,6 +401,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     return out.join("");
   }
 
+  // The line a note is about, as it is on the page, with its formulas typeset.
+  const quoteHtml = (q) => {
+    const math = [];
+    const t = String(q).replace(MATH_RE, (m, dd, sq, rd, d, env) => `\u0000${math.push(tex(dd ?? sq ?? rd ?? d ?? env, false, m)) - 1}\u0000`);
+    return esc(t).replace(/\u0000(\d+)\u0000/g, (_, i) => math[i]);
+  };
+
   // "Subject: …" and "Note title: …" on the answer's last lines sort and name the note (and are
   // taken off the answer). While it streams, a last line on its way to becoming one is held back.
   const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
@@ -407,10 +447,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   // The paragraph around what you highlighted (a little more if it's short), at most ~1800 characters.
   function surrounding(range, quote) {
     const block = blockOf(range.commonAncestorContainer);
-    let text = norm(block.innerText);
+    let text = textOf(block);
     if (text.length < 300 && block !== document.body) {
-      const prev = block.previousElementSibling ? norm(block.previousElementSibling.innerText).slice(-600) : "";
-      const next = block.nextElementSibling ? norm(block.nextElementSibling.innerText).slice(0, 600) : "";
+      const prev = block.previousElementSibling ? textOf(block.previousElementSibling).slice(-600) : "";
+      const next = block.nextElementSibling ? textOf(block.nextElementSibling).slice(0, 600) : "";
       text = [prev, text, next].filter(Boolean).join("\n\n");
     }
     if (text.length > 1800) {
@@ -420,6 +460,193 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     }
     return text;
   }
+  // ---------- the line you double-click ----------
+  // As in the chats, the line under your mouse. A short paragraph, a list item or a heading is the
+  // line itself; in a longer paragraph it's the sentence; in a table, the row; in code, that line of
+  // code. Never on something you click, move or type in, and never where there's no text.
+  const NOT_A_LINE = 'a[href], button, input, textarea, select, option, label, summary, video, audio, [draggable="true"], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="textbox"], [role="combobox"], [role="gridcell"], [role="treeitem"], margin-page';
+  const UNREAD = "script, style, noscript, template, margin-page"; // text in the page that nobody sees
+  const SHORT_LINE = 140; // up to this many characters, a paragraph is one line
+  // Formulas on the page, as TeX: KaTeX, MathJax, MathML, and Wikipedia's (a picture whose
+  // description is the TeX). "": it isn't one, or it doesn't say its TeX (then its text is read as it is).
+  const FORMULA = ".katex, .mwe-math-element, mjx-container, .MathJax, .MathJax_SVG, math";
+  function texOf(el) {
+    if (!el.matches(FORMULA)) return "";
+    const note = el.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="TeX"]');
+    const pic = el.querySelector("img[alt]");
+    const ml = el.matches("math") ? el : el.querySelector("math[alttext]");
+    const old = el.nextElementSibling; // (MathJax 2 keeps it in a script beside the formula)
+    const t = (note && note.textContent) || (pic && pic.alt) || (ml && ml.getAttribute("alttext")) || (old && /^math\/tex/.test(old.type || "") && old.textContent) || "";
+    const bare = norm(t).replace(/^\{\\(?:display|text|script)style\s*([\s\S]*)\}$/, "$1").trim();
+    return bare.includes("$") ? "" : bare;
+  }
+  // the whole formula a spot is in, or null
+  function formulaOf(node) {
+    let f = null;
+    for (let el = node && (node.nodeType === 1 ? node : node.parentElement); el && (el = el.closest(FORMULA)); el = el.parentElement) if (texOf(el)) f = el;
+    return f;
+  }
+  // A block of its own (a paragraph, a list item, a cell), not a piece inside a line.
+  const isBlock = (el) => {
+    const d = getComputedStyle(el).display;
+    return !/^(none|inline|contents|ruby|math)/.test(d) || (/^inline-/.test(d) && el.textContent.length > SHORT_LINE);
+  };
+  const blockAt = (node) => {
+    let el = node.nodeType === 1 ? node : node.parentElement;
+    while (el && el !== document.body && !isBlock(el)) el = el.parentElement;
+    return el;
+  };
+  // What a stretch of the page says: each formula once, as $TeX$, and "|" between a row's cells.
+  function read(range) {
+    const out = [];
+    let last = null; // the block the words before these are in
+    const say = (t, at) => {
+      const b = blockAt(at);
+      if (last && b && b !== last) {
+        const [c1, c2] = [last.closest("td, th"), b.closest("td, th")];
+        out.push(c1 && c2 && c1 !== c2 && c1.parentElement === c2.parentElement ? " | " : " ");
+      }
+      last = b;
+      out.push(t);
+    };
+    const visit = (n) => {
+      if (!range.intersectsNode(n)) return;
+      if (n.nodeType === 3) {
+        const t = n.data.slice(n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : undefined);
+        if (/\S/.test(t)) say(t, n);
+        else out.push(" ");
+      } else if (n.nodeType === 1 && !n.matches(UNREAD) && getComputedStyle(n).display !== "none") {
+        const f = texOf(n);
+        if (f) say(`$${f}$`, n.parentElement);
+        else if (n.tagName === "BR") out.push(" ");
+        else n.childNodes.forEach(visit);
+      }
+    };
+    visit(range.commonAncestorContainer);
+    return norm(out.join(""));
+  }
+  const textOf = (el) => (el !== document.body && el.querySelector(FORMULA) ? read(rangeOf(el)) : norm(el.innerText));
+  // Where each sentence ends. (The browser's own splitter stops after "Dr." and "c. 1931", and
+  // gives a footnote's [1] to the sentence after it.)
+  function sentenceEnds(text) {
+    const TITLE = /(?:^|[\s("'“‘[])(?:Dr|Mrs?|Ms|Mx|Prof|St|Ste|Mt|Ft|Gen|Col|Lt|Sgt|Capt|Maj|Rev|Hon|Gov|Sen|Rep|Pres|Hr|Fr)$/;
+    const SHORT = /(?:^|[\s("'“‘[])(?:vs|etc|cf|ca|al|approx|est|inc|ltd|co|corp|bros|jr|sr|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|bzw|usw|ggf|vgl|evtl|inkl|dept|univ|eds?|trans|incl|max|min)$/i;
+    const NUMBERED = /(?:^|[\s("'“‘[])(?:nos?|figs?|eqs?|vols?|pp?|ch|chap|secs?|art|nr|abs|op|refs?|tab)$/i;
+    const LETTER = /(?:^|[^\p{L}\p{N}])\p{L}$/u; // an initial, or the end of "e.g", "U.S", "c"
+    const STARTS = /^(?:The|It|In|He|She|They|We|This|That|These|Those|But|However|After|When|A|An|As|At|On|For|If|Its|His|Her|Their|There|By|To|From|With|Der|Die|Das|Es|Er|Sie|Im)\s/;
+    const MONTH = /^(?:Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez|Jahrh)/; // "am 3. Oktober"
+    const END = /[.!?…]+["'”’»)\]]*(?:\[[^[\]]{1,24}\])*(?:(?<=\p{Ll}{2}[.!?…])\d{1,3}(?:[,–-]\d{1,3})*)?(?=\s|$)|[。！？]+["'”’」』）)]*(?:\[[^[\]]{1,24}\])*/gu;
+    const ends = [];
+    for (const m of text.matchAll(END)) {
+      const end = m.index + m[0].length;
+      const rest = text.slice(end, end + 40).trimStart();
+      const before = text.slice(Math.max(0, m.index - 16), m.index);
+      if (rest) {
+        if (/^\p{Ll}/u.test(rest)) continue; // it goes on in small letters
+        if (/^\.(?!\.)/.test(m[0])) {
+          if (TITLE.test(before) || (NUMBERED.test(before) && /^[\d(]/.test(rest))) continue;
+          if ((SHORT.test(before) || LETTER.test(before)) && !STARTS.test(rest)) continue;
+          if (/(?:^|\s)\d{1,2}$/.test(before) && (MONTH.test(rest) || !/\S/.test(text.slice(ends[ends.length - 1] || 0, m.index).replace(/\d+$/, "")))) continue; // "3." that starts a line
+        }
+      }
+      ends.push(end);
+    }
+    if (ends[ends.length - 1] !== text.length) ends.push(text.length);
+    return ends;
+  }
+  // A block's own text, piece by piece: { n: a text node or a formula, s: its characters, at }, with
+  // a "\n" wherever a line has to end (a <br>, a line of code, a block inside it).
+  function ownText(block) {
+    const bits = [];
+    let at = 0;
+    const put = (n, s) => (bits.push({ n, s, at }), (at += s.length));
+    const visit = (el) => {
+      const cs = getComputedStyle(el);
+      const kept = /^(pre|break)/.test(cs.whiteSpaceCollapse || cs.whiteSpace); // its line breaks show
+      for (const c of el.childNodes) {
+        if (c.nodeType === 3) put(c, c.data.replace(kept ? /[^\S\n]/g : /\s/g, " "));
+        else if (c.nodeType !== 1 || c.matches(UNREAD) || getComputedStyle(c).display === "none") continue;
+        else if (c.tagName === "BR") put(null, "\n");
+        else {
+          const own = isBlock(c);
+          if (own) put(null, "\n");
+          if (texOf(c)) put(c, "\uFFFC");
+          else if (!own) visit(c);
+          if (own) put(null, "\n");
+        }
+      }
+    };
+    visit(block);
+    return bits;
+  }
+  // The stretch from character a to b of a block's own text, without the spaces around it.
+  function stretch(bits, flat, a, b) {
+    while (a < b && /\s/.test(flat[a])) a++;
+    while (b > a && /\s/.test(flat[b - 1])) b--;
+    if (a >= b) return null;
+    const from = bits.find((x) => x.n && x.at + x.s.length > a);
+    const to = bits.findLast((x) => x.n && x.at < b);
+    const r = document.createRange();
+    if (from.n.nodeType === 3) r.setStart(from.n, a - from.at);
+    else r.setStartBefore(from.n);
+    if (to.n.nodeType === 3) r.setEnd(to.n, b - to.at);
+    else r.setEndAfter(to.n);
+    return r;
+  }
+  // A row of a table of facts (not a table that only lays out the page), or null.
+  function rowOf(block) {
+    const row = block.closest("td, th") && block.closest("tr");
+    const cells = row ? [...row.cells].filter((c) => /\S/.test(c.textContent)) : [];
+    if (cells.length < 2 || norm(row.textContent).length > 300 || row.querySelector("table") || /^(presentation|none)$/.test(row.closest("table")?.getAttribute("role") || "")) return null;
+    const r = document.createRange();
+    r.setStart(cells[0], 0);
+    r.setEnd(cells[cells.length - 1], cells[cells.length - 1].childNodes.length);
+    return r;
+  }
+  // is the mouse on this text, not on a blank spot beside or below it?
+  const onText = (range, e) => [...range.getClientRects()].some((q) => q.width && e.clientX > q.left - 6 && e.clientX < q.right + 6 && e.clientY > q.top - q.height * 0.45 && e.clientY < q.bottom + q.height * 0.45);
+  // A word worth a "What does it mean?" of its own (not "the" or "of").
+  const COMMON = new Set("the and for are but not you all any can had her was one our out has him his how its may new now old see two way who did get got let put say she too use that with have this will your from they know want been good much some time very when come here just like long make many more only over such take than them well were what also into then there these those their which while where would could should about after again being below between both does down during each further most once other same under until each every because before since still upon than though through".split(" "));
+  const askable = (w) => (/^\p{L}[\p{L}\p{M}'’-]{2,29}$/u.test(w) && !COMMON.has(w.toLowerCase())) || /^[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]{2,12}$/.test(w);
+  // { range, quote, word }: what you double-clicked; null: nothing to ask about there.
+  function lineAt(e) {
+    const el = e.composedPath()[0];
+    if (!(el instanceof Element) || el.closest(NOT_A_LINE) || el.isContentEditable || document.designMode === "on") return null;
+    const f = formulaOf(el);
+    if (!f && (el instanceof SVGElement || getComputedStyle(el).cursor === "pointer")) return null;
+    const sel = getSelection();
+    const picked = norm(sel.toString());
+    if (!f && /\s/.test(picked)) return null; // you went on to select more than a word: that's what you mean
+    const r = sel.rangeCount ? sel.getRangeAt(0) : null;
+    const at = f || (r && r.startContainer);
+    if (!at || (!f && at.nodeType !== 3)) return null;
+    const block = blockAt(f ? f.parentElement : at);
+    if (!block || !block.contains(el)) return null;
+    let range = rowOf(block);
+    if (!range) {
+      const bits = ownText(block);
+      const bit = bits.find((b) => b.n === at);
+      if (!bit) return null;
+      const flat = bits.map((b) => b.s).join("");
+      const pos = bit.at + (f ? 0 : Math.min(r.startOffset, Math.max(0, bit.s.length - 1)));
+      let a = pos ? flat.lastIndexOf("\n", pos - 1) + 1 : 0;
+      let b = flat.indexOf("\n", pos);
+      if (b < 0) b = flat.length;
+      if (b - a > SHORT_LINE && !block.closest("pre, h1, h2, h3, h4, h5, h6")) {
+        const ends = sentenceEnds(flat.slice(a, b));
+        const i = ends.findIndex((end) => pos - a < end);
+        b = a + ends[i];
+        if (i) a += ends[i - 1];
+      }
+      range = stretch(bits, flat, a, b);
+    }
+    if (!range || !onText(range, e)) return null;
+    const quote = read(range);
+    if (!quote) return null;
+    const word = picked.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    return { range, quote, picked, word: !f && askable(word) && word !== quote ? { range: r.cloneRange(), quote: word } : null };
+  }
+
   const pageTitle = () => {
     const h1 = norm(document.querySelector("h1") && document.querySelector("h1").innerText);
     const t = norm(document.title);
@@ -438,17 +665,16 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const known = subjects.filter((x) => typeof x === "string").slice(0, 40).map((x) => x.replace(/["\n]/g, "").slice(0, 40));
     return `${last ? "Last, on its own final line" : "Just before that title line, on its own line"}, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Economics", "Biology", "Cooking").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
   };
-  const RULES = {
-    study: [
-      "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. No preamble.",
-      "Answer like a note in the margin: as short as the question allows. Explain the why, not just the what. No preamble and no recap.",
-      "Explain it thoroughly, step by step, with a small example if it helps (up to about 300 words). No preamble and no recap.",
-    ],
-  };
+  const RULES = [
+    "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. No preamble.",
+    "Answer like a note in the margin: as short as the question allows. Explain the why, not just the what. No preamble and no recap.",
+    "Explain it thoroughly, step by step, with a small example if it helps (up to about 300 words). No preamble and no recap.",
+  ];
   // Formulas, when there are any: delimiters that every engine keeps (chatgpt.com's Markdown eats
   // the backslashes in $…$) and that the note typesets.
   const MATH_ASK = "If you write a formula, write it in LaTeX as \\(...\\) inline and \\[...\\] on its own line (never $), with balanced braces, never in a code block.";
-  const rules = () => `${RULES.study[Math.max(0, Math.min(2, defaultLen))]} ${MATH_ASK}`;
+  const lenNow = () => Math.max(0, Math.min(2, defaultLen));
+  const rules = () => `${RULES[lenNow()]} ${MATH_ASK}`;
   // The whole page, as text: the article if there is one, else the main part, else everything.
   // The page's main text (its article or main part, else the whole page), tidied
   // Pictures are in it too, where they sit, as "[Picture: its description — its caption]", so the
@@ -486,10 +712,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (q.length < 2) return t.length > PAGE_CAP ? `${t.slice(0, PAGE_CAP)}\n[…]` : t;
       // where your paragraph is, then your words inside it (the same words can appear more than once)
       const para = norm(note.context || "").replace(/^… /, "").slice(0, 80);
-      const near = para ? t.indexOf(para) : -1;
-      at = t.indexOf(q, Math.max(0, near));
-      if (at < 0) at = t.indexOf(q);
-      if (at >= 0) t = `${t.slice(0, at)}⟦${q}⟧${t.slice(at + q.length)}`;
+      const re = seek(q, "\\s+", "[\\s\\S]{0,400}?");
+      if (re) re.lastIndex = Math.max(0, para ? t.indexOf(para) : 0);
+      const m = re && (re.exec(t) || re.exec(t)); // (from there; else, the second time, from the top)
+      at = m ? m.index : -1;
+      if (m) t = `${t.slice(0, at)}⟦${q}⟧${t.slice(at + m[0].length)}`;
     }
     if (t.length <= PAGE_CAP) return t;
     if (at < 0 || at < PAGE_CAP * 0.6) return `${t.slice(0, PAGE_CAP)}\n[… the rest of the page is left out …]`;
@@ -633,13 +860,24 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
-  const followRule = (note) => `(Still about the same ${note && note.kind === "picture" ? "picture" : "part"}. As short as this question allows. Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
+  // The same follow-ups as the chat notes (src/content.js; a unit check keeps them in step)
+  const FOLLOW_BY_LEN = ["One or two sentences, unless I'm asking for more.", "As short as this question allows.", "Explain it thoroughly, step by step."];
+  const WANTS_MORE = /^(?:(?:can you |please |pls )?(?:(?:give me|go into|in|with|some|a bit) )*more details?|explain (?:(?:it|this|that) )?in (?:more )?detail|(?:go )?deeper|longer|elaborate|expand(?: on (?:it|this|that))?|(?:tell me |say )?more)(?: please| pls)?[.!?]*$/i;
+  const MORE_BY_LEN = [
+    "Go deeper than before: the steps and the why, with a small example if it helps, up to about 150 words.",
+    "Go through it step by step, with a small example if it helps, up to about 300 words.",
+    "Go through it step by step, with a small example if it helps, up to about 300 words.",
+  ];
+  const followRule = (note, q) => `(Still about the same ${note && note.kind === "picture" ? "picture" : "part"}. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenNow()]} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
 
   // ---------- asking (through Margin's background part) ----------
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
   chrome.runtime.onMessage.addListener((m) => {
     if (!m) return;
-    if ((m.type === "page-open" || m.type === "page-summary" || m.type === "page-picture-open") && !webOn) return;
+    const wants = m.type === "page-open" || m.type === "page-summary" || m.type === "page-picture-open";
+    if (wants && !webOn) return;
+    if (wants && document.contentType === "application/pdf") return toast("Margin can't read PDFs yet. Add this one to a chat, and ask there.", 6000);
+    if (m.inFrame) return;
     if (m.type === "page-open") return openFromMenu(m.text);
     if (m.type === "page-summary") return summarise();
     if (m.type === "page-picture-open") return pictureFromMenu(m.src);
@@ -682,7 +920,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   let engineName = "Claude";
   chrome.runtime.sendMessage({ type: "page-engine" }).then((r) => r && r.name && (engineName = r.name)).catch(() => {});
 
-  const lastTurn = (n) => n.turns[n.turns.length - 1];
   // Reading a page is a different job from studying a chat: the one-tap questions are about
   // understanding what you read, whether it holds up, and what's behind it
   // A word or short term you picked (double-click selects one): most often you just want to know
@@ -701,7 +938,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     chartLike(note.pic)
       ? [["Is this chart fair, or could it mislead? Look at the axes, the scale and what's left out.", "Could it mislead?"], [READ_Q, "Read the numbers"]]
       : [["Why is this picture here: what does it show that the text around it doesn't?", "Why it's here"], [READ_Q, "Read the text"]];
-  const BACKGROUND_Q ="Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
+  const BACKGROUND_Q = "Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
 
   // A study session is on (src/sessions.js, kept by the background): a new note on a website goes
   // into it too, when you ask its first question.
@@ -723,7 +960,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const turn = note.turns[note.turns.length - 1];
     note.busy = true;
     note.error = null;
-    startWait(note, turn);
     render(note);
     // A picture note: the picture itself goes along (usually ready by now: it's fetched while
     // you type). A follow-up in the same claude.ai chat doesn't upload it again; it's there
@@ -740,13 +976,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       : `${firstPrompt({ ...asked, turns: note.turns.slice(0, 1) })}\n\n${note.turns
           .slice(0, -1)
           .map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`)
-          .join("\n\n")}\n\nNow: ${turn.ask || `${q}\n\n${followRule(note)}`}`;
+          .join("\n\n")}\n\nNow: ${turn.ask || `${q}\n\n${followRule(note, q)}`}`;
     try {
       const res = await send(
-        { key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule(note)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
+        { key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
         (t) => {
           turn.a = splitTitle(t, true).body;
-          if (turn.a) firstWords(note);
           render(note, true);
         }
       );
@@ -765,7 +1000,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       note.error = String(e.message || e);
     }
     note.busy = false;
-    waits.delete(note.id);
     render(note);
     save();
   }
@@ -776,76 +1010,123 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     let rec = cards.get(note.id);
     if (!rec || !rec.card) {
       const card = document.createElement("div");
-      card.className = "card";
+      card.className = `card ${note.turns.length ? "away" : "box"}`; // (a note from before shows once it has its place)
       card.setAttribute("role", "dialog");
       root.append(card);
       rec = Object.assign(rec || {}, { card });
       cards.set(note.id, rec);
-      wire(note, rec);
+      bind(note, rec);
     }
     const { card } = rec;
-    card.classList.toggle("folded", !!note.folded);
-    card.classList.toggle("pinned", !!note.pin);
     const last = note.turns[note.turns.length - 1];
     if (streamingOnly) {
       const a = card.querySelector(".turns .a:last-child");
-      if (a && last && last.a) a.innerHTML = renderMd(last.a, note.busy);
-      else if (a && !a.querySelector(".skel")) a.innerHTML = skeleton(note);
-      return layoutSoon();
+      grow(rec, () => {
+        if (a && last && last.a) a.innerHTML = renderMd(last.a, note.busy);
+        else if (a && !a.querySelector(".skel")) a.innerHTML = skeleton();
+      });
+      if (rec.follow) keepPlace(rec);
+      return;
     }
     const asking = !note.turns.length; // the question box, before anything is asked
     const pic = note.kind === "picture";
     const title = note.title || (note.turns[0] && note.turns[0].q) || (pic ? "Ask about this picture" : "Ask Margin");
+    card.setAttribute("aria-label", title);
     const typed = card.querySelector(".field input");
     const keep = typed ? typed.value : "";
     const focused = typed && shadow.activeElement === typed;
-    card.innerHTML = `
-      <div class="head" title="Drag to move · click the title to fold">
-        <div class="title" data-act="fold">${esc(title)}</div>
+    const readTo = (card.querySelector(".body") || {}).scrollTop || 0;
+    const quote = pic || note.kind === "summary" ? "" : `<div class="quote">${quoteHtml(note.quote)}</div>`;
+    const word = asking && rec.word ? rec.word.quote : "";
+    const who = note.engine || engineName; // which AI you're asking (on a website you can't tell from the page)
+    const html = `
+      <div class="head" title="${asking ? "Drag to move" : note.off || note.pin ? "Double-click to put it back beside its line" : "Drag to move · click the title to fold"}">
+        ${asking && quote ? quote : `<div class="title" data-act="fold">${esc(title)}</div>`}
+        <div class="hbs">
         ${asking ? "" : `<button class="hb${note.pin ? " on" : ""}" data-act="pin" title="${note.pin ? "Unpin: back beside its text" : "Pin: keep it on screen as you scroll"}" aria-label="Pin" aria-pressed="${!!note.pin}">${ICON.pin}</button>`}
         ${asking ? "" : `<button class="hb" data-act="copy" title="Copy this note" aria-label="Copy">${ICON.copy}</button>`}
-        <button class="hb" data-act="del" title="${asking ? "Cancel" : "Delete this note"}" aria-label="Delete">${ICON.close}</button>
+        <button class="hb" data-act="del" title="${asking ? "Close (Esc)" : "Delete this note"}" aria-label="${asking ? "Close" : "Delete"}">${ICON.close}</button>
+        </div>
       </div>
-      <div class="body">
-        ${pic ? pictureTop(note) : note.kind === "summary" ? "" : `<div class="quote">${esc(note.quote)}</div>`}
+      ${asking && !pic ? "" : `<div class="body">
+        ${pic ? pictureTop(note) : quote}
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? skeleton(note) : ""}</div>`;
+            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? skeleton() : ""}</div>`;
           })
           .join("")}</div>
         ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">Margin couldn't send the picture itself, so this answer comes from its description, caption and the page around it.</div>` : ""}
-        ${!asking && !note.busy && !note.error && last.a ? `<div class="meta">${esc(note.engine || engineName)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}</div>` : ""}
-      </div>
-      <div class="foot"><div class="field"><input placeholder="${asking ? (pic ? (chartLike(note.pic) ? "Ask, or press Enter for what it shows" : "Ask, or press Enter for what it is") : isTerm(note) ? "Ask, or press Enter for what it means" : "Ask about this, or press Enter") : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      </div>`}
+      <div class="foot"><div class="field"><input data-wide="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
-          ? `<div class="more">${(note.kind === "summary" ? [] : pic ? pictureAsks(note) : isTerm(note) ? [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
+          ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${(note.kind === "summary" ? [] : pic ? pictureAsks(note) : word ? [["Explain this simply.", "Explain simply"], [FACT_Q, "Is that true?"]] : isTerm(note) ? [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
           : !note.busy && !note.error && last.a
-            ? `<div class="more">${(pic ? [["Explain that more simply.", "Simpler"], [BACKGROUND_Q, "Background"], [READ_Q, "Read the text"]] : [["Explain that more simply.", "Simpler"], [BACKGROUND_Q, "Background"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
+            ? `<div class="more">${[["Simpler", "Simpler"], note.turns.some((t) => WANTS_MORE.test(norm(t.q))) || lenNow() === 2 ? [BACKGROUND_Q, "Background"] : ["More detail", "More detail"], pic ? [READ_Q, "Read the text"] : [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
             : ""
       }`;
+    grow(rec, () => {
+      card.classList.toggle("folded", !!note.folded);
+      card.classList.toggle("pinned", !!note.pin);
+      card.classList.toggle("asking", asking);
+      card.classList.toggle("busy", !!note.busy);
+      card.classList.toggle("free", !!(note.off || note.pin));
+      card.classList.toggle("on", asking || note.id === focusedId);
+      card.innerHTML = html;
+      hintFor(card);
+    });
     if (pic) paintThumb(note, card);
     const input = card.querySelector(".field input");
     input.value = keep;
     if (asking || focused) input.focus({ preventScroll: true });
-    const body = card.querySelector(".body");
-    body.scrollTop = body.scrollHeight;
+    if (note.busy && note.turns.length > 1 && rec.seen !== note.turns.length) rec.follow = true;
+    rec.seen = note.turns.length;
+    keepPlace(rec, readTo);
+  }
+  // A note grows and shrinks smoothly to what's in it (and the notes below it keep up, see sizes).
+  function grow(rec, change) {
+    const { card } = rec;
+    const from = heights.has(card) ? card.offsetHeight : 0; // (part of the way, if it was still growing)
+    rec.closing = false;
+    change();
+    if (rec.growing) rec.growing.cancel();
+    rec.growing = null;
+    if (rec.tight) {
+      // how high it would be open, to know when there's room for it again
+      card.classList.remove("tight");
+      rec.full = card.offsetHeight;
+      card.classList.add("tight");
+    }
+    if (from) {
+      const to = (rec.goal = card.offsetHeight);
+      if (Math.abs(to - from) > 2 && !calm.matches) rec.growing = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: EASE });
+      heights.set(card, rec.growing ? from : to);
+    } else sizes.observe(card); // (a new note: layout measures it once it knows its width)
     layoutSoon();
+  }
+  // After a follow-up, its question moves to the top of the note as the answer fills in below it, and
+  // stays there to read from. Otherwise, and once you've scrolled yourself, you keep your place.
+  function keepPlace(rec, readTo) {
+    const body = rec.card.querySelector(".body");
+    if (!body) return;
+    const q = rec.follow && [...body.querySelectorAll(".turns .q")].pop();
+    body.scrollTop = q ? q.offsetTop - body.offsetTop - 2 : readTo;
   }
   const modelName = (m) => {
     const x = String(m || "").match(/(opus|sonnet|haiku)[-_ ]?(\d+)(?:[-_.](\d{1,2}))?(?!\d)/i);
     return x ? `${x[1][0].toUpperCase()}${x[1].slice(1).toLowerCase()} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : "";
   };
 
-  function wire(note, rec) {
+  function bind(note, rec) {
     const { card } = rec;
     const ask = (q) => {
       q = norm(q);
       if (note.busy) return;
       const field = card.querySelector(".field input");
       if (field) field.value = "";
+      if (!note.turns.length || q) focusOn(note, true);
       if (!note.turns.length) {
         run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : "Explain this."));
         return;
@@ -853,13 +1134,22 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (q) run(note, q);
     };
     card.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-act], [data-q]");
+      const b = e.target.closest("[data-act], [data-q], [data-word]");
       if (!b) return;
       if (b.dataset.q) return ask(b.dataset.q);
+      if (b.dataset.word) {
+        // the word you double-clicked, not its line: the note is about that
+        const { range, quote } = rec.word;
+        Object.assign(note, { quote, before: beforeOf(range) });
+        anchor(note, range);
+        return ask(MEANS_Q);
+      }
       const act = b.dataset.act;
       if (act === "send") return ask(card.querySelector(".field input").value);
+      if (act === "fold" && (opens() || performance.now() - rec.openedAt < 500)) return; // (the press that opened it doesn't fold it too)
       if (act === "fold" && note.turns.length && !rec.dragged) {
         note.folded = !note.folded;
+        if (e.detail === 2 && (note.off || note.pin)) return putBack();
         render(note);
         save();
       }
@@ -893,7 +1183,45 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
         e.preventDefault();
         ask(e.target.value);
       }
-      if (e.key === "Escape" && !note.turns.length) remove(note);
+      if (note.turns.length) return e.key === "Escape" && leave();
+      if (e.key === "Escape") return remove(note);
+      // an empty box never keeps you from reading on: these keys close it and scroll the page
+      else if (!e.target.value && !e.ctrlKey && !e.metaKey && !e.altKey && [" ", "PageDown", "PageUp", "ArrowDown", "ArrowUp"].includes(e.key)) remove(note);
+    });
+    // …nor from copying the word you double-clicked
+    card.addEventListener("copy", (e) => {
+      if (note.turns.length || !rec.picked || !e.target.matches(".field input") || e.target.value) return;
+      e.clipboardData.setData("text/plain", rec.picked);
+      e.preventDefault();
+      remove(note);
+    });
+    for (const t of ["wheel", "touchmove"]) card.addEventListener(t, () => (rec.follow = false), { passive: true });
+    // only its title was showing, for want of room: it opens, right beside its line (with its line
+    // out of sight the note would be too: then it opens where it is)
+    const opens = () => {
+      if (!rec.tight) return false;
+      rec.openedAt = performance.now();
+      const r = rec.range && rec.range.getBoundingClientRect();
+      const lineSeen = !!r && r.bottom > 0 && r.top < innerHeight;
+      if (!lineSeen && card.matches(":hover")) stay = { id: note.id, dy: rec.dy };
+      focusOn(note, lineSeen);
+      return true;
+    };
+    const focus = () => focusedId !== note.id && notes.includes(note) && focusOn(note);
+    card.addEventListener("focusin", () => held || focus());
+    card.addEventListener("pointerdown", (e) => {
+      const go = () => {
+        if (!notes.includes(note) || (!e.target.closest("button") && opens())) return;
+        if (!rec.tight && !note.pin && !note.off && rec.dy != null && card.matches(":hover")) stay = { id: note.id, dy: rec.dy };
+        focus();
+      };
+      return e.button === 0 ? holdStill(go) : go();
+    });
+    card.addEventListener("pointerleave", () => {
+      if (!stay || stay.id !== note.id) return;
+      stay = null;
+      lastAnchor = ""; // (it glides there)
+      layoutSoon();
     });
     // drag a note by its title bar; it stays where you put it
     card.addEventListener("pointerdown", (e) => {
@@ -908,11 +1236,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       const move = (ev) => {
         if (!rec.dragged && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
         rec.dragged = true;
+        if (held) held();
+        stay = null;
         card.classList.add("drag");
         // a pinned note moves on the screen; any other moves on the page
         const at = note.pin ? (note.pin = { x: Math.round(ev.clientX - dx), y: Math.round(ev.clientY - dy) }) : (note.off = { x: Math.round(ev.clientX - dx + scrollX), y: Math.round(ev.clientY - dy + scrollY) });
         card.style.left = `${at.x}px`;
         card.style.top = `${at.y}px`;
+        layoutSoon(); // (the line to its text follows)
       };
       const up = () => {
         removeEventListener("pointermove", move, true);
@@ -924,12 +1255,18 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       addEventListener("pointermove", move, true);
       addEventListener("pointerup", up, true);
     });
-    card.addEventListener("dblclick", (e) => {
-      if (!e.target.closest(".head") || !note.off || note.pin) return;
-      delete note.off; // back beside its text
+    card.addEventListener("dblclick", (e) => (note.off || note.pin) && e.target.closest(".head") && !e.target.closest("button") && putBack());
+    // a double-click on its title: a note you moved or pinned glides back beside its line
+    function putBack() {
+      const was = card.getBoundingClientRect();
+      delete note.off;
+      delete note.pin;
+      render(note);
       layout();
+      const now = card.getBoundingClientRect();
+      if (!calm.matches && now.width) rec.glide = card.animate([{ transform: `translate(${Math.round(was.left - now.left)}px, ${Math.round(was.top - now.top)}px)` }, { transform: "none" }], { duration: 320, easing: EASE });
       save();
-    });
+    }
   }
 
   let undoTimer = 0;
@@ -939,10 +1276,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     notes.splice(i, 1);
     const rec = cards.get(note.id);
     if (rec) {
+      sizes.unobserve(rec.card);
       rec.card.remove();
-      if (rec.range && marks) marks.delete(rec.range);
+      if (rec.dot) rec.dot.remove();
+      unmark(rec);
     }
     cards.delete(note.id);
+    if (focusedId === note.id) focusedId = null;
+    if (anchorId === note.id) anchorId = null; // (the others glide back)
+    layoutSoon();
     picData.delete(note.id); // (the picture's bytes: fetched again if you undo and ask)
     if (!note.turns.length) return; // a question box you closed: nothing to undo
     save();
@@ -1002,134 +1344,563 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   }
 
   // ---------- finding a note's text again ----------
-  // Every text node, with where its characters land in one whitespace-collapsed string.
+  // The words of a quoted line in order, however they're spaced, with room wherever the quote has a
+  // formula (as TeX) or the "|" between two cells. null: it's nothing but a formula.
+  function seek(quote, space, room) {
+    const parts = quote.split(/\s*(?:\$[^$]+\$|\s\|\s)\s*/).filter((p) => /\S/.test(p));
+    return parts.length ? new RegExp(parts.map((p) => p.trim().split(/\s+/).map(escRe).join(space)).join(room), "g") : null;
+  }
+  // All the page's text without its spaces, and the text node each stretch of it is in. (Kept for
+  // this moment only: when a page opens, all its notes look for their text in the same one.)
+  let index = null;
   function textIndex() {
-    const map = []; // [node, startInFlat]
-    let flat = "";
+    if (index) return index;
+    const nodes = [];
+    const starts = [];
+    const parts = [];
+    let len = 0;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) => (n.parentElement && n.parentElement.closest("script,style,noscript,textarea,margin-page") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
     });
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      map.push([n, flat.length, n.data]);
-      flat += n.data;
+      const s = n.data.replace(/\s+/g, "");
+      if (!s) continue;
+      nodes.push(n);
+      starts.push(len);
+      parts.push(s);
+      len += s.length;
     }
-    return { flat, map };
+    setTimeout(() => (index = null));
+    return (index = { text: parts.join(""), nodes, starts });
   }
   function rangeFor(quote, before) {
     const q = norm(quote);
     if (!q || !document.body) return null;
-    const { flat, map } = textIndex();
-    // collapse whitespace while remembering positions
-    let squashed = "";
-    const pos = [];
-    let space = false;
-    for (let i = 0; i < flat.length; i++) {
-      const c = flat[i];
-      if (/\s/.test(c)) {
-        if (!space && squashed) {
-          squashed += " ";
-          pos.push(i);
-        }
-        space = true;
-      } else {
-        squashed += c;
-        pos.push(i);
-        space = false;
-      }
+    const re = seek(q, "", "[\\s\\S]{0,2000}?");
+    if (!re) {
+      const f = [...document.querySelectorAll(FORMULA)].find((x) => `$${texOf(x)}$` === q);
+      const r = f && document.createRange();
+      if (r) r.selectNode(f);
+      return r || null;
     }
-    let at = -1;
-    let best = -1;
-    for (let i = squashed.indexOf(q); i >= 0; i = squashed.indexOf(q, i + 1)) {
-      // several matches: the one whose words before it match best
-      const pre = norm(before);
-      const score = pre && squashed.slice(Math.max(0, i - pre.length - 1), i).includes(pre.slice(-20)) ? 2 : 1;
-      if (score > best) {
-        best = score;
-        at = i;
+    const { text, nodes, starts } = textIndex();
+    const pre = norm(before).replace(/\s/g, "").slice(-20);
+    // several matches: the one with the same words before it, else the tightest
+    const look = (re) => {
+      let best = null;
+      for (let m = re.exec(text); m; re.lastIndex = m.index + 1, m = re.exec(text)) {
+        const same = !pre || text.startsWith(pre, m.index - pre.length);
+        const cost = m[0].length + (same ? 0 : 1e6);
+        if (!best || cost < best.cost) best = { cost, from: m.index, to: m.index + m[0].length };
+        if (same) break;
       }
-      if (score === 2) break;
-    }
-    if (at < 0) return null;
-    const startFlat = pos[at];
-    const endFlat = pos[at + q.length - 1] + 1;
-    const locate = (f) => {
-      for (let i = map.length - 1; i >= 0; i--) if (map[i][1] <= f) return [map[i][0], Math.min(f - map[i][1], map[i][2].length)];
-      return null;
+      return best;
     };
-    const a = locate(startFlat);
-    const b = locate(endFlat - 1);
-    if (!a || !b) return null;
+    let hit = look(re);
+    if (!hit && q.length > 60) {
+      // a number in it has changed, or something hidden sits in the middle: its start and its end
+      const s = q.replace(/\s/g, "");
+      hit = look(new RegExp(`${escRe(s.slice(0, 24))}[\\s\\S]{0,${s.length * 2}}?${escRe(s.slice(-24))}`, "g"));
+    }
+    if (!hit) return null;
+    const spot = (k) => {
+      let lo = 0;
+      let hi = nodes.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (starts[mid] <= k) lo = mid;
+        else hi = mid - 1;
+      }
+      const d = nodes[lo].data;
+      let i = 0;
+      for (let left = k - starts[lo]; i < d.length; i++) if (!/\s/.test(d[i]) && left-- === 0) break;
+      return [nodes[lo], i];
+    };
     const r = document.createRange();
-    r.setStart(a[0], a[1]);
-    r.setEnd(b[0], b[1] + 1);
+    r.setStart(...spot(hit.from));
+    const [n, i] = spot(hit.to - 1);
+    r.setEnd(n, Math.min(i + 1, n.data.length));
     return r;
   }
   function anchor(note, range) {
     const rec = cards.get(note.id) || {};
     const r = range || (note.kind === "summary" ? headline() : note.kind === "picture" ? pictureRange(note) : rangeFor(note.quote, note.before));
-    if (rec.range && marks) marks.delete(rec.range);
+    unmark(rec);
     rec.range = r;
+    rec.home = null;
     if (r && marks && note.kind !== "summary" && note.kind !== "picture") marks.add(r); // (a summary doesn't highlight the headline; a picture has no words to)
+    if (r && markOn && note.id === focusedId && marks.has(r)) markOn.add(r);
     if (!cards.has(note.id)) cards.set(note.id, rec);
   }
+  const unmark = (rec) => {
+    if (rec.range && marks) marks.delete(rec.range), markOn.delete(rec.range);
+  };
 
-  // ---------- layout: notes sit beside their text (or just under it, on narrow pages) ----------
-  const W = 320;
-  let layoutRaf = 0;
-  const layoutSoon = () => layoutRaf || (layoutRaf = requestAnimationFrame(() => ((layoutRaf = 0), layout())));
-  function layout() {
-    mount();
+  // ---------- the note you're on ----------
+  // focusedId: the note you're in, or whose line you clicked: its line and wire show a little
+  // stronger. anchorId: the note that sits exactly beside its line while the others make room for
+  // it. Clicking inside a note doesn't move it, so nothing jumps away from your mouse.
+  let focusedId = null;
+  let anchorId = null;
+  function focusOn(note, move) {
+    const id = note ? note.id : null;
+    if (move) {
+      anchorId = id;
+      stay = null;
+      const rec = cards.get(id);
+      const r = rec && rec.range && rec.range.getClientRects().length ? rec.range.getBoundingClientRect() : null;
+      // how much of the window is above and below its line now: the note keeps inside that
+      if (rec) rec.room = r && r.top >= 0 && r.top < innerHeight ? { above: r.top, below: innerHeight - r.top, up: innerHeight - r.bottom < 320 && r.top > innerHeight - r.bottom } : null;
+    }
+    if (id !== focusedId) {
+      const [old, now] = [cards.get(focusedId), cards.get(id)];
+      focusedId = id;
+      if (markOn) {
+        markOn.clear();
+        if (now && now.range && marks.has(now.range)) markOn.add(now.range);
+      }
+      // its suggestions open, the last one's close
+      for (const rec of [old, now]) if (rec && rec.card && rec.card.isConnected) grow(rec, () => rec.card.classList.toggle("on", rec === now)), (rec.closing = rec === old);
+    }
+    layoutSoon();
+  }
+  // a note over the text (no room beside it) is open only while you're in it. The one it closed, or null.
+  const leave = () => {
+    const id = focusedId;
+    if (!id || !(cards.get(id) || {}).cover) return null;
+    focusOn(null);
+    return id;
+  };
+
+  // ---------- layout: a note sits beside its line, joined to it by a thin line ----------
+  // Right of the text if there's room, else left of it, else right of a short line, else just under
+  // the line (or above it, near the foot of the window). Notes have a place on the page, so they
+  // scroll with it by themselves; nothing here runs while you scroll, unless a line sits in a box
+  // that scrolls on its own.
+  const W = 320; // how wide a note is…
+  const W_MIN = 208; // …and how narrow it gets where that's what it takes to stay beside the text
+  const EDGE = 8;
+  const TITLE = 45; // a folded note's height…
+  const PEEK = 34; // …how much of it shows in a stack of them: all of its words
+  const HEAD_Y = 24; // …and the middle of a note's title, where the line from its text arrives
+  const SHORT = 200; // about what a brief answer and its suggestions take: there's room for that from the start
+  const EASE = "cubic-bezier(.22,.8,.24,1)";
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const setS = (el, k, v) => {
+    if (el.style[k] !== v) el.style[k] = v;
+  };
+  // Heights are reported as they change (while a note grows, too), so everything below it keeps up
+  // in the same frame, and layout rarely has to ask the browser to measure.
+  const heights = new WeakMap(); // card -> height
+  const sizes = new ResizeObserver((entries) => {
+    let changed = false;
+    for (const { target } of entries) {
+      const h = target.offsetHeight;
+      if (h && heights.get(target) !== h) heights.set(target, h), (changed = true);
+    }
+    if (changed) layout();
+  });
+  const wires = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  wires.setAttribute("class", "wires");
+  wires.setAttribute("aria-hidden", "true");
+  root.append(wires);
+  // the same lines as in the chats (src/content.js): a dot at the end of the text, on to the edge
+  // of the column (behind anything that stands beside the text), then a soft curve to the note…
+  const R = (v) => Math.round(v * 10) / 10;
+  const wire = (d, x, y, strong) => `<g${strong ? ' class="on"' : ""}><path d="${d}"/>${x == null ? "" : `<circle cx="${R(x)}" cy="${R(y)}" r="2.5"/>`}</g>`;
+  const curve = (x1, y1, x2, y2, strong, edge = x1, behind = []) => {
+    const dx = Math.min(Math.abs(x2 - edge), Math.max(16, Math.abs(x2 - edge) / 2)) * (x2 >= edge ? 1 : -1);
+    const lead = behind.map(([a, b]) => `H${R(a)} M${R(b)},${R(y1)} `).join("");
+    return wire(`M${R(x1)},${R(y1)} ${lead}H${R(edge)} C${R(edge + dx)},${R(y1)} ${R(x2 - dx)},${R(y2)} ${R(x2)},${R(y2)}`, x1, y1, strong);
+  };
+  // …or straight down (or up) the side of the text, then across, with a rounded corner
+  const elbow = (x1, y1, x2, y2, strong, dot) => {
+    const rr = Math.max(0, Math.min(8, Math.abs(y2 - y1) / 2, Math.abs(x2 - x1)));
+    const sy = y2 >= y1 ? 1 : -1;
+    const sx = x2 >= x1 ? 1 : -1;
+    const d = x1 === x2 ? `M${R(x1)},${R(y1)} L${R(x2)},${R(y2)}` : `M${R(x1)},${R(y1)} L${R(x1)},${R(y2 - sy * rr)} Q${R(x1)},${R(y2)} ${R(x1 + sx * rr)},${R(y2)} L${R(x2)},${R(y2)}`;
+    return wire(d, dot ? x1 : null, y1, strong);
+  };
+  // The column of text a line is in, so its note clears all of it: a table can be much narrower than
+  // the text above and below it, and a quote or a list is set in a little. (from, to: where the text
+  // starts and ends on the line's first row: a sentence can end halfway along it, and a fact box can
+  // stand beside it.)
+  function columnOf(range, rects) {
+    const el = blockOf(range.commonAncestorContainer);
+    let { left, right } = el.getBoundingClientRect();
+    const [first] = rects;
+    let from = first.left;
+    let to = first.right;
+    for (const q of el === document.body ? rects : [...rects, ...rangeOf(blockAt(range.startContainer)).getClientRects()])
+      if (q.width > 0.5 && q.top < first.bottom - 3 && q.bottom > first.top + 3) (from = Math.min(from, q.left)), (to = Math.max(to, q.right));
     const vw = document.documentElement.clientWidth;
-    const placed = [];
-    const items = notes
-      .map((n) => {
-        const rec = cards.get(n.id);
-        if (!rec || !rec.card) return null;
-        const r = rec.range && rec.range.getClientRects().length ? rec.range.getBoundingClientRect() : null;
-        return { n, rec, r };
-      })
-      .filter(Boolean)
-      .sort((a, b) => (a.r ? a.r.top : -1e9) - (b.r ? b.r.top : -1e9));
-    const vh = document.documentElement.clientHeight;
-    for (const { n, rec, r } of items) {
-      if (n.pin) {
-        // on screen, never off its edge (the window may have shrunk)
-        rec.card.style.left = `${Math.round(Math.max(8, Math.min(n.pin.x, vw - rec.card.offsetWidth - 8)))}px`;
-        rec.card.style.top = `${Math.round(Math.max(8, Math.min(n.pin.y, vh - 44)))}px`;
+    const widen = (box, most) => {
+      if (!box || box === document.body) return;
+      const r = box.getBoundingClientRect();
+      if (r.right > right && r.right - right <= most && r.right + 20 + W_MIN <= vw - EDGE) right = r.right;
+      if (r.left < left && left - r.left <= most && r.left - 20 - W_MIN >= EDGE) left = r.left;
+    };
+    let set = el.closest("table") || el.closest("blockquote, figure, dl, ul, ol");
+    if (!set) return { left, right, from, to };
+    widen(set, 2000);
+    if (set.tagName === "TABLE") {
+      // (out of a frame that holds nothing but the table)
+      while (set.parentElement && set.parentElement !== document.body && [...set.parentElement.children].filter((c) => /\S/.test(c.textContent)).length < 2) set = set.parentElement;
+      widen(set.parentElement, 2000);
+    } else {
+      for (let up = set; up; up = up.parentElement && up.parentElement.closest("blockquote, figure, dl, ul, ol")) set = up;
+      widen(set.parentElement, 120);
+    }
+    return { left, right, from, to };
+  }
+  // What stands beside a line's text, at its height, between x1 and x2 (a fact box, a picture the
+  // text flows around): [[where it starts, where it ends], …], in the order the line meets them.
+  function besideText(range, y, x1, x2) {
+    const [lo, hi] = x1 < x2 ? [x1, x2] : [x2, x1];
+    if (hi - lo < 24) return [];
+    const found = [];
+    let el = blockAt(range.startContainer);
+    for (let up = 0; el && el !== document.body && up < 6; up++, el = el.parentElement)
+      for (const to of ["previousElementSibling", "nextElementSibling"])
+        for (let s = el[to], i = 0; s && i < 40; s = s[to], i++) {
+          const r = s.getBoundingClientRect();
+          if (r.width > 8 && r.top <= y && r.bottom >= y && r.left > lo - 6 && r.right < hi + 6) found.push([Math.max(lo, r.left), Math.min(hi, r.right)]);
+        }
+    found.sort((a, b) => a[0] - b[0]);
+    const apart = [];
+    for (const [a, b] of found) {
+      const last = apart[apart.length - 1];
+      if (last && a <= last[1] + 8) last[1] = Math.max(last[1], b);
+      else apart.push([a, b]);
+    }
+    return x1 < x2 ? apart : apart.reverse().map(([a, b]) => [b, a]);
+  }
+  // Where a line lives: the box it scrolls in (null: it scrolls with the page), and whether it
+  // stays on screen while the page scrolls (a bar, a dialog).
+  function homeOf(el) {
+    const home = { box: null, stays: false };
+    for (let p = el; p && p !== document.documentElement; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (/fixed|sticky/.test(cs.position)) home.stays = true;
+      if (!home.box && /auto|scroll/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 1 && (p !== document.body || getComputedStyle(document.documentElement).overflowY !== "visible")) home.box = p;
+    }
+    return home;
+  }
+  let layoutRaf = 0;
+  let lastAnchor = null;
+  let follows = false; // a note that has to be moved as the page scrolls (pinned, or its line stays on screen)
+  const layoutSoon = () => layoutRaf || (layoutRaf = requestAnimationFrame(() => ((layoutRaf = 0), layout())));
+  // While the mouse button is down on a note, nothing moves: a button that slid away between
+  // pressing and letting go would miss its click. The note gets the focus, and the others make
+  // room, the moment you let go.
+  let held = null; // call it to let go
+  function holdStill(then) {
+    if (held) held();
+    const ends = ["pointerup", "pointercancel", "pointermove", "contextmenu", "scroll", "blur"];
+    // (a move with no button down: the browser kept the release to itself, as it does for a scrollbar)
+    const end = (e) => held && (e.type === "pointermove" ? !(e.buttons & 1) : e.type !== "blur" || e.target === window) && held();
+    for (const t of ends) addEventListener(t, end, true);
+    held = () => {
+      held = null;
+      for (const t of ends) removeEventListener(t, end, true);
+      then();
+      layoutSoon();
+    };
+  }
+  // And it stays there while the mouse is still on it, so a second click never lands on something
+  // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
+  let stay = null; // { id, dy: how far below the top of its line it is }
+  function layout() {
+    if (held) return;
+    mount();
+    follows = false;
+    if (!notes.length) {
+      if (wires.kept) wires.innerHTML = wires.kept = "";
+      return;
+    }
+    const vw = document.documentElement.clientWidth;
+    const [sx, sy] = [scrollX, scrollY];
+    // first look at everything (in page coordinates), then move things: the browser measures once
+    const items = [];
+    for (const n of notes) {
+      const rec = cards.get(n.id);
+      if (!rec || !rec.card) continue;
+      const it = { n, rec, card: rec.card };
+      items.push(it);
+      const rects = rec.range ? [...rec.range.getClientRects()].filter((q) => q.width > 0.5 && q.height > 0.5) : [];
+      if (rects.length) {
+        const page = (q) => ({ left: q.left + sx, right: q.right + sx, top: q.top + sy, bottom: q.bottom + sy });
+        it.first = page(rects[0]);
+        it.last = page(rects[rects.length - 1]);
+        it.left = Math.min(...rects.map((q) => q.left)) + sx;
+        it.right = Math.max(...rects.map((q) => q.right)) + sx;
+        it.top = Math.min(...rects.map((q) => q.top)) + sy;
+        it.bottom = Math.max(...rects.map((q) => q.bottom)) + sy;
+        it.mid = it.first.top + Math.min(it.first.bottom - it.first.top, n.kind === "picture" ? 36 : 60) / 2;
+        const at = rec.range.commonAncestorContainer;
+        if (!rec.home) rec.home = homeOf(at.nodeType === 1 ? at : at.parentElement);
+        if (rec.home.stays) follows = true;
+        if (rec.home.box) {
+          const b = rec.home.box.getBoundingClientRect();
+          it.clip = { top: b.top + sy, bottom: b.bottom + sy, small: b.height < innerHeight * 0.6 };
+          it.out = it.first.bottom < it.clip.top || it.first.top > it.clip.bottom;
+        }
+        if (!n.off && !n.pin) {
+          const c = n.kind === "picture" ? { left: it.left - sx, right: it.right - sx, from: it.left - sx, to: it.right - sx } : columnOf(rec.range, rects);
+          for (const k in c) c[k] += sx;
+          place(it, c, sx + EDGE, sx + vw - EDGE);
+          if (it.edge != null && !it.cover) {
+            // (looked at again only when the text has moved on the page)
+            const key = [it.from, it.edge, it.mid].map(Math.round).join();
+            if (rec.behindKey !== key) (rec.behindKey = key), (rec.behind = besideText(rec.range, it.mid - sy, it.from - sx, it.edge - sx).map((ab) => ab.map((v) => v + sx)));
+          }
+        }
+      } else if (!n.off && !n.pin) it.gone = !!(rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed); // its text is hidden for now (a closed section, another tab)
+      if (n.pin) follows = true;
+      rec.cover = !!it.cover;
+      it.away = rec.cover && !!n.turns.length && n.id !== focusedId;
+    }
+    // how wide each note is, then how high that makes it
+    for (const it of items) {
+      if (!it.w) it.w = Math.min(it.rec.w || W, vw - 2 * EDGE);
+      if (setW(it.card, it.w)) heights.delete(it.card);
+      it.rec.w = it.w;
+    }
+    for (const it of items) {
+      if (!heights.has(it.card)) heights.set(it.card, it.card.offsetHeight);
+      it.h = heights.get(it.card);
+      const { tight, full, growing, goal } = it.rec;
+      it.open = tight ? full : growing && growing.playState === "running" ? goal : it.h; // how high it is once it's done growing
+    }
+    // Notes in the same column never overlap. The one you're on sits right beside its line; the
+    // ones before it make room upwards, the ones after it downwards.
+    const stacks = [];
+    for (const it of items) {
+      if (!it.side || it.away) continue;
+      const { box } = it.rec.home;
+      const end = it.x + it.w;
+      const had = stacks.find((s) => s.box === box && it.x < s.end && end > s.x);
+      if (had) had.list.push(it), (had.x = Math.min(had.x, it.x)), (had.end = Math.max(had.end, end));
+      else stacks.push({ box, x: it.x, end, list: [it] });
+    }
+    for (const { box, list } of stacks) {
+      list.sort((a, b) => a.top - b.top || a.left - b.left);
+      const a = Math.max(0, list.findIndex((it) => it.n.id === anchorId));
+      const top = box ? -Infinity : EDGE; // (never above the top of the page)
+      for (const it of list) (it.more = moreOf(it)), (it.y = it.want = wanted(it));
+      // near the top of the page there may be no room for the ones before it: the first of them
+      // show only their title, until you click them or their line
+      let over = top - list[a].y;
+      for (let i = 0; i < a; i++) over += list[i].open - (list[i].n.id === focusedId ? list[i].more : 0) + 10;
+      for (let i = 0; i < a && over > 0; i++) {
+        const { n, open } = list[i];
+        if (open <= TITLE || n.id === focusedId || !n.turns.length) continue;
+        over -= open - TITLE;
+        list[i].tight = true;
+      }
+      for (const it of list) if (it.tight) it.h = TITLE;
+      else if (it.rec.tight && calm.matches) it.h = it.open; // (otherwise one that opens again grows from its title)
+      // The note you're on stays beside its line, however many there are above it: their titles move
+      // closer together, like a small stack of cards, and the first ones wait behind it.
+      let gap = 10;
+      const thin = (it) => it.tight || it.n.folded;
+      const step = (it) => (it.behind ? 0 : it.h + (thin(it) ? gap : 10));
+      const up = () => {
+        for (let i = a - 1; i >= 0; i--) list[i].y = Math.min(list[i].want, list[i + 1].y - step(list[i]) + (thin(list[i]) ? 0 : list[i].more));
+        return list[0].y;
+      };
+      list[a].y = Math.max(list[a].want, a ? top + PEEK : top);
+      while (up() < top && gap > PEEK - TITLE) gap--;
+      list.forEach((it, i) => {
+        it.z = gap < 0 && i <= a ? i + 1 : "";
+        if (i < a && it.y < top) (it.y = top), (it.behind = thin(it));
+        if (i) it.y = Math.max(it.y, list[i - 1].y + step(list[i - 1]));
+      });
+      // the note under your mouse stays where it is: the ones above it and below it keep clear
+      const s = stay && stay.id === focusedId ? list.findIndex((it) => it.n.id === stay.id) : -1;
+      if (s >= 0) {
+        list[s].behind = false;
+        list[s].y = list[s].top + stay.dy;
+        for (let i = s - 1; i >= 0; i--) list[i].y = Math.min(list[i].y, list[i + 1].y - step(list[i]) + (thin(list[i]) ? 0 : list[i].more));
+        for (let i = s + 1; i < list.length; i++) list[i].y = Math.max(list[i].y, list[i - 1].y + step(list[i - 1]));
+      }
+    }
+    // when the note you're on changes, the others glide to their new places (scrolling, or a page
+    // that grows, never animates: a note's place next to its line stays the same)
+    const nowAnchor = `${anchorId}:${focusedId}`;
+    const slide = (nowAnchor !== lastAnchor || items.some((it) => !!it.tight !== !!it.rec.tight)) && !calm.matches;
+    lastAnchor = nowAnchor;
+    let svg = "";
+    let lostEnd = 0;
+    let moving = false;
+    for (const it of items) {
+      const { n, rec, card } = it;
+      if (!!it.tight !== !!rec.tight) {
+        rec.tight = it.tight;
+        grow(rec, () => card.classList.toggle("tight", !!it.tight));
+      }
+      card.classList.toggle("away", !!it.away);
+      if (rec.dot && (!it.away || it.out)) rec.dot.remove(), (rec.dot = null);
+      if (it.gone) {
+        setS(card, "visibility", "hidden");
         continue;
       }
-      const h = rec.card.offsetHeight;
-      let x;
-      let y;
-      if (n.off) ({ x, y } = n.off);
-      else if (!r) {
-        x = scrollX + vw - W - 16; // its text isn't on the page any more: top right
-        y = scrollY + 72;
-      } else {
-        const block = n.kind === "picture" ? r : blockOf(rec.range.commonAncestorContainer).getBoundingClientRect(); // (a picture: beside the picture itself)
-        if (block.right + 24 + W <= vw - 8) x = block.right + 24;
-        else if (block.left - 24 - W >= 8) x = block.left - 24 - W;
-        else x = Math.max(8, Math.min(r.left, vw - W - 8));
-        y = block.right + 24 + W <= vw - 8 || block.left - 24 - W >= 8 ? r.top - 4 : r.bottom + 10;
-        x += scrollX;
-        y += scrollY;
-        // never on top of the note above it in the same column
-        for (const p of placed) if (Math.abs(p.x - x) < W && y < p.y + p.h + 10 && y + h > p.y) y = p.y + p.h + 10;
+      if (it.away) {
+        if (it.out) continue;
+        if (!rec.dot) {
+          rec.dot = document.createElement("button");
+          rec.dot.className = "dot";
+          rec.dot.onclick = () => openNote(n);
+          root.append(rec.dot);
+        }
+        rec.dot.title = n.title || n.turns[0].q;
+        rec.dot.setAttribute("aria-label", `Open the note: ${rec.dot.title}`);
+        const icon = n.busy ? SPIN : ICON.note;
+        if (rec.dot.kept !== icon) rec.dot.innerHTML = rec.dot.kept = icon;
+        setS(rec.dot, "left", `${Math.round(Math.min(it.from + 3, sx + vw - 21))}px`);
+        setS(rec.dot, "top", `${Math.round(it.mid)}px`);
+        continue;
       }
-      placed.push({ x, y, h });
-      rec.card.style.left = `${Math.round(x)}px`;
-      rec.card.style.top = `${Math.round(y)}px`;
+      const strong = n.id === focusedId || !n.turns.length;
+      if (card.classList.contains("free") !== !it.side) grow(rec, () => card.classList.toggle("free", !it.side));
+      if (n.pin) {
+        // on screen, never off its edge (the window may have shrunk)
+        it.x = Math.max(EDGE, Math.min(n.pin.x, vw - it.w - EDGE)) + sx;
+        it.y = Math.max(EDGE, Math.min(n.pin.y, innerHeight - 44)) + sy;
+      } else if (n.off) ({ x: it.x, y: it.y } = n.off);
+      else if (!it.side) {
+        // its text isn't on the page any more: top right, where you were when it went
+        if (rec.lost == null) rec.lost = sy + 72;
+        it.x = sx + vw - it.w - 16;
+        it.y = Math.max(rec.lost, lostEnd);
+        lostEnd = it.y + it.h + 10;
+      }
+      if (it.side) {
+        rec.lost = null;
+        const dy = it.y - it.top;
+        if (slide && rec.dy != null && Math.abs(rec.dy - dy) > 2) {
+          const from = rec.dy - dy + glideOf(rec);
+          rec.glide = card.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], { duration: 320, easing: EASE });
+          rec.glideBy = from;
+        }
+        rec.dy = dy;
+      }
+      setS(card, "left", `${Math.round(it.x - (n.pin ? sx : 0))}px`);
+      setS(card, "top", `${Math.round(it.y - (n.pin ? sy : 0))}px`);
+      // a line in a box that scrolls: its note shows only as far as that box does (a small box: for
+      // as long as its line shows)
+      const c = it.side && it.clip && !it.clip.small && it.clip;
+      const seen = !it.behind && (c ? it.y < c.bottom && it.y + it.h > c.top : !(it.side && it.out));
+      setS(card, "visibility", seen ? "" : "hidden");
+      setS(card, "zIndex", String(it.z || "")); // (in a stack: each over the one above it)
+      setS(card, "clipPath", c && seen && (it.y < c.top || it.y + it.h > c.bottom) ? `inset(${Math.max(it.y < c.top ? 0 : -60, c.top - it.y)}px -60px ${Math.max(it.y + it.h > c.bottom ? 0 : -60, it.y + it.h - c.bottom)}px)` : "");
+      if (!it.first || it.out || it.behind || n.kind === "summary") continue;
+      // it meets the note level with the text, so it's straight whenever the note reaches that far
+      // (and it stays with the note while that glides)
+      const y1 = it.mid;
+      const top = it.y + glideOf(rec);
+      const y2 = Math.max(top + HEAD_Y, Math.min(y1, top + it.h - HEAD_Y));
+      if (rec.glide) moving = true;
+      const behind = it.cover ? [] : rec.behind;
+      if (it.side === "right") svg += curve(it.from, y1, it.x, y2, strong, it.edge, behind);
+      else if (it.side === "left") svg += curve(it.from, y1, it.x + it.w, y2, strong, it.edge, behind);
+      else if (it.side === "under") svg += it.up ? elbow(it.first.left + 1, it.first.top - 3, it.x, it.y + it.h - HEAD_Y, strong) : elbow(it.last.left + 1, it.last.bottom + 3, it.x, it.y + HEAD_Y, strong);
+      else svg += freeWire(it, y1, y2, strong);
+    }
+    if (wires.kept !== svg) wires.innerHTML = wires.kept = svg;
+    if (moving) layoutSoon();
+  }
+  // how far a note still is from its place while it glides there
+  function glideOf(rec) {
+    if (!rec.glide) return 0;
+    // (worked out, not read from the page: that would make the browser work out the page for every note)
+    const { progress } = rec.glide.effect.getComputedTiming();
+    if (rec.glide.playState === "running" && progress != null) return rec.glideBy * (1 - progress);
+    rec.glide = null;
+    return 0;
+  }
+  const setW = (card, w) => {
+    const v = `${Math.round(w)}px`;
+    return card.style.width !== v && ((card.style.width = v), hintFor(card), true);
+  };
+  // the grey words in a note's field: fewer in a narrow note, so they aren't cut off
+  function hintFor(card) {
+    const slim = (parseFloat(card.style.width) || W) < 270;
+    const field = card.querySelector(".field input");
+    if (field) field.placeholder = slim ? field.dataset.slim : field.dataset.wide;
+    card.classList.toggle("slim", slim);
+  }
+  // Which side of its line a note goes, and how wide it is there. (min, max: the window's edges)
+  function place(it, c, min, max) {
+    const right = max - c.right;
+    const left = c.left - min;
+    const short = max - Math.max(it.right, c.to);
+    const gap = (room) => (room >= W + 28 ? 28 : 20);
+    const [from, to] = [c.from - 7, c.to + 7];
+    if (right >= W_MIN + 20) Object.assign(it, { side: "right", from: to, edge: Math.max(to, c.right), w: Math.min(W, right - gap(right)), x: c.right + gap(right) });
+    else if (left >= W_MIN + 20) {
+      it.w = Math.min(W, left - gap(left));
+      Object.assign(it, { side: "left", from, edge: Math.min(from, c.left), x: c.left - gap(left) - it.w });
+    } else if (short >= W_MIN + 20) Object.assign(it, { side: "right", cover: true, from: to, edge: to, w: Math.min(W, short - gap(short)), x: Math.max(it.right, c.to) + gap(short) });
+    else {
+      const { room } = it.rec;
+      it.up = !!(room && room.up && it.n.id === anchorId);
+      it.w = Math.min(W, max - min);
+      Object.assign(it, { side: "under", cover: true, from: to, x: Math.max(min, Math.min((it.up ? it.first : it.last).left + 20, max - it.w)) });
     }
   }
+  // How high a note would like to be: its title level with its line. The one you're on also keeps
+  // inside the window as it was when you got to it (at the foot of the window it grows upwards).
+  // Its suggestions open and close as you go from note to note: the room for them is kept free.
+  function wanted(it) {
+    const level = it.mid - it.top - HEAD_Y;
+    const room = it.n.id === anchorId ? it.rec.room : null;
+    if (it.side === "under") return it.up ? it.top - it.h - 10 : it.bottom + 10;
+    if (!room) return it.top + level;
+    const row = it.n.turns.length ? it.rec.more || (it.w < 300 ? 78 : 42) : 0;
+    const high = Math.min(Math.max(it.h - it.more + row, SHORT), innerHeight - 2 * EDGE - 8);
+    return it.top + Math.max(EDGE - room.above, Math.min(level, room.below - high - 12));
+  }
+  // How much of a note's height is its suggestions (or was: they may still be closing). They push
+  // what's below it down, never the note itself up.
+  function moreOf({ n, rec, card, h, open }) {
+    if (n.id !== focusedId) return rec.closing ? Math.max(0, h - open) : 0;
+    const more = n.turns.length && card.querySelector(".more"); // (the question box's own buttons are always there)
+    return more ? Math.max(0, h - open + (rec.more = more.offsetHeight)) : 0;
+  }
+  // The line to a note you moved or pinned: from whichever side of the text faces it; down (or up)
+  // the side of the text when it's below (or above); none when the note lies on its own line.
+  function freeWire(it, y1, y2, strong) {
+    const xr = it.right + 8;
+    const xl = it.left - 8;
+    const end = it.x + it.w;
+    if (it.x >= xr - 4) return curve(xr, y1, it.x, y2, strong);
+    if (end <= xl + 4) return curve(xl, y1, end, y2, strong);
+    if (it.y <= it.bottom + 3 && it.y + it.h >= it.top - 3) return "";
+    const below = it.y > it.bottom;
+    const leftSide = it.x + end < it.left + it.right;
+    const gx = leftSide ? xl : xr;
+    const y0 = below ? it.bottom + 3 : it.top - 3;
+    if (leftSide ? it.x > gx + 4 : end < gx - 4) return elbow(gx, y0, leftSide ? it.x : end, y2, strong, true);
+    return elbow(gx, y0, gx, below ? it.y : it.y + it.h, strong, true);
+  }
   addEventListener("resize", layoutSoon, { passive: true });
-  // Pages change under us (images load, menus open): keep notes beside their text.
+  // a box on the page that scrolls, or a note that stays on screen: keep up in the same frame
+  addEventListener("scroll", (e) => notes.length && (follows || e.target !== document) && layoutSoon(), { capture: true, passive: true });
+  // the page grew or shrank (a picture loaded, a section opened): keep notes beside their text
+  new ResizeObserver(() => notes.length && layoutSoon()).observe(document.documentElement);
+  // …and whatever else moves on a page, or a page that redraws itself
   setInterval(() => {
     if (!notes.length) return;
     if (location.origin + location.pathname !== shownFor) return switchPage();
+    paint();
     for (const n of notes) {
       const rec = cards.get(n.id);
-      if (rec && (!rec.range || !rec.range.startContainer.isConnected) && (rec.tries || 0) < (n.kind === "picture" ? 5 : 1)) {
-        rec.tries = (rec.tries || 0) + 1; // a page that redraws itself: look for the text once more (a picture that loads late: a few times)
+      if (!rec) continue;
+      rec.home = null;
+      const lost = !rec.range || !rec.range.startContainer.isConnected || (rec.range.collapsed && n.kind !== "picture");
+      if (lost && (rec.tries || 0) < 5) {
+        rec.tries = (rec.tries || 0) + 1; // look for it again, a few times (a page that fills in late)
         anchor(n);
       }
     }
@@ -1138,9 +1909,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   let shownFor = location.origin + location.pathname;
   function switchPage() {
     shownFor = location.origin + location.pathname;
-    for (const rec of cards.values()) rec.card && rec.card.remove();
+    for (const rec of cards.values()) rec.card && rec.card.remove(), rec.dot && rec.dot.remove();
     cards.clear();
-    if (marks) marks.clear();
+    if (marks) marks.clear(), markOn.clear();
+    focusedId = anchorId = null;
     notes = [];
     liveEls.clear();
     loadNotes();
@@ -1156,13 +1928,18 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   function selectionInfo() {
     const sel = getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-    const range = sel.getRangeAt(0);
-    const quote = norm(sel.toString());
+    const range = sel.getRangeAt(0).cloneRange();
+    let quote = norm(sel.toString());
     if (!quote || quote.length > 4000) return null; // one symbol is enough to ask about
     const n = range.commonAncestorContainer;
     const el = n.nodeType === 1 ? n : n.parentElement;
     if (!el || el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], margin-page')) return null;
-    return { range: range.cloneRange(), quote };
+    // a formula in it goes along whole, as its TeX (what you see of it isn't text)
+    const [f1, f2] = [formulaOf(range.startContainer), formulaOf(range.endContainer)];
+    if (f1) range.setStartBefore(f1);
+    if (f2) range.setEndAfter(f2);
+    if (f1 || f2 || el.querySelector(FORMULA)) quote = read(range) || quote;
+    return { range, quote };
   }
   function showPill(info) {
     hidePill();
@@ -1216,8 +1993,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     "mouseup",
     (e) => {
       if (e.button !== 0 || e.composedPath().includes(host)) return;
-      // a double-click on a picture (looked at now: the event's details are gone a moment later)
-      const pic = e.detail === 2 && webOn && auto && !offHere ? pictureAt(e) : null;
+      // a double-click on a picture (looked at now: the event's details are gone a moment later);
+      // a picture of a formula is part of its line
+      const el = e.composedPath()[0];
+      const pic = e.detail === 2 && webOn && auto && !offHere && !formulaOf(el) ? pictureAt(e) : null;
+      const pressed = e.detail > 1 && el instanceof Element && el.closest(NOT_A_LINE); // a button pressed twice, not a word you picked
       setTimeout(() => {
         if (!webOn || !auto || offHere || sensitive()) return;
         // (a picture wins: double-clicking a chart can select a label's word on the way)
@@ -1226,34 +2006,78 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
           return showPicturePill(pic, { x: e.clientX, y: e.clientY });
         }
         const info = selectionInfo();
-        if (info) showPill({ ...info, pt: { x: e.clientX, y: e.clientY } });
+        if (info && !pressed) showPill({ ...info, pt: { x: e.clientX, y: e.clientY } });
         else hidePill();
       }, 10);
     },
     true
   );
-  document.addEventListener("mousedown", (e) => !e.composedPath().includes(host) && hidePill(), true);
-  document.addEventListener("keydown", (e) => e.key === "Escape" && hidePill(), true);
+  // An empty question box, gone again: you clicked elsewhere, or went on reading.
+  const closeEmpty = () => {
+    for (const n of [...notes]) if (!n.turns.length && !((cards.get(n.id) || {}).card?.querySelector(".field input") || {}).value) remove(n);
+  };
+  document.addEventListener(
+    "mousedown",
+    (e) => {
+      if (e.composedPath().includes(host)) return;
+      hidePill();
+      if (!notes.length) return;
+      closeEmpty();
+      left = leave();
+    },
+    true
+  );
+  document.addEventListener("keydown", (e) => e.key === "Escape" && (hidePill(), closeEmpty(), leave()), true);
+  // Double-click a line, as in the chats: the question box opens beside it at once. Heard last, on
+  // the window: a page that uses the double-click itself keeps it.
+  let clicked = 0; // a click on a noted line, waiting to see whether it's a double-click
+  let left = null; // the note that pressing the mouse just closed (a click on its line leaves it closed)
+  addEventListener("dblclick", (e) => {
+    clearTimeout(clicked);
+    if (e.defaultPrevented || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!webOn || !auto || offHere || e.composedPath().includes(host) || sensitive()) return;
+    const info = lineAt(e);
+    if (!info) return;
+    hidePill();
+    compose(info);
+  });
+  // Click a line you've asked about: its note opens, right beside it.
+  addEventListener("click", (e) => {
+    clearTimeout(clicked);
+    if (!webOn || !notes.length || e.defaultPrevented || e.button !== 0 || e.detail !== 1 || e.composedPath().includes(host)) return;
+    const el = e.composedPath()[0];
+    if (!(el instanceof Element) || el.closest(NOT_A_LINE) || !getSelection().isCollapsed) return;
+    const on = notes.findLast((n) => n.turns.length && !n.kind && ((cards.get(n.id) || {}).range?.getClientRects().length || 0) && onText(cards.get(n.id).range, e));
+    if (on && on.id !== left) clicked = setTimeout(() => notes.includes(on) && openNote(on), 280);
+  });
+  function openNote(note) {
+    if (note.folded) {
+      note.folded = false;
+      render(note);
+      save();
+    }
+    focusOn(note, true);
+  }
   document.addEventListener("selectionchange", () => pill && !pill.dataset.pic && !selectionInfo() && hidePill());
 
   // Opens a note's question box beside what you highlighted.
+  const beforeOf = (range) => {
+    try {
+      const r = document.createRange();
+      r.setStart(blockOf(range.startContainer), 0);
+      r.setEnd(range.startContainer, range.startOffset);
+      return norm(r.toString()).slice(-40);
+    } catch {
+      return "";
+    }
+  };
   function compose(info) {
     if (!info) return;
-    paint();
-    const flatBefore = (() => {
-      try {
-        const r = document.createRange();
-        r.setStart(blockOf(info.range.startContainer), 0);
-        r.setEnd(info.range.startContainer, info.range.startOffset);
-        return norm(r.toString()).slice(-40);
-      } catch {
-        return "";
-      }
-    })();
+    paint(blockOf(info.range.startContainer));
     const note = {
       id: uid(),
       quote: info.quote.slice(0, 1500),
-      before: flatBefore,
+      before: beforeOf(info.range),
       context: surrounding(info.range, info.quote),
       where: headingsAbove(info.range.startContainer),
       pageTitle: pageTitle(),
@@ -1261,12 +2085,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       turns: [],
       createdAt: Date.now(),
     };
-    // an empty question box from before goes away
-    for (const n of [...notes]) if (!n.turns.length) remove(n);
+    closeEmpty(); // (one you've typed in stays: your words are never thrown away)
     notes.push(note);
     anchor(note, info.range);
-    render(note);
+    Object.assign(cards.get(note.id), { word: info.word || null, picked: info.picked || "" });
     getSelection().removeAllRanges();
+    render(note);
+    focusOn(note, true);
+    layout(); // (in place from its first frame)
   }
   const rangeOf = (el) => {
     const r = document.createRange();
@@ -1291,6 +2117,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       if (had) {
         had.folded = false;
         render(had);
+        focusOn(had, true);
         const rec = cards.get(had.id);
         if (rec && rec.card) rec.card.scrollIntoView({ behavior: "smooth", block: "center" });
         return;
@@ -1311,6 +2138,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       notes.push(note);
       anchor(note);
       run(note, "Summarise this page.");
+      focusOn(note, true);
+      layout();
       const rec = cards.get(note.id);
       if (rec && rec.card) requestAnimationFrame(() => rec.card.scrollIntoView({ behavior: "smooth", block: "nearest" }));
     });
@@ -1642,7 +2471,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   // ---- the thumbnail at the top of a picture's note ----
   // Drawn on a canvas from the picture itself (so the page's security rules can't block it),
   // else from Margin's copy, else from the small copy saved with the note.
-  const THUMB_W = 296;
+  const THUMB_W = 292;
   const THUMB_H = 176;
   const thumbSize = (w, h) => {
     const k = Math.min(THUMB_W / w, THUMB_H / h, 2);
@@ -1652,7 +2481,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const p = note.pic || {};
     const { cw, ch } = thumbSize(p.w || 4, p.h || 3);
     const cap = p.caption || p.alt;
-    return `<div class="pic"><canvas role="img" aria-label="${esc(p.alt || "The picture")}" style="width:${cw}px;height:${ch}px"></canvas></div>${cap ? `<div class="pic-cap">${esc(cap)}</div>` : ""}`;
+    return `<div class="pic"><canvas role="img" aria-label="${esc(p.alt || "The picture")}" style="width:${cw}px;aspect-ratio:${cw}/${ch}"></canvas></div>${cap ? `<div class="pic-cap">${esc(cap)}</div>` : ""}`;
   }
   function thumbBitmap(note) {
     if (thumbs.has(note.id)) return Promise.resolve(thumbs.get(note.id));
@@ -1695,7 +2524,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       cv.width = Math.round(cw * dpr);
       cv.height = Math.round(ch * dpr);
       cv.style.width = `${cw}px`;
-      cv.style.height = `${ch}px`;
+      cv.style.aspectRatio = `${cw}/${ch}`; // (a narrow note shows it smaller, never squashed)
       const g = cv.getContext("2d");
       g.imageSmoothingQuality = "high";
       g.drawImage(bmp, 0, 0, cv.width, cv.height);
@@ -1736,17 +2565,18 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       turns: [],
       createdAt: Date.now(),
     };
-    // an empty question box from before goes away
-    for (const n of [...notes]) if (!n.turns.length) remove(n);
+    closeEmpty(); // (one you've typed in stays: your words are never thrown away)
     notes.push(note);
     if (el) liveEls.set(note.id, el);
     if (src) srcs.set(note.id, src);
     anchor(note, el && el.parentNode ? pictureRange(note) : null);
+    getSelection().removeAllRanges();
     render(note);
+    focusOn(note, true);
+    layout();
     if (el) ring(el);
     // the picture gets ready while you type your question
     pictureData(note).then((got) => got && got.thumb && (note.pic.thumb = got.thumb));
-    getSelection().removeAllRanges();
   }
   // Right-click → Ask Margin about this picture: the picture you right-clicked, else the one
   // with that address (Margin may only just have been let into this tab).
@@ -1791,6 +2621,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   // So the button can say "Summarise this email" or "…this recipe", and stay away from pages
   // where a summary makes no sense: a search page, a site's front page, an inbox, a feed.
   const SEARCH_HOST = /(^|\.)(google|bing|duckduckgo|yahoo|ecosia|startpage|yandex|baidu|qwant|kagi|perplexity)\.|^search\.brave\.com$/i;
+  // Sites you work in rather than read (a course on Canvas or Moodle, a doc you're writing, a
+  // board, a repository): Margin doesn't offer a summary there by itself. Right-click →
+  // Summarise this page with Margin still works on them.
+  const APP_HOST = /(^|\.)(instructure\.com|blackboard\.com|brightspace\.com|d2l\.com|schoology\.com|classroom\.google\.com|docs\.google\.com|drive\.google\.com|notion\.so|notion\.site|atlassian\.net|slack\.com|figma\.com|trello\.com|airtable\.com|office\.com|sharepoint\.com|linear\.app|github\.com|gitlab\.com)$|^(canvas|moodle|learn|lms|elearning|vle|blackboard)\./i;
+  // (a school's own Canvas or Moodle, on a name of its own)
+  const appPage = () => APP_HOST.test(location.hostname) || !!document.querySelector("#application.ic-app, body.ic-app, body[id^='page-'].path-mod, body[id^='page-course-']");
   let ldCache = { at: 0, href: "", types: null };
   function ldTypes() {
     if (ldCache.types && ldCache.href === location.href && Date.now() - ldCache.at < 5000) return ldCache.types;
@@ -1832,16 +2668,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     const types = ldTypes();
     const has = (re) => [...types].some((t) => re.test(t));
     const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
-    const words = norm((document.querySelector("article, main, [role=main]") || document.body).innerText || "").split(" ").length;
+    // (the biggest of them: on a post with its comments open, the first <article> is a short comment)
+    const body = [...document.querySelectorAll("article, main, [role=main]")].reduce((b, e) => ((e.textContent || "").length > (b ? b.textContent || "" : "").length ? e : b), null);
+    const words = norm((body || document.body).innerText || "").split(" ").length;
     if (has(/^Recipe$/)) return { word: "recipe", head: null };
     if (has(/^JobPosting$/)) return { word: "job ad", head: null };
     if (has(/ScholarlyArticle/) || /(^|\.)(arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov|doi\.org|sciencedirect\.com|nature\.com|springer\.com|jstor\.org|ssrn\.com|biorxiv\.org|medrxiv\.org)$/.test(host) && words > 150)
       return { word: "paper", head: null };
     if (has(/^(DiscussionForumPosting|QAPage|SocialMediaPosting)$/) || (/(^|\.)(reddit\.com|stackoverflow\.com|stackexchange\.com|news\.ycombinator\.com|quora\.com|discourse\.)/.test(host) && /\/(comments|questions|item|t)\b|[?&]id=\d/.test(location.pathname + location.search)))
-      return words > 120 ? { word: "thread", head: null } : null;
+      return words > 120 ? { word: has(/^SocialMediaPosting$/) ? "post" : "thread", head: null } : null;
     if (has(/^Product$/) && words > 150) return { word: "product page", head: null };
     if (path === "/" || path === "") return has(/Article|BlogPosting/) && paras >= 4 ? { word: "article", head: null } : null; // a front page
-    if (articleLike()) return { word: has(/BlogPosting/) ? "post" : "article", head: null };
+    if (appPage()) return null;
+    if (articleLike(has(/^(Article|NewsArticle|BlogPosting|Report|TechArticle|OpinionNewsArticle|AnalysisNewsArticle|LiveBlogPosting)$/))) return { word: has(/BlogPosting/) ? "post" : "article", head: null };
     return null;
   }
 
@@ -1851,11 +2690,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
   let articleFor = "";
   let articleSince = 0;
   let isArticle = false;
+  // Once offered on a page, the button stays while you're on it: pages that change as you click
+  // (LinkedIn opening a post's comments) mustn't take it away under you.
+  let chipKind = null; // { url, kind }
   function hideChip() {
     if (chip) chip.remove();
     chip = null;
   }
-  function articleLike() {
+  // An article says so: the page calls itself one (og:type, or schema.org data), or one <article>
+  // holds its text. Lots of paragraphs alone isn't enough: a course page, a help centre or a
+  // settings page has those too, and a Summarise button there is in the way.
+  function articleLike(saysArticle) {
     const here = location.origin + location.pathname;
     if (articleFor !== here) {
       articleFor = here;
@@ -1866,12 +2711,16 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
     if (!isArticle && Date.now() - articleSince < 10000) {
       const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
       const og = (document.querySelector('meta[property="og:type"]') || {}).content || "";
-      isArticle = paras >= 4 && (/article/i.test(og) || !!document.querySelector("article") || paras >= 8);
+      const inOne = Math.max(0, ...[...document.querySelectorAll("article")].map((a) => [...a.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length));
+      isArticle = paras >= 4 && (/article/i.test(og) || saysArticle || inOne >= 4);
     }
     return isArticle;
   }
   function placeChip() {
-    const kind = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary") && !sensitive() ? pageKind() : null;
+    const allowed = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary") && !sensitive();
+    let kind = allowed ? pageKind() : null;
+    if (allowed && !kind && chipKind && chipKind.url === location.href) kind = chipKind.kind;
+    if (kind) chipKind = { url: location.href, kind };
     const h = kind && (kind.head ? rangeOf(kind.head) : headline());
     const el = h && h.commonAncestorContainer;
     const lines = el && norm(el.innerText || el.textContent || "").length >= 6 ? h.getClientRects() : [];
@@ -1889,7 +2738,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid color-mix(in srgb
       chip.querySelector(".no").onclick = () => {
         hideChip();
         chrome.storage.local.set({ summaryChip: false }).catch(() => {});
-        toast("Got it. To summarise any page: right-click → Summarise this page with Margin.", 5000);
+        // (a slip of the mouse is easy to undo; later, it's a switch in Margin's settings)
+        toast("Summarise button hidden. You can still summarise from Margin's toolbar button or the right-click menu.", 6000, "Undo", () => {
+          chrome.storage.local.set({ summaryChip: true }).catch(() => {});
+          chipOn = true;
+          placeChip();
+        });
       };
     }
     // right after the headline's last word if there's room, else in the margin beside it

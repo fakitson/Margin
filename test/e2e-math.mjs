@@ -225,7 +225,7 @@ const UNIT_SRC = [
     ["$$\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}$$", "a = b; c = d"],
     ["costs \\$5", "costs $5"],
     ["$\\{x \\mid x>0\\}$", "{x | x>0}"],
-    ["$\\left( \\sqrt{2} \\right)$", "(√(2))"],
+    ["$\\left( \\sqrt{2} \\right)$", "(√2)"],
     ["$\\hat{\\beta}_1 = \\operatorname{argmin}$", "β₁ = argmin"],
     ["$\\theta = 90^\\circ$ and $\\frac{1}{\\pi}$", "θ = 90° and 1/π"],
     ["$$G = \\boxed{\\dfrac{1}{2\\sqrt{\\pi\\tau}}\\, e^{-x^2/(4\\tau)}}$$", "G = 1/(2√(πτ)) e^(-x²/(4τ))"],
@@ -416,12 +416,12 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
   await S(".mb-item .mb-quote").first().waitFor({ timeout: 5000 }).catch(() => {});
   const lq = await S(".mb-item .mb-quote").first().innerText().catch(() => "");
   ok(lq && !/[$\\{}]/.test(lq) && lq.includes("bₙ") && lq.includes("π"), `notes list: quote as plain text (${lq})`);
-  // Copy all: Markdown with the TeX
-  const tool = S(".mb-tool").filter({ hasText: "Copy all" });
-  if (await tool.count()) await tool.first().click();
+  // Copy all notes: Markdown with the TeX
+  await S(".mb-more").click();
+  await S(".mb-pop .mb-copy").click();
   await page.waitForTimeout(400);
   const md = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-  ok(md.includes(`> $$${DISPLAY_TEX}$$`) && md.includes("$$b_n = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)$$") && md.includes("| $n$ | $b_n$ |") && md.includes("2. **For odd $n$**") && md.includes("costs $5 and a book $10"), "Copy all: Markdown keeps every formula as TeX");
+  ok(md.includes(`> $$${DISPLAY_TEX}$$`) && md.includes("$$b_n = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)$$") && md.includes("| $n$ | $b_n$ |") && md.includes("2. **For odd $n$**") && md.includes("costs $5 and a book $10"), "Copy all notes: Markdown keeps every formula as TeX");
   if (!md.includes("| $n$ | $b_n$ |")) console.log("     copied:", JSON.stringify(md.slice(0, 600)));
   await page.screenshot({ path: path.join(out, "math-chatgpt-list.png") });
   ok(!errors.length, `no page errors (${errors.join(" | ")})`);

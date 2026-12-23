@@ -1,7 +1,8 @@
 // Margin notes bar: a small notebook-style index of every note in this chat.
-// Docked bottom-right. Collapsed it's a pill ("✎ Margin · 5 notes"); open it's
-// a tray listing the notes grouped by how well you understand them (Focus,
-// Review, not sorted, Got it), with progress toward all green and a few tools. It only draws; content.js owns the notes and passes actions in.
+// Docked bottom-right. Collapsed it's a pill ("✎ Margin · 5 notes"); open it's a tray:
+// the title, the next useful step when there is one, and your notes, grouped by how well
+// you understand them (Focus, Review, not sorted, Got it). Everything else is in its ⋯ menu.
+// It only draws; content.js owns the notes and passes actions in.
 // Plain JS, no dependencies. Everything is prefixed mb- so it can't clash.
 (() => {
   if (window.MarginBar) return;
@@ -74,14 +75,15 @@
 
 /* quick settings */
 .mb-quick {
-  pointer-events: auto; position: absolute; right: 0; bottom: calc(100% + 8px); width: min(300px, calc(100vw - 24px)); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  pointer-events: auto; position: absolute; right: 0; bottom: calc(100% + 8px); width: min(320px, calc(100vw - 24px)); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); border-radius: 18px; box-shadow: var(--shadow-lift); padding: 4px 0 6px;
   transform-origin: 85% 100%; opacity: 0; transform: translateY(8px) scale(.96); visibility: hidden;
   transition: opacity .16s ease, transform .2s var(--ease), visibility 0s linear .2s;
 }
 .mb-quick-open .mb-quick { opacity: 1; transform: none; visibility: visible; transition: opacity .2s ease, transform .38s var(--spring), visibility 0s; }
-.mb-qrow { padding: 8px 16px 6px; }
-.mb-qlabel { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--ink); margin-bottom: 7px; }
+.mb-qrow { padding: 6px 18px 12px; }
+.mb-qlabel { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
+.mb-qsays { margin-top: 8px; font-size: 12px; line-height: 17px; color: var(--muted); }
 .mb-qlabel small { font-weight: 400; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .mb-seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 2px; border-radius: 10px; background: var(--chip); }
 .mb-seg-thumb {
@@ -95,21 +97,24 @@
 .mb-seg button:hover { color: var(--ink); }
 .mb-seg button[aria-checked="true"] { color: var(--ink); font-weight: 600; }
 .mb-bar .mb-seg button:active { transform: none; }
-.mb-qswitch { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 40px; padding: 6px 16px; margin-top: 2px; font-size: 12.5px; font-weight: 600; color: var(--ink); text-align: left; box-sizing: border-box; }
+.mb-qswitch { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 40px; padding: 10px 18px 14px; font-size: 12.5px; color: var(--ink); text-align: left; box-sizing: border-box; }
+.mb-qst { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mb-qst b { font-weight: 600; }
+.mb-qst span { font-size: 12px; line-height: 17px; color: var(--muted); }
 .mb-bar .mb-qswitch:focus-visible { outline-offset: -3px; border-radius: 12px; }
 .mb-sw { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 16%, transparent); transition: background .2s ease; }
 .mb-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .3s var(--spring); }
 .mb-qswitch[aria-checked="true"] .mb-sw { background: #34c759; }
 .mb-qswitch[aria-checked="true"] .mb-sw::after { transform: translateX(14px); }
 .mb-bar .mb-qswitch:active { transform: none; }
-.mb-qfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 0; padding: 9px 16px 5px; border-top: .5px solid var(--line); font-size: 11.5px; color: var(--muted); }
+.mb-qfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 11px 18px 8px; border-top: .5px solid var(--line); font-size: 11.5px; color: var(--muted); }
 .mb-qfoot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mb-qall { flex: none; color: var(--focus); font-weight: 600; font-size: 12px; padding: 3px 7px; margin-right: -7px; border-radius: 7px; }
 .mb-qall:hover { background: color-mix(in srgb, var(--focus) 11%, transparent); }
 
 /* when ✎ has been moved to the left or top of the screen, things open the other way */
 .mb-left .mb-tray, .mb-left .mb-quick { right: auto; left: 0; transform-origin: 15% 100%; }
-.mb-top .mb-tray, .mb-top .mb-quick { bottom: auto; top: calc(100% + 8px); transform-origin: 85% 0; }
+.mb-top .mb-tray, .mb-top .mb-quick { bottom: auto; top: calc(100% + 10px); transform-origin: 85% 0; }
 .mb-top.mb-left .mb-tray, .mb-top.mb-left .mb-quick { transform-origin: 15% 0; }
 .mb-top .mb-tray, .mb-top .mb-quick { transform: translateY(-8px) scale(.96); }
 .mb-top.mb-open .mb-tray, .mb-top.mb-quick-open .mb-quick { transform: none; }
@@ -124,7 +129,6 @@
 .mb-pill:hover, .mb-open .mb-pill { color: var(--ink); }
 .mb-bar .mb-pill:active { transform: scale(.96); }
 .mb-pill b { color: var(--focus); font-weight: 650; }
-.mb-pen { color: var(--focus); font-size: 13px; }
 .mb-sep { opacity: .55; }
 .mb-caret { display: inline-block; font-size: 9px; margin-left: 1px; opacity: .75; transition: transform .2s ease; }
 .mb-open .mb-caret { transform: rotate(180deg); }
@@ -137,122 +141,92 @@
 .mb-busy .mb-pulse { display: inline-block; }
 @keyframes mb-pulse { 50% { opacity: .25; } }
 
-/* tray */
+/* tray: the title, the next step (when there is one), your notes. Everything else is in ⋯.
+   One left edge for all of it: 22px. */
 .mb-tray {
-  pointer-events: auto; position: absolute; right: 0; bottom: calc(100% + 8px);
-  width: min(360px, calc(100vw - 24px)); max-height: min(60vh, calc(100vh - 80px)); box-sizing: border-box;
+  pointer-events: auto; position: absolute; right: 0; bottom: calc(100% + 10px);
+  width: min(384px, calc(100vw - 24px)); max-height: min(60vh, calc(100vh - 80px)); box-sizing: border-box;
   display: flex; flex-direction: column; overflow: hidden;
-  background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); border-radius: 18px; box-shadow: var(--shadow-lift);
+  background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); border-radius: 20px; box-shadow: var(--shadow-lift);
   transform-origin: 85% 100%; opacity: 0; transform: translateY(8px) scale(.96); visibility: hidden;
   transition: opacity .16s ease, transform .2s var(--ease), visibility 0s linear .2s;
 }
 .mb-open .mb-tray { opacity: 1; transform: none; visibility: visible; transition: opacity .2s ease, transform .38s var(--spring), visibility 0s; }
 
+/* one message at a time: what needs you on top; good news as a quiet line at the foot */
 .mb-notice {
-  display: flex; align-items: center; gap: 8px; margin: 10px 10px 0; padding: 7px 8px 7px 11px; border-radius: 9px;
-  background: color-mix(in srgb, var(--focus) 10%, var(--paper)); font-size: 12px; color: var(--ink);
+  flex: none; display: flex; align-items: center; gap: 8px; margin: 12px 12px 0; padding: 10px 10px 10px 14px; border-radius: 12px;
+  background: color-mix(in srgb, var(--focus) 10%, var(--paper)); font-size: 12.5px; line-height: 18px; color: var(--ink);
 }
-.mb-notice[hidden] { display: none; }
 .mb-notice-text { flex: 1; min-width: 0; }
-.mb-notice-act { flex: none; color: var(--focus); font-weight: 600; font-size: 12px; padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
+.mb-notice-act { flex: none; color: var(--focus); font-weight: 600; font-size: 12.5px; padding: 3px 8px; border-radius: 8px; white-space: nowrap; }
 .mb-notice-act:hover { background: color-mix(in srgb, var(--focus) 12%, transparent); }
+.mb-notice-x { flex: none; width: 24px; height: 24px; margin-right: -2px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
+.mb-notice-x:hover { background: var(--chip); color: var(--ink); }
+.mb-notice-x svg { width: 12px; height: 12px; }
+.mb-notice.mb-low { order: 9; margin: 0; padding: 11px 12px 12px 22px; border-radius: 0; background: none; border-top: .5px solid var(--line); color: var(--muted); }
 
-.mb-head { display: flex; align-items: center; gap: 2px; min-height: 28px; padding: 10px 8px 8px 16px; }
-.mb-title { font-weight: 650; font-size: 14px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.mb-count { margin: 0 auto 0 5px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* progress toward all green: one slim bar in the level colours */
-.mb-prog { display: flex; align-items: center; gap: 10px; padding: 0 16px 10px; font-size: 12px; color: var(--muted); }
-.mb-prog[hidden] { display: none; }
-.mb-prog-bar { flex: 1; display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: var(--chip); gap: 1.5px; }
-.mb-prog-bar i { display: block; height: 100%; background: var(--mb-c); transition: flex-grow .4s var(--ease); min-width: 0; }
-.mb-prog-txt { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.mb-prog-txt b { color: var(--ink); font-weight: 600; }
+.mb-head { flex: none; display: flex; align-items: flex-start; gap: 2px; padding: 18px 14px 10px 22px; }
+.mb-heads { flex: 1; min-width: 0; }
+.mb-title { display: block; font-weight: 650; font-size: 16px; line-height: 22px; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mb-sub { margin-top: 2px; font-size: 12.5px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mb-sub b { color: var(--ink); font-weight: 600; }
+.mb-prog-txt, .mb-grouped .mb-count { display: none; }
+.mb-grouped .mb-prog-txt { display: inline; }
 .mb-allgreen .mb-prog-txt { color: var(--mb-got); font-weight: 600; }
-.mb-prog-act, .mb-revise { color: var(--focus); font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--focus) 10%, var(--chip)); white-space: nowrap; }
-.mb-prog-act[hidden], .mb-revise[hidden], .mb-send[hidden], .mb-prog-bar[hidden] { display: none; }
-.mb-send { color: #fff; font-weight: 600; font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--focus); white-space: nowrap; transition: transform .2s var(--spring), opacity .15s ease; }
-.mb-send:hover { opacity: .9; }
-.mb-bar .mb-send:active { transform: scale(.94); }
-.mb-streak { flex: none; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12.5px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; transition: background-color .15s ease, transform .2s var(--spring); }
+.mb-close { width: 30px; height: 30px; margin-top: -4px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; transition: color .12s ease, background-color .12s ease; }
+.mb-close:hover, .mb-more[aria-expanded="true"] { background: var(--chip); color: var(--ink); }
+.mb-streak { flex: none; display: inline-flex; align-items: center; height: 30px; margin-top: -4px; padding: 0 9px; border-radius: 10px; font-size: 12.5px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; transition: background-color .15s ease, transform .2s var(--spring); }
 .mb-streak:hover { background: var(--chip); }
 .mb-bar .mb-streak:active { transform: scale(.94); }
-.mb-streak[hidden] { display: none; }
-.mb-send.mb-quiet { color: var(--muted); background: var(--chip); }
-/* a study session (IDEAS step 10): one quiet line under the title, in every chat */
-.mb-sess { display: flex; align-items: center; gap: 4px; min-height: 26px; margin: -4px 10px 8px; padding: 0 4px 0 6px; font-size: 12px; color: var(--muted); }
-.mb-sess[hidden], .mb-sess [hidden] { display: none !important; }
-.mb-sess-start { display: inline-flex; align-items: center; gap: 7px; height: 24px; margin-left: -2px; padding: 0 9px 0 8px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--muted); transition: color .15s ease, background-color .15s ease; }
-.mb-sess-start::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; flex: none; }
-.mb-sess-start:hover { color: var(--focus); background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
-.mb-sess-dot { width: 7px; height: 7px; margin-right: 3px; border-radius: 50%; background: #34c759; flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, #34c759 20%, transparent); }
-.mb-sess-name { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.mb-sess-n { white-space: nowrap; font-variant-numeric: tabular-nums; margin-right: auto; padding-left: 2px; }
-.mb-sess-act { flex: none; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--focus); white-space: nowrap; transition: color .15s ease, background-color .15s ease; }
-.mb-sess-act:hover { background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
+.mb-quick .mb-head { align-items: center; padding: 12px 10px 8px 18px; }
+.mb-quick .mb-title { flex: 1; }
+.mb-quick .mb-close { margin: 0; }
+
+/* progress toward all green: one slim bar in the level colours */
+.mb-prog { flex: none; margin: 4px 22px 16px; }
+.mb-prog-bar { display: flex; height: 4px; border-radius: 999px; overflow: hidden; background: var(--chip); gap: 2px; }
+.mb-prog-bar i { display: block; height: 100%; background: var(--mb-c); transition: flex-grow .4s var(--ease); min-width: 0; }
+
+/* the next step: at most two buttons, and only when there's something to do */
+.mb-next { flex: none; display: flex; gap: 8px; padding: 0 22px; }
+.mb-revise, .mb-send {
+  flex: 1 1 0; min-width: 0; height: 34px; margin-bottom: 16px; padding: 0 12px; border-radius: 11px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--focus); background: color-mix(in srgb, var(--focus) 13%, transparent); transition: background-color .15s ease, transform .2s var(--spring);
+}
+.mb-revise:hover, .mb-send:hover { background: color-mix(in srgb, var(--focus) 20%, transparent); }
+.mb-bar .mb-revise:active, .mb-bar .mb-send:active { transform: scale(.97); }
+.mb-next .mb-quiet { color: var(--muted); background: var(--chip); }
+.mb-next .mb-quiet:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+
+/* a study session (IDEAS step 10): one line, only while one is on (or while you name it) */
+.mb-sess { flex: none; display: flex; align-items: center; gap: 4px; box-sizing: border-box; margin: 0 14px 14px; padding: 9px 8px 9px 14px; border-radius: 12px; background: var(--chip); font-size: 12.5px; line-height: 18px; color: var(--muted); }
+.mb-sess-dot { width: 7px; height: 7px; margin: 0 8px 0 2px; border-radius: 50%; background: #34c759; flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, #34c759 20%, transparent); }
+.mb-sess-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mb-sess-name { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mb-sess-n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mb-sess-act { flex: none; height: 28px; padding: 0 9px; border-radius: 9px; font-size: 12.5px; font-weight: 600; color: var(--focus); white-space: nowrap; transition: color .15s ease, background-color .15s ease; }
+.mb-sess-act:hover { background: color-mix(in srgb, var(--focus) 12%, transparent); }
 .mb-sess-act.mb-quiet { color: var(--muted); font-weight: 500; }
-.mb-sess-act.mb-quiet:hover { color: var(--ink); background: var(--chip); }
-.mb-sess-all { margin-left: auto; }
-.mb-sess-form { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.mb-sess-act.mb-quiet:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.mb-sess.mb-typing { padding: 0; background: none; }
+.mb-sess-form { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 .mb-sess-form input {
-  flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 9px; background: var(--paper); color: var(--ink);
-  font: inherit; font-size: 12.5px; outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent);
+  flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 11px; background: var(--paper); color: var(--ink);
+  font: inherit; font-size: 13px; outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent);
 }
 .mb-sess-form input::placeholder { color: var(--muted); }
-.mb-sess-go { flex: none; height: 26px; padding: 0 12px; border-radius: 999px; background: var(--focus); color: #fff; font-size: 12px; font-weight: 600; transition: transform .2s var(--spring), opacity .15s ease; }
+.mb-sess-go { flex: none; height: 36px; padding: 0 16px; border-radius: 11px; background: var(--focus); color: #fff; font-size: 13px; font-weight: 600; transition: transform .2s var(--spring), opacity .15s ease; }
 .mb-sess-go:hover { opacity: .9; }
-.mb-bar .mb-sess-go:active { transform: scale(.94); }
+.mb-bar .mb-sess-go:active { transform: scale(.96); }
 /* while a session is on, a small green dot on the pill says so */
 .mb-in-session .mb-pill::before { content: ""; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #34c759; flex: none; }
-.mb-prog-stuck { display: none; flex: 1; white-space: nowrap; }
-.mb-prog-stuck b { color: var(--ink); font-weight: 600; }
-.mb-prog.mb-plain .mb-prog-bar, .mb-prog.mb-plain .mb-prog-txt { display: none; }
-.mb-prog.mb-plain.mb-has-stuck .mb-prog-stuck { display: inline; }
-.mb-topic { display: flex; align-items: center; gap: 6px; min-height: 22px; padding: 8px 8px 2px 14px; font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .01em; }
-.mb-topic[hidden] { display: none; }
-.mb-topic-n { font-weight: 500; opacity: .7; font-variant-numeric: tabular-nums; }
-.mb-topic-send { margin-left: auto; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--focus); background: transparent; opacity: 0; transition: opacity .15s ease, background-color .15s ease; }
-.mb-topic:hover .mb-topic-send, .mb-topic-send:focus-visible { opacity: 1; }
-.mb-topic-send:hover { background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
-.mb-topic-send[hidden] { display: none; }
-/* sections by level (only once something is sorted) */
-.mb-sec[hidden] { display: none; }
-.mb-sec + .mb-sec { margin-top: 4px; }
-.mb-sec-h { display: none; align-items: center; gap: 7px; min-height: 26px; padding: 4px 6px 2px 12px; font-size: 11.5px; font-weight: 650; letter-spacing: .02em; color: var(--muted); }
-.mb-grouped .mb-sec-h { display: flex; }
-.mb-sec-h::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--mb-c); flex: none; }
-.mb-grouped .mb-sec[data-sec="none"] .mb-dot { background: transparent; border: 1.5px solid color-mix(in srgb, var(--muted) 55%, transparent); }
-.mb-sec[data-sec="none"] .mb-sec-h::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); }
-.mb-sec-n { font-weight: 500; font-variant-numeric: tabular-nums; opacity: .8; }
-.mb-sec-acts { margin-left: auto; display: flex; gap: 4px; }
-.mb-sec-act { height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--mb-c); background: color-mix(in srgb, var(--mb-c) 11%, var(--chip)); white-space: nowrap; letter-spacing: 0; transition: background-color .15s ease, transform .2s var(--spring); }
-.mb-sec-act:hover { background: color-mix(in srgb, var(--mb-c) 18%, var(--chip)); }
-.mb-bar .mb-sec-act:active { transform: scale(.94); }
-.mb-sec-act.mb-quiet { color: var(--muted); background: transparent; }
-.mb-sec-act.mb-quiet:hover { color: var(--ink); background: var(--chip); }
-.mb-sec-act.mb-confirm { color: #fff; background: #c4372c; }
-/* Recently deleted, at the bottom of the list */
-.mb-trash { margin: 6px 0 0; border-top: .5px solid var(--line); padding-top: 4px; }
-.mb-trash[hidden] { display: none; }
-.mb-trash-t { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 12px; border-radius: 10px; font-size: 12px; color: var(--muted); text-align: left; }
-.mb-trash-t:hover { color: var(--ink); background: var(--chip); }
-.mb-trash-t .mb-caret2 { font-size: 9px; transition: transform .2s ease; }
-.mb-trash-open .mb-trash-t .mb-caret2 { transform: rotate(90deg); }
-.mb-trash-list { display: none; }
-.mb-trash-open .mb-trash-list { display: block; }
-.mb-trow { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 26px; font-size: 12.5px; }
-.mb-trow span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.mb-trow button, .mb-trash-empty { font-size: 11.5px; font-weight: 600; color: var(--focus); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-.mb-trow button:hover, .mb-trash-empty:hover { background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
-.mb-trash-empty { color: var(--muted); margin: 2px 0 4px 18px; font-weight: 500; }
-.mb-close { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; transition: color .12s ease, background-color .12s ease; }
-.mb-close:hover { background: var(--chip); color: var(--ink); }
 
-/* search: once a chat has enough notes to need it */
-.mb-search { position: relative; margin: 0 12px 10px; }
-.mb-search[hidden] { display: none; }
-.mb-search svg { position: absolute; left: 10px; top: 50%; width: 13px; height: 13px; margin-top: -6.5px; color: var(--muted); pointer-events: none; }
+/* search: once a chat has more notes than you can see at once */
+.mb-search { flex: none; position: relative; margin: 0 14px 12px; }
+.mb-search svg { position: absolute; left: 12px; top: 50%; width: 14px; height: 14px; margin-top: -7px; color: var(--muted); pointer-events: none; }
 .mb-search input {
-  width: 100%; box-sizing: border-box; height: 30px; padding: 0 28px 0 30px; border: 0; border-radius: 9px;
+  width: 100%; box-sizing: border-box; height: 34px; padding: 0 32px 0 35px; border: 0; border-radius: 11px;
   background: var(--chip); color: var(--ink); font: inherit; font-size: 13px; outline: none;
   transition: box-shadow .15s ease, background-color .15s ease;
 }
@@ -260,39 +234,74 @@
 .mb-search input:focus { background: var(--paper); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 45%, transparent); }
 .mb-search input::-webkit-search-cancel-button { display: none; }
 .mb-clear {
-  position: absolute; right: 5px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 50%;
+  position: absolute; right: 7px; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center; color: var(--muted);
 }
-.mb-clear[hidden] { display: none; }
 .mb-clear:hover { color: var(--ink); }
 .mb-clear svg { position: static; margin: 0; width: 12px; height: 12px; }
-.mb-nomatch { padding: 18px 20px 22px; text-align: center; font-size: 12.5px; color: var(--muted); }
-.mb-nomatch[hidden] { display: none; }
-.mb-qs { color: var(--muted); font-weight: 500; font-size: 11px; margin-left: 6px; font-variant-numeric: tabular-nums; }
-.mb-tools { display: flex; gap: 5px; padding: 2px 16px 12px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }
-.mb-tool {
-  height: 26px; padding: 0 10px; border-radius: 999px; background: var(--chip); color: var(--muted);
-  font-size: 12px; font-weight: 500; white-space: nowrap; transition: color .15s ease, background .15s ease, transform .2s var(--spring);
+.mb-nomatch { padding: 22px 24px 28px; text-align: center; font-size: 13px; color: var(--muted); }
+
+/* groups by level (only once something is sorted), and by topic (only when notes share one) */
+.mb-sec + .mb-sec { margin-top: 10px; }
+.mb-sec-h { display: none; align-items: center; gap: 6px; min-height: 28px; padding: 2px 6px 2px 12px; font-size: 12px; font-weight: 650; color: var(--muted); }
+.mb-grouped .mb-sec-h { display: flex; }
+.mb-sec-name { color: color-mix(in srgb, var(--mb-c) 62%, var(--ink)); }
+.mb-sec[data-sec="none"] .mb-sec-name { color: inherit; }
+.mb-sec-n { font-weight: 500; font-variant-numeric: tabular-nums; opacity: .8; }
+.mb-sec-acts { margin-left: auto; display: flex; gap: 4px; }
+.mb-sec-act { height: 26px; padding: 0 9px; border-radius: 9px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; transition: background-color .15s ease, color .15s ease; }
+.mb-sec-act:hover { color: var(--ink); background: var(--chip); }
+.mb-sec-act.mb-confirm, .mb-sec-act.mb-confirm:hover { color: #fff; background: #c4372c; }
+.mb-topic { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 8px 6px 2px 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.mb-topic-n { font-weight: 500; opacity: .7; font-variant-numeric: tabular-nums; }
+.mb-topic-send { margin-left: auto; height: 24px; padding: 0 9px; border-radius: 9px; font-size: 12px; font-weight: 600; color: var(--focus); transition: background-color .15s ease; }
+.mb-topic-send:hover { background: color-mix(in srgb, var(--focus) 12%, transparent); }
+
+/* Recently deleted, at the bottom of the list */
+.mb-trash { margin: 10px 0 0; }
+.mb-trash-t { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 12px; border-radius: 11px; font-size: 12.5px; color: var(--muted); text-align: left; }
+.mb-trash-t:hover { color: var(--ink); background: var(--chip); }
+.mb-trash-t .mb-caret2 { width: 12px; font-size: 9px; transition: transform .2s ease; }
+.mb-trash-open .mb-trash-t .mb-caret2 { transform: rotate(90deg); }
+.mb-trash-list { display: none; }
+.mb-trash-open .mb-trash-list { display: block; }
+.mb-trow { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 6px 0 32px; font-size: 12.5px; }
+.mb-trow span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.mb-trow button, .mb-trash-empty { font-size: 12px; font-weight: 600; color: var(--focus); padding: 4px 9px; border-radius: 9px; white-space: nowrap; }
+.mb-trow button:hover, .mb-trash-empty:hover { background: color-mix(in srgb, var(--focus) 12%, transparent); }
+.mb-trash-empty { color: var(--muted); margin: 2px 0 4px 23px; font-weight: 500; }
+
+/* ⋯: everything you can do with your notes, each named by what happens. It opens over the
+   tray, downwards or upwards, wherever it fits. */
+.mb-pop {
+  position: absolute; z-index: 2; pointer-events: auto; box-sizing: border-box; min-width: 236px; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 6px; border-radius: 16px;
+  background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); box-shadow: var(--shadow-lift);
+  opacity: 0; visibility: hidden; transform: scale(.94); transform-origin: calc(100% - 18px) 0; transition: opacity .12s ease, transform .16s var(--ease), visibility 0s linear .16s;
 }
-.mb-tool:hover:not(:disabled) { color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--chip)); }
-.mb-bar .mb-tool:active:not(:disabled) { transform: scale(.94); }
-.mb-tool:disabled { opacity: .4; cursor: default; }
-.mb-tool[hidden] { display: none; }
-.mb-export { margin-right: 4px; color: var(--focus); background: color-mix(in srgb, var(--focus) 10%, var(--chip)); }
-.mb-tool.mb-done { color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--chip)); }
-.mb-cards-how { width: 26px; padding: 0; font-weight: 650; }
+.mb-pop.mb-up { transform-origin: calc(100% - 18px) 100%; }
+.dark .mb-pop { background: rgba(56,55,52,.97); } /* a step lighter than the tray under it */
+.mb-more-open .mb-pop { opacity: 1; visibility: visible; transform: none; transition: opacity .14s ease, transform .3s var(--spring), visibility 0s; }
+.mb-pop-g + .mb-pop-g { margin-top: 6px; padding-top: 6px; border-top: .5px solid var(--line); }
+.mb-tool {
+  display: flex; align-items: center; gap: 12px; width: 100%; height: 34px; box-sizing: border-box; padding: 0 16px 0 12px; border-radius: 11px;
+  font-size: 13.5px; font-weight: 500; color: var(--ink); text-align: left; white-space: nowrap; transition: color .12s ease, background-color .12s ease;
+}
+.mb-tool svg { flex: none; width: 16px; height: 16px; color: var(--muted); transition: color .12s ease; }
+.mb-tool:hover, .mb-tool:focus-visible, .mb-tool.mb-done { color: var(--focus); background: color-mix(in srgb, var(--focus) 11%, transparent); }
+.mb-tool:hover svg, .mb-tool:focus-visible svg, .mb-tool.mb-done svg { color: var(--focus); }
+.mb-bar .mb-tool:focus-visible { outline: none; }
+.mb-bar .mb-tool:active { transform: none; background: color-mix(in srgb, var(--focus) 18%, transparent); }
 
 /* flashcards: what to do with the file, in three steps (until you say Got it) */
 .mb-ch {
-  flex: none; position: relative; margin: 10px 12px 4px; padding: 11px 14px 12px; border-radius: 14px;
+  flex: none; position: relative; margin: 0 14px 4px; padding: 14px 16px; border-radius: 14px;
   background: color-mix(in srgb, var(--focus) 7%, var(--paper)); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--focus) 24%, transparent);
   font-size: 12.5px; line-height: 1.45; color: var(--ink);
 }
-.mb-ch[hidden] { display: none; }
 /* while the steps show they have the list to themselves (✕ or Got it brings it back), and scroll on a short window */
 .mb-ch-on .mb-ch { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .mb-ch-on .mb-search, .mb-ch-on .mb-list, .mb-ch-on .mb-nomatch, .mb-ch-on .mb-empty { display: none !important; }
-.mb-ch-on .mb-ch { margin-bottom: 12px; }
+.mb-ch-on .mb-ch { margin-bottom: 14px; }
 .mb-ch-top { display: flex; align-items: center; gap: 8px; }
 .mb-ch-t { flex: 1; min-width: 0; font-weight: 650; font-size: 13.5px; letter-spacing: -.01em; }
 .mb-ch-x { flex: none; width: 24px; height: 24px; margin: -3px -7px -3px 0; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); transition: color .12s ease, background-color .12s ease; }
@@ -319,76 +328,80 @@
 .mb-bar .mb-ch-save:hover { background: color-mix(in srgb, var(--focus) 16%, var(--chip)); }
 .mb-bar .mb-ch-ok:active, .mb-bar .mb-ch-save:active { transform: scale(.95); }
 
+/* your notes: what you asked, and the line it's on (with colours on, a circle to tick it off) */
 .mb-list {
-  overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; padding: 6px;
-  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; padding: 0 10px 12px; border-top: .5px solid transparent;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent; transition: border-color .15s ease;
 }
+.mb-scrolled .mb-list { border-top-color: var(--line); }
 .mb-list:empty, .mb-empty-list .mb-list { display: none; }
 .mb-item { position: relative; border-radius: 12px; --mb-bg: transparent; }
-.mb-item[hidden] { display: none; }
-.mb-item + .mb-item { margin-top: 1px; }
-.mb-item:hover, .mb-item:focus-within { --mb-bg: var(--chip); }
-.mb-item.mb-focused { --mb-bg: color-mix(in srgb, var(--mb-c) 10%, var(--paper)); }
-.mb-item.mb-focused:hover, .mb-item.mb-focused:focus-within { --mb-bg: color-mix(in srgb, var(--mb-c) 15%, var(--paper)); }
+.mb-item + .mb-item { margin-top: 2px; }
+.mb-item:hover, .mb-item:focus-within { --mb-bg: color-mix(in srgb, var(--chip) 60%, var(--paper)); }
+.mb-item.mb-focused { --mb-bg: var(--chip); }
 .mb-main {
-  display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 10px; align-items: center;
-  width: 100%; text-align: left; padding: 8px 10px; border-radius: 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: start;
+  width: 100%; text-align: left; padding: 10px 12px 11px; border-radius: 12px;
   background: var(--mb-bg); transition: background-color .15s ease;
 }
+.mb-bar .mb-main:active { transform: none; }
 .mb-bar .mb-main:focus-visible { outline-offset: -2px; }
-.mb-focused .mb-main { box-shadow: inset 3px 0 0 var(--mb-c); }
-.mb-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mb-c); align-self: start; margin-top: 6px; box-sizing: border-box; }
-.mb-text { min-width: 0; display: flex; flex-direction: column; }
-.mb-quote { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mb-q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.005em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.mb-quote { font-size: 12px; line-height: 17px; color: var(--muted); margin-top: 1px; }
+.mb-text { display: contents; }
+.mb-q { grid-area: 1 / 1; font-weight: 600; font-size: 13.5px; line-height: 20px; letter-spacing: -.005em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mb-under { grid-area: 2 / 1 / 3 / -1; display: flex; gap: 12px; margin-top: 2px; font-size: 12.5px; line-height: 18px; color: var(--muted); }
+.mb-quote { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-quote::before { content: "“"; }
 .mb-quote::after { content: "”"; }
-.mb-quote:empty { display: none; }
-.mb-status { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; transition: opacity .12s ease; }
+.mb-quote:empty, .mb-qs:empty { display: none; }
+.mb-qs { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+.mb-status { grid-area: 1 / 2; display: flex; align-items: center; gap: 7px; min-height: 20px; font-size: 12px; color: var(--muted); white-space: nowrap; transition: opacity .12s ease; }
 .mb-status:empty { display: none; }
 .mb-item:hover .mb-status, .mb-item:focus-within .mb-status { opacity: 0; }
 .mb-st-busy { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-.mb-say { max-width: 150px; overflow: hidden; text-overflow: ellipsis; animation: mb-say-in .4s ease both; }
-@keyframes mb-say-in { from { opacity: 0; } to { opacity: 1; } }
-.mb-spin { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line); border-top-color: var(--focus); animation: mb-spin .8s linear infinite; }
+.mb-spin { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--line); border-top-color: var(--focus); animation: mb-spin .8s linear infinite; }
 @keyframes mb-spin { to { transform: rotate(360deg); } }
 .mb-st-err {
   width: 16px; height: 16px; border-radius: 50%; background: #c4372c; color: #fff; font-weight: 700; font-size: 11px;
   display: inline-flex; align-items: center; justify-content: center;
 }
 .mb-st-pin { font-size: 11px; }
-.mb-st-hidden { font-style: italic; }
-.mb-st-lost { font-style: italic; }
-.mb-hidden .mb-dot { background: transparent; border: 1.5px solid var(--mb-c); }
-.mb-hidden .mb-q, .mb-hidden .mb-quote { opacity: .6; }
+.mb-key { color: #b7791f; font-size: 12px; }
+.mb-hidden .mb-q, .mb-hidden .mb-under { opacity: .55; }
+.mb-item.mb-got .mb-q { color: color-mix(in srgb, var(--ink) 66%, transparent); }
+
+/* the circle: tap it when you've got it, as on a to-do list */
+.mb-tick { display: none; position: absolute; z-index: 1; left: 6px; top: 5px; width: 30px; height: 30px; place-items: center; border-radius: 50%; }
+.mb-ticks .mb-tick { display: grid; }
+.mb-ticks .mb-main { padding-left: 42px; }
+.mb-tick i { width: 18px; height: 18px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid color-mix(in srgb, var(--muted) 55%, transparent); display: grid; place-items: center; transition: background-color .15s ease, border-color .15s ease, transform .25s var(--spring); }
+.mb-sorted .mb-tick i { border-color: var(--mb-c); }
+.mb-tick svg { width: 11px; height: 11px; stroke-width: 2.4; color: var(--mb-got); opacity: 0; transition: opacity .12s ease; }
+.mb-tick:hover i { border-color: var(--mb-got); background: color-mix(in srgb, var(--mb-got) 16%, transparent); }
+.mb-tick:hover svg { opacity: 1; }
+.mb-tick.mb-on i, .mb-sorted .mb-tick.mb-on i { border-color: var(--mb-got); background: var(--mb-got); }
+.mb-tick.mb-on svg { opacity: 1; color: #fff; }
+.mb-bar .mb-tick:active { transform: none; }
+.mb-bar .mb-tick:active i { transform: scale(.86); }
 
 .mb-acts {
-  position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 16px; border-radius: 0 12px 12px 0;
-  background: linear-gradient(to right, transparent, var(--mb-bg) 14px); opacity: 0; pointer-events: none; transition: opacity .12s ease;
+  position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 8px 0 22px; border-radius: 0 12px 12px 0;
+  background: linear-gradient(to right, transparent, var(--mb-bg) 18px); opacity: 0; pointer-events: none; transition: opacity .12s ease;
 }
 .mb-item:hover .mb-acts, .mb-item:focus-within .mb-acts { opacity: 1; pointer-events: auto; }
-.mb-act { width: 26px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.mb-act { width: 28px; height: 28px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .mb-act:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
-.mb-act svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.mb-tick:hover, .mb-tick.mb-on { color: var(--mb-got); }
-.mb-tick.mb-on { background: color-mix(in srgb, var(--mb-got) 14%, transparent); }
-.mb-key { color: #b7791f; }
-.mb-item.mb-got .mb-q { color: color-mix(in srgb, var(--ink) 72%, transparent); }
-.mb-act.mb-confirm { width: auto; padding: 0 9px; background: #c4372c; color: #fff; font-size: 11.5px; font-weight: 600; }
-.mb-act.mb-confirm:hover { background: #a92e24; color: #fff; }
+.mb-act svg { width: 14px; height: 14px; }
 
-.mb-empty { padding: 22px 26px 26px; text-align: center; }
-.mb-empty[hidden] { display: none; }
+.mb-empty { padding: 14px 30px 32px; text-align: center; }
 .mb-empty-icon {
-  width: 34px; height: 34px; margin: 0 auto 10px; border-radius: 50%; background: var(--chip); color: var(--focus);
-  display: flex; align-items: center; justify-content: center; font-size: 16px;
+  width: 38px; height: 38px; margin: 0 auto 12px; border-radius: 50%; background: var(--chip); color: var(--focus);
+  display: flex; align-items: center; justify-content: center; font-size: 17px;
 }
-.mb-empty-main { font-size: 13px; font-weight: 600; }
-.mb-empty-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.mb-empty-main { font-size: 14px; line-height: 20px; font-weight: 600; text-wrap: balance; }
+.mb-empty-sub { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
 
-.dark .mb-st-err, .dark .mb-act.mb-confirm { background: #d9534a; }
-.mb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dark .mb-st-err { background: #d9534a; }
+.dark .mb-key { color: #d9a441; }
 
 @media (max-width: 480px) {
   .mb-bar { right: 12px; bottom: 12px; }
@@ -396,10 +409,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .mb-menu, .mb-menu-open .mb-menu, .mb-quick, .mb-quick-open .mb-quick, .mb-seg-thumb, .mb-sw::after { transition: none; }
-  .mb-tray, .mb-open .mb-tray, .mb-caret, .mb-main, .mb-acts, .mb-status { transition: none; }
-  .mb-tray { transform: none; }
+  .mb-tray, .mb-open .mb-tray, .mb-pop, .mb-more-open .mb-pop, .mb-caret, .mb-main, .mb-acts, .mb-status, .mb-tick i { transition: none; }
+  .mb-tray, .mb-pop { transform: none; }
   .mb-spin, .mb-pulse { animation-duration: 2.4s; }
-  .mb-say { animation: none; }
 }
 `;
 
@@ -414,13 +426,28 @@
     down: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>',
     tick: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4 6.6 11.3 12.5 4.9"/></svg>',
     search: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg>',
+    more: '<svg viewBox="0 0 16 16" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="3.1" cy="8" r="1.35"/><circle cx="8" cy="8" r="1.35"/><circle cx="12.9" cy="8" r="1.35"/></g></svg>',
+    copy: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.6" y="5.6" width="8" height="8" rx="2"/><path d="M10.4 5.6V4.4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1.2"/></svg>',
+    share: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 9.6V2.2M5.5 4.6L8 2.1l2.5 2.5"/><path d="M5.2 7H4.3a1.7 1.7 0 0 0-1.7 1.7v3.5a1.7 1.7 0 0 0 1.7 1.7h7.4a1.7 1.7 0 0 0 1.7-1.7V8.7A1.7 1.7 0 0 0 11.7 7h-.9"/></svg>',
+    sheet: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.6 2.2h4.6l3.4 3.3v6.8a1.6 1.6 0 0 1-1.6 1.6H4.6A1.6 1.6 0 0 1 3 12.3V3.8a1.6 1.6 0 0 1 1.6-1.6z"/><path d="M5.6 7.6h4.6M5.6 10.4h3"/></svg>',
+    cards: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="5.4" width="9" height="7.8" rx="1.8"/><path d="M5.2 2.8h6.5a2.1 2.1 0 0 1 2.1 2.1v5.4"/></svg>',
+    flag: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.8 14V2.8c2.7-1.3 5 1.3 8.6 0v6.4c-3.6 1.3-5.9-1.3-8.6 0"/></svg>',
+    fold: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M5.4 2.6L8 5l2.6-2.4M5.4 13.4L8 11l2.6 2.4"/></svg>',
+    unfold: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M5.4 4.8L8 2.4l2.6 2.4M5.4 11.2L8 13.6l2.6-2.4"/></svg>',
+    back: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.4 3L2.5 5.9l2.9 2.9"/><path d="M2.8 5.9h6.8a3.6 3.6 0 0 1 0 7.2H6.4"/></svg>',
+    session: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.7"/><circle cx="8" cy="8" r="1.9" fill="currentColor" stroke="none"/></svg>',
+    folder: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 11.7V4.2a1.4 1.4 0 0 1 1.4-1.4h2.5l1.6 1.8h4.7a1.4 1.4 0 0 1 1.4 1.4v5.7a1.4 1.4 0 0 1-1.4 1.4H3.6a1.4 1.4 0 0 1-1.4-1.4z"/></svg>',
+    save: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.4v7.2M5.2 7L8 9.8 10.8 7"/><path d="M2.7 10.9v1.3a1.5 1.5 0 0 0 1.5 1.5h7.6a1.5 1.5 0 0 0 1.5-1.5v-1.3"/></svg>',
   };
 
   // Turn light LaTeX into readable plain text for the one-line quote preview.
   // (No KaTeX here: the list should stay cheap.)
   const GREEK = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(" ");
   const GREEK_CH = "αβγδεζηθικλμνξπρστυφχψω";
-  const SYM = { cdot: "·", cdots: "⋯", times: "×", div: "÷", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", approx: "≈", equiv: "≡", sim: "∼", propto: "∝", infty: "∞", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", implies: "⇒", iff: "⇔", mapsto: "↦", pm: "±", mp: "∓", partial: "∂", int: "∫", iint: "∬", oint: "∮", sum: "Σ", prod: "Π", nabla: "∇", in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩", emptyset: "∅", varnothing: "∅", forall: "∀", exists: "∃", neg: "¬", land: "∧", lor: "∨", mid: "|", vert: "|", lvert: "|", rvert: "|", Vert: "‖", lVert: "‖", rVert: "‖", langle: "⟨", rangle: "⟩", lt: "<", gt: ">", ell: "ℓ", hbar: "ℏ", varepsilon: "ε", varphi: "φ", vartheta: "θ", Delta: "Δ", Sigma: "Σ", Omega: "Ω", Theta: "Θ", Phi: "Φ", Psi: "Ψ", Lambda: "Λ", Gamma: "Γ", Pi: "Π", ldots: "…", dots: "…", circ: "∘", quad: " ", qquad: " " };
+  const SYM = { cdot: "·", cdots: "⋯", times: "×", div: "÷", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", approx: "≈", equiv: "≡", sim: "∼", propto: "∝", infty: "∞", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", implies: "⇒", iff: "⇔", mapsto: "↦", pm: "±", mp: "∓", partial: "∂", int: "∫", iint: "∬", oint: "∮", sum: "Σ", prod: "Π", nabla: "∇", in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩", emptyset: "∅", varnothing: "∅", forall: "∀", exists: "∃", neg: "¬", land: "∧", lor: "∨", mid: "|", vert: "|", lvert: "|", rvert: "|", Vert: "‖", lVert: "‖", rVert: "‖", langle: "⟨", rangle: "⟩", lt: "<", gt: ">", ell: "ℓ", hbar: "ℏ", varepsilon: "ε", varphi: "φ", vartheta: "θ", Delta: "Δ", Sigma: "Σ", Omega: "Ω", Theta: "Θ", Phi: "Φ", Psi: "Ψ", Lambda: "Λ", Gamma: "Γ", Pi: "Π", ldots: "…", dots: "…", circ: "∘", quad: " ", qquad: " ",
+    longrightarrow: "→", longleftarrow: "←", Longrightarrow: "⇒", Leftarrow: "⇐", leftrightarrow: "↔", Leftrightarrow: "⇔", longleftrightarrow: "↔", Longleftrightarrow: "⇔", longmapsto: "↦", hookrightarrow: "↪", gets: "←", uparrow: "↑", downarrow: "↓",
+    simeq: "≃", cong: "≅", asymp: "≍", ll: "≪", gg: "≫", perp: "⊥", parallel: "∥", angle: "∠", prime: "′", ast: "∗", star: "⋆", bullet: "•", oplus: "⊕", otimes: "⊗", setminus: "∖", supset: "⊃", supseteq: "⊇", ni: "∋", wedge: "∧", vee: "∨", therefore: "∴", because: "∵",
+    lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉", vdots: "⋮", ddots: "⋱", colon: ":", iiint: "∭", bigcup: "⋃", bigcap: "⋂", Xi: "Ξ", Upsilon: "Υ", Re: "Re", Im: "Im" };
   GREEK.forEach((g, i) => (SYM[g] = GREEK_CH[i]));
   const SUP = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "+": "⁺", "-": "⁻", "−": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", n: "ⁿ", i: "ⁱ", T: "ᵀ" };
   const SUB = { 0: "₀", 1: "₁", 2: "₂", 3: "₃", 4: "₄", 5: "₅", 6: "₆", 7: "₇", 8: "₈", 9: "₉", "+": "₊", "-": "₋", "−": "₋", "=": "₌", "(": "₍", ")": "₎", a: "ₐ", e: "ₑ", i: "ᵢ", j: "ⱼ", k: "ₖ", m: "ₘ", n: "ₙ", o: "ₒ", t: "ₜ", x: "ₓ" };
@@ -433,9 +460,16 @@
     s = String(s == null ? "" : s);
     if (!/[$\\]/.test(s)) return s.replace(/\s+/g, " ").trim();
     const wrap = (x) => (ATOM.test(x) ? x.trim() : `(${x.trim()})`);
+    // one-letter arguments without braces: \sqrt n, \sqrt2, \frac12, \frac1{x}
+    s = s
+      .replace(/\\sqrt\s*(\[[^\]]*\])?\s*([A-Za-z0-9]|\\[A-Za-z]+(?![A-Za-z{]))/g, (m, n, x) => (x[0] === "\\" && !(x.slice(1) in SYM) ? m : `\\sqrt${n || ""}{${x}}`))
+      .replace(/\\([dt]?frac)\s*([A-Za-z0-9])\s*([A-Za-z0-9]|\{[^{}]*\})/g, (_, f, a, b) => `\\${f}{${a}}${b[0] === "{" ? b : `{${b}}`}`)
+      .replace(/\\([dt]?frac)\s*(\{[^{}]*\})\s*([A-Za-z0-9])/g, "\\$1$2{$3}")
+      .replace(/\\sqrt\s*(\\[dt]?frac\s*\{[^{}]*\}\s*\{[^{}]*\})/g, "\\sqrt{$1}")
+      .replace(/([A-Za-z0-9)])\\(?=(?:ln|log|exp|lim|max|min|sup|inf|det|dim|ker|gcd|arg|(?:arc)?(?:sin|cos|tan)h?|sec|csc|cot)(?![A-Za-z]))/g, "$1 \\"); // n\ln n -> n ln n
     for (let i = 0; i < 3; i++) {
       s = s.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, a, b) => `${wrap(a)}/${wrap(b)}`);
-      s = s.replace(/\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}/g, "$1√($2)").replace(/\\sqrt\s*\{([^{}]*)\}/g, "√($1)");
+      s = s.replace(/\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}/g, "$1√($2)").replace(/\\sqrt\s*\{([^{}]*)\}/g, (_, x) => `√${wrap(x)}`);
       s = s.replace(KEEP_ARG, "$1");
     }
     s = s
@@ -445,7 +479,8 @@
       .replace(/\\begin\{[^{}]*\}(\{[^{}]*\})?|\\end\{[^{}]*\}/g, " ") // \begin{aligned} … \end{aligned}
       .replace(/\\\\(\[[^\]]*\])?/g, "; ") // line breaks in aligned / cases / matrices
       .replace(/\\[()[\]]/g, " ") // \( \) \[ \]
-      .replace(/(?<!\\)\$\$?/g, "") // $ and $$, not \$
+      .replace(/\$\$([\s\S]+?)\$\$|(?<!\\)\$(?!\s)((?:[^$\\]|\\.)*?[^\s$\\])\$(?!\d)/g, (_, a, b) => (a == null ? b : a)) // $…$ and $$…$$
+      .replace(/(?<!\\)\$+(?!\d)/g, "") // half a pair, where the line was cut (a price keeps its $)
       .replace(/(?<!\\)&/g, " ") // alignment marks
       .replace(/\\(?:left|right|[bB]igg?)[lr]?(?![A-Za-z])\.?/g, "")
       .replace(/\\(?:displaystyle|textstyle|limits|nolimits)(?![A-Za-z])|\\!/g, "")
@@ -490,6 +525,10 @@
 
     // ---- state (in memory only) ----
     let isOpen = false;
+    // Study mode (Settings): off, this is the simple version, just your notes. On, it adds how far
+    // you've got, what to revise, sessions, the study sheet… each part only if you picked it.
+    const ALL = { on: true, colors: true, quiz: true, cards: true };
+    let study = opts.study ? { ...opts.study } : { ...ALL };
     let allHidden = false;
     let allFolded = false; // every note on the page is folded: the button unfolds them
     let notice = null;
@@ -500,7 +539,6 @@
     let query = ""; // search text
     let foldable = true; // false while every note is hidden: there is nothing to fold
     let lastSig = null;
-    let lastFilterSig = null;
     let lastFocusedId = null;
     let notes = [];
     const rows = new Map(); // String(id) -> { row, sig, note }
@@ -516,50 +554,67 @@
     noticeBox.hidden = true;
     const noticeText = el("span", "mb-notice-text");
     const noticeAct = button("mb-notice-act");
-    noticeBox.append(noticeText, noticeAct);
+    const noticeX = button("mb-notice-x", null, "Not now");
+    noticeX.innerHTML = ICON.x;
+    noticeX.setAttribute("aria-label", "Close this message");
+    noticeBox.append(noticeText, noticeAct, noticeX);
 
+    // The title, and under it one quiet line: how many notes, or how many of them you've got
     const head = el("div", "mb-head");
+    const heads = el("div", "mb-heads");
     const title = el("span", "mb-title", "Notes in this chat");
+    const sub = el("div", "mb-sub");
     const count = el("span", "mb-count");
+    const progTxt = el("span", "mb-prog-txt");
+    const progStuck = el("span", "mb-prog-stuck");
+    sub.append(count, progTxt, progStuck);
+    heads.append(title, sub);
     // progress toward all green
     const prog = el("div", "mb-prog");
     const progBar = el("div", "mb-prog-bar");
-    const progTxt = el("span", "mb-prog-txt");
-    const progAct = button("mb-prog-act", "Export ↓", "Download all your notes as one Markdown (.md) file");
+    prog.append(progBar);
+    prog.hidden = true;
+    // the next step, only when there is one
+    const next = el("div", "mb-next");
     const progRev = button("mb-revise", "Revise", "Test yourself on these notes, one at a time: red ones first, green ones when they're due again");
     // Send to chat: what you got stuck on, as one ready prompt in the main chat box (you check it, then send)
-    const progSend = button("mb-send", "Send to chat", "Put what you got stuck on into the chat box as one prompt, so the chat can plan your revision around it. You check it, then send");
-    progSend.hidden = true;
-    const progStuck = el("span", "mb-prog-stuck");
-    prog.append(progBar, progTxt, progStuck, progRev, progSend, progAct);
-    prog.hidden = true;
-    const gearBtn = button("mb-close mb-gear", null, "All settings");
-    gearBtn.innerHTML = ICON.sliders;
-    gearBtn.setAttribute("aria-label", "All settings");
-    gearBtn.hidden = !(opts.actions && opts.actions.settings);
-    gearBtn.addEventListener("click", () => call("settings"));
-    const closeBtn = button("mb-close", null, "Close");
+    const progSend = button("mb-send", "Send to chat", "");
+    next.append(progSend, progRev);
+    const moreBtn = button("mb-close mb-more", null, "More");
+    moreBtn.innerHTML = ICON.more;
+    moreBtn.setAttribute("aria-label", "More: copy, share, fold, settings");
+    moreBtn.setAttribute("aria-haspopup", "menu");
+    moreBtn.setAttribute("aria-expanded", "false");
+    const closeBtn = button("mb-close mb-shut", null, "Close");
     closeBtn.innerHTML = ICON.down;
     closeBtn.setAttribute("aria-label", "Close notes list");
-    // 🔥 days in a row you've used Margin (from 2): tap it for a card to share
+    // Study mode: 🔥 days in a row you've used Margin (from 2). Tap it for a card to share
     const streakBtn = button("mb-streak", "", "");
     streakBtn.hidden = true;
     streakBtn.addEventListener("click", () => call("showCard"));
-    head.append(title, count, streakBtn, gearBtn, closeBtn);
+    let streak = 0;
+    function renderStreak() {
+      const on = study.on && streak >= 2 && !!actions.showCard;
+      streakBtn.hidden = !on;
+      if (!on) return;
+      streakBtn.textContent = `🔥 ${streak}`;
+      streakBtn.title = `${streak} days in a row with Margin. Tap to see how you're doing`;
+      streakBtn.setAttribute("aria-label", streakBtn.title);
+    }
+    head.append(heads, streakBtn, moreBtn, closeBtn);
 
-    // A study session (IDEAS step 10): "Start a session" when none is on (a name, then Enter);
-    // while one is on: ● its name · its notes, from every chat · See all · End.
+    // A study session (IDEAS step 10): while one is on, ● its name · its notes, from every chat ·
+    // See all · End. Starting one is in ⋯ (a name, then Enter).
+    const canSession = !!(actions.startSession && actions.seeSession);
     const sess = el("div", "mb-sess");
-    sess.hidden = !(actions.startSession && actions.seeSession);
-    const sessStart = button("mb-sess-start", "Start a session", "Name what you're working on. Every note you make after that, in any chat on any AI, goes into it until you end it");
+    sess.hidden = true;
     const sessDot = el("span", "mb-sess-dot");
     const sessName = el("span", "mb-sess-name");
     const sessN = el("span", "mb-sess-n");
+    const sessT = el("span", "mb-sess-t");
+    sessT.append(sessName, sessN);
     const sessSee = button("mb-sess-act", "See all", "All this session's notes, from every chat, on one page");
     const sessEnd = button("mb-sess-act mb-quiet", "End", "End this session. Its notes stay where they are");
-    // your notes page, on this chat's folder (every note from every chat, by subject)
-    const sessAll = button("mb-sess-act mb-quiet mb-sess-all", "All notes", "Every note from every chat, in folders by subject, on your notes page");
-    sessAll.hidden = !actions.allNotes;
     const sessForm = el("form", "mb-sess-form");
     const sessIn = el("input");
     sessIn.type = "text";
@@ -571,22 +626,23 @@
     const sessGo = button("mb-sess-go", "Start");
     sessGo.type = "submit";
     sessForm.append(sessIn, sessGo);
-    sess.append(sessStart, sessDot, sessName, sessN, sessSee, sessEnd, sessAll, sessForm);
+    sess.append(sessDot, sessT, sessSee, sessEnd, sessForm);
     let session = null; // { id, name, count, chats } while one is on
     let sessTyping = false;
     function renderSession() {
       const on = !!session;
       bar.classList.toggle("mb-in-session", on);
-      sessStart.hidden = on || sessTyping;
+      sess.classList.toggle("mb-typing", !on && sessTyping);
+      sess.hidden = !canSession || !(on || sessTyping);
       sessForm.hidden = on || !sessTyping;
-      for (const e of [sessDot, sessName, sessN, sessSee, sessEnd]) e.hidden = !on;
-      sessAll.hidden = on || sessTyping || !actions.allNotes;
+      for (const e of [sessDot, sessT, sessSee, sessEnd]) e.hidden = !on;
+      sessBtn.hidden = !canSession || !study.on || on;
       pill.title = on ? `Margin notes for this ${label} chat · Session: ${session.name}` : `Margin notes for this ${label} chat`;
       if (!on) return;
       sessName.textContent = session.name;
       sessName.title = `Session: ${session.name}`;
       const c = session.count;
-      sessN.textContent = `· ${c} note${c === 1 ? "" : "s"}${session.chats > 1 ? ` in ${session.chats} chats` : ""}`;
+      sessN.textContent = `${c} note${c === 1 ? "" : "s"}${session.chats > 1 ? ` in ${session.chats} chats` : ""}`;
       sess.setAttribute("aria-label", `Session on: ${session.name}, ${c} note${c === 1 ? "" : "s"}`);
     }
     function typeSession(v) {
@@ -597,7 +653,6 @@
         sessIn.focus({ preventScroll: true });
       }
     }
-    sessStart.addEventListener("click", () => typeSession(true));
     sessForm.addEventListener("submit", (e) => {
       e.preventDefault();
       const name = sessIn.value.replace(/\s+/g, " ").trim() || "Study session";
@@ -615,39 +670,61 @@
       }, 120)
     );
     sessSee.addEventListener("click", () => call("seeSession", session && session.id));
-    sessAll.addEventListener("click", () => call("allNotes"));
     sessEnd.addEventListener("click", () => {
       const was = session;
       session = null;
       renderSession();
-      sessStart.focus({ preventScroll: true });
+      moreBtn.focus({ preventScroll: true });
       call("endSession", was);
     });
 
-    const tools = el("div", "mb-tools");
-    const tidyBtn = button("mb-tool", "Put all back", "Every note back beside its line, folded except the newest");
-    const foldBtn = button("mb-tool", "Fold all", "Fold every note down to its question");
-    const hideBtn = button("mb-tool", "Hide all", "Hide every note on the page (they stay listed here)");
-    const copyBtn = button("mb-tool", "Copy all", "Copy this chat's notes as Markdown");
-    const exportBtn = button("mb-tool mb-export", "Export", "Download all your notes, from every chat, as one Markdown (.md) file");
-    exportBtn.hidden = !(opts.actions && opts.actions.exportAll);
-    const cardsBtn = button("mb-tool mb-cards", "Flashcards ↓", "Save your notes from every chat as flashcards for Anki, the free flashcard app: one card per note");
-    cardsBtn.hidden = !(opts.actions && opts.actions.exportCards);
-    const cardsHow = button("mb-tool mb-cards-how", "?", "How do I use this?");
-    cardsHow.setAttribute("aria-label", "How do I use flashcards?");
-    cardsHow.hidden = cardsBtn.hidden;
-    const sheetBtn = button("mb-tool mb-sheet", "Study sheet", "This chat's notes on one printable page: key ideas first, then what you're stuck on (print it, or save it as a PDF)");
-    sheetBtn.hidden = !(opts.actions && opts.actions.studySheet);
-    const shareBtn = button("mb-tool mb-share", "Share", "This chat's notes as a short summary for your group: the line, your question, the key answer. Copy it or save it");
-    shareBtn.hidden = !(opts.actions && opts.actions.shareFindings);
-    head.insertBefore(exportBtn, gearBtn); // it's about every chat, so it sits up top, not with this chat's tools
-    const stuckBtn = button("mb-tool mb-stuck", "Stuck list ↓", "Download what you got stuck on as a file, with a ready-made prompt: drop it into this chat or any AI");
-    stuckBtn.hidden = true;
-    tools.append(tidyBtn, foldBtn, hideBtn, copyBtn, sheetBtn, shareBtn, stuckBtn, cardsBtn, cardsHow);
+    // ⋯: everything else you can do with your notes, each named by what happens. In the simple
+    // version that's a handful; Study mode adds its own.
+    const pop = el("div", "mb-pop");
+    pop.setAttribute("role", "menu");
+    pop.setAttribute("aria-label", "More");
+    const tool = (cls, icon, text, hint) => {
+      const b = button(`mb-tool ${cls}`, null, hint);
+      b.setAttribute("role", "menuitem");
+      b.tabIndex = -1;
+      b.innerHTML = icon;
+      b.append(el("span", null, text));
+      return b;
+    };
+    const say = (b, text) => {
+      if (b.lastChild.textContent !== text) b.lastChild.textContent = text;
+    };
+    // take them with you
+    const copyBtn = tool("mb-copy", ICON.copy, "Copy all notes", "This chat's notes as text, to paste anywhere");
+    const shareBtn = tool("mb-share", ICON.share, "Share a summary", "This chat's notes as a short summary for your group: the line, your question, the key answer. Copy it or save it");
+    const sheetBtn = tool("mb-sheet", ICON.sheet, "Study sheet to print", "This chat's notes on one printable page: key ideas first, then what you're stuck on (print it, or save it as a PDF)");
+    const cardsBtn = tool("mb-cards", ICON.cards, "Flashcards for Anki", "Save your notes from every chat as flashcards for Anki, the free flashcard app: one card per note");
+    const stuckBtn = tool("mb-stuck", ICON.flag, "What I'm stuck on, as a file", "Download what you got stuck on as a file, with a ready-made prompt: drop it into this chat or any AI");
+    // the notes on the page
+    const foldBtn = tool("mb-fold", ICON.fold, "Fold all notes", "");
+    const hideBtn = tool("mb-hide", ICON.eyeOff, "Hide all notes", "");
+    const tidyBtn = tool("mb-tidy", ICON.back, "Put notes back", "Every note back beside its line, folded except the newest");
+    // beyond this chat
+    const allBtn = tool("mb-all", ICON.folder, "Notes from all chats", "Every note from every chat, in folders by subject, on one page");
+    const sessBtn = tool("mb-sess-start", ICON.session, "Start a study session", "Name what you're working on. Every note you make after that, in any chat on any AI, goes into it until you end it");
+    const exportBtn = tool("mb-export", ICON.save, "Save notes from all chats", "Every note from every chat, as one Markdown (.md) file");
+    const setBtn = tool("mb-set", ICON.sliders, "Settings", "");
+    const popGroups = [
+      [copyBtn, shareBtn, sheetBtn, cardsBtn, stuckBtn],
+      [foldBtn, hideBtn, tidyBtn],
+      [sessBtn, allBtn, exportBtn],
+      [setBtn],
+    ].map((items) => {
+      const g = el("div", "mb-pop-g");
+      g.setAttribute("role", "group");
+      g.append(...items);
+      pop.append(g);
+      return { g, items };
+    });
 
     // Flashcards are for Anki, which most people have never heard of: once the file is saved,
     // three short steps say what it is and what to do with the file. "Got it" puts them away for good
-    // (saving again then just says so); the ? beside the button brings them back.
+    // (saving again then just says so, with a How? that brings them back).
     const cardHelp = el("div", "mb-ch");
     cardHelp.setAttribute("role", "group");
     cardHelp.setAttribute("aria-label", "How to use your flashcards");
@@ -673,7 +750,7 @@
     chAlt.append("No Anki? ", el("b", null, "Revise"), " does it right here: it tests you on notes when they're due.");
     const chFoot = el("div", "mb-ch-foot");
     const chSave = button("mb-ch-save", "Save flashcards ↓", "Save your notes from every chat as a flashcards file");
-    const chOk = button("mb-ch-ok", "Got it", "Don't show these steps again (the ? beside Flashcards brings them back)");
+    const chOk = button("mb-ch-ok", "Got it", "Don't show these steps again");
     chFoot.append(chSave, chOk);
     cardHelp.append(chTop, chWhat, chSteps, chMore, chAlt, chFoot);
     let cardInfo = null; // the last file saved: { count, file }
@@ -695,6 +772,7 @@
       const s3 = step("Click ", el("b", null, "Import"), ", then open the ", el("b", null, "Margin"), " deck and tap ", el("b", null, "Study Now"), ".");
       chSteps.append(s1, s2, s3);
       chSave.hidden = !!c;
+      chAlt.hidden = !study.quiz; // (Revise is only there with Test me on)
       cardHelp.hidden = false;
       bar.classList.add("mb-ch-on");
       if (!isOpen) setOpen(true);
@@ -705,7 +783,7 @@
       cardHelp.hidden = true;
       bar.classList.remove("mb-ch-on");
       if (done) call("cardsHelpDone");
-      if (back) (cardsHow.hidden ? closeBtn : cardsHow).focus({ preventScroll: true });
+      if (back) moreBtn.focus({ preventScroll: true });
     }
 
     const searchBox = el("div", "mb-search");
@@ -722,7 +800,7 @@
     clearBtn.hidden = true;
     searchBox.append(searchIn, clearBtn);
     searchBox.hidden = true;
-    const SEARCH_FROM = 5; // notes in a chat before the search field shows
+    const SEARCH_FROM = 8; // notes in a chat before the search field shows (fewer, you see them all)
 
     const nomatch = el("div", "mb-nomatch");
     nomatch.hidden = true;
@@ -732,8 +810,8 @@
     const empty = el("div", "mb-empty");
     empty.append(
       el("div", "mb-empty-icon", "✎"),
-      el("div", "mb-empty-main", "Double-click any line of an answer to ask about just that line."),
-      el("div", "mb-empty-sub", `Your notes on this ${label} chat will be listed here.`)
+      el("div", "mb-empty-main", "Double-click any line of an answer to ask about it"),
+      el("div", "mb-empty-sub", "Your notes will be listed here.")
     );
 
     // the list: one section per level, in the order you'd work through them
@@ -761,7 +839,7 @@
     trash.hidden = true;
     list.append(trash);
 
-    tray.append(noticeBox, head, sess, searchBox, prog, tools, cardHelp, list, nomatch, empty);
+    tray.append(noticeBox, head, prog, next, sess, searchBox, cardHelp, list, nomatch, empty);
 
     const pill = button("mb-pill");
     pill.setAttribute("aria-expanded", "false");
@@ -784,7 +862,7 @@
     const miSet = button("mb-mi mb-mi-set");
     miSet.setAttribute("role", "menuitem");
     miSet.innerHTML = `<span class="mb-ic">${ICON.sliders}</span>Settings`;
-    miSet.title = "Model, detail, shortcut";
+    miSet.title = "Answer length, shortcut, Study mode";
     const menuCard = el("div", "mb-menu-card");
     menuCard.append(miPower, miSet);
     menu.append(menuCard);
@@ -797,7 +875,7 @@
     const quick = el("div", "mb-quick");
     quick.setAttribute("role", "dialog");
     quick.setAttribute("aria-label", "Margin settings");
-    bar.append(tray, quick, row);
+    bar.append(tray, pop, quick, row);
     let off = false;
     function renderPower() {
       bar.classList.toggle("mb-off", off);
@@ -868,10 +946,94 @@
       (document.activeElement === miPower ? miSet : miPower).focus();
     });
 
+    // ---- ⋯ ----
+    let popOpen = false;
+    const popItems = () => [...pop.querySelectorAll(".mb-tool:not([hidden]):not(:disabled)")];
+    function renderPop() {
+      const any = notes.length > 0;
+      const has = (name) => !!actions[name];
+      copyBtn.hidden = !any || !has("exportMarkdown");
+      shareBtn.hidden = !any || !study.on || !has("shareFindings");
+      sheetBtn.hidden = !any || !study.on || !has("studySheet");
+      cardsBtn.hidden = !study.on || !study.cards || !has("exportCards");
+      stuckBtn.hidden = !study.on || !has("stuckFile") || !notes.some((n) => n.stuck);
+      foldBtn.hidden = hideBtn.hidden = !any;
+      tidyBtn.hidden = !notes.some((n) => n.moved);
+      allBtn.hidden = !has("allNotes");
+      sessBtn.hidden = !canSession || !study.on || !!session;
+      exportBtn.hidden = !any || !study.on || !has("exportAll");
+      setBtn.hidden = !has("settings");
+      for (const { g, items } of popGroups) g.hidden = items.every((b) => b.hidden);
+    }
+    function setPop(v, how) {
+      v = !!v;
+      if (v === popOpen) return;
+      popOpen = v;
+      clearTimeout(doneTimer);
+      if (v) {
+        if (undone) undone();
+        renderPop();
+        placePop();
+      }
+      bar.classList.toggle("mb-more-open", v);
+      moreBtn.setAttribute("aria-expanded", String(v));
+      if (v && how === "keyboard") (popItems()[0] || moreBtn).focus({ preventScroll: true });
+    }
+    // Under ⋯, or over it when there's no room below; never past the window's edges.
+    function placePop() {
+      const b = bar.getBoundingClientRect();
+      const m = moreBtn.getBoundingClientRect();
+      pop.style.maxHeight = "";
+      const h = pop.offsetHeight;
+      const w = pop.offsetWidth;
+      const below = innerHeight - m.bottom - 6 - 8;
+      const above = m.top - 6 - 8;
+      const up = h > below && above > below;
+      const room = Math.max(120, up ? above : below);
+      pop.classList.toggle("mb-up", up);
+      pop.style.maxHeight = `${Math.floor(room)}px`;
+      const hh = Math.min(h, room);
+      const left = Math.max(8, Math.min(m.right + 6 - w, innerWidth - w - 8));
+      const top = up ? m.top - 6 - hh : m.bottom + 6;
+      Object.assign(pop.style, { left: `${Math.round(left - b.left)}px`, top: `${Math.round(top - b.top)}px` });
+    }
+    // it says it's done, then gets out of the way (its own name is back when you open ⋯ again)
+    let doneTimer = 0;
+    let undone = null;
+    function popDone(b, text, ok = true) {
+      clearTimeout(doneTimer);
+      if (undone) undone();
+      const was = b.lastChild.textContent;
+      const icon = b.firstElementChild.outerHTML;
+      say(b, text);
+      b.classList.toggle("mb-done", ok);
+      if (ok) b.firstElementChild.outerHTML = ICON.tick;
+      undone = () => {
+        undone = null;
+        say(b, was);
+        b.classList.remove("mb-done");
+        if (ok) b.firstElementChild.outerHTML = icon;
+      };
+      doneTimer = setTimeout(() => setPop(false), 1100);
+    }
+    moreBtn.addEventListener("click", (e) => setPop(!popOpen, e.detail === 0 ? "keyboard" : "mouse"));
+    pop.addEventListener("keydown", (e) => {
+      const all = popItems();
+      const i = all.indexOf(e.target.closest(".mb-tool"));
+      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined || !all.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      all[(to + all.length) % all.length].focus({ preventScroll: false });
+    });
+    // clicking anywhere else in the panel puts it away
+    tray.addEventListener("pointerdown", (e) => popOpen && !moreBtn.contains(e.target) && setPop(false), true);
+
     // ---- quick settings ----
     let quickOpen = false;
     const models = Array.isArray(opts.models) && opts.models.length ? opts.models : null;
-    const LEN_NAMES = ["Brief", "Normal", "Deep"];
+    const LEN_NAMES = ["Brief", "Normal", "Detailed"];
+    const LEN_SAYS = ["One or two sentences. Tap More detail for more.", "A few sentences, more if the question needs it.", "Step by step, with an example when it helps."];
     const KEYS = ["Control", "Alt", "Shift", "Meta", "off"];
     function seg(name, items, current, onPick) {
       const s = el("div", "mb-seg");
@@ -904,29 +1066,42 @@
       x.innerHTML = ICON.x;
       x.setAttribute("aria-label", "Close settings");
       x.addEventListener("click", () => setQuick(false));
-      head.append(el("span", "mb-title", "Settings"), el("span", "mb-count"), x);
+      head.append(el("span", "mb-title", "Settings"), x);
       quick.append(head);
-      const rk = el("div", "mb-qrow mb-qkey");
-      const lk = el("div", "mb-qlabel", "Turn on/off");
-      lk.append(el("small", null, "double-tap a key"));
+      // what you'd change first: how long answers are, with what that means in plain words
+      const row = (cls, name, hint, control) => {
+        const r = el("div", `mb-qrow ${cls}`);
+        const l = el("div", "mb-qlabel", name);
+        if (hint) l.append(el("small", null, hint));
+        r.append(l, control);
+        quick.append(r);
+        return r;
+      };
+      const len = Number.isInteger(p.length) ? p.length : 0;
+      const says = el("div", "mb-qsays", LEN_SAYS[len]);
+      row("mb-qlen", "Answer length", "", seg("Answer length", LEN_NAMES.map((n, i) => ({ id: i, name: n, hint: LEN_SAYS[i] })), len, (v) => {
+        says.textContent = LEN_SAYS[v];
+        call("setPref", "length", v);
+      })).append(says);
+      if (models) row("mb-qmodel", "Model", "for new notes", seg("Model", models, p.model || "", (v) => call("setPref", "model", v)));
       const names = KEY_LABEL();
-      rk.append(lk, seg("On/off shortcut", KEYS.map((k) => ({ id: k, name: names[k] || "Off", hint: k === "off" ? "No shortcut" : `Double-tap ${names[k]} to turn Margin on or off` })), p.toggleKey || "Shift", (v) => {
+      row("mb-qkey", "Turn Margin on or off", "double-tap a key", seg("On/off shortcut", KEYS.map((k) => ({ id: k, name: names[k] || "Off", hint: k === "off" ? "No shortcut" : `Double-tap ${names[k]} to turn Margin on or off` })), p.toggleKey || "Shift", (v) => {
         call("setPref", "toggleKey", v);
         setTimeout(renderQuick, 0); // the notes shortcut may have moved to another key
       }));
-      quick.append(rk);
-      if (models) {
-        const r = el("div", "mb-qrow mb-qmodel");
-        const l = el("div", "mb-qlabel", "Model");
-        l.append(el("small", null, "for new notes"));
-        r.append(l, seg("Model", models, p.model || "", (v) => call("setPref", "model", v)));
-        quick.append(r);
-      }
-      const r2 = el("div", "mb-qrow mb-qlen");
-      const l2 = el("div", "mb-qlabel", "Detail");
-      l2.append(el("small", null, "answer length"));
-      r2.append(l2, seg("Detail", LEN_NAMES.map((n, i) => ({ id: i, name: n })), Number.isInteger(p.length) ? p.length : 1, (v) => call("setPref", "length", v)));
-      quick.append(r2);
+      // everything for studying, behind one switch
+      const sw = button("mb-qswitch");
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-checked", String(!!p.study));
+      const st = el("span", "mb-qst");
+      st.append(el("b", null, "Study mode"), el("span", null, "Colours, Test me, flashcards and study sheets"));
+      sw.append(st, el("span", "mb-sw"));
+      sw.addEventListener("click", () => {
+        const on = sw.getAttribute("aria-checked") !== "true";
+        sw.setAttribute("aria-checked", String(on));
+        call("setPref", "studyMode", on);
+      });
+      quick.append(sw);
       const foot = el("div", "mb-qfoot");
       const all = button("mb-qall", "All settings");
       all.addEventListener("click", () => {
@@ -1083,6 +1258,7 @@
         resizeT = setTimeout(keepOffText, 150);
       }
       if (isOpen) fit(tray);
+      if (popOpen) placePop();
       if (quickOpen) fit(quick);
     };
     window.addEventListener("resize", onResize);
@@ -1095,7 +1271,7 @@
       bar.classList.remove("mb-idle");
       if (!pointerIn && !isOpen && !quickOpen && !menuOpen && !drag) idleTimer = setTimeout(() => bar.classList.add("mb-idle"), 2200);
     }
-    for (const t of [row, tray, quick]) {
+    for (const t of [row, tray, pop, quick]) {
       t.addEventListener("pointerenter", () => {
         pointerIn = true;
         wake();
@@ -1110,32 +1286,33 @@
 
     // ---- rendering ----
     const noteSig = (n) =>
-      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? n.say || 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0, n.topic || "", n.stuck ? 1 : 0].join("\u0001");
+      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0, n.topic || "", n.stuck ? 1 : 0, n.moved ? 1 : 0].join("\u0001");
 
     function makeRow(n) {
       const row = el("div", "mb-item");
       row.setAttribute("role", "listitem");
       row.dataset.id = String(n.id);
       const main = button("mb-main");
-      const dot = el("span", "mb-dot");
       const text = el("span", "mb-text");
-      text.append(el("span", "mb-q"), el("span", "mb-quote"));
-      main.append(dot, text, el("span", "mb-status"));
+      const under = el("span", "mb-under");
+      under.append(el("span", "mb-quote"), el("span", "mb-qs"));
+      text.append(el("span", "mb-q"), under);
+      main.append(text, el("span", "mb-status"));
+      const tick = button("mb-tick");
+      tick.innerHTML = `<i>${ICON.tick}</i>`;
       const acts = el("span", "mb-acts");
-      const tick = button("mb-act mb-tick");
-      tick.innerHTML = ICON.tick;
-      const eye = button("mb-act mb-eye");
       const del = button("mb-act mb-del", null, "Delete (it goes to Recently deleted)");
       del.setAttribute("aria-label", "Delete note");
       del.innerHTML = ICON.x;
-      acts.append(tick, eye, del);
-      row.append(main, acts);
+      acts.append(del);
+      row.append(main, tick, acts);
       return row;
     }
 
     function fillRow(row, n) {
-      const [main, acts] = row.children;
-      const [, text, status] = main.children;
+      const [main, tick] = row.children;
+      const [text, status] = main.children;
+      const [q, under] = text.children;
       const titleText = String(n.title || "").replace(/\s+/g, " ").trim() || "Untitled note";
       const quoteText = plain(n.quote);
       row.style.setProperty("--mb-c", n.color || "var(--focus)");
@@ -1144,52 +1321,37 @@
       row.classList.toggle("mb-is-busy", !!n.busy);
       row.classList.toggle("mb-is-error", !!n.error);
       row.classList.toggle("mb-is-pinned", !!n.pinned);
+      row.classList.toggle("mb-sorted", SECS.includes(n.level));
       row.classList.toggle("mb-got", n.level === "got");
-      text.children[0].textContent = titleText;
-      if (n.key) text.children[0].prepend(el("span", "mb-key", "★ ")); // a key idea (Margin's guess from the conversation)
-      if (n.questions > 1) text.children[0].append(el("span", "mb-qs", `${n.questions} questions`));
-      text.children[1].textContent = quoteText;
+      q.textContent = titleText;
+      under.children[0].textContent = quoteText;
+      under.children[1].textContent = n.questions > 1 ? `${n.questions} questions` : "";
       const asked = String(n.asked || "").replace(/\s+/g, " ").trim();
       main.title = [titleText, asked && asked !== titleText ? `You asked: ${asked}` : "", quoteText ? `On: “${quoteText}”` : ""].filter(Boolean).join("\n");
-      main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}${n.lost ? ", its line isn't on the page" : ""}. Jump to note`);
+      main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.key ? ", key idea" : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}${n.lost ? ", its line isn't on the page" : ""}. Jump to note`);
       if (n.focused) main.setAttribute("aria-current", "true");
       else main.removeAttribute("aria-current");
 
       status.textContent = "";
-      if (n.busy) {
-        const b = el("span", "mb-st-busy");
-        b.append(el("span", "mb-spin"), el("span", "mb-say", n.say || "Thinking…"));
-        status.append(b);
-      }
-      if (n.error) {
-        const e = el("span", "mb-st-err", "!");
-        e.title = String(n.error);
+      const mark = (cls, words, hint) => {
+        const e = el("span", cls, words);
+        if (hint) e.title = hint;
         status.append(e);
-      }
-      if (n.pinned) {
-        const p = el("span", "mb-st-pin", "📌");
-        p.title = "Pinned to the screen";
-        status.append(p);
-      }
-      if (n.hidden) status.append(el("span", "mb-st-hidden", "hidden"));
-      if (n.lost) {
-        const l = el("span", "mb-st-lost", "line not found");
-        l.title = "Its line isn't on the page right now. Click to see the note anyway.";
-        status.append(l);
-      }
+        return e;
+      };
+      if (n.busy) mark("mb-st-busy", "", "Waiting for the answer").append(el("span", "mb-spin"));
+      if (n.error) mark("mb-st-err", "!", String(n.error));
+      if (n.hidden) mark("mb-st-hidden", "hidden", "Hidden on the page. Click to bring it back");
+      if (n.lost) mark("mb-st-lost", "line not found", "Its line isn't on the page right now. Click to see the note anyway.");
+      if (n.pinned) mark("mb-st-pin", "📌", "Pinned to the screen");
+      if (n.key && study.on) mark("mb-key", "★", "Key idea: other parts build on it");
 
-      const tick = acts.children[0];
       const got = n.level === "got";
       const gotName = (levelById("got") || {}).name || "Got it";
       tick.classList.toggle("mb-on", got);
-      tick.title = got ? `${gotName} ✓ (click to undo)` : `${gotName}: tick it off`;
+      tick.title = got ? `${gotName} (click to undo)` : `Tick it off: ${gotName}`;
       tick.setAttribute("aria-label", tick.title);
       tick.setAttribute("aria-pressed", String(got));
-      const eye = acts.children[1];
-      eye.innerHTML = n.hidden ? ICON.eyeOff : ICON.eye;
-      const eyeLabel = n.hidden ? "Show note" : "Hide note";
-      eye.title = eyeLabel;
-      eye.setAttribute("aria-label", eyeLabel);
     }
 
     const levelById = (id) => getLevels().find((l) => l.id === id);
@@ -1283,7 +1445,9 @@
       notes = list0;
 
       renderPill();
-      count.textContent = notes.length ? `· ${notes.length}` : "";
+      count.textContent = notes.length ? `${notes.length} note${notes.length === 1 ? "" : "s"}` : "";
+      sub.hidden = !notes.length;
+      bar.classList.toggle("mb-ticks", study.colors);
 
       renderProgress();
 
@@ -1313,10 +1477,9 @@
         }
       }
       // Each row in its level's section, in reading order, moving only the ones out of place.
-      // Once a chat has two or more topics, notes on the same topic sit together under a small
-      // label, in the order the topics came up (notes without one last, under Other).
-      const secOf = (n) => (SECS.includes(n.level) ? n.level : "none");
-      const byTopic = new Set(notes.map(topicOf).filter(Boolean)).size >= 2;
+      // In Study mode, notes on the same topic sit together under a small label, in the order the
+      // topics came up; the ones with a topic to themselves come last, under Other.
+      const byTopic = study.on && new Set(notes.map(topicOf).filter(Boolean)).size >= 2;
       bar.classList.toggle("mb-topics", byTopic);
       const keep = new Set();
       for (const [key, S] of secs) {
@@ -1329,12 +1492,15 @@
             if (!groups.has(k)) groups.set(k, { name: n.topic, notes: [] });
             groups.get(k).notes.push(n);
           }
-          const order = [...groups.keys()].filter(Boolean).concat(groups.has("") ? [""] : []);
-          for (const k of order) {
+          const shared = [...groups.keys()].filter((k) => k && groups.get(k).notes.length > 1);
+          const rest = inSec.filter((n) => !shared.includes(topicOf(n)));
+          for (const k of shared) {
             const g = groups.get(k);
-            if (k || order.length > 1) seq.push(topicLabel(key, k, g, keep));
+            seq.push(topicLabel(key, k, g, keep));
             for (const n of g.notes) seq.push(rows.get(String(n.id)).row);
           }
+          if (shared.length && rest.length) seq.push(topicLabel(key, "", { notes: rest }, keep));
+          for (const n of rest) seq.push(rows.get(String(n.id)).row);
         } else for (const n of inSec) seq.push(rows.get(String(n.id)).row);
         let cursor = S.rowsEl.firstElementChild;
         for (const e of seq) {
@@ -1354,9 +1520,8 @@
       empty.hidden = !none;
       renderTrash();
       bar.classList.toggle("mb-empty-list", none && trash.hidden);
-      for (const b of [tidyBtn, hideBtn, copyBtn, exportBtn]) b.disabled = none;
       renderFoldBtn();
-      tools.hidden = none; // nothing to tidy, fold or copy yet
+      if (popOpen) renderPop();
       const wantSearch = notes.length >= SEARCH_FROM || !!query;
       if (searchBox.hidden === wantSearch) searchBox.hidden = !wantSearch;
 
@@ -1378,10 +1543,13 @@
       else if (top + r.offsetHeight > list.scrollTop + list.clientHeight - pad) list.scrollTop = top + r.offsetHeight - list.clientHeight + pad;
     }
 
+    // Which part of the list a note is in: by how well you get it, once you mark that
+    const secOf = (n) => (study.colors && SECS.includes(n.level) ? n.level : "none");
+
     function renderProgress() {
       const L = getLevels();
       const c = { focus: 0, review: 0, got: 0, none: 0 };
-      for (const n of notes) c[SECS.includes(n.level) ? n.level : "none"]++;
+      for (const n of notes) c[secOf(n)]++;
       const sorted = c.focus + c.review + c.got;
       const allGreen = notes.length > 0 && c.got === notes.length;
       prog.hidden = !sorted;
@@ -1397,34 +1565,32 @@
         i.style.setProperty("--mb-c", key === "none" ? "color-mix(in srgb, var(--muted) 22%, transparent)" : (L.find((l) => l.id === key) || {}).color || "var(--focus)");
         progBar.append(i);
       }
+      progBar.title = SECS.filter((k) => c[k]).map((k) => `${c[k]} ${k === "none" ? "not sorted" : (L.find((l) => l.id === k) || {}).name || k}`).join(" · ");
       progTxt.textContent = "";
       if (allGreen) progTxt.append(notes.length === 1 ? "All green" : `All ${notes.length} green. Nicely done`);
       else progTxt.append(el("b", null, String(c.got)), ` of ${notes.length} ${got ? got.name.toLowerCase() : "got it"}`);
-      progAct.hidden = !allGreen || !actions.exportAll;
-      const due = notes.filter((n) => n.due).length;
-      progRev.hidden = !due || !actions.revise;
-      progRev.textContent = `Revise ${due}`;
-      if (due && !sorted) prog.hidden = false;
-      // what you got stuck on (colours or not): one tap puts it in the chat box
-      const stuck = notes.filter((n) => n.stuck);
-      const sent = stuck.length && stuck.every((n) => n.askedAt);
+
+      // The next step: what you got stuck on goes to the chat first; then revise what's due.
+      // Whichever comes first is the filled one.
+      const stuck = study.on ? notes.filter((n) => n.stuck) : [];
+      const sent = stuck.length > 0 && stuck.every((n) => n.askedAt);
+      const due = study.quiz ? notes.filter((n) => n.due).length : 0;
+      progStuck.textContent = stuck.length ? ` · stuck on ${stuck.length}` : "";
       progSend.hidden = !stuck.length || !actions.sendToChat;
-      progSend.textContent = sent ? "Send again" : "Send to chat";
-      progSend.classList.toggle("mb-quiet", !!sent);
-      stuckBtn.hidden = !stuck.length || !actions.stuckFile;
-      progStuck.textContent = "";
-      progStuck.append("Stuck on ", el("b", null, String(stuck.length)));
-      prog.classList.toggle("mb-has-stuck", !progSend.hidden);
-      prog.classList.toggle("mb-plain", !sorted);
-      if (!progSend.hidden) prog.hidden = false;
-      progBar.title = SECS.filter((k) => c[k]).map((k) => `${c[k]} ${k === "none" ? "not sorted" : (L.find((l) => l.id === k) || {}).name || k}`).join(" · ");
+      progSend.textContent = sent ? "Send to chat again" : "Send to chat";
+      progSend.title = `Put what you got stuck on (${stuck.length} note${stuck.length === 1 ? "" : "s"}) into the chat box as one prompt, so the chat can plan your revision around it. You check it, then send`;
+      progRev.hidden = !due || !actions.revise;
+      progRev.textContent = `Revise ${due} note${due === 1 ? "" : "s"}`;
+      progSend.classList.toggle("mb-quiet", sent);
+      progRev.classList.toggle("mb-quiet", !progSend.hidden && !sent);
+      next.hidden = progSend.hidden && progRev.hidden;
     }
 
     function renderSections() {
       const L = getLevels();
       for (const [key, S] of secs) {
         const lv = L.find((l) => l.id === key);
-        const inSec = notes.filter((n) => (SECS.includes(n.level) ? n.level : "none") === key);
+        const inSec = notes.filter((n) => secOf(n) === key);
         S.sec.style.setProperty("--mb-c", lv ? lv.color : "var(--muted)");
         S.name.textContent = lv ? lv.name : "Not sorted";
         S.n.textContent = String(inSec.length);
@@ -1436,7 +1602,7 @@
         S.acts.textContent = "";
         // (Send to chat, at the top, asks about these; after that, tick them all off in one tap)
         if (key === "focus" && asked && actions.settleFocus) {
-          const done = button("mb-sec-act mb-settle", `All ${((L.find((l) => l.id === "got") || {}).name || "got it").toLowerCase()} ✓`, "The main chat cleared them up: tick them all off");
+          const done = button("mb-sec-act mb-settle", `Mark all ${((L.find((l) => l.id === "got") || {}).name || "got it").toLowerCase()}`, "The main chat cleared them up: tick them all off");
           S.acts.append(done);
         }
         if (key === "got" && inSec.length && actions.clearGot) S.acts.append(button("mb-sec-act mb-quiet mb-clear-got", "Clear", "Move these notes to Recently deleted"));
@@ -1477,17 +1643,24 @@
       noticeText.textContent = notice.text || "";
       const a = notice.action;
       noticeAct.hidden = !a;
-      noticeAct.textContent = a ? `${a.label} →` : "";
+      noticeAct.textContent = a ? a.label : "";
+      noticeX.hidden = !notice.close; // good news can be put away; what needs you stays
+      noticeBox.classList.toggle("mb-low", !!notice.quiet);
     }
 
+    const setIcon = (b, svg) => {
+      if (b.dataset.icon !== svg) (b.firstElementChild.outerHTML = svg), (b.dataset.icon = svg);
+    };
     function renderFoldBtn() {
-      foldBtn.textContent = allFolded ? "Unfold all" : "Fold all";
-      foldBtn.disabled = !notes.length || !foldable;
-      foldBtn.title = !foldable ? "Your notes are hidden. Show them to fold or unfold them" : allFolded ? "Open every note on the page again" : "Fold every note down to its title";
+      say(foldBtn, allFolded ? "Unfold all notes" : "Fold all notes");
+      setIcon(foldBtn, allFolded ? ICON.unfold : ICON.fold);
+      foldBtn.disabled = !foldable;
+      foldBtn.title = !foldable ? "Your notes are hidden. Show them to fold or unfold them" : allFolded ? "Open every note on the page again" : "Every note down to just its title";
     }
     function renderHiddenBtn() {
-      hideBtn.textContent = allHidden ? "Show all" : "Hide all";
-      hideBtn.title = allHidden ? "Show every note on the page again" : "Hide every note on the page (they stay listed here)";
+      say(hideBtn, allHidden ? "Show all notes" : "Hide all notes");
+      setIcon(hideBtn, allHidden ? ICON.eye : ICON.eyeOff);
+      hideBtn.title = allHidden ? "Every note back on the page" : "The chat on its own. Your notes stay listed here";
     }
 
     // ---- open / close ----
@@ -1519,6 +1692,7 @@
         }
       } else {
         if (focusInside()) pill.focus({ preventScroll: true });
+        setPop(false);
         clearSearch(); // the list opens complete next time
         cardHelp.hidden = true; // and without the flashcard steps (they come back with the next file until you say Got it)
         bar.classList.remove("mb-ch-on");
@@ -1539,10 +1713,16 @@
       }
     });
 
-    progAct.addEventListener("click", () => call("exportAll"));
+    noticeX.addEventListener("click", () => {
+      const n = notice;
+      notice = null;
+      renderNotice();
+      if (n && n.close) n.close();
+    });
+    list.addEventListener("scroll", () => bar.classList.toggle("mb-scrolled", list.scrollTop > 2), { passive: true });
+
     progRev.addEventListener("click", () => call("revise"));
     progSend.addEventListener("click", () => call("sendToChat"));
-    stuckBtn.addEventListener("click", () => call("stuckFile"));
     list.addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
@@ -1608,19 +1788,29 @@
     // typing here is for Margin only: keep the page's own shortcuts out of it
     for (const t of ["keydown", "keyup", "keypress"]) searchIn.addEventListener(t, (e) => e.stopPropagation());
 
-    tidyBtn.addEventListener("click", () => call("tidy"));
-    foldBtn.addEventListener("click", () => {
+    // Each one closes the menu: at once when you see what it did on the page, else after saying it's done
+    const pick = (b, run) =>
+      b.addEventListener("click", () => {
+        setPop(false);
+        moreBtn.focus({ preventScroll: true });
+        run();
+      });
+    pick(tidyBtn, () => call("tidy"));
+    pick(foldBtn, () => {
       allFolded = !allFolded;
       renderFoldBtn();
       call(allFolded ? "foldAll" : "unfoldAll");
     });
-    hideBtn.addEventListener("click", () => {
+    pick(hideBtn, () => {
       allHidden = !allHidden;
       renderHiddenBtn();
       call("setAllHidden", allHidden);
     });
-
-    let copyTimer = 0;
+    pick(sheetBtn, () => call("studySheet"));
+    pick(shareBtn, () => call("shareFindings"));
+    pick(allBtn, () => call("allNotes"));
+    pick(setBtn, () => setQuick(true));
+    pick(sessBtn, () => typeSession(true));
     copyBtn.addEventListener("click", async () => {
       const md = String(call("exportMarkdown") || "");
       let ok = false;
@@ -1630,39 +1820,31 @@
       } catch (_) {
         ok = fallbackCopy(md);
       }
-      clearTimeout(copyTimer);
-      copyBtn.textContent = ok ? "Copied ✓" : "Couldn't copy";
-      copyBtn.classList.toggle("mb-done", ok);
-      copyTimer = setTimeout(() => {
-        copyBtn.textContent = "Copy all";
-        copyBtn.classList.remove("mb-done");
-      }, 1600);
+      popDone(copyBtn, ok ? "Copied" : "Couldn't copy", ok);
+    });
+    stuckBtn.addEventListener("click", async () => {
+      await call("stuckFile");
+      popDone(stuckBtn, "Saved");
+    });
+    exportBtn.addEventListener("click", async () => {
+      if (await call("exportAll")) popDone(exportBtn, "Saved");
+      else setPop(false);
     });
     const saveCards = async () => {
       const r = await call("exportCards");
-      if (r && r.count && (r.help || !cardHelp.hidden)) showCardsHelp(r); // (already open: now it names the file)
-      else if (r && r.count) cardInfo = r;
+      if (r && r.count && (r.help || !cardHelp.hidden)) {
+        setPop(false);
+        showCardsHelp(r); // (already open: now it names the file)
+      } else if (r && r.count) {
+        cardInfo = r;
+        if (popOpen) popDone(cardsBtn, "Saved");
+      } else setPop(false);
       return r;
     };
     cardsBtn.addEventListener("click", saveCards);
     chSave.addEventListener("click", saveCards);
-    cardsHow.addEventListener("click", () => (cardHelp.hidden ? showCardsHelp() : hideCardsHelp(false)));
     chClose.addEventListener("click", () => hideCardsHelp(true));
     chOk.addEventListener("click", () => hideCardsHelp(true));
-    sheetBtn.addEventListener("click", () => call("studySheet"));
-    shareBtn.addEventListener("click", () => call("shareFindings"));
-    let exportTimer = 0;
-    exportBtn.addEventListener("click", async () => {
-      const n = await call("exportAll");
-      if (!n) return;
-      clearTimeout(exportTimer);
-      exportBtn.textContent = "Saved ✓";
-      exportBtn.classList.add("mb-done");
-      exportTimer = setTimeout(() => {
-        exportBtn.textContent = "Export";
-        exportBtn.classList.remove("mb-done");
-      }, 1600);
-    });
     // Old-school copy for pages where the clipboard API is blocked.
     function fallbackCopy(text) {
       const ta = document.createElement("textarea");
@@ -1695,8 +1877,6 @@
         call("jump", id);
         // On smaller screens get out of the way so the bubble is visible.
         if (window.innerWidth < 1100) setOpen(false);
-      } else if (btn.classList.contains("mb-eye")) {
-        call("toggleHidden", id);
       } else if (btn.classList.contains("mb-tick")) {
         call("setLevel", id, "got");
       } else if (btn.classList.contains("mb-del")) {
@@ -1728,6 +1908,13 @@
     // Esc closes the tray. Leave Esc alone while the user types somewhere else
     // (e.g. a bubble's question box), so it only closes what they're in.
     function onKey(e) {
+      if (e.key === "Escape" && popOpen) {
+        // the first Esc closes ⋯, the next one the list
+        e.preventDefault();
+        e.stopPropagation();
+        setPop(false);
+        return moreBtn.focus({ preventScroll: true });
+      }
       if (e.key === "Escape" && (menuOpen || quickOpen) && (e.composedPath ? e.composedPath() : []).includes(bar)) {
         e.stopPropagation();
         const back = quickOpen;
@@ -1744,7 +1931,7 @@
           // first Esc puts the session name away
           e.preventDefault();
           typeSession(false);
-          return sessStart.focus({ preventScroll: true });
+          return moreBtn.focus({ preventScroll: true });
         }
         if (path.includes(searchIn) && clearSearch()) return e.preventDefault(); // first Esc clears the search
         setOpen(false);
@@ -1773,6 +1960,19 @@
 
     return {
       update: () => render(false),
+      // Study mode and its parts ({ on, colors, quiz, cards }): what the panel shows
+      setStudy(v) {
+        const now = v ? { ...v } : { ...ALL };
+        if (JSON.stringify(now) === JSON.stringify(study)) return;
+        study = now;
+        for (const r of rows.values()) r.sig = null; // (rows show ★ only in Study mode)
+        for (const S of secs.values()) S.actSig = null;
+        if (!study.on) typeSession(false);
+        if (!study.cards) hideCardsHelp(false);
+        renderStreak();
+        renderSession();
+        render(true);
+      },
       // the study session that's on ({ id, name, count, chats }), or null
       setSession(s) {
         session = s && s.name ? { id: s.id, name: String(s.name), count: s.count | 0, chats: s.chats | 0 } : null;
@@ -1784,12 +1984,8 @@
         renderNotice();
       },
       setStreak(n) {
-        const on = n >= 2 && !!actions.showCard;
-        streakBtn.hidden = !on;
-        if (!on) return;
-        streakBtn.textContent = `🔥 ${n}`;
-        streakBtn.title = `${n} days in a row with Margin. Tap to see how you're doing`;
-        streakBtn.setAttribute("aria-label", streakBtn.title);
+        streak = n;
+        renderStreak();
       },
       setAllFolded(v) {
         allFolded = !!v;
@@ -1836,7 +2032,7 @@
         window.removeEventListener("resize", onResize);
         clearTimeout(idleTimer);
         clearTimeout(menuTimer);
-        clearTimeout(copyTimer);
+        clearTimeout(doneTimer);
         bar.remove();
         rows.clear();
       },

@@ -1,16 +1,48 @@
 # Checklist: try the new Margin on the real sites
 
-About 45 minutes. Everything here works against our test copies of the sites; this checks it on the real ones, logged in as you. Backlog items B1–B4, then the new notes features (C).
+About 45 minutes. Everything here works against our test copies of the sites; this checks it on the real ones, logged in as you. Backlog items B1–B4, then the notes features (C). **Only have five minutes? Do part 0.**
 
 ## Install
 
-1. Download https://github.com/fakitson/margin/archive/refs/heads/main.zip and unzip it.
+1. Download `margin.zip` from the [latest release](https://github.com/fakitson/Margin/releases/latest) and unzip it.
 2. Open `chrome://extensions`. Turn off (or remove) the Margin you have now.
 3. Turn on **Developer mode** (top right), click **Load unpacked**, and pick the unzipped folder.
-4. Click Margin's icon in the toolbar → **Any website** → turn on **Margin on websites**, **Ask Margin on every website** and **Summarise button**.
-5. Still in Margin's settings, open **Study tools** and turn on **Flashcards** (for A4).
+4. Click Margin's icon in the toolbar and turn on **Use Margin on any website** (say yes when the browser asks).
+5. For A3, A4 and part C, turn on **Study mode** in the same place. Do part 0 before that: it's what everyone gets.
+
+(Trying a test build from Claude Code instead? Unzip it and start at step 2.)
 
 **For every check below, if it doesn't work:** take a screenshot, and write down the site and what happened in the table at the end.
+
+## 0. The five-minute version (what everyone gets)
+
+**01. Double-click, Enter, answer**
+- Do: in a Claude chat, double-click a line and press Enter. Then the same in ChatGPT and in Gemini.
+- You should see: a short answer (a sentence or two) beside the line. Your chat isn't any longer, and the ChatGPT tab never reloads.
+
+**02. Several lines at once in Gemini**
+- Do: in a long Gemini chat, double-click a line and press Enter, then do the same on two more lines straight away.
+- You should see: all three notes get their answer. None says *The Gemini tab stopped answering*.
+
+**03. Any website**
+- Do: open a Wikipedia article, double-click a line, press Enter. Do it on another line. Scroll.
+- You should see: each note beside its line, joined to it by a fine line, moving with the page.
+
+**04. Your chat list stays clean**
+- Do: look at your chat list on claude.ai after a few notes in a chat that isn't in a Project.
+- You should see: no new "✎ Margin notes".
+
+**05. The notes list**
+- Do: in a chat with a few notes, click **Margin**, bottom right, then **⋯**.
+- You should see: your notes with room around them, and behind ⋯ a few things whose names you understand at once.
+
+**06. Question after question**
+- Do: at the start of a chat, ask about three or four of the first lines of the answer. Then click one of the titles above your newest note.
+- You should see: the newest answer right beside its line, and the earlier ones as titles above it. One click on a title opens that note beside its own line.
+
+**07. The last line of a chat**
+- Do: scroll to the end of a chat, double-click its last line and ask *explain in detail*. Then make the window about half as wide and do the same on another line near the bottom.
+- You should see: the whole note, beside its line. In the small window it's under the line, and the chat moves up just enough to show it.
 
 ## In the chats
 
@@ -27,8 +59,8 @@ About 45 minutes. Everything here works against our test copies of the sites; th
 - You should see: after step 3, a new question with answers to tap (not an explanation of the old one). As you keep getting them right, the questions get harder.
 
 **A4. Flashcards are explained**
-- Do: 1. Open your notes list (bottom right). 2. Tap **Flashcards ↓**.
-- You should see: a file downloads, and the notes list shows a short guide: what Anki is and how to open the file. The **?** beside the button shows it again.
+- Do: 1. Open your notes list (bottom right). 2. Tap **⋯** → **Flashcards for Anki**.
+- You should see: a file downloads, and the notes list shows a short guide: what Anki is and how to open the file. Later, the message after a download has a **How?** that shows it again.
 
 **A5. Notes come back when you reopen a chat**
 - Do: 1. In a long Claude chat with formulas, make two or three notes on lines with formulas. 2. Close the tab. 3. Open the same chat again.
@@ -37,7 +69,7 @@ About 45 minutes. Everything here works against our test copies of the sites; th
 ## On websites
 
 **B1. Ask about a picture (Claude)**
-- Do: 1. In settings → **Any website** → **Answers from**, pick **Claude**. 2. Open a news article with a photo. 3. Double-click the photo, type "what's in this picture?", press Enter.
+- Do: 1. In settings → **More settings** → **On websites** → **Answers from**, pick **Claude**. 2. Open a news article with a photo. 3. Double-click the photo, type "what's in this picture?", press Enter.
 - You should see: a note beside the photo, with the photo at the top, describing what's actually in it.
 
 **B2. Ask about a picture (ChatGPT, then Gemini)**
@@ -55,7 +87,7 @@ About 45 minutes. Everything here works against our test copies of the sites; th
 ## Your notes, organised (new)
 
 **C1. A study session across two AIs**
-- Do: 1. In a Claude chat, open your notes list → **Start a session**, type *Thermo Chapter 5*, Enter. 2. Make a note there. 3. Make a note in a ChatGPT chat. 4. In either notes list, tap **See all**.
+- Do: 1. In a Claude chat, open your notes list → **⋯** → **Start a study session**, type *Thermo Chapter 5*, Enter. 2. Make a note there. 3. Make a note in a ChatGPT chat. 4. In either notes list, tap **See all**.
 - You should see: both notes list show ● *Thermo Chapter 5* · 2 notes in 2 chats. See all opens your notes page with both notes, each saying which chat and AI it's from.
 
 **C2. Session notes**
@@ -67,13 +99,18 @@ About 45 minutes. Everything here works against our test copies of the sites; th
 - You should see: it says how far it has got, then each of your courses with the notes it would get, before anything changes. Undo leaves everything as it was.
 
 **C4. Share my findings**
-- Do: 1. In a chat with a few notes, open the notes list → **Share**. 2. Untick one note. 3. **Copy**, then paste into your group chat (WhatsApp, iMessage…) and into a Google Doc or Word.
+- Do: 1. In a chat with a few notes, open the notes list → **⋯** → **Share a summary**. 2. Untick one note. 3. **Copy**, then paste into your group chat (WhatsApp, iMessage…) and into a Google Doc or Word.
 - You should see: a page with each note's line, question and the key part of the answer. In the group chat: plain text, no stars or hashes. In the document: a title, headings and bold. The unticked note is in neither.
 
 ## Results
 
 | Check | OK / Not OK | Notes |
 | --- | --- | --- |
+| 01 Double-click, Enter, answer (Claude, ChatGPT, Gemini) | | |
+| 02 Several lines at once in Gemini | | |
+| 03 Any website | | |
+| 04 Chat list stays clean | | |
+| 05 The notes list | | |
 | A1 Double-click is instant | | |
 | A2 Light, soft highlight | | |
 | A3 Test me keeps up | | |
