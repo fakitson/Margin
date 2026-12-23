@@ -223,6 +223,43 @@ const list = async (page) => {
   await page.close();
 }
 
+// ---------- a chat that takes a moment to fill in, or waits for its first answer ----------
+{
+  // (what Margin's round button says from the first moment on: a "?" there means something's wrong)
+  const watch = (page, ms) =>
+    page.evaluate(async (ms) => {
+      const seen = new Set();
+      for (const t0 = performance.now(); performance.now() - t0 < ms; await new Promise(requestAnimationFrame)) {
+        const b = (document.querySelector("margin-notes") || { shadowRoot: null }).shadowRoot;
+        const badge = b && b.querySelector(".mb-badge");
+        if (badge && badge.checkVisibility()) seen.add(badge.innerText);
+        if (b && b.querySelector(".mb-power")) seen.add("(there)");
+      }
+      return [...seen].join(" ");
+    }, ms);
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => errors.push(`loading: ${e.message}`));
+  await page.addInitScript(() =>
+    addEventListener("DOMContentLoaded", () => {
+      const col = document.getElementById("col");
+      const chat = [...col.childNodes];
+      col.replaceChildren();
+      setTimeout(() => col.append(...chat), 1800);
+    })
+  );
+  await page.goto("https://claude.ai/chat/cccccccc-3333-4333-8444-555555555555");
+  const loading = await watch(page, 2600);
+  await clear(page);
+  await page.evaluate(() => {
+    const u = Object.assign(document.createElement("div"), { textContent: "Why are there tides?" });
+    u.setAttribute("data-margin-user", "");
+    document.getElementById("col").append(u);
+  });
+  const waiting = await watch(page, 2500);
+  ok(loading === "(there)" && waiting === "(there)", 'a chat that is still loading, or waits for its first answer: no "?" on Margin\'s button', { loading, waiting });
+  await page.close();
+}
+
 // ---------- the address comes while an answer is on its way ----------
 {
   const page = await open("https://chatgpt.com/");
@@ -261,6 +298,10 @@ const list = async (page) => {
   const one = box.box !== null ? await ask(page, "why two?", 1) : box;
   ok(box.box !== null && answered(one, 1), "an incognito chat on Claude works too", one);
   ok(/far side of the earth/.test(asked.at(-1) || "") && /moon pulls/.test(asked.at(-1) || ""), "...the question takes the chat along", (asked.at(-1) || "").slice(0, 200));
+  const n = asked.length;
+  await page.locator('margin-notes [data-more="Simpler"]').first().click();
+  for (const t0 = Date.now(); asked.length === n && Date.now() - t0 < 5000; ) await pause(50);
+  ok(/^Simpler/.test(asked.at(-1)) && /Stay in the language of your last answer/.test(asked.at(-1)), "...and tapping Simpler keeps to the language of the answer", asked.at(-1));
   await page.close();
 }
 

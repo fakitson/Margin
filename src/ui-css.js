@@ -294,6 +294,8 @@ ${window.MarginMd.css}
 .more { flex: none; display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows .26s var(--ease), opacity .2s ease, visibility 0s linear .26s; }
 .more-in { min-height: 0; overflow: hidden; }
 .more-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 16px 14px; }
+/* (in the slimmest notes: just "More", so the copy button keeps its place beside it) */
+@container (max-width: 237px) { .more-row .roomy { display: none; } }
 .card.focus .more { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows .26s var(--ease), opacity .2s ease .05s, visibility 0s; }
 .card.focus .more.fresh { animation: grow .3s var(--ease) both; }
 @keyframes grow { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }

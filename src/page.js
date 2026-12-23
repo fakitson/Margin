@@ -627,7 +627,7 @@ ${globalThis.MarginMd.css}
 
   // ---------- the question, as the assistant sees it ----------
   const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-  const TITLE_ASK = 'Last, on its own final line, write "Note title:" and a 2 to 6 word title naming what you explained, so it makes sense on its own in a list of notes.';
+  const TITLE_ASK = 'Last, on its own final line, write "Note title:" (that label in English, just like that) and a 2 to 6 word title naming what you explained, so it makes sense on its own in a list of notes.';
   // A note's subject ("Economics", "Cooking") sorts it in your backup folder, next to your chat
   // notes; subjects you already have are offered first, so the same field keeps the same name.
   let subjects = [];
@@ -765,7 +765,7 @@ ${globalThis.MarginMd.css}
     return chain.join(" › ");
   }
   const SUMMARY_RULES = {
-    study: "Summarise it in 3 to 5 bullet points with the key points (numbers and names where they matter), then one line starting \"Worth knowing:\" with the one idea or caveat that helps most to understand it. Under 160 words. No preamble.",
+    study: "Summarise it in 3 to 5 bullet points with the key points (numbers and names where they matter), then one line starting \"Worth knowing:\" (in the page's language too) with the one idea or caveat that helps most to understand it. Under 160 words. No preamble.",
   };
   // A question about a picture says plainly whether the picture itself came along. (Whoever finds
   // it can't be attached, claude.ai's upload or a chat site's paste, swaps the one line for the other.)
@@ -792,7 +792,7 @@ ${globalThis.MarginMd.css}
       ...(note.context ? [`<text_around_the_picture>\n${note.context}\n</text_around_the_picture>`] : []),
       note.noPicture ? NO_PIC_LINE : PIC_LINE,
       `My question about the picture: ${note.turns[0].q}`,
-      `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+      `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
   // what matters most in a summary of each kind of page
@@ -813,7 +813,7 @@ ${globalThis.MarginMd.css}
         `The page: "${note.pageTitle}" (${note.url})`,
         `<about_the_page>\n${pageFacts().join("\n")}\n</about_the_page>`,
         `<page>\n${note.context || pageText()}\n</page>`,
-        `${SUMMARY_RULES.study}${SUMMARY_FOR[note.what] ? ` ${SUMMARY_FOR[note.what]}` : ""} ${subjectAsk(true)}`,
+        `Write in the language of the page, even though these instructions are in English. ${SUMMARY_RULES.study}${SUMMARY_FOR[note.what] ? ` ${SUMMARY_FOR[note.what]}` : ""} ${subjectAsk(true)}`,
       ].join("\n\n");
     return [
       `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
@@ -829,7 +829,7 @@ ${globalThis.MarginMd.css}
       `<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`,
       `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
       `My question about that part: ${note.turns[0].q}`,
-      `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+      `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
   // The same follow-ups as the chat notes (src/content.js; a unit check keeps them in step)
@@ -840,7 +840,7 @@ ${globalThis.MarginMd.css}
     "Go through it step by step, with a small example if it helps, up to about 300 words.",
     "Go through it step by step, with a small example if it helps, up to about 300 words.",
   ];
-  const followRule = (note, q) => `(Still about the same ${note && note.kind === "picture" ? "picture" : "part"}. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenNow()]} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
+  const followRule = (note, q) => `(Still about the same ${note && note.kind === "picture" ? "picture" : "part"}. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenNow()]}${OWN_Q.has(norm(q)) ? " Stay in the language of your last answer." : ""} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
 
   // ---------- asking (through Margin's background part) ----------
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
@@ -918,11 +918,18 @@ ${globalThis.MarginMd.css}
   const CHART_Q = "What does this chart show, and what's the main takeaway?";
   const READ_Q = "Read out all the text and numbers in this picture, then say in a line what they tell me.";
   const pictureQ = (note) => (chartLike(note.pic) ? CHART_Q : PIC_Q);
-  const pictureAsks = (note) =>
-    chartLike(note.pic)
-      ? [["Is this chart fair, or could it mislead? Look at the axes, the scale and what's left out.", "Could it mislead?"], [READ_Q, "Read the numbers"]]
-      : [["Why is this picture here: what does it show that the text around it doesn't?", "Why it's here"], [READ_Q, "Read the text"]];
+  const CHART_ASKS = [["Is this chart fair, or could it mislead? Look at the axes, the scale and what's left out.", "Could it mislead?"], [READ_Q, "Read the numbers"]];
+  const PIC_ASKS = [["Why is this picture here: what does it show that the text around it doesn't?", "Why it's here"], [READ_Q, "Read the text"]];
+  const LINE_ASKS = [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]];
+  const TERM_ASKS = [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]];
+  const asksOf = (note, word) =>
+    note.kind === "summary" ? [] : note.kind === "picture" ? (chartLike(note.pic) ? CHART_ASKS : PIC_ASKS) : word ? [LINE_ASKS[0], LINE_ASKS[2]] : isTerm(note) ? TERM_ASKS : LINE_ASKS; // (word: "What does “…” mean?" comes first)
   const BACKGROUND_Q = "Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
+  const JUST_ENTER = "Explain this.";
+  // The questions Margin wrote, that you tap or send with just Enter, are in English: that says
+  // nothing about your language. They're answered in the page's.
+  const OWN_Q = new Set([JUST_ENTER, "Simpler", "More detail", PIC_Q, CHART_Q, BACKGROUND_Q, ...[CHART_ASKS, PIC_ASKS, LINE_ASKS, TERM_ASKS].flat().map(([q]) => q)]);
+  const inLanguage = (q) => `Write in ${OWN_Q.has(norm(q)) ? "the language of the page, even though these instructions are in English" : "the language my question is in"}.`;
 
   // A study session is on (src/sessions.js, kept by the background): a new note on a website goes
   // into it too, when you ask its first question.
@@ -1004,7 +1011,7 @@ ${globalThis.MarginMd.css}
   function askAgain(note) {
     const t = note.turns.pop();
     note.error = null;
-    return run(note, t ? t.q : "Explain this.", t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined);
+    return run(note, t ? t.q : JUST_ENTER, t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined);
   }
   // You left this page while an answer was on its way (or reloaded it, or Margin was updated): as
   // in the chats, it still comes when you're back. A note being answered holds a lock with its
@@ -1127,7 +1134,7 @@ ${globalThis.MarginMd.css}
       <div class="foot"><div class="field"><input data-wide="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
-          ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${(note.kind === "summary" ? [] : pic ? pictureAsks(note) : word ? [["Explain this simply.", "Explain simply"], [FACT_Q, "Is that true?"]] : isTerm(note) ? [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]] : [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]]).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
+          ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
           : !note.busy && !note.error && last.a
             ? `<div class="more">${[["Simpler", "Simpler"], note.turns.some((t) => WANTS_MORE.test(norm(t.q))) || lenNow() === 2 ? [BACKGROUND_Q, "Background"] : ["More detail", "More detail"], pic ? [READ_Q, "Read the text"] : [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
             : ""
@@ -1209,7 +1216,7 @@ ${globalThis.MarginMd.css}
       if (field) field.value = "";
       if (!note.turns.length || q) focusOn(note, true);
       if (!note.turns.length) {
-        run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : "Explain this."));
+        run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : JUST_ENTER));
         return;
       }
       if (q) run(note, q);

@@ -2,6 +2,8 @@
 
 ## Next release
 
+**Beside the line, on a smaller screen too.** In a chat, a note slid under its line as soon as the window got a bit small, and pushed the text apart, though there was room for it. Now it makes itself slimmer first and stays beside the line. Its title is level with the line, so what joins them runs straight.
+
 **Nothing jumps any more.** The question box turns into the note right where it is. The note grows line by line as the answer comes in, and the notes below it move only when the answer needs the room. No scrollbar flashes by, and words you're reading don't hop to the next line. While you type, the quick questions stay where they are and just fade back.
 
 **Notes close as calmly as they open.** When you press a note's title, its text used to vanish at once, leaving an empty box that shrank. Now the note closes over its text.
@@ -32,7 +34,11 @@
 
 **A better first try.** The text you can practise on after installing now looks and moves just like a chat: the question field has its outline, a small circle turns while you wait, and the page stays still when the answer comes.
 
-**Quick questions fit.** The third one was cut off in the middle of a word. It's *Explain simply* now, as on websites.
+**Answers in your language.** Tapped *Why?* or *Explain simply* in a chat that isn't in English? Then Margin asked for the answer in English, because its own questions are. Now those are answered in the language of the chat or the page. A question you type is answered in the language you type it in, as before.
+
+**Quick questions fit.** The third one was cut off in the middle of a word. Now they're *Why?*, *Explain simply* and *Where's this from?*, and a slim box shows just the first two.
+
+**No false alarm.** While a chat was still loading, or waiting for its first answer, Margin's button could show a "?" as if it couldn't read the page. Not any more.
 
 **Every answer reads well.** Tables, quotes, code and lists with points inside points now look right in every note. On websites they used to come out as raw text, with bars and arrows, and points under a number got numbers of their own. Your notes page, the study sheet and shared findings show them properly too, and a price like $5 stays a price.
 

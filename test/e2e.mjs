@@ -16,6 +16,8 @@ fs.mkdirSync(out, { recursive: true });
 const record = process.argv.includes("--record");
 // --markup=unknown: no known class names (like a claude.ai redesign); --markup=bare: user messages unmarked too
 const markup = (process.argv.find((a) => a.startsWith("--markup=")) || "=known").split("=")[1];
+// (that last one in a slightly smaller window, where a note has no room beside its line and goes under it)
+const under = markup === "bare";
 const rewrite = (html) => {
   if (markup === "known") return html;
   html = html.replaceAll("font-claude-response", "prose-x").replace('<div data-is-streaming="false">', "<div>");
@@ -60,7 +62,7 @@ const userDir = fs.mkdtempSync(path.join(os.tmpdir(), "margin-e2e-"));
 const ctx = await chromium.launchPersistentContext(userDir, {
   channel: "chromium",
   headless: true,
-  viewport: record ? { width: 1680, height: 940 } : { width: 1440, height: 860 },
+  viewport: record ? { width: 1680, height: 940 } : { width: under ? 1340 : 1440, height: 860 },
   deviceScaleFactor: record ? 1 : 2,
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
   ...(record ? { recordVideo: { dir: out, size: { width: 1680, height: 940 } } } : {}),
@@ -228,6 +230,18 @@ const dbl = async () => {
 };
 await page.evaluate(() => addEventListener("mousemove", (e) => ((window.__mx = e.clientX), (window.__my = e.clientY)), true));
 
+// scroll the chat, as you would, until this part of a note is clear of the site's own chat box
+const reach = async (loc) => {
+  for (let i = 0; i < 12; i++) {
+    const b = await loc.boundingBox();
+    const foot = await page.locator(".composer").first().evaluate((e) => e.getBoundingClientRect().top);
+    if (b && b.y > 8 && b.y + b.height < foot - 8) return;
+    await page.mouse.move(640, 300);
+    await page.mouse.wheel(0, b && b.y <= 8 ? -140 : 140);
+    await page.waitForTimeout(200);
+  }
+};
+
 // ⋯ in the notes list: open the list if it's closed, then ⋯, then pick something
 const openMore = async () => {
   if (!(await S(".mb-bar.mb-open").count())) await S(".mb-pill").click();
@@ -298,13 +312,14 @@ await page.waitForTimeout(500);
 await glide(S('.chips button:has-text("Why?")'));
 await page.waitForTimeout(300);
 {
-  // every quick question can be read whole (none cut off at the end of their row)
-  const fit = await page.evaluate(() => {
+  // the quick questions that show can be read whole (one there's no room for in a slim box isn't
+  // there at all, rather than cut in half), and the two most useful always show
+  const chips = await page.evaluate(() => {
     const row = document.querySelector("margin-notes").shadowRoot.querySelector(".chips");
     const at = row.getBoundingClientRect();
-    return [...row.children].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent, in: r.left >= at.left - 1 && r.right <= at.right + 1 && r.bottom <= at.bottom + 1 && r.width > 0, over: Math.round(r.right - at.right) }; });
+    return [...row.children].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent, whole: r.left >= at.left - 1 && r.right <= at.right + 1 && r.bottom <= at.bottom + 1 && r.width > 0, away: r.top >= at.bottom - 1 }; });
   });
-  ok(fit.length >= 3 && fit.every((f) => f.in) && !fit.some((f) => /Examples/.test(f.t)), "the question box's quick questions all fit, none cut off (no Examples)", fit);
+  ok(chips.length === 3 && chips.every((c) => c.whole || c.away) && chips.filter((c) => c.whole).map((c) => c.t).join("|").startsWith("Why?|Explain simply"), "the question box's quick questions: none cut off, and Why? and Explain simply always show", JSON.stringify(chips));
 }
 await S('.chips button:has-text("Why?")').click();
 await S('.card .a:has-text("clamps")').waitFor();
@@ -326,7 +341,8 @@ ok(refusedFiles.length === 1 && JSON.stringify((bodies[1] || {}).files || []) ==
   const hard = (String(sent0.prompt || "").match(/<what_i_have_found_hard>([\s\S]*?)<\/what_i_have_found_hard>/) || [])[1] || "";
   ok(/Integration by parts \(Calculus\): I said I didn't get it, I asked 2 more questions/.test(hard) && !/Easy thing/.test(hard) && /otherwise ignore this list/.test(hard), "memory: the note knows what you found hard in your other chats (not what you got)", hard);
   await forget(ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())), "margin:chatgpt:other-chat");
-  ok(/Start with the answer/.test(p1) && /language my question is in/.test(p1) && /never mention being an AI/.test(p1) && /don't hedge or second-guess/.test(p1), "answers first, in your language, without hedging or AI talk");
+  ok(/Start with the answer/.test(p1) && /language my question is in/.test(sent0.prompt) && /never mention being an AI/.test(p1) && /don't hedge or second-guess/.test(p1), "answers first, in your language, without hedging or AI talk");
+  ok(/the language of our conversation, even though these instructions are in English/.test(p1) && !/even though/.test(sent0.prompt), "a question you only tapped is in English: its answer is in the language of your chat all the same");
   ok(p1.trimEnd().split("\n").slice(-1)[0].includes('"Note title:"') && !/<my_earlier_notes>/.test(String(sent0.prompt)), "the title request stays last; the first note has no earlier notes");
 }
 
@@ -368,6 +384,7 @@ if (!record) {
   await S(".mb-pill").click();
   await bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
+  await reach(second.locator(".foot"));
   await second.locator(".foot input").click();
   await page.keyboard.type("I still don't get it");
   await page.keyboard.press("Enter");
@@ -440,8 +457,12 @@ ok((await second.evaluate((c) => c.style.getPropertyValue("--accent"))) === "#d6
   const fills = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg.wires rect")].map((r) => r.getAttribute("fill")));
   ok(fills.includes("#d6443a"), "its line is tinted in the same colour");
 }
-if (!record) await momentEq.evaluate((e) => e.scrollIntoView({ block: "start" }));
-await page.waitForTimeout(300);
+if (!record) {
+  await momentEq.evaluate((e) => e.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(300);
+  await momentEq.locator(".base").first().click(); // (the note you were on kept its place beside its own line, and this one made room for it: a click on its line brings it back)
+}
+await page.waitForTimeout(400);
 const head = first.locator(".title");
 const hb = await head.boundingBox();
 await glide(head);

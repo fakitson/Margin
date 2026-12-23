@@ -19,7 +19,7 @@ What was rough in v1.3.0, and is fixed:
 | read on ChatGPT or Gemini, your mouse over an answer | Margin's tab and its tab group can show up | nothing opens until you ask |
 | try Margin on the first page | a field without an outline, no sign that it's working, a blink, and the page jumps | the same look and movement as in a chat |
 
-How it was checked: a new suite `test/e2e-smooth.mjs`: it notes where everything is after each painted frame and fails on any jump, overlap, scrollbar or lost double-click. On the released v1.3.0, more than half of its checks fail (31 of 51 at the last count; it has 53 now). Two new checks for the first page are in `e2e.mjs`, and one each for getting ready while you type in `e2e-web-lines.mjs` and `e2e-web.mjs`, and two for the tab that opened by itself in `e2e-helper.mjs`; they fail on v1.3.0 too.
+How it was checked: a new suite `test/e2e-smooth.mjs`: it notes where everything is after each painted frame and fails on any jump, overlap, scrollbar or lost double-click. On the released v1.3.0, more than half of its checks fail (37 of 60). Two new checks for the first page are in `e2e.mjs`, and one each for getting ready while you type in `e2e-web-lines.mjs` and `e2e-web.mjs`, and two for the tab that opened by itself in `e2e-helper.mjs`; they fail on v1.3.0 too.
 
 ## Part 2: every answer reads well
 
@@ -86,11 +86,28 @@ The 40 seconds came from two steps that both loaded Margin's own tab at the same
 
 A temporary chat isn't kept by the AI, so its notes aren't either. The notes list says so, and *Copy all notes* keeps a copy.
 
-How it was checked: two new suites. `e2e-no-address` (22 checks) has temporary, brand-new, login-free and shared chats; nearly all of it fails on v1.3.0. `e2e-two-tabs` (16 checks) has one chat in two tabs, with the focus going back and forth like in a real browser; most of it failed before. New checks in `e2e-helper`, `e2e-smooth` and `e2e-web-lines` cover the rest.
+How it was checked: two new suites. `e2e-no-address` (24 checks) has temporary, brand-new, login-free and shared chats; nearly all of it fails on v1.3.0. `e2e-two-tabs` (16 checks) has one chat in two tabs, with the focus going back and forth like in a real browser; most of it failed before. New checks in `e2e-helper`, `e2e-smooth` and `e2e-web-lines` cover the rest.
+
+## Part 5: beside the line, in your language
+
+Then every state was photographed again, light and dark, on a big screen, a laptop and in a small window, and looked at as if for the first time.
+
+| You | v1.3.0 | Now |
+| --- | --- | --- |
+| ask in a chat on a laptop (stand-in chat, a window of 1372 to 1467 px) | the note goes under the line and pushes the text apart | it's beside the line, a bit slimmer |
+| look from a line to its note | the note's title sits a little lower | they're level |
+| ask about a line with a tall formula | its underline runs through the words of the next row | each row has its own mark |
+| tap *Why?* in a chat in another language | Margin asks for the answer in English | in the language of the chat |
+| open a chat that takes a while to load | a "?" on Margin's button | nothing, until there's something to say |
+| open your notes page | "5 notes from 2 chats", one of them a website | "5 notes from a chat and a web page" |
+
+The first row matters most: beside the line is what Margin is for. Websites already had the better rule; now there's one for both.
+
+How it was checked: seven new checks in `e2e-smooth`; five of them fail on v1.3.0, the other two watch what the change could have broken. The main chat suite runs three times, and one of those now has the note under its line, the others beside it. The rest is in `e2e`, `e2e-no-address`, `e2e-code-project`, `e2e-web` and `e2e-folders`.
 
 ## Not tried
 
-The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them.
+The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them. The same goes for how wide their text and lists are, so from which window size on a note fits beside its line there. And whether each AI really answers a tapped question in the chat's language: Margin asks for it, the stand-ins can't show it.
 
 ## Decision needed
 

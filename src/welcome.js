@@ -6,7 +6,7 @@
   if (!box) return;
   for (const src of ["md.js", "ui-css.js"])
     await new Promise((ok) => document.head.append(Object.assign(document.createElement("script"), { src, onload: ok, onerror: ok })));
-  const QUICK = ["Why?", "Where's this from?", "Explain simply"];
+  const QUICK = ["Why?", "Explain simply", "Where's this from?"];
   // One for each line: [title, answer] for just Enter and the quick questions, and the two follow-ups
   const SAY = [
     {

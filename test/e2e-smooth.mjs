@@ -402,6 +402,75 @@ for (const width of [900]) {
   await page.close();
 }
 
+// ---------- a laptop: a note still has its place beside its line ----------
+// (In 1.3.0 a chat needed 284 px of room for that, a website 236: with the sidebar open, a note in a
+// chat went under its line on many laptop screens.)
+{
+  const { page, S, dbl, done } = await open({ web: false, width: 1440, chat: "33333333" });
+  how = "stream";
+  const first = '.font-claude-response p:has-text("Cut the beam")';
+  const tall = '.font-claude-response p:has-text("So the tip moves down")'; // (its formula reaches into the row below)
+  // where a line, its note and what joins them are
+  const look = (sel, title) =>
+    page.evaluate(
+      ([sel, title]) => {
+        const root = document.querySelector("margin-notes").shadowRoot;
+        const line = [...document.querySelectorAll(".font-claude-response p")].find((p) => p.textContent.includes(sel));
+        const c = [...root.querySelectorAll(".card")].find((c) => (title ? c.textContent.includes(title) : c.matches(".composer")));
+        const rows = (e) => { const g = document.createRange(); g.selectNodeContents(e); return [...g.getClientRects()].filter((r) => r.width > 1); };
+        const mid = (r) => r.top + r.height / 2;
+        const r = c.getBoundingClientRect();
+        const t = c.querySelector(".title");
+        const copy = c.querySelector('[data-act="copy"]');
+        const more = c.querySelector("[data-more]");
+        const chat = [...document.querySelectorAll(".font-claude-response p, [data-margin-user]")].reduce((m, e) => Math.max(m, e.getBoundingClientRect().right), 0);
+        const s = [...document.querySelectorAll("*")].find((e) => e.scrollHeight > e.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(e).overflowY));
+        return {
+          under: c.classList.contains("inline"),
+          gap: Math.round(r.left - chat),
+          wide: Math.round(r.width),
+          free: Math.round(s.getBoundingClientRect().left + s.clientWidth - r.right), // (what's left before the chat's own scrollbar)
+          level: t ? Math.round(mid(rows(t)[0]) - mid(rows(line)[0])) : null,
+          bend: [...root.querySelectorAll("svg.wires path.w")].map((p) => p.getAttribute("d").match(/-?[\d.]+/g).map(Number)).map((n) => Math.abs(n[1] - n[n.length - 1])),
+          copy: copy && more ? Math.round(mid(copy.getBoundingClientRect()) - mid(more.getBoundingClientRect())) : null,
+        };
+      },
+      [sel, title]
+    );
+  await dbl(first);
+  const box = await look("Cut the beam");
+  ok(!box.under && box.gap >= 20 && box.free > 0 && box.wide >= 208, `laptop (1440 px): the question box opens beside its line, not over the text (${box.wide} px wide)`, box);
+  await page.keyboard.type("Why?");
+  await page.keyboard.press("Enter");
+  await done();
+  const note = await look("Cut the beam", "Why the constants");
+  ok(!note.under && note.gap === box.gap && note.wide === box.wide, "laptop: ...and so is its answer", note);
+  ok(Math.abs(note.level) <= 3 && note.bend.length === 1 && note.bend[0] <= 1, "laptop: the note's title is level with its line, and what joins them runs straight", note);
+
+  // the smallest window with room for it, and one a little smaller
+  await page.setViewportSize({ width: 1373, height: 940 });
+  await page.waitForTimeout(700);
+  await S(".card .title").first().hover();
+  await page.waitForTimeout(500);
+  const slim = await look("Cut the beam", "Why the constants");
+  ok(!slim.under && slim.wide === 208 && slim.gap >= 20 && slim.free > 0, "a smaller laptop (1373 px): still beside it, in a slimmer note", slim);
+  ok(Math.abs(slim.copy) <= 4, "...with its copy button in the row of its suggestions, not on a row of its own", slim);
+  await page.setViewportSize({ width: 1340, height: 940 });
+  await page.waitForTimeout(700);
+  const low = await look("Cut the beam", "Why the constants");
+  ok(low.under && low.wide > 500, "with no room for that, it goes under its line, as wide as the text", low);
+
+  // the marks of a line's rows stay apart, also where a tall formula reaches into the next row
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await page.waitForTimeout(500);
+  await page.locator(tall).scrollIntoViewIfNeeded();
+  await dbl(tall);
+  const marks = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg.wires g:last-of-type rect.t, svg.wires rect.t")].map((e) => ({ y: +e.getAttribute("y"), h: +e.getAttribute("height"), x: +e.getAttribute("x") })).filter((r, i, all) => all.findIndex((q) => q.y === r.y && q.x === r.x) === i).sort((a, b) => a.y - b.y));
+  const over = Math.max(...marks.slice(1).map((r, i) => marks[i].y + marks[i].h - r.y));
+  ok(marks.length >= 2 && over <= 0.6, "the marks of a line's rows don't run into each other, tall formula or not", { marks, over });
+  await page.close();
+}
+
 ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(" | ")})`);
 await ctx.close();
 server.close();

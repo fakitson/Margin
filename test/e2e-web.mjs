@@ -385,6 +385,7 @@ await M('.card .a:has-text("short-term rates are above")').waitFor({ timeout: 20
 await page.waitForTimeout(500);
 await shot(page, "4-simple");
 ok(/My question about that part: Explain this simply/.test(bodies[bodies.length - 1].prompt), "Explain simply: one tap asks it");
+ok(/Write in the language of the page, even though these instructions are in English/.test(bodies.at(-1).prompt) && bodies.some((b) => /Write in the language my question is in/.test(b.prompt)), "a question you only tapped is in English: its answer is in the page's language all the same; what you type, in the language you type it in");
 {
   const labels = await M(".card").first().locator(".more button").allInnerTexts();
   ok(labels.join("|") === "Simpler|More detail|Is that true?" && (await M('[data-act="quiz"]').count()) === 0, `website notes get reading buttons, no Test me (${labels.join(", ")})`);
@@ -655,6 +656,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
     await card.locator('.more button:has-text("Background")').waitFor({ timeout: 10000 }).catch(() => {});
     const asked = (bodies[n] || { prompt: "" }).prompt;
     ok(bodies.length === n + 1 && /more detail/i.test(asked) && !/one or two short sentences/.test(asked), "More detail: one tap, and the answer isn't held to a sentence or two", asked.slice(-500));
+    ok(/Stay in the language of your last answer/.test(asked), "...in the language of the answer before it", asked.slice(-500));
   }
   const sent = bodies.length;
   await card.hover();
@@ -890,7 +892,7 @@ await chat.mouse.dblclick(lb.x + 60, lb.y + lb.height / 2);
 await C(".compose textarea").waitFor();
 {
   const box = await C(".compose").evaluate((c) => [...c.querySelectorAll("button, input, select, a")].filter((e) => e.checkVisibility()).map((e) => e.textContent.trim() || e.getAttribute("aria-label") || e.title));
-  ok(box.length === 4 && box.slice(-3).join("|") === "Why?|Where's this from?|Explain simply" && (await C(".compose .row").count()) === 0, `the question box: a field, and three questions to tap (${box.join(", ")})`);
+  ok(box.length === 4 && box.slice(-3).join("|") === "Why?|Explain simply|Where's this from?" && (await C(".compose .row").count()) === 0, `the question box: a field, and three questions to tap (${box.join(", ")})`);
 }
 const before = bodies.length;
 await chat.keyboard.type("what does this mean");

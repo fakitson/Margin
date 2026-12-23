@@ -276,6 +276,7 @@ await nb.locator("h1 input").fill("economics");
 await nb.locator("h1 input").press("Enter");
 await nb.waitForTimeout(250);
 ok((await nb.locator("main h1").innerText()) === "Economics" && /3 notes/.test(await nb.locator(".meta").innerText()) && !(await sidebar()).includes("Micro:"), "renamed to another folder's name, the two are one folder", await sidebar());
+ok((await nb.locator(".meta").innerText()) === "3 notes from a chat and a web page · Gemini", "it says where its notes are from: a website isn't a chat", await nb.locator(".meta").innerText());
 ok(/Micro and Economics are one folder now/.test(await nb.locator("#toast").innerText()), "...and it says so, with Undo");
 await nb.locator("#toastAct").click();
 await nb.waitForTimeout(300);

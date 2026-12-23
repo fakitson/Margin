@@ -62,7 +62,9 @@ var __marginMain = () => {
   const BLOCK_SEL = `${LINE_SEL}, ol, ul, table, thead, tbody`;
   const PROSE_SEL = "p, pre, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex";
   const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer
-  const QUICK = ["Why?", "Where's this from?", "Explain simply"]; // quick questions in the question box: one short row
+  const QUICK = ["Why?", "Explain simply", "Where's this from?"]; // quick questions in the question box: one short row (in a slim box the first two)
+  const JUST_ENTER = "Explain this."; // Enter without a question…
+  const MEANS_Q = "What does this mean here?"; // …about a word or two
   // Typing in Margin's own boxes stays there: the site must not see these events
   // (a paste reaches the page as a paste on <margin-notes>, which it may take for its own chat box).
   const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
@@ -1677,7 +1679,7 @@ var __marginMain = () => {
       ta.focus();
     });
     const go = (q) => {
-      q = norm(q) || (isTerm(quote) ? "What does this mean here?" : "Explain this."); // just Enter
+      q = norm(q) || (isTerm(quote) ? MEANS_Q : JUST_ENTER);
       const at = { lineEl, msg, quote, part, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
       closeComposer();
       ask(at, q, accent, len);
@@ -1758,25 +1760,28 @@ var __marginMain = () => {
   const SEND_LABEL = "Send to session";
   // How the answer should read, whatever the site: the answer first, in your language and
   // the main chat's notation, and a messy "what do you meeaan ??" read as "explain it simpler".
-  const HOW =
-    'Start with the answer itself. Write in the language my question is in (if it has no real words, in the language of our conversation). Keep that conversation\'s notation, names and definitions. A short or messy question ("??", "what do you mean", typos) means: explain this part again in plainer words.';
-  const INTRO = () =>
+  // (The questions Margin wrote, that you tap or send with just Enter, are in English: that says
+  // nothing about your language. They're answered in the chat's.)
+  const OWN_Q = new Set([...QUICK, ...MORE, JUST_ENTER, MEANS_Q]);
+  const HOW = (q) =>
+    `Start with the answer itself. Write in ${OWN_Q.has(norm(q)) ? "the language of our conversation, even though these instructions are in English" : "the language my question is in (if it has no real words, in the language of our conversation)"}. Keep that conversation's notation, names and definitions. A short or messy question ("??", "what do you mean", typos) means: explain this part again in plainer words.`;
+  const INTRO = (q) =>
     inCode() ? [
       `I'm working in a Claude Code session (you, as a coding agent with my repo) and have a question about ONE specific part of one of your messages there. Answer it here, beside that line, like a sharp colleague: direct, practical, programming-minded. (Today is ${today()}.)`,
       "Take that session as given: it really happened. Don't question whether it's real, don't comment on what you can or can't access, and never mention being an AI. Everything you need is below. Don't hedge or second-guess it; only if something in it is actually wrong, say so in one short sentence, then help.",
       `You can't run commands or edit files from here, and that's fine: the session can. If I ask you to fix, change, run or check something, never say you can't pick up the work. Say in a few words what to do (a short code snippet is fine), then end with one line: "${SEND_LABEL} to have Claude Code do it."`,
-      HOW,
+      HOW(q),
     ].join("\n") :
     [
       `I'm studying a conversation I had with you and have a question about ONE specific part of one of your answers. Be my tutor: help me understand it. (Today is ${today()}.)`,
       "Take that conversation as given: it really happened, in another chat. Don't question whether it's real, don't say you can't see that chat, its files or its tools, don't comment on what you can or can't access, and never mention being an AI. Everything you need is below. Stand by that answer and build on it; don't hedge or second-guess it. Only if something in it is actually wrong, say so in one short sentence, then help.",
-      HOW,
+      HOW(q),
     ].join("\n");
   // Every answer ends with a short title for the note, so the notes list reads like tidy
   // study notes ("How to calculate variance") instead of what was typed in a hurry
   // ("wait what do you meeaan"). It rides along with the answer: no extra request.
   const TITLE_ASK =
-    'Last, on its own final line, write "Note title:" and a 2 to 6 word title for this note, like a heading in tidy study notes. Name the specific thing you explained (for example "How to calculate variance" or "Why the log turns a product into a sum"), so it makes sense on its own months later in a list of notes. Never a bare word like "Explain" or "Why". Plain words, not my wording or typos, no math markup.';
+    'Last, on its own final line, write "Note title:" (that label in English, just like that) and a 2 to 6 word title for this note, like a heading in tidy study notes. Name the specific thing you explained (for example "How to calculate variance" or "Why the log turns a product into a sum"), so it makes sense on its own months later in a list of notes. Never a bare word like "Explain" or "Why". Plain words, not my wording or typos, no math markup.';
   // How long an answer should be: Brief (unless you say otherwise), Normal (as short as the
   // question allows) or Detailed.
   const LENGTHS = ["Brief", "Normal", "Detailed"];
@@ -1897,7 +1902,7 @@ var __marginMain = () => {
     return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
   }
   // (One answer style for every note: the length slider says how long.)
-  const followRule = (note, q) => `(Still about the same part. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenOf(note)]} ${FRESH_TITLE}`;
+  const followRule = (note, q) => `(Still about the same part. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenOf(note)]}${OWN_Q.has(norm(q)) ? " Stay in the language of your last answer." : ""} ${FRESH_TITLE}`;
   // "Test me" (Study mode): active recall in the note itself. One tap and the AI asks you one
   // multiple-choice question about this part; tap an answer and the note turns green (Got it)
   // or red (Focus) at once, with a line on why. (Typing an answer works too: the AI checks it.)
@@ -1966,7 +1971,7 @@ var __marginMain = () => {
     { name: "Exam", step: 3 },
   ];
   const levelBucket = (step) => (step <= -1 ? 0 : step >= 2 ? 2 : 1);
-  const QUIZ_FORMAT = `Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and just the letter (like "Answer: B"), and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Nothing else: no hints, no preamble.`;
+  const QUIZ_FORMAT = `Keep it quick: a short question, then 3 or 4 short options, each on its own line, labelled A), B), C), D). The wrong options should be the mistakes people really make with this idea, not silly ones, and exactly one option is right. Then on its own line write "Answer:" and just the letter (like "Answer: B"), and on the next line "Why:" and one sentence on why it's right (and what the tempting wrong one misses). Write all of it in the language of our conversation, only the labels "Answer:" and "Why:" just like that. Nothing else: no hints, no preamble.`;
   // A "Test me" answer, line by line, read the ways Claude, ChatGPT and Gemini really write a
   // multiple-choice question, not only the asked format: options as "A)", "A.", "(A)", "A:",
   // "**A)**", "- a)", or all on one line; the answer as "Answer: B", "**Correct answer:** (B) …",
@@ -2643,7 +2648,7 @@ var __marginMain = () => {
     // the pictures and PDFs you uploaded up to that answer (claude.ai: they go along with the note)
     const media = [];
     for (const m of (conv.msgs || []).slice(0, conv.mark + 1)) for (const f of m.media || []) if (f.uuid && !media.some((x) => x.uuid === f.uuid)) media.push(f);
-    const c = { conv, cap: CAP, extra, extraQuote: note.quote, files: media.slice(-10).map((f) => f.uuid) };
+    const c = { conv, cap: CAP, extra, q: note.turns[0].q, extraQuote: note.quote, files: media.slice(-10).map((f) => f.uuid) };
     // a very long answer that got cut before your line: keep the part around your line instead
     const q = String(note.quote || "");
     const lost = q && conv.msgs && conv.mark >= 0 && quoteAt(conv.doc, q) < 0 && quoteAt((conv.msgs[conv.mark] || {}).text, q) >= 0;
@@ -2658,8 +2663,8 @@ var __marginMain = () => {
     c.doc = doc;
     const unseen = /\[(an? )?(\d+ )?(picture|pictures|file) I attached(: [^\]\n]*)?\]/.test(doc);
     const sent = c.files && c.files.length && !c.noFiles;
-    c.inline = [INTRO(), `<conversation>\n${doc}\n</conversation>`, ...(unseen ? [UNSEEN] : []), ...c.extra].join("\n\n");
-    c.api = [INTRO(), "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", ...(sent ? [SEEN] : unseen ? [UNSEEN] : []), ...c.extra].join("\n\n");
+    c.inline = [INTRO(c.q), `<conversation>\n${doc}\n</conversation>`, ...(unseen ? [UNSEEN] : []), ...c.extra].join("\n\n");
+    c.api = [INTRO(c.q), "Our whole conversation so far is attached as conversation.md; the answer my question is about is marked in it.", ...(sent ? [SEEN] : unseen ? [UNSEEN] : []), ...c.extra].join("\n\n");
   }
   // claude.ai said the message is too long: send a shorter conversation (the marked answer
   // and what's around it stay). False once it can't shrink any more.
@@ -3754,7 +3759,7 @@ ${followRule(note, turn.q)}`;
     const asks = note.error || !last.a ? "" : [
       checked ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : "",
       worthTest(note) && !awaitingAnswer(note) && !checked ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : "",
-      awaitingAnswer(note) ? "" : MORE.map((m) => `<button data-more="${esc(m)}">${esc(m)}</button>`).join(""),
+      awaitingAnswer(note) ? "" : MORE.map((m) => `<button data-more="${esc(m)}" title="${esc(m)}">${esc(m).replace(" detail", '<span class="roomy"> detail</span>')}</button>`).join(""),
       `<button class="read-big" data-act="big" title="Read this note big, in the middle of the screen (Esc to shrink it back)">Read big</button>`, // (only when it doesn't fit: .card.long)
       toSession,
     ].join("");
@@ -4897,6 +4902,7 @@ ${followRule(note, turn.q)}`;
   }
   // one soft vertical gradient per colour, shared by every band in it
   const markGrad = (c) => `<linearGradient id="mk${c.slice(1)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".42"/><stop offset=".72" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
+  const BAND_PAD = 2; // how much higher a band is than its words
   function textBands(el, range) {
     const box = el.getBoundingClientRect();
     const bands = [];
@@ -4919,6 +4925,10 @@ ${followRule(note, turn.q)}`;
       if (b) Object.assign(b, { left: Math.min(b.left, r.left), right: Math.max(b.right, r.right), top: Math.min(b.top, r.top), bottom: Math.max(b.bottom, r.bottom) });
       else bands.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
     }
+    // (a tall formula reaches a little into the row below it: its band ends where that one starts,
+    // so its hairline doesn't run through the words there)
+    bands.sort((a, b) => a.top - b.top);
+    bands.forEach((b, i) => i && (bands[i - 1].bottom = Math.min(bands[i - 1].bottom, Math.max(bands[i - 1].top + 4, b.top - BAND_PAD))));
     return bands;
   }
   const markLeft = new WeakMap(); // where each line's mark starts, so a wire leaves from it
@@ -4950,7 +4960,7 @@ ${followRule(note, turn.q)}`;
     let out = `<g class="${cls}">`;
     for (const b of bands) {
       const x = b.left - 2, w = b.right - b.left + 4;
-      const y = b.top - 0.5, hh = b.bottom - b.top + 2;
+      const y = b.top - 0.5, hh = b.bottom - b.top + BAND_PAD;
       const rx = Math.min(4.5, hh / 4);
       out +=
         `<rect class="t" x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${R(rx)}" fill="url(#mk${color.slice(1)})"/>` +
@@ -4978,7 +4988,8 @@ ${followRule(note, turn.q)}`;
   const wire = (d, x1, y1, color, strong) => `<path class="w${strong ? " on" : ""}" d="${d}" stroke="${color}"/><circle cx="${R(x1)}" cy="${R(y1)}" r="2.5" fill="${color}"${strong ? "" : ' opacity=".6"'}/>`;
   // an S-curve sideways, from the edge of a line to a note beside it
   const curve = (x1, y1, x2, y2, color, strong) => {
-    const dx = Math.max(16, Math.abs(x2 - x1) / 2) * (x2 >= x1 ? 1 : -1);
+    const far = Math.abs(x2 - x1);
+    const dx = Math.min(far, Math.max(16, far / 2)) * (x2 >= x1 ? 1 : -1);
     return wire(`M${R(x1)},${R(y1)} C${R(x1 + dx)},${R(y1)} ${R(x2 - dx)},${R(y2)} ${R(x2)},${R(y2)}`, x1, y1, color, strong);
   };
   // straight down (or up) the margin, then across to the note, with a rounded corner
@@ -5138,6 +5149,9 @@ ${followRule(note, turn.q)}`;
     return Math.max(right, chatRightMemo.r);
   }
   const HEAD_Y = 24; // the middle of a note's title, where the line from its text arrives
+  const NOTE_MIN = 208; // how narrow a note gets where that's what it takes to stay beside its line
+  const midOf = (r) => Math.min(r.height, 26) / 2; // the middle of a line's first row, from its top
+  const startOf = (r) => midOf(r) - HEAD_Y; // where a note starts, from there: its title is level with its line, and what joins them runs straight
   // Near the top of a chat there may be no room above the note you're on for the ones before it, and
   // no way to scroll further up to them. The first of them then show only their title, until you
   // click them or their line. Fills in `tight`; returns how high up the notes may go.
@@ -5255,9 +5269,14 @@ ${followRule(note, turn.q)}`;
     // Wide window: the margin to the right of the answers has room for notes.
     const ref = docked[0] || placed.find((p) => p.mr) || pins[0];
     const refRight = chatRight(ref ? ref.mr.right : firstMsg ? colOf(firstMsg).getBoundingClientRect().right : innerWidth / 2);
-    const gutterX = refRight + 28;
-    const gutterW = Math.min(vp.right, innerWidth) - gutterX - 16;
-    const wide = gutterW >= 240;
+    // Beside its line is where a note belongs: in a smaller window it first gives up some of the space
+    // around it, then gets slimmer, and only then goes under the line (as on websites, src/page.js).
+    const side = Math.min(vp.right, innerWidth) - refRight;
+    const bar = scroller ? scroller.offsetWidth - scroller.clientWidth : innerWidth - document.documentElement.clientWidth; // (the chat's own scrollbar stays free)
+    const edge = Math.max(8, bar + 1, Math.min(16, side - 268));
+    const gutterX = refRight + Math.max(20, Math.min(28, side - edge - 240));
+    const gutterW = refRight + side - edge - gutterX;
+    const wide = gutterW >= NOTE_MIN;
     // A question box that just opened: measured now, at the width it gets below, so it lands
     // in place in its first frame (in a narrow window, the gap under its line opens once, at
     // the right height, instead of growing a frame later when the ResizeObserver reports).
@@ -5265,7 +5284,7 @@ ${followRule(note, turn.q)}`;
     if (fresh) {
       const card = fresh.rec.card;
       card.classList.toggle("inline", !wide);
-      setS(card, "width", `${Math.round(wide ? Math.max(220, Math.min(380, gutterW)) : Math.min(fresh.mr.width, 620) - 20)}px`);
+      setS(card, "width", `${Math.round(wide ? Math.min(380, gutterW) : Math.min(fresh.mr.width, 620) - 20)}px`);
       heights.set(card, Math.round(card.offsetHeight));
     }
 
@@ -5280,7 +5299,7 @@ ${followRule(note, turn.q)}`;
       clearTimeout(sizeTimer);
       sizeTimer = setTimeout(schedule, 120);
     }
-    const wideOf = (note) => Math.round(Math.max(220, Math.min(note.w || (note.expanded ? 560 : 380), gutterW)));
+    const wideOf = (note) => Math.round(Math.max(NOTE_MIN, Math.min(note.w || (note.expanded ? 560 : 380), gutterW)));
     const unseen = wide ? docked.filter(({ composer: asking, note, rec }) => !asking && (!heights.has(rec.card) || (steady && rec.card.style.display === "none" && rec.at !== wideOf(note)))) : [];
     if (unseen.length) {
       const was = unseen.map(({ rec }) => rec.card.style.display);
@@ -5315,7 +5334,7 @@ ${followRule(note, turn.q)}`;
     const high = (rec) => (tight.has(rec) || (rec.tight && !calm.matches) ? TITLE : rec.tight ? rec.full : heightOf(rec.card)); // (one that opens again grows from its title)
     if (wide && docked.length) {
       const { start, rest } = endsOf(scroller, vp);
-      const want = docked.map((it) => it.r.top - 6);
+      const want = docked.map((it) => it.r.top + startOf(it.r));
       let a = docked.findIndex((it) => it.composer);
       if (a < 0 && (a = docked.findIndex((it) => it.note.id === anchorId)) < 0) anchorId = null; // (moved, hidden or deleted: the others glide back)
       const bare = ({ rec }) => high(rec) - (tight.has(rec) || rec.tight ? 0 : moreHigh(rec)); // (without its suggestions)
@@ -5340,7 +5359,7 @@ ${followRule(note, turn.q)}`;
         else {
           if (anchorNew) rec.room = r.top >= vpTop && r.top < foot ? { above: r.top - vpTop, below: foot - r.top } : null;
           anchorNew = false;
-          if (rec.room) want[a] = r.top + Math.max(8 - rec.room.above, Math.min(-6, rec.room.below - Math.max(bare(docked[a]) + row(docked[a]), SHORT)));
+          if (rec.room) want[a] = r.top + Math.max(8 - rec.room.above, Math.min(startOf(r), rec.room.below - Math.max(bare(docked[a]) + row(docked[a]), SHORT)));
         }
         // the ones after it show only their title if there's no room for them before the chat ends
         let over = want[a] - 10 + docked.reduce((sum, it, i) => sum + (i < a ? 0 : restHigh(it.rec) + 10), 0) - (foot + rest - ROW);
@@ -5399,7 +5418,7 @@ ${followRule(note, turn.q)}`;
       if (wide) {
         show(rec.pin || card, rec.pin ? false : true);
         card.classList.remove("inline");
-        const w = it.composer ? Math.max(220, Math.min(380, gutterW)) : wideOf(note);
+        const w = it.composer ? Math.min(380, gutterW) : wideOf(note);
         const hgt = high(rec);
         const top = tops[i];
         // when the note in focus changes, the others glide to their new places
@@ -5429,7 +5448,7 @@ ${followRule(note, turn.q)}`;
         const way = dragging ? 0 : wayOf(rec);
         if (way) moving = true;
         if (r.bottom > vpTop && r.top < vpBottom) {
-          const y = r.top + Math.min(r.height, 26) / 2;
+          const y = r.top + midOf(r);
           svg += curve(Math.min(mr.right, r.right) + 8, y, gutterX, Math.max(top + way + HEAD_Y, Math.min(y, top + way + hgt - HEAD_Y)), colorOf(note), it.composer || note.id === focusedId);
         }
       } else {
@@ -5557,7 +5576,7 @@ ${followRule(note, turn.q)}`;
         const ch = heightOf(card);
         const strong = note.id === focusedId;
         const color = colorOf(note);
-        const y1 = r.top + Math.min(r.height, 26) / 2;
+        const y1 = r.top + midOf(r);
         const xr = Math.min(mr.right, r.right) + 8; // the wash's right edge
         const xl = r.left - 8 + 1.25; // its left bar
         if (cr.left >= xr - 4) svg += curve(xr, y1, cr.left, cr.top + HEAD_Y, color, strong);
@@ -5582,7 +5601,7 @@ ${followRule(note, turn.q)}`;
       show(rec.pin, it.onScreen);
       if (!it.onScreen) continue;
       setS(rec.pin, "left", `${Math.round(Math.max(4, it.r.left - 8 - 26))}px`);
-      setS(rec.pin, "top", `${Math.round(r.top + Math.min(r.height, 26) / 2 - 10)}px`);
+      setS(rec.pin, "top", `${Math.round(r.top + midOf(r) - 10)}px`);
       rec.pin.classList.add("min");
     }
     for (const note of store.notes) {
@@ -5856,6 +5875,26 @@ ${followRule(note, turn.q)}`;
     chrome.storage.local.set({ welcomed: true }).catch(() => {});
   }
 
+  // No answers found: is it Margin? A chat that's still loading, or waiting for its first answer, has
+  // none yet. But when there's text on the page for a while that's neither yours nor the site's own,
+  // the site has changed. (With the notes list open you want to know at once.)
+  let bareSince = 0;
+  let readAt = 0;
+  let unread = false;
+  function cantRead() {
+    const now = performance.now();
+    if (now - readAt > 1500 || !bareSince) bareSince = now; // (it's asked at least every second as long as none are found)
+    const look = now - bareSince > 20000 || (bar && bar.isOpen());
+    readAt = now;
+    if (!look || document.hidden) return (unread = false);
+    if (now - (cantRead.at || -9999) < 2000) return unread;
+    cantRead.at = now;
+    const main = document.querySelector('main, [role="main"]') || document.body;
+    const size = (e) => (e.innerText || "").length;
+    const known = [...new Set([...main.querySelectorAll(site.SKIP), ...site.userMessages()])].filter((e) => main.contains(e) && !(e.parentElement && e.parentElement.closest(site.SKIP)));
+    return (unread = size(main) - known.reduce((n, e) => n + size(e), 0) > 300);
+  }
+
   function updateBarChrome() {
     if (!bar) return;
     // ✎ shows on every page of the site, so you can see Margin is there (and turn it
@@ -5868,7 +5907,7 @@ ${followRule(note, turn.q)}`;
     bar.setOff(hidden);
     if (hidden) notice = null; // the round ✎ button shows it's off
     else if (!convKey) notice = { text: `Open a chat${site.name === "claude" && /^\/project\//.test(location.pathname) ? " in this project" : ""} (or start one) and double-click any line of an answer.` };
-    else if (!store.notes.length && !found && convKey)
+    else if (!store.notes.length && !found && cantRead())
       notice = {
         text: `Can't find ${site.label}'s answers on this page`,
         badge: "?",
