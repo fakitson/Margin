@@ -57,6 +57,7 @@ node test/e2e-two-computers.mjs   # the same chat on two computers: what you do 
 node test/unit-sync.mjs           # the same, as 1200 random days on two or three computers (another number: node test/unit-sync.mjs 5000)
 node test/e2e-languages.mjs       # typing in Japanese or Chinese, text that reads from right to left, titles without spaces
 node test/e2e-code-lines.mjs     # code in an answer: one line of it lights up, is asked about and keeps its note, in every markup
+node test/e2e-open-notes.mjs     # reading your notes: Unfold all notes opens every one, also in a chat shorter than its notes, and the one you press is whole
 node test/e2e-sessions.mjs        # study sessions: notes from several chats together, See all, Show in chat, End, closing by itself
 node test/e2e-folders.mjs         # your notes page: folders by subject from every AI, All notes, search, Move to…, Rename, a session's folder
 xvfb-run -a node test/e2e-tabgroup.mjs  # a real window: the Margin tab group stays folded, closes with your last tab, and is tidied after a restart

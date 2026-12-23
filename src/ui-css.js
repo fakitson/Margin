@@ -197,6 +197,12 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.folding :is(.body, .foot, .more) { pointer-events: none; animation: fold-away .16s ease both; }
 @keyframes fold-away { to { opacity: 0; } }
 .card.tight.sized { height: auto !important; }
+/* its share of the room, when there are more open notes than the chat is long: the answer from its
+   start, fading out where it goes on (it scrolls), and the follow-up field once you press the note */
+.card.short { height: var(--short); }
+.card.short .foot { display: none; }
+.card.short.goes-on .body { padding-bottom: 0; }
+.card.short.goes-on .body::after { content: ""; display: block; position: sticky; bottom: 0; height: 22px; background: linear-gradient(transparent, var(--card-bg)); pointer-events: none; }
 /* ...and while its answer is on the way, a small circle in front of it */
 .card.busy:is(.folded, .tight) .dot { display: none; }
 .card.busy:is(.folded, .tight) .title::before { content: ""; box-sizing: border-box; display: inline-block; width: 12px; height: 12px; margin: 0 8px 0 0; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }

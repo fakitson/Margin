@@ -3912,18 +3912,25 @@ ${followRule(note, turn.q)}`;
   const ROW = 42; // a row of suggestions: there's always room left for one
   const moreHigh = (rec) => mores.get(rec.card) || 0;
   // how high it is without them, once it's done growing
-  const restHigh = (rec) => (rec.tight ? rec.full : rec.glide ? rec.rest : heightOf(rec.card) - moreHigh(rec));
-  function setTight(rec, on, from) {
+  const restHigh = (rec) => (rec.tight || rec.short ? rec.full : rec.glide ? rec.rest : heightOf(rec.card) - moreHigh(rec));
+  // Only its title (tight), or only its share of the room (short: how high that is), or whole again
+  function setCut(rec, tight, short, from) {
     const { card } = rec;
     stopGlide(rec);
-    card.classList.remove("tight");
-    if (on) {
+    card.classList.remove("tight", "short");
+    if (tight || short) {
       const open = calmHigh(card); // to know when there's room for it again
-      if (open > 0) rec.full = open;
+      if (open > 0) {
+        rec.full = open;
+        rec.foot = card.querySelector(".foot").offsetHeight;
+      }
       rec.fullAt = card.style.width;
-      card.classList.add("tight");
+      card.classList.add(tight ? "tight" : "short");
+      if (short) card.style.setProperty("--short", `${short}px`);
     }
-    rec.tight = on;
+    card.classList.toggle("goes-on", !!short && short < rec.full - rec.foot); // (there's more of its answer)
+    rec.tight = tight;
+    rec.short = short;
     rec.at = 0;
     if (from) glide(rec, from);
   }
@@ -4013,7 +4020,7 @@ ${followRule(note, turn.q)}`;
       last.a ? `<button class="icon" data-act="copy" title="Copy this note" aria-label="Copy this note">${ICON.copy}</button>` : "",
     ].join("");
     const more = !note.busy && !note.error && (asks || tail) ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${asks}<span class="tail">${tail}</span></div></div></div>` : "";
-    card.classList.remove("tight"); // (put back below, once measured)
+    card.classList.remove("tight", "short"); // (put back below, once measured)
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${level ? "" : " plain"}${level === "got" ? " got" : ""}" data-act="color" title="${level ? `${esc(levels[level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -4062,7 +4069,7 @@ ${followRule(note, turn.q)}`;
     applySize(note, rec);
     // a long answer the note can't show whole offers Read big
     if (note.state !== "folded") card.classList.toggle("long", note.id !== bigId && b.scrollHeight > b.clientHeight + 24);
-    if (rec.tight) setTight(rec, true, now);
+    if (rec.tight || rec.short) setCut(rec, rec.tight, rec.short, now);
     else if (now) glide(rec, now);
     rec.at = 0;
     schedule();
@@ -4595,13 +4602,16 @@ ${followRule(note, turn.q)}`;
         tidy: () => tidy(),
         foldAll: () => {
           for (const n of store.notes) if (n.state === "open") n.state = "folded";
+          letGo();
           store.notes.forEach((n) => renderNote(n));
           saveSoon();
         },
         unfoldAll: () => {
           for (const n of store.notes) if (n.state === "folded") n.state = "open";
+          letGo();
           store.notes.forEach((n) => renderNote(n));
           saveSoon();
+          setTimeout(() => [...live.values()].some((rec) => rec.tight) && !composer && toast("There isn't room for all of them. Press a title to open it."), 500);
         },
         setAllHidden: (v) => {
           for (const n of store.notes) n.state = v ? "min" : n.state === "min" ? "folded" : n.state;
@@ -5273,6 +5283,11 @@ ${followRule(note, turn.q)}`;
     stay = null;
     along = { id: note.id, till: performance.now() + SETTLE };
   }
+  // All of them at once (fold all, unfold all): none keeps its place beside its line while others make room for it.
+  function letGo() {
+    anchorId = null;
+    stay = along = null;
+  }
   const SHORT = 200; // about what a brief answer and its suggestions take: there's room for that from the start
   // In a narrow window a note sits under its line, and near the foot of the window that's out of
   // sight. From your question until its answer is there, the chat scrolls along just enough to show
@@ -5359,7 +5374,7 @@ ${followRule(note, turn.q)}`;
     if (!rec) return;
     bigId = note.id;
     focusedId = note.id;
-    if (rec.tight) setTight(rec, false, 0);
+    if (rec.tight || rec.short) setCut(rec, false, 0, 0);
     rec.card.tabIndex = -1;
     if (note.state !== "open") note.state = "open";
     rec.bigFrom = rec.card.getBoundingClientRect();
@@ -5421,9 +5436,7 @@ ${followRule(note, turn.q)}`;
     const hs = before.map((it) => restHigh(it.rec));
     const all = hs.reduce((a, b) => a + b + 10, 0);
     if (y - all >= start + 120) return -Infinity; // plenty
-    // up to where the chat's words begin (a long chat may have dropped its first messages: then up to near its top)
-    const words = [site.assistantMessages()[0], site.userMessages()[0]].filter(Boolean).map((m) => m.getBoundingClientRect().top);
-    const first = Math.max(start + 8, Math.min(start + 120, ...words));
+    const first = firstOf(start);
     const mine = composer ? null : focusedId; // the one you're in stays as it is
     let over = first + all - y;
     before.forEach((it, i) => {
@@ -5432,6 +5445,39 @@ ${followRule(note, turn.q)}`;
       tight.add(it.rec);
     });
     return first;
+  }
+  // up to where the chat's words begin (a long chat may have dropped its first messages: then up to near its top)
+  function firstOf(start) {
+    const words = [site.assistantMessages()[0], site.userMessages()[0]].filter(Boolean).map((m) => m.getBoundingClientRect().top);
+    return Math.max(start + 8, Math.min(start + 120, ...words));
+  }
+  // More open notes than the chat is long, and you're not at one line in particular: they share the
+  // room, so every one of them is open. First their follow-up fields wait until you press a note; then
+  // each shows as much of its answer as its share allows, and the rest scrolls inside it. Only in a
+  // chat too short even for that do the first ones show just their title (`tight`).
+  // Returns how high each may be; null: not even their titles fit.
+  const LEAST = 100; // a title and about two lines
+  let shareWas = { key: "", each: 0 };
+  function share(docked, room, tight) {
+    const parts = new Map();
+    const needs = ({ rec }) => restHigh(rec) - (rec.foot ?? 48); // (without its follow-up field)
+    const give = docked.filter(({ rec, note }) => note.state === "open" && !note.busy && !note.error && note.id !== focusedId && !rec.card.classList.contains("sized") && needs({ rec }) > LEAST);
+    let left = room + 10 - docked.reduce((sum, it) => sum + 10 + (give.includes(it) ? 0 : restHigh(it.rec)), 0);
+    while (give.length && left < give.length * LEAST) {
+      tight.add(give.shift().rec);
+      left -= TITLE;
+    }
+    if (!give.length && left < 0) return tight.clear(), null;
+    // the same for each, except the ones that need less
+    let each = Infinity;
+    const sorted = give.map(needs).sort((x, y) => x - y);
+    sorted.some((h, i) => (h > left / (sorted.length - i) ? ((each = Math.floor(left / (sorted.length - i))), true) : ((left -= h), false)));
+    // (while the chat gets longer line by line, they don't grow with every line)
+    const key = `${give.map((it) => it.note.id)}|${focusedId}`;
+    if (key === shareWas.key && each > shareWas.each && each < shareWas.each + 40) each = shareWas.each;
+    shareWas = { key, each };
+    for (const it of give) parts.set(it.rec, Math.min(each, needs(it)));
+    return parts;
   }
   // Where the chat starts and ends on the screen now, as far as you can scroll to it.
   function endsOf(scroller, vp) {
@@ -5566,19 +5612,21 @@ ${followRule(note, turn.q)}`;
     if (unseen.length) {
       const was = unseen.map(({ rec }) => rec.card.style.display);
       for (const { note, rec } of unseen) {
-        rec.card.classList.remove("tight", "inline");
+        rec.card.classList.remove("tight", "short", "inline");
         Object.assign(rec.card.style, { width: `${(rec.at = wideOf(note))}px`, visibility: "hidden", display: "" });
       }
       for (const { rec } of unseen) {
         const open = calmHigh(rec.card);
         const hgt = Math.round(rec.card.offsetHeight);
-        if (rec.tight) rec.full = open;
+        const cut = rec.tight || rec.short;
+        if (cut) rec.full = open;
         else heights.set(rec.card, hgt);
-        mores.set(rec.card, rec.tight ? 0 : Math.max(0, hgt - open));
+        mores.set(rec.card, cut ? 0 : Math.max(0, hgt - open));
       }
       unseen.forEach(({ rec }, i) => {
-        if (rec.tight) rec.fullAt = rec.card.style.width;
+        if (rec.tight || rec.short) rec.fullAt = rec.card.style.width;
         rec.card.classList.toggle("tight", !!rec.tight);
+        rec.card.classList.toggle("short", !!rec.short);
         Object.assign(rec.card.style, { visibility: "", display: was[i] });
       });
     }
@@ -5590,16 +5638,17 @@ ${followRule(note, turn.q)}`;
     // about is never pushed far below its line by the ones before it.
     const tops = [];
     const tight = new Set(); // the ones that show only their title
+    let parts = new Map(); // the ones that share the room, and how high each is
     const behind = new Set(); // ...and the ones a stack of titles has no room for
     let gap = 10;
     let from = 0;
-    const high = (rec) => (tight.has(rec) || (rec.tight && !calm.matches) ? TITLE : rec.tight ? rec.full : heightOf(rec.card)); // (one that opens again grows from its title)
+    const high = (rec) => parts.get(rec) ?? (tight.has(rec) || (rec.tight && !calm.matches) ? TITLE : rec.tight || (rec.short && calm.matches) ? rec.full : heightOf(rec.card)); // (one that opens again grows from its title)
     if (wide && docked.length) {
       const { start, rest } = endsOf(scroller, vp);
       const want = docked.map((it) => it.r.top + startOf(it.r));
       let a = docked.findIndex((it) => it.composer);
       if (a < 0 && (a = docked.findIndex((it) => it.note.id === anchorId)) < 0) anchorId = null; // (moved, hidden or deleted: the others glide back)
-      const bare = ({ rec }) => high(rec) - (tight.has(rec) || rec.tight ? 0 : moreHigh(rec)); // (without its suggestions)
+      const bare = ({ rec }) => high(rec) - (tight.has(rec) || rec.tight || parts.has(rec) ? 0 : moreHigh(rec)); // (without its suggestions)
       const row = (it) => Math.max(0, Math.min(ROW, most - bare(it))); // (what they'll need below it)
       // What's below the end of the chat can't be scrolled to: notes near it start higher up, so
       // all of them can be read. `low`: how far down each may start.
@@ -5612,7 +5661,10 @@ ${followRule(note, turn.q)}`;
       };
       from = Math.max(0, a);
       // (more notes than the chat has room for. Told from how high they are when open: folding some makes room, and must not open them again)
-      if (a < 0 && docked.reduce((y, it) => y - 10 - restHigh(it.rec), foot + rest - ROW) < start + 8) from = docked.length - 1;
+      if (a < 0 && docked.reduce((y, it) => y - 10 - restHigh(it.rec), foot + rest - ROW) < start + 8) {
+        parts = share(docked, foot + rest - ROW - firstOf(start), tight) || parts;
+        if (!parts.size && !tight.size) from = docked.length - 1; // (not even their titles fit: a stack of them)
+      }
       if (a >= 0) {
         const { composer: asking, r, rec } = docked[a];
         // The one you're on also keeps inside the window as it was when you got to it: near the
@@ -5663,14 +5715,14 @@ ${followRule(note, turn.q)}`;
       const s = stay && stay.id === focusedId && stay.dy != null ? docked.findIndex((it) => !it.composer && it.note.id === stay.id) : -1;
       if (s >= 0) {
         behind.delete(docked[s].rec);
-        tops[s] = docked[s].r.top + stay.dy;
+        tops[s] = Math.min(docked[s].r.top + stay.dy, foot + rest - bare(docked[s]) - row(docked[s])); // (one that opens at the end of the chat grows upwards)
         for (let i = s - 1; i >= 0; i--) tops[i] = Math.min(tops[i], tops[i + 1] - step(docked[i], i) + high(docked[i].rec) - bare(docked[i]));
         for (let i = s + 1; i < docked.length; i++) tops[i] = Math.max(tops[i], tops[i - 1] + step(docked[i - 1], i - 1));
       }
     }
     const nowAnchor = composer ? "composer" : `${anchorId}:${focusedId}`;
     let moving = false;
-    const slide = (nowAnchor !== lastAnchor || docked.some(({ rec }) => rec.card.style.display !== "none" && tight.has(rec) !== !!rec.tight)) && !calm.matches;
+    const slide = (nowAnchor !== lastAnchor || docked.some(({ rec }) => rec.card.style.display !== "none" && (tight.has(rec) !== !!rec.tight || parts.has(rec) !== !!rec.short))) && !calm.matches;
     lastAnchor = nowAnchor;
     const still = !calm.matches && !docked.some(({ rec }) => rec.glide && rec.glide.playState === "running"); // (one that grows takes the others along)
     for (const [i, it] of docked.entries()) {
@@ -5808,7 +5860,8 @@ ${followRule(note, turn.q)}`;
     if (shown && !closes) scrollAlong(...shown, scroller, vpTop, vpBottom); // (first the text closes up, then the chat scrolls to show it: one thing at a time)
     for (const rec of live.values()) {
       const on = tight.has(rec);
-      if (on ? rec.card.style.display !== "none" && (!rec.tight || rec.fullAt !== rec.card.style.width) : rec.tight) setTight(rec, on, calm.matches || rec.away ? 0 : rec.card.offsetHeight); // (one that comes back into view is simply there)
+      const part = parts.get(rec) || 0;
+      if (on || part ? rec.card.style.display !== "none" && (on !== !!rec.tight || part !== (rec.short || 0) || rec.fullAt !== rec.card.style.width) : rec.tight || rec.short) setCut(rec, on, part, calm.matches || rec.away ? 0 : rec.card.offsetHeight); // (one that comes back into view is simply there)
     }
     if (pressed && now > pressed.till && !moving) pressed = null;
 
