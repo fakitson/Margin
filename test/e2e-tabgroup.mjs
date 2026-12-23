@@ -135,7 +135,7 @@ try {
   const watch = (async () => {
     while (watching) {
       const v = await look(w);
-      if (v) looks.push({ phase, ...v });
+      if (v) looks.push({ phase, at: Date.now(), ...v });
       else if (!b.alive() || (v === undefined && phase === "close-last")) break;
       await sleep(30);
     }
@@ -189,15 +189,19 @@ try {
   // ---------------- 2. closing the last of your own tabs closes the window ----------------
   phase = "close-last";
   const n = looks.length;
+  const shut = Date.now();
   await w.evaluate(`chrome.tabs.remove(${chatId}).then(() => 1)`);
   for (let i = 0; i < 40 && b.alive(); i++) await sleep(150);
   watching = false;
   await within(2000, watch);
   const after = looks.slice(n);
   // (the browser itself unfolds the group as it moves to Margin's tab, before Margin hears of it:
-  // a flash of a look or two, then the window closes)
-  const openAfter = after.filter((x) => x.groups.some((g) => !g.folded)).length;
-  ok(!b.alive() && openAfter <= 2, `closing your last tab closes the window, as without Margin, instead of leaving the Margin group open with its ChatGPT tab in front (${after.length} looks after, ${openAfter} open; browser ${b.alive() ? "still open" : "closed"})`);
+  // a flash, then the window closes. How long a flash is up to the browser and the computer: a
+  // look or two here, five on a busy one. Margin leaving it open would be seconds, or for good.)
+  const unfolded = after.filter((x) => x.groups.some((g) => !g.folded));
+  const openAfter = unfolded.length;
+  const flash = openAfter ? unfolded[openAfter - 1].at - shut : 0;
+  ok(!b.alive() && (openAfter <= 2 || flash < 1500), `closing your last tab closes the window, as without Margin, instead of leaving the Margin group open with its ChatGPT tab in front (${after.length} looks after, ${openAfter} open, for ${flash} ms; browser ${b.alive() ? "still open" : "closed"})`);
   page.close();
   w.close();
   b.kill();
