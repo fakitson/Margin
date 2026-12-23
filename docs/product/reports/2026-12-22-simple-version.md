@@ -26,7 +26,7 @@ Colours from red to green, *Test me* and *Revise*, flashcards, key ideas and top
 | Nothing you have to do twice (Dec 23) | Two flaws found while looking closely at pictures of notes side by side. The first click on a button of a note you're not on could be lost, because the notes moved while you were still pressing; now nothing moves until you let go. And in a chat, the notes on its first lines could end up above the window, where you can't scroll; now the ones there's no room for show their title, like a small stack of cards, one click opens them, and the note you're on is always beside its line. | `e2e-parity` (all three chats), `e2e-web-lines` |
 | Market the most important thing | "Less prompting. More focus." on top of the README, the website, the link picture and the demo's cards ("I like the original slogan"). Then, there and in the name and description stores show: the problem (endless scrolling), the solution (a quick answer beside the line), then one short "More, if you want it". The demo is new too: first a question asked in the chat and the scrolling back, then the same line with Margin. The picture in link previews comes from the same recording. | `check` (length limits); looked at on a wide screen and a phone |
 
-**Checks:** all 35 suites pass (2,314 checks). The new website suite was also run on the code from before: it stops at its first double-click, because no question box opens there.
+**Checks:** all 34 suites pass (2,329 checks, Dec 23). The new website suite was also run on the code from before: it stops at its first double-click, because no question box opens there.
 
 ## Left out on purpose
 

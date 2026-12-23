@@ -36,6 +36,10 @@ About 45 minutes. Everything here works against our test copies of the sites; th
 - Do: in a chat with a few notes, click **Margin**, bottom right, then **⋯**.
 - You should see: your notes with room around them, and behind ⋯ a few things whose names you understand at once.
 
+**06. Question after question**
+- Do: at the start of a chat, ask about three or four of the first lines of the answer. Then click one of the titles above your newest note.
+- You should see: the newest answer right beside its line, and the earlier ones as titles above it. One click on a title opens that note beside its own line.
+
 ## In the chats
 
 **A1. Double-click is instant**
