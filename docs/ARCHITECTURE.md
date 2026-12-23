@@ -66,7 +66,7 @@ The chat (long chats trimmed with an outline, never silently cut), Claude's arti
 | `folders` | Your folders: `{ names: { "<subject, lower case>": "Folder name" }, moved: { "<note key>#<note id>": "Folder name" } }`, the folders you renamed and the notes you moved by hand, laid over the notes' own subjects. *Sort my notes into …* writes here too, the same two kinds of change (and each name you typed, mapped to itself). |
 | `studyMode`, `studyPick`, `length`, `web`, `everywhereActive`, `pageOff`, `summaryChip`, … | Settings |
 
-Notes also sync through the browser (newest first, within the 100 KB sync limit) and, if chosen, to a backup folder as Markdown. `syncGone` lists what you deleted here (a code for each page, not its address), so that sync doesn't take a page without notes for a new computer and fill it again.
+Notes also sync through the browser (newest first, within the 100 KB sync limit) and, if chosen, to a backup folder as Markdown. A copy that comes in from another computer is taken note by note (`merge` in `src/vault.js`): notes from both stay, of the same note everything said on either counts, and of its title and colour what was changed last. `syncState` is what this computer knows of each synced chat (by a code, not its address): its notes the last time, and what was deleted since, so that a note you deleted doesn't come back and one that's new elsewhere does. A question waiting for its answer isn't sent. A computer that still has v1.3.0 or older keeps to the old way: there, the newest copy of a chat counts.
 
 ## Tests
 

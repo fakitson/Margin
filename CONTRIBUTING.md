@@ -52,7 +52,9 @@ node test/e2e-no-address.mjs      # chats without an address of their own (tempo
 node test/e2e-two-tabs.mjs        # the same chat open in two tabs: every note in both, nothing undone
 node test/e2e-smooth.mjs          # nothing jumps from the double-click to the end of the answer: chat, narrow chat, website
 node test/e2e-bar.mjs             # the notes list: what shows, what's behind ⋯, small windows, the keyboard
-node test/e2e-vault.mjs           # sync across computers and the backup folder
+node test/e2e-vault.mjs           # what goes to sync, and the backup folder
+node test/e2e-two-computers.mjs   # the same chat on two computers: what you do on each is on both after a sync (two real browsers)
+node test/unit-sync.mjs           # the same, as 1200 random days on two or three computers (another number: node test/unit-sync.mjs 5000)
 node test/e2e-sessions.mjs        # study sessions: notes from several chats together, See all, Show in chat, End, closing by itself
 node test/e2e-folders.mjs         # your notes page: folders by subject from every AI, All notes, search, Move to…, Rename, a session's folder
 xvfb-run -a node test/e2e-tabgroup.mjs  # a real window: the Margin tab group stays folded, closes with your last tab, and is tidied after a restart

@@ -26,6 +26,7 @@ jobs:
       - run: node test/check.mjs
       - run: node test/unit-api.mjs
       - run: node test/unit-pure.mjs
+      - run: node test/unit-sync.mjs
 
   e2e:
     name: e2e ${{ matrix.suite }}
@@ -62,6 +63,7 @@ jobs:
           - e2e-no-address.mjs
           - e2e-two-tabs.mjs
           - e2e-vault.mjs
+          - e2e-two-computers.mjs
           - e2e-sessions.mjs
           - e2e-folders.mjs
           - e2e-session-notes.mjs

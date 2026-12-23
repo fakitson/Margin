@@ -30,7 +30,9 @@
 
 **One chat, two tabs.** With the same chat or page open twice, a note you make in one tab is in the other too, and the question you're typing there stays. Before, a tab could undo what you did in the other: a note you had just made was gone, or one you had deleted came back.
 
-**Deleted means deleted.** On a website, a note you had deleted could come back a few seconds later, from your browser's sync. Not any more.
+**Two computers, one set of notes.** Your notes follow your browser login to your other computers. But when you used the same chat on two of them, the copy saved last won: a note, a follow-up or a colour from the other one was gone. Now what you did on either one counts, even two follow-ups on the same note. Update Margin on each of your computers to get this.
+
+**Deleted means deleted.** On a website, a note you had deleted could come back a few seconds later, from your browser's sync. Not any more. And a note you delete on one computer goes on the others too, until you press *Undo*.
 
 **A better first try.** The text you can practise on after installing now looks and moves just like a chat: the question field has its outline, a small circle turns while you wait, and the page stays still when the answer comes.
 

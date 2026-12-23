@@ -105,9 +105,28 @@ The first row matters most: beside the line is what Margin is for. Websites alre
 
 How it was checked: seven new checks in `e2e-smooth`; five of them fail on v1.3.0, the other two watch what the change could have broken. The main chat suite runs three times, and one of those now has the note under its line, the others beside it. The rest is in `e2e`, `e2e-no-address`, `e2e-code-project`, `e2e-web` and `e2e-folders`.
 
+## Part 6: two computers, one set of notes
+
+Notes follow your browser login to your other computers. The browser keeps one copy of each chat for all of them, and Margin took the newest copy as it was. Use the same chat on a laptop and a desktop, and one of them could undo the other.
+
+| You | v1.3.0 | Now |
+| --- | --- | --- |
+| ask something on each computer before they've heard of each other | one of the notes can be gone | both are on both |
+| ask a follow-up on the same note on each | one of them is gone | the note has both |
+| give a note a colour on one, add a note on the other | the colour can be gone | both count |
+| delete a note on one | it stays on the other, or comes back from there | it's gone on both; *Undo* brings it back on both |
+| delete a page's only note | it stays on the other | gone on both, and the page's address is no longer in sync |
+| ask on one, and look at the other before the answer is there | the note says it was interrupted | the note comes along with its answer |
+
+What's put together is the note, not the file: all that was said on either computer counts, and of a title or a colour, what you changed last.
+
+How it was checked: `unit-sync` lives through random days on two or three computers (ask, follow up, colour, delete, undo, switch off, sync late, clocks that differ) and then looks whether every computer has the same notes, with nothing lost and nothing deleted back. More than 40,000 such days passed; the test runs 1,200 each time. `e2e-two-computers` does it with two real browsers and a stand-in for the browser's sync, also with the chat open on both. On v1.3.0, 27 of its first 40 checks fail before it has to stop, because a note it wants to press isn't there.
+
+A computer that still has v1.3.0 takes the newest copy whole, as before. So the update is needed on each of them.
+
 ## Not tried
 
-The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them. The same goes for how wide their text and lists are, so from which window size on a note fits beside its line there. And whether each AI really answers a tapped question in the chat's language: Margin asks for it, the stand-ins can't show it.
+The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them. The same goes for how wide their text and lists are, so from which window size on a note fits beside its line there. And whether each AI really answers a tapped question in the chat's language: Margin asks for it, the stand-ins can't show it. And Chrome's own sync between two real computers: the stand-in keeps one copy per chat and lets one of two win, which is how we understand it to work.
 
 ## Decision needed
 

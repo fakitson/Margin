@@ -91,7 +91,7 @@ ok(!JSON.stringify(sync).includes("variance"), "notes are packed, not plain text
 await ev(async () => {
   await chrome.storage.local.remove(["margin:claude:aaaa-1", "margin:chatgpt:bbbb", "margin:gemini:cccc", "margin-web:https://news.example/a"]);
   await new Promise((r) => setTimeout(r, 150));
-  await chrome.storage.local.remove("syncGone"); // (what you deleted: each computer's own list)
+  await chrome.storage.local.remove("syncState"); // (what it knows of the synced copies: each computer's own)
 });
 await ev(() => self.__marginVault.pull());
 let got = await ev(() => chrome.storage.local.get(null));
@@ -102,12 +102,12 @@ ok(got["margin-web:https://news.example/a"] && got["margin-web:https://news.exam
 await ev(async (now) => {
   const k = "margin:claude:aaaa-1";
   const cur = (await chrome.storage.local.get(k))[k];
-  const other = { ...cur, notes: cur.notes.filter((n) => n.id !== "n3"), updated: now + 60000 };
+  const other = { ...cur, notes: cur.notes.filter((n) => n.id !== "n3"), updated: now + 20 * 60000 };
   const { trash, ...body } = other;
   const d = await self.__marginVault.pack({ ...body });
   const all = await chrome.storage.sync.get(null);
   const id = Object.keys(all).find((x) => all[x].k === k);
-  await chrome.storage.sync.set({ [id]: { k, u: now + 60000, c: 1, d } });
+  await chrome.storage.sync.set({ [id]: { k, u: other.updated, c: 1, d } });
 }, now);
 await ev(() => self.__marginVault.pull());
 got = (await ev(() => chrome.storage.local.get("margin:claude:aaaa-1")))["margin:claude:aaaa-1"];
