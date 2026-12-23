@@ -960,7 +960,10 @@ const __marginMain = () => {
         changed = true;
       }
     }
-    if (changed) schedule();
+    if (!changed) return;
+    // (in the same frame, so the notes around one that grows or shrinks never lag behind it)
+    cancelAnimationFrame(raf);
+    layout();
   });
   const heightOf = (card) => heights.get(card) || 80;
   const setS = (el, k, v) => {
@@ -1180,16 +1183,6 @@ const __marginMain = () => {
       if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 4) return p;
     }
     return null;
-  }
-
-  function scrollViewport(el) {
-    let p = el.parentElement;
-    while (p && p !== document.body) {
-      const cs = getComputedStyle(p);
-      if (/(auto|scroll)/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 4) return p.getBoundingClientRect();
-      p = p.parentElement;
-    }
-    return { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
   }
 
   // ---------- hover highlight and selection chip ----------
@@ -1786,6 +1779,7 @@ const __marginMain = () => {
       } else if (e.key === "Escape") closeComposer();
     });
     INPUT_EVENTS.forEach((t) => ta.addEventListener(t, (e) => e.stopPropagation()));
+    card.addEventListener("pointerdown", (e) => e.button === 0 && holdStill()); // (another answer may be arriving above it)
     card.style.zIndex = String(++zTop + 1000);
     clip.appendChild(card);
     ro.observe(card);
@@ -3605,6 +3599,30 @@ ${followRule(note, turn.q)}`;
     return rec.card.offsetHeight;
   }
 
+  function glide(rec, from) {
+    if (rec.glide) rec.glide.cancel();
+    rec.goal = rec.card.offsetHeight;
+    rec.glide = Math.abs(rec.goal - from) > 2 ? rec.card.animate([{ height: `${from}px` }, { height: `${rec.goal}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)" }) : null;
+  }
+
+  // A note there's no room for near the top of the chat shows only its title (see crowd).
+  const TITLE = 45; // how high that is
+  // its suggestions: they close when you leave a note, so they don't count
+  const moreHigh = (rec) => ((more) => (more ? more.offsetHeight : 0))(rec.card.querySelector(".more"));
+  function setTight(rec, on, from) {
+    const { card } = rec;
+    if (rec.glide) rec.glide = rec.glide.cancel() || null;
+    card.classList.remove("tight");
+    if (on) {
+      const open = card.offsetHeight - moreHigh(rec); // to know when there's room for it again
+      if (open > 0) rec.full = open;
+      rec.fullAt = card.style.width;
+      card.classList.add("tight");
+    }
+    rec.tight = on;
+    if (from) glide(rec, from);
+  }
+
   function renderNote(note, streamingOnly) {
     if (!store.notes.includes(note)) return; // deleted (an answer may still be arriving)
     const h0 = streamingOnly ? 0 : glideFrom(note);
@@ -3679,6 +3697,7 @@ ${followRule(note, turn.q)}`;
       last.a ? `<button class="icon" data-act="copy" title="Copy this note" aria-label="Copy this note">${ICON.copy}</button>` : "",
     ].join("");
     const more = !note.busy && (asks || tail) ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${asks}<span class="tail">${tail}</span></div></div></div>` : "";
+    card.classList.remove("tight"); // (put back below, once measured)
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${level ? "" : " plain"}${level === "got" ? " got" : ""}" data-act="color" title="${level ? `${esc(levels[level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -3721,14 +3740,14 @@ ${followRule(note, turn.q)}`;
       rec.turnsSeen = turnsNow;
       b.scrollTop = b.scrollHeight;
     } else b.scrollTop = rec.bodyScroll || 0;
+    // (measured at rest: a note still gliding from the last change goes on from where it is)
+    const now = h0 || (rec.glide && rec.glide.playState === "running" ? card.offsetHeight : 0);
+    if (rec.glide) rec.glide = rec.glide.cancel() || null;
     applySize(note, rec);
     // a long answer the note can't show whole offers Read big
     card.classList.toggle("long", note.id !== bigId && b.scrollHeight > b.clientHeight + 24);
-    if (h0) {
-      const h1 = card.offsetHeight;
-      if (rec.glide) rec.glide.cancel();
-      rec.glide = Math.abs(h1 - h0) > 2 ? card.animate([{ height: `${h0}px` }, { height: `${h1}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)" }) : null;
-    }
+    if (rec.tight) setTight(rec, true, now);
+    else if (now) glide(rec, now);
     schedule();
     barSoon();
   }
@@ -3761,6 +3780,16 @@ ${followRule(note, turn.q)}`;
     schedule();
   }
 
+  // Only its title was showing, for want of room: it opens, right beside its line.
+  function openTight(note, rec) {
+    if (!rec.tight) return false;
+    anchorId = note.id;
+    rec.openedAt = performance.now();
+    setFocus(note);
+    schedule();
+    return true;
+  }
+
   function onCardClick(e, note, rec) {
     if (!note) return;
     const more = e.target.closest("[data-more]");
@@ -3771,6 +3800,7 @@ ${followRule(note, turn.q)}`;
     if (rec.justDragged && act === "fold") return;
     switch (act) {
       case "fold":
+        if (openTight(note, rec) || performance.now() - rec.openedAt < 500) return; // (the press that opened it doesn't fold it too)
         // The first click of a double-click re-renders the header, so the browser
         // never sends a dblclick: treat the second click on the title as one.
         if (e.detail === 2 && note.mode !== "dock") {
@@ -4060,8 +4090,9 @@ ${followRule(note, turn.q)}`;
   function onCardPointerDown(e, note, rec) {
     if (!note) return;
     front(rec);
-    setFocus(note);
-    if (e.button !== 0) return;
+    const focus = () => store.notes.includes(note) && ((!e.target.closest("button") && openTight(note, rec)) || setFocus(note));
+    if (e.button !== 0) return focus();
+    holdStill(focus);
     if (e.target.closest(".grip")) return startDrag(e, note, rec, "resize");
     if (e.target.closest(".head") && !e.target.closest("button")) startDrag(e, note, rec, "move");
   }
@@ -4078,6 +4109,7 @@ ${followRule(note, turn.q)}`;
       if (!moved && Math.hypot(dx, dy) < 4) return;
       if (!moved) {
         moved = true;
+        if (held) held(); // (not a click: the others make room as you go)
         drag = { note, rec, kind };
         card.classList.add(kind === "move" ? "dragging" : "resizing");
         setS(card, "width", `${Math.round(r0.width)}px`);
@@ -4698,6 +4730,23 @@ ${followRule(note, turn.q)}`;
     markFocus();
     if (!raf) raf = requestAnimationFrame(layout);
   }
+  // While the mouse button is down on a note, nothing moves: a button that slid away between
+  // pressing and letting go would miss its click. The note gets the focus, and the others make
+  // room, the moment you let go.
+  let held = null; // call it to let go
+  function holdStill(then) {
+    if (held) held();
+    const ends = ["pointerup", "pointercancel", "pointermove", "contextmenu", "scroll", "blur"];
+    // (a move with no button down: the browser kept the release to itself, as it does for a scrollbar)
+    const end = (e) => held && (e.type === "pointermove" ? !(e.buttons & 1) : e.type !== "blur" || e.target === window) && held();
+    for (const t of ends) addEventListener(t, end, true);
+    held = () => {
+      held = null;
+      for (const t of ends) removeEventListener(t, end, true);
+      if (then) then();
+      schedule();
+    };
+  }
   // Inline mode makes room for notes with an empty block under the line.
   const spacers = new Map(); // anchor element -> spacer
   function spacerFor(el) {
@@ -4884,6 +4933,7 @@ ${followRule(note, turn.q)}`;
     if (!rec) return;
     bigId = note.id;
     focusedId = note.id;
+    if (rec.tight) setTight(rec, false, 0);
     rec.card.tabIndex = -1;
     if (note.state !== "open") note.state = "open";
     rec.bigFrom = rec.card.getBoundingClientRect();
@@ -4932,9 +4982,30 @@ ${followRule(note, turn.q)}`;
     return Math.max(right, chatRightMemo.r);
   }
   const HEAD_Y = 24; // the middle of a note's title, where the line from its text arrives
+  // Near the top of a chat there may be no room above the note you're on for the ones before it, and
+  // no way to scroll further up to them. The first of them then show only their title, until you
+  // click them or their line. Fills in `tight`; returns how high up the notes may go.
+  function crowd(before, y, tight, scroller, vp) {
+    const start = !scroller ? -scrollY : /reverse/.test(getComputedStyle(scroller).flexDirection) ? -Infinity : vp.top - scroller.scrollTop;
+    const high = ({ rec }) => (rec.tight ? rec.full : rec.glide && rec.glide.playState === "running" ? rec.goal : heightOf(rec.card));
+    const sum = (hs) => hs.reduce((a, b) => a + b + 10, 0);
+    if (y - sum(before.map(high)) >= start + 120) return -Infinity; // plenty
+    // up to where the chat's words begin (a long chat may have dropped its first messages: then up to near its top)
+    const words = [site.assistantMessages()[0], site.userMessages()[0]].filter(Boolean).map((m) => m.getBoundingClientRect().top);
+    const first = Math.max(start + 8, Math.min(start + 120, ...words));
+    const mine = composer ? null : focusedId; // the one you're in stays as it is
+    const hs = before.map((it) => high(it) - (it.note.id === mine || it.rec.tight ? 0 : moreHigh(it.rec)));
+    let over = first + sum(hs) - y;
+    before.forEach((it, i) => {
+      if (over <= 0 || hs[i] <= TITLE || it.note.id === mine) return;
+      over -= hs[i] - TITLE;
+      tight.add(it.rec);
+    });
+    return first;
+  }
   function layout() {
     raf = 0;
-    if (retired) return;
+    if (retired || held) return;
     if (!alive()) return retire();
     mount();
     root.classList.toggle("dark", site.isDark());
@@ -4951,7 +5022,8 @@ ${followRule(note, turn.q)}`;
     }
 
     const firstMsg = site.assistantMessages()[0];
-    const vp = firstMsg ? scrollViewport(firstMsg) : { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
+    const scroller = firstMsg && scrollerOf(firstMsg);
+    const vp = scroller ? scroller.getBoundingClientRect() : { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
     const vpTop = Math.max(0, vp.top);
     const vpBottom = Math.min(innerHeight, vp.bottom);
     clip.style.clipPath = `inset(${vpTop}px 0 ${Math.max(0, innerHeight - vpBottom)}px 0)`;
@@ -5027,17 +5099,22 @@ ${followRule(note, turn.q)}`;
     // above it make room upwards and notes below it downwards, so the note you care
     // about is never pushed far below its line by the ones before it.
     const tops = [];
+    const tight = new Set(); // the ones that show only their title
+    const high = (rec) => (tight.has(rec) || (rec.tight && !calm.matches) ? TITLE : rec.tight ? rec.full : heightOf(rec.card)); // (one that opens again grows from its title)
     if (wide && docked.length) {
       const want = docked.map((it) => (it.composer ? Math.min(it.r.top - 6, vpBottom - heightOf(it.rec.card) - 12) : it.r.top - 6));
       let a = docked.findIndex((it) => it.composer);
       if (a < 0 && (a = docked.findIndex((it) => it.note.id === anchorId)) < 0) anchorId = null; // (moved, hidden or deleted: the others glide back)
       const from = Math.max(0, a);
+      const first = from ? crowd(docked.slice(0, from), want[from], tight, scroller, vp) : -Infinity;
       tops[from] = want[from];
-      for (let i = from + 1; i < docked.length; i++) tops[i] = Math.max(want[i], tops[i - 1] + heightOf(docked[i - 1].rec.card) + 10);
-      for (let i = from - 1; i >= 0; i--) tops[i] = Math.min(want[i], tops[i + 1] - heightOf(docked[i].rec.card) - 10);
+      for (let i = from - 1; i >= 0; i--) tops[i] = Math.min(want[i], tops[i + 1] - high(docked[i].rec) - 10);
+      tops[0] = Math.max(first, tops[0]);
+      for (let i = 1; i < docked.length; i++) tops[i] = Math.max(i > from ? want[i] : tops[i], tops[i - 1] + high(docked[i - 1].rec) + 10);
     }
     const nowAnchor = composer ? "composer" : anchorId;
-    const slide = nowAnchor !== lastAnchor && !calm.matches;
+    let moving = false;
+    const slide = (nowAnchor !== lastAnchor || docked.some(({ rec }) => rec.card.style.display !== "none" && tight.has(rec) !== !!rec.tight)) && !calm.matches;
     lastAnchor = nowAnchor;
     for (const [i, it] of docked.entries()) {
       const { r, mr, rec, note } = it;
@@ -5048,13 +5125,14 @@ ${followRule(note, turn.q)}`;
         card.classList.remove("inline");
         const base = note.expanded ? 560 : 380;
         const w = Math.max(220, Math.min(note.w || base, gutterW));
-        const hgt = heightOf(card);
+        const hgt = high(rec);
         const top = tops[i];
         // when the note in focus changes, the others glide to their new places
         // (scrolling never animates: a note's place next to its line stays the same)
         const dy = Math.round(top - r.top);
-        if (slide && !it.composer && !dragging && rec.dy != null && Math.abs(rec.dy - dy) > 2 && card.style.display !== "none" && card.animate)
-          card.animate([{ transform: `translateY(${rec.dy - dy}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22,.8,.24,1)" });
+        if (slide && !it.composer && !dragging && rec.dy != null && Math.abs(rec.dy - dy) > 2 && card.style.display !== "none" && card.animate) {
+          rec.slid = card.animate([{ transform: `translateY(${rec.dy - dy + wayOf(rec)}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22,.8,.24,1)" });
+        }
         if (!it.composer) rec.dy = dy;
         const visible = top < vpBottom + 200 && top + hgt > vpTop - 200;
         show(card, visible || it.composer || dragging); // (a note you're dragging stays visible while the page scrolls)
@@ -5064,7 +5142,9 @@ ${followRule(note, turn.q)}`;
           setS(card, "left", `${Math.round(gutterX)}px`);
           setS(card, "top", `${Math.round(top)}px`);
         }
-        if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 8, r.top + Math.min(r.height, 26) / 2, gutterX, top + HEAD_Y, colorOf(note), it.composer || note.id === focusedId);
+        const way = dragging ? 0 : wayOf(rec);
+        if (way) moving = true;
+        if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 8, r.top + Math.min(r.height, 26) / 2, gutterX, top + way + HEAD_Y, colorOf(note), it.composer || note.id === focusedId);
       } else {
         // narrow: notes sit in a gap under their line (a folded one keeps its title bar there)
         if (rec.pin) show(rec.pin, false);
@@ -5105,6 +5185,10 @@ ${followRule(note, turn.q)}`;
         total += hs[i] + 10;
         svg += elbow((markLeft.get(it.el) ?? it.r.left - 8) + 1, it.r.bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), it.composer || it.note.id === focusedId, false);
       });
+    }
+    for (const rec of live.values()) {
+      const on = tight.has(rec);
+      if (on ? rec.card.style.display !== "none" && (!rec.tight || rec.fullAt !== rec.card.style.width) : rec.tight) setTight(rec, on, calm.matches ? 0 : rec.card.offsetHeight);
     }
     for (const [el, sp] of spacers) {
       if (!used.has(sp)) {
@@ -5187,6 +5271,14 @@ ${followRule(note, turn.q)}`;
       wires._svg = svg;
       wires.innerHTML = svg;
     }
+    if (moving && !raf) raf = requestAnimationFrame(layout); // (the lines stay with the notes while they glide)
+  }
+  // how far a note still is from its place while it glides there
+  function wayOf(rec) {
+    if (!rec.slid) return 0;
+    if (rec.slid.playState === "running") return new DOMMatrix(getComputedStyle(rec.card).transform).m42;
+    rec.slid = null;
+    return 0;
   }
 
   // keep everything glued to the page while it scrolls, resizes or re-renders

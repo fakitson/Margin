@@ -136,7 +136,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .title { flex: 1; min-width: 0; padding-top: 3px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--ink); }
 .title b { font-weight: 600; }
 .star { margin-left: 6px; font-size: 11.5px; color: #d99a2b; }
-.card:not(.folded) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.card:not(.folded, .tight) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .turns > .q:first-child { display: none; }
 /* the buttons: they appear over the end of the title when you point at the note, so at rest the
    question gets the whole width and nothing reflows when they show up */
@@ -187,8 +187,13 @@ svg.wires .mk.on .u { opacity: .56; }
   background: radial-gradient(circle at 70% 70%, var(--faint) 1.2px, transparent 1.6px) 0 0 / 6px 6px;
 }
 .card:hover .grip { opacity: .8; }
-.card.folded .body, .card.folded .foot, .card.folded .grip { display: none; }
-.card.folded .head { padding-bottom: 12px; }
+/* only its title: folded, or (tight) no room for more near the top of the chat until you click it */
+.card:is(.folded, .tight) .body, .card:is(.folded, .tight) .foot, .card:is(.folded, .tight) .grip { display: none; }
+.card:is(.folded, .tight) .head { padding-bottom: 12px; }
+.card.tight.sized { height: auto !important; }
+/* ...and while its answer is on the way, a small circle in front of it */
+.card.busy:is(.folded, .tight) .dot { display: none; }
+.card.busy:is(.folded, .tight) .title::before { content: ""; box-sizing: border-box; display: inline-block; width: 12px; height: 12px; margin: 0 8px 0 0; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }
 .card.composer { display: block; }
 
 /* the answer */
@@ -300,7 +305,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.ticked .lv button.on { animation: tickpop .5s var(--spring); }
 .card.ticked .dot { animation: tickpop .5s var(--spring); }
 @keyframes tickpop { 0% { transform: scale(.8); } 45% { transform: scale(1.18); } 100% { transform: scale(1); } }
-.card.folded .lv-row { display: none; }
+.card:is(.folded, .tight) .lv-row { display: none; }
 /* a got-it note's dot is a little tick */
 .dot.got { width: 13px; height: 13px; margin: 5.5px 8px 0 -1px; }
 .dot.got::before { content: ""; position: absolute; left: 4.4px; top: 2.2px; width: 3px; height: 6px; border: solid #fff; border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); }
@@ -312,7 +317,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.focus .more { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows .26s var(--ease), opacity .2s ease .05s, visibility 0s; }
 .card.focus .more.fresh { animation: grow .3s var(--ease) both; }
 @keyframes grow { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
-.card.folded .more { display: none; }
+.card:is(.folded, .tight) .more { display: none; }
 .more-row > button, .chips button {
   border: 0; background: var(--chip); color: var(--muted); border-radius: 999px; height: 28px; line-height: 28px; white-space: nowrap;
   font: inherit; font-size: 12.5px; font-weight: 500; padding: 0 12px; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease, transform .15s var(--spring);
@@ -514,7 +519,7 @@ svg.wires .mk.on .u { opacity: .56; }
 
 @media (prefers-reduced-motion: reduce) {
   .spin .arc, .tex-wait, .card.busy .turns > .a:last-child *::after, .more.fresh { animation: none !important; }
-  .spin { animation: spin-turn 2.4s linear infinite !important; }
+  .spin, .card.busy .title::before { animation: spin-turn 2.4s linear infinite !important; }
   .more, .card.focus .more { transition: none; }
   .len-thumb, .chips, .grip, .quote, .hb, .hbs, .icon, .go, .len.compact .len-track { transition: none; }
 }

@@ -32,6 +32,10 @@
 
 **ChatGPT: Margin's tab no longer reloads itself while sending.** When ChatGPT didn't take a question at once (its page still starting up, or a pop-up in the way), Margin tried other ways to send it. ChatGPT ignores those, and the browser could then load the page again: the question sat there unsent, Margin lost it, reloaded the tab and the note failed. Now Margin's ChatGPT tab never leaves its page while sending, and Margin presses Enter for real once more instead (ChatGPT only takes real key presses).
 
+**One click is enough.** Clicking a button on a note you weren't on, like its ✕, sometimes did nothing: the notes moved to make room while you were still pressing, so the button slid away from under your mouse. Now nothing moves until you let go.
+
+**Every note stays within reach.** Ask about several lines at the start of a chat, and the first notes used to slide up past the top of the window, where you couldn't scroll to them. Now the ones there's no room for show just their title. Click it, or its line, and the note opens right beside its line.
+
 **Small messages in the right place.** On websites, Margin's short messages at the bottom of the window sat off to the right, sometimes over a note. They're in the middle now. In a slim note, the grey words in the box are shorter, so they're no longer cut off.
 
 **On a PDF, Margin says what it can't do.** With a PDF open in the browser, right-click → *Ask Margin* did nothing, and *Summarise* asked about an empty page. Now Margin tells you it can't read PDFs yet, and to add the PDF to a chat and ask there.

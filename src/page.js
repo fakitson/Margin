@@ -203,6 +203,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 /* folded: only its title (tight: folded by itself, because there's no room for it above the note you're on) */
 .folded .body, .folded .foot, .folded .more, .tight .body, .tight .foot, .tight .more, .card:not(.on) .more { display: none; }
 .folded .head, .tight .head { padding-bottom: 12px; }
+/* ...and while its answer is on the way, a small circle in front of it */
+.card.busy:is(.folded, .tight) .title::before { content: ""; display: inline-block; width: 12px; height: 12px; margin: 0 8px 0 0; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }
 .quote { padding-left: 10px; box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 50%, transparent); color: var(--muted); font-size: 12px; line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .quote .katex { font-size: 1em; }
 /* beside its line, joined to it: no need to repeat the line in the note (one you moved or pinned says which line it's about) */
@@ -278,7 +280,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 .toast button { color: var(--focus); font-weight: 650; }
-@media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .spin { animation: spin-turn 2.4s linear infinite; } .spin .arc { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .spin { animation: spin-turn 2.4s linear infinite; } .card.busy .title::before { animation-duration: 2.4s; } .spin .arc { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
 
   // ---------- small helpers ----------
@@ -1069,6 +1071,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       card.classList.toggle("folded", !!note.folded);
       card.classList.toggle("pinned", !!note.pin);
       card.classList.toggle("asking", asking);
+      card.classList.toggle("busy", !!note.busy);
       card.classList.toggle("free", !!(note.off || note.pin));
       card.classList.toggle("on", asking || note.id === focusedId);
       card.innerHTML = html;
@@ -1096,7 +1099,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       card.classList.add("tight");
     }
     if (from) {
-      const to = card.offsetHeight;
+      const to = (rec.goal = card.offsetHeight);
       if (Math.abs(to - from) > 2 && !calm.matches) rec.growing = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: EASE });
       heights.set(card, rec.growing ? from : to);
     } else sizes.observe(card); // (a new note: layout measures it once it knows its width)
@@ -1142,7 +1145,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       }
       const act = b.dataset.act;
       if (act === "send") return ask(card.querySelector(".field input").value);
-      if (act === "fold" && rec.tight) return focusOn(note, true); // (folded only because there was no room: now there will be)
+      if (act === "fold" && (opens() || performance.now() - rec.openedAt < 500)) return; // (the press that opened it doesn't fold it too)
       if (act === "fold" && note.turns.length && !rec.dragged) {
         note.folded = !note.folded;
         if (e.detail === 2 && (note.off || note.pin)) return putBack();
@@ -1192,7 +1195,19 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       remove(note);
     });
     for (const t of ["wheel", "touchmove"]) card.addEventListener(t, () => (rec.follow = false), { passive: true });
-    for (const t of ["pointerdown", "focusin"]) card.addEventListener(t, () => focusedId !== note.id && notes.includes(note) && focusOn(note));
+    // only its title was showing, for want of room: it opens, right beside its line
+    const opens = () => {
+      if (!rec.tight) return false;
+      rec.openedAt = performance.now();
+      focusOn(note, true);
+      return true;
+    };
+    const focus = () => focusedId !== note.id && notes.includes(note) && focusOn(note);
+    card.addEventListener("focusin", () => held || focus());
+    card.addEventListener("pointerdown", (e) => {
+      const go = () => (notes.includes(note) && !e.target.closest("button") && opens()) || focus();
+      return e.button === 0 ? holdStill(go) : go();
+    });
     // drag a note by its title bar; it stays where you put it
     card.addEventListener("pointerdown", (e) => {
       const head = e.target.closest(".head");
@@ -1206,6 +1221,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       const move = (ev) => {
         if (!rec.dragged && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
         rec.dragged = true;
+        if (held) held();
         card.classList.add("drag");
         // a pinned note moves on the screen; any other moves on the page
         const at = note.pin ? (note.pin = { x: Math.round(ev.clientX - dx), y: Math.round(ev.clientY - dy) }) : (note.off = { x: Math.round(ev.clientX - dx + scrollX), y: Math.round(ev.clientY - dy + scrollY) });
@@ -1555,7 +1571,25 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   let lastAnchor = null;
   let follows = false; // a note that has to be moved as the page scrolls (pinned, or its line stays on screen)
   const layoutSoon = () => layoutRaf || (layoutRaf = requestAnimationFrame(() => ((layoutRaf = 0), layout())));
+  // While the mouse button is down on a note, nothing moves: a button that slid away between
+  // pressing and letting go would miss its click. The note gets the focus, and the others make
+  // room, the moment you let go.
+  let held = null; // call it to let go
+  function holdStill(then) {
+    if (held) held();
+    const ends = ["pointerup", "pointercancel", "pointermove", "contextmenu", "scroll", "blur"];
+    // (a move with no button down: the browser kept the release to itself, as it does for a scrollbar)
+    const end = (e) => held && (e.type === "pointermove" ? !(e.buttons & 1) : e.type !== "blur" || e.target === window) && held();
+    for (const t of ends) addEventListener(t, end, true);
+    held = () => {
+      held = null;
+      for (const t of ends) removeEventListener(t, end, true);
+      then();
+      layoutSoon();
+    };
+  }
   function layout() {
+    if (held) return;
     mount();
     follows = false;
     if (!notes.length) {
@@ -1612,7 +1646,9 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     }
     for (const it of items) {
       if (!heights.has(it.card)) heights.set(it.card, it.card.offsetHeight);
-      it.h = it.rec.tight ? it.rec.full : heights.get(it.card);
+      it.h = heights.get(it.card);
+      const { tight, full, growing, goal } = it.rec;
+      it.open = tight ? full : growing && growing.playState === "running" ? goal : it.h; // how high it is once it's done growing
     }
     // Notes in the same column never overlap. The one you're on sits right beside its line; the
     // ones before it make room upwards, the ones after it downwards.
@@ -1632,21 +1668,22 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       // near the top of the page there may be no room for the ones before it: the first of them
       // show only their title, until you click them or their line
       let over = box ? 0 : EDGE - list[a].y;
-      if (!box) for (let i = 0; i < a; i++) over += list[i].h + 10;
+      if (!box) for (let i = 0; i < a; i++) over += list[i].open + 10;
       for (let i = 0; i < a && over > 0; i++) {
-        const { n, h } = list[i];
-        if (h <= TITLE || n.id === focusedId || !n.turns.length) continue;
-        over -= h - TITLE;
-        list[i].h = TITLE;
+        const { n, open } = list[i];
+        if (open <= TITLE || n.id === focusedId || !n.turns.length) continue;
+        over -= open - TITLE;
         list[i].tight = true;
       }
+      for (const it of list) if (it.tight) it.h = TITLE;
+      else if (it.rec.tight && calm.matches) it.h = it.open; // (otherwise one that opens again grows from its title)
       for (let i = a - 1; i >= 0; i--) list[i].y = Math.min(list[i].y, list[i + 1].y - list[i].h - 10);
       if (!box) list[0].y = Math.max(EDGE, list[0].y); // (never above the top of the page)
       for (let i = 1; i < list.length; i++) list[i].y = Math.max(list[i].y, list[i - 1].y + list[i - 1].h + 10);
     }
     // when the note you're on changes, the others glide to their new places (scrolling, or a page
     // that grows, never animates: a note's place next to its line stays the same)
-    const slide = anchorId !== lastAnchor && !calm.matches;
+    const slide = (anchorId !== lastAnchor || items.some((it) => !!it.tight !== !!it.rec.tight)) && !calm.matches;
     lastAnchor = anchorId;
     let svg = "";
     let lostEnd = 0;

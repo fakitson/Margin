@@ -365,6 +365,33 @@ await clearAll();
   ok(back.wires.length === 4 && tinted.join("|") === "A tide pool |Some pools h|Lower down, |She split th", "after a reload the notes are back at their lines, joined again", tinted);
 }
 
+// ---------- a press lasts a moment: what you press stays under your mouse until you let go ----------
+await clearAll();
+{
+  const press = async (loc) => {
+    for (let i = 0; i < 2; i++) {
+      const b = await loc.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 });
+      await pause(200);
+    }
+    await page.mouse.down();
+    await pause(110); // (about as long as a person's)
+    await page.mouse.up();
+    await pause(450);
+  };
+  for (const [sel, word] of [["#lead", "pocket"], ["#lead", "cupful"], ["#second", "anemones"], ["#abbr", "bands"]]) {
+    await dbl(sel, word, false);
+    await ask();
+  }
+  const had = (await look()).notes[0];
+  await press(S(".card .title").first());
+  const [n] = (await look()).notes;
+  ok(had.tight && !n.tight && n.height > 100, "press a note that shows only its title: it opens, and stays open", { had: had.tight, now: n.tight, height: n.height });
+  await press(S(".card").nth(1).locator('[data-act="del"]'));
+  const { notes } = await look();
+  ok(notes.length === 3 && !notes.some((c) => /^Some pools/.test(c.quote)), "press the ✕ of a note you're not on: it closes the first time", notes.map((c) => c.quote.slice(0, 20)));
+}
+
 // ---------- a table's row, a list item and code are found again too ----------
 await clearAll();
 {

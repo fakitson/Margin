@@ -282,6 +282,89 @@ async function suite(name) {
     const same = (await S(".card").count()) === 1 && (await S(".card").first().evaluate((c) => c.style.getPropertyValue("--accent"))) === "#e09a14";
     return same;
   });
+  await step("closing a note you're not on takes one press", async () => {
+    // a second note, on the line below: the two make room for each other
+    const [x2, y2] = await center(line.locator("xpath=following::p[1]"));
+    await page.mouse.move(x2, y2, { steps: 4 });
+    await page.waitForTimeout(300);
+    await page.mouse.dblclick(x2, y2);
+    await S(".compose textarea").waitFor({ timeout: 3000 });
+    await page.keyboard.type("And this one?");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => ((s) => s.querySelectorAll(".card").length === 2 && !s.querySelector(".card.busy"))(document.querySelector("margin-notes").shadowRoot), null, { timeout: 60000 });
+    await page.bringToFront();
+    const other = S(".card:not(.focus)");
+    await page.waitForTimeout(500);
+    const id = await other.getAttribute("data-id");
+    for (let i = 0; i < 2; i++) {
+      const b = await other.locator('[data-act="del"]').boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 });
+      await page.waitForTimeout(250);
+    }
+    await page.mouse.down();
+    await page.waitForTimeout(110); // (about as long as a person's: nothing may slide away under it)
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    return (await S(".card").count()) === 1 && (await S(`.card[data-id="${id}"]`).count()) === 0;
+  });
+  // several questions on a chat's first lines: nothing goes above the top, where you can't scroll to it
+  const ends = () =>
+    page.evaluate((sel) => {
+      const lines = [...document.querySelectorAll(sel + " p")].slice(0, 3).map((p) => p.getBoundingClientRect().top);
+      const cards = [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card")]
+        .map((c) => ({ id: c.dataset.id, title: c.offsetHeight < 60, top: c.getBoundingClientRect().top, bottom: c.getBoundingClientRect().bottom }))
+        .sort((a, b) => a.top - b.top);
+      return { lines, cards, apart: cards.every((c, i) => !i || c.top >= cards[i - 1].bottom + 5) };
+    }, site.answer);
+  let loose = null;
+  await step("three questions on a chat's first lines: every note's title stays in view", async () => {
+    await page.evaluate(() => document.querySelector("margin-notes").shadowRoot.querySelectorAll('.card [data-act="del"]').forEach((b) => b.click()));
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, -9000);
+    await page.waitForTimeout(400);
+    for (let i = 0; i < 3; i++) {
+      const b = await page.locator(`${site.answer} p`).nth(i).boundingBox();
+      const at = [b.x + Math.min(120, b.width / 2), b.y + Math.min(b.height, 26) / 2];
+      await page.mouse.move(at[0] - 20, at[1], { steps: 4 });
+      await page.waitForTimeout(300);
+      await page.mouse.dblclick(...at);
+      await S(".compose textarea").waitFor({ timeout: 3000 });
+      await page.keyboard.type(`Explain more simply, line ${i + 1}`);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction((n) => ((s) => s.querySelectorAll(".card").length === n && !s.querySelector(".card.busy"))(document.querySelector("margin-notes").shadowRoot), i + 1, { timeout: 60000 });
+      await page.bringToFront();
+    }
+    await page.waitForTimeout(600);
+    const { lines, cards, apart } = await ends();
+    return cards.length === 3 && apart && cards[0].top >= 8 && cards[0].title && !cards[2].title && Math.abs(cards[2].top - lines[2]) < 20;
+  });
+  await step("...one click on a title opens that note beside its line, and the others make room", async () => {
+    const { cards: [first] } = await ends();
+    const b = await S(`.card[data-id="${first.id}"] .title`).boundingBox();
+    await page.mouse.click(b.x + 40, b.y + b.height / 2);
+    // while they glide, the line from the text ends at the note's title
+    loose = await page.evaluate(async () => {
+      const s = document.querySelector("margin-notes").shadowRoot;
+      let [worst, moved] = [0, 0];
+      const was = new Map();
+      for (let i = 0; i < 30; i++) {
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+        const cards = [...s.querySelectorAll(".card")].map((c) => [c.dataset.id, c.getBoundingClientRect()]);
+        for (const [id, r] of cards) was.has(id) ? (moved = Math.max(moved, Math.abs(r.top - was.get(id)))) : was.set(id, r.top);
+        for (const p of s.querySelectorAll("svg.wires path")) {
+          const q = p.getPointAtLength(p.getTotalLength());
+          if (!cards.some(([, r]) => Math.abs(q.x - r.left) < 3)) continue; // (the underline of a formula, not a line to a note)
+          worst = Math.max(worst, Math.min(...cards.map(([, r]) => Math.abs(r.top + 24 - q.y))));
+        }
+      }
+      return { worst, moved };
+    });
+    await page.waitForTimeout(300);
+    const { lines, cards, apart } = await ends();
+    const mine = cards.find((c) => c.id === first.id);
+    return apart && cards[0].top >= 8 && !mine.title && Math.abs(mine.top - lines[0]) < 20;
+  });
+  await step("...and while the notes glide, their lines stay attached", async () => loose.moved > 40 && loose.worst < 3);
   check(errors.length === 0, `no page errors${errors.length ? ` (${errors[0].slice(0, 80)})` : ""}`);
   await page.screenshot({ path: path.join(out, `parity-${name}.png`) });
   await page.close();
