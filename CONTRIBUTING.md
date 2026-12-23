@@ -71,7 +71,7 @@ They run automatically on every pull request, each suite in its own job. No acco
 
 ## The website
 
-`docs/index.html`, with everything it shows beside it in `docs/`. GitHub Pages publishes it at https://fakitson.github.io/Margin/ from `main`, folder `/docs` (*Settings → Pages → Build and deployment*: *Deploy from a branch*, `main`, `/docs`; not `/ (root)`, which would show the README). Every push to `main` updates it within a minute or two.
+`docs/index.html`, with everything it shows beside it in `docs/`. GitHub Pages publishes it at https://fakitson.github.io/Margin/ from `main`, folder `/docs` (*Settings → Pages → Build and deployment*: *Deploy from a branch*, `main`, `/docs`; not `/ (root)`, which would show the README). Every push to `main` updates it after a few minutes (ten at most, says GitHub).
 
 ## Releasing
 
