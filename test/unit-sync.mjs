@@ -1,7 +1,7 @@
 // Your notes on several computers, thousands of random days: src/vault.js itself, run in Node with a
-// stand-in for the browser's storage and sync. You ask, follow up, colour, fold, delete and undo on
-// two or three computers that hear of each other now and then. At the end nothing you said is gone,
-// nothing you deleted is back, and all of them have the same notes.
+// stand-in for the browser's storage and sync. You ask, follow up, colour, fold, delete (one, or a lot
+// at once) and undo on two or three computers that hear of each other now and then. At the end nothing
+// you said is gone, nothing you deleted is back, and all of them have the same notes.
 // Run: node test/unit-sync.mjs [runs] [seed]
 import fs from "node:fs";
 import path from "node:path";
@@ -17,12 +17,17 @@ const SEED = Number(process.argv[3]) || 1;
 // chrome.storage hands objects back with their keys sorted
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 const copy = (v) => sorted(JSON.parse(JSON.stringify(v)));
-function storage() {
+const PER_ITEM = 8192; // (what the browser's sync takes for one item, its name included)
+function storage(most = Infinity) {
   const data = new Map(); // key → JSON
   return {
     data,
     get: async (k) => Object.fromEntries((k === null ? [...data.keys()] : [].concat(k)).filter((x) => data.has(x)).map((x) => [x, JSON.parse(data.get(x))])),
-    set: async (o) => void Object.entries(o).forEach(([k, v]) => data.set(k, JSON.stringify(copy(v)))),
+    set: async (o) => {
+      const all = Object.entries(o).map(([k, v]) => [k, JSON.stringify(copy(v))]);
+      if (all.some(([k, json]) => k.length + json.length > most)) throw new Error("QUOTA_BYTES_PER_ITEM quota exceeded");
+      for (const [k, json] of all) data.set(k, json);
+    },
     remove: async (k) => void [].concat(k).forEach((x) => data.delete(x)),
   };
 }
@@ -44,7 +49,7 @@ let clock = 1.8e12;
 const on = { addListener() {} };
 class Computer {
   constructor(name, off = 0) {
-    Object.assign(this, { name, off, local: storage(), sync: storage(), known: new Map(), closed: [] });
+    Object.assign(this, { name, off, local: storage(), sync: storage(PER_ITEM), known: new Map(), closed: [] });
     this.start();
   }
   start() {
@@ -117,7 +122,7 @@ async function day(seed) {
     const web = k === KEYS[1];
     const rec = c.rec(k) || { notes: [], ...(web ? { title: "Tides", url: "https://news.example/tides" } : { chatTitle: "Tides", url: null, sideConvId: null }) };
     const x = R.pick(rec.notes);
-    const deed = R.pick(["ask", "ask", "follow", "follow", "colour", "fold", "delete", "undo", "talk", "talk", "talk", "restart", "wait", "fail"]);
+    const deed = R.pick(["ask", "ask", "follow", "follow", "colour", "fold", "delete", "sweep", "undo", "talk", "talk", "talk", "restart", "wait", "fail"]);
     const say = (note, q, a) => (note.turns.push({ q, a }), notes.get(note.id).turns.set(q, a));
     deeds++;
     if (deed === "talk") log.push(`${c.name} talks`), await talk(c);
@@ -166,14 +171,18 @@ async function day(seed) {
       } else if (deed === "fold") {
         x[web ? "folded" : "state"] = web ? !x.folded : R.pick(["open", "folded", "min"]);
         log.push(`${c.name} fold ${x.id}`);
-      } else if (deed === "delete") {
-        rec.notes = rec.notes.filter((n) => n !== x);
-        if (web) c.closed.push(x);
-        else rec.trash = [{ ...x, deletedAt: c.now() }, ...(rec.trash || [])].slice(0, 30);
-        // (there's something in it that this computer doesn't know of: it may stay)
-        const all = x.turns.length >= notes.get(x.id).turns.size;
-        Object.assign(notes.get(x.id), { gone: all ? "yes" : "maybe", deleted: true });
-        log.push(`${c.name} delete ${x.id}`);
+      } else if (deed === "delete" || deed === "sweep") {
+        // (one, or about half of them, or all)
+        const off = deed === "delete" ? [x] : R.int(3) ? rec.notes.filter(() => R.int(2)) : rec.notes;
+        rec.notes = rec.notes.filter((n) => !off.includes(n));
+        for (const x of off) {
+          if (web) c.closed.push(x);
+          else rec.trash = [{ ...x, deletedAt: c.now() }, ...(rec.trash || [])];
+          // (there's something in it that this computer doesn't know of: it may stay)
+          const all = x.turns.length >= notes.get(x.id).turns.size;
+          Object.assign(notes.get(x.id), { gone: all ? "yes" : "maybe", deleted: true });
+        }
+        log.push(`${c.name} delete ${off.map((x) => x.id).join("+")}`);
       }
       await c.save(k, rec);
       await c.vault.push();
@@ -223,8 +232,59 @@ async function day(seed) {
   }
 }
 
+// More notes than anyone will delete at once (the notes list: Delete notes…, Select all)
+let failed = 0;
+const ok = (cond, msg, more) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${msg}${cond || more === undefined ? "" : ` (${more})`}`);
+  if (!cond) failed++;
+};
+for (const k of KEYS) {
+  const web = k === KEYS[1];
+  const what = web ? "a website" : "a chat";
+  const R = random(web ? 11 : 12);
+  const server = new Map();
+  const [a, b] = [new Computer("A"), new Computer("B")];
+  const talk = async (...order) => {
+    for (let i = 0; i < 4; i++)
+      for (const c of order) {
+        clock += 5e3;
+        await c.vault.push();
+        exchange(server, c);
+        await c.vault.pull();
+      }
+  };
+  const word = (n) => Array.from({ length: n }, () => R.int(36).toString(36)).join("");
+  const list = Array.from({ length: 250 }, (_, i) => ({ id: word(web ? 12 : 8), quote: `line ${i}`, title: `About ${i}`, turns: [{ q: `${i}?`, a: "yes" }], createdAt: clock + i, state: "open", mode: "dock" }));
+  const about = web ? { title: "Tides", url: "https://news.example/tides" } : { chatTitle: "Tides", url: null, sideConvId: null };
+  const left = (c) => ((c.rec(k) || {}).notes || []).length;
+  await a.save(k, { ...about, notes: list });
+  await talk(a, b);
+  ok(left(b) === 250, `${what}: 250 notes are on both computers`, left(b));
+  const drop = async (c, gone) => {
+    const rec = c.rec(k);
+    clock += 60e3;
+    await c.save(k, { ...rec, notes: rec.notes.filter((n) => !gone.includes(n.id)), ...(web ? {} : { trash: [...rec.notes.filter((n) => gone.includes(n.id)).map((n) => ({ ...n, deletedAt: c.now() })), ...(rec.trash || [])] }) });
+  };
+  await drop(a, list.slice(0, 200).map((n) => n.id));
+  await talk(a, b);
+  ok(left(a) === 50 && left(b) === 50, `${what}: 200 of them deleted at once are gone on both`, [left(a), left(b)]);
+  if (!web) ok((b.rec(k).trash || []).length === 200, `${what}: ...and all 200 are in Recently deleted there`, (b.rec(k).trash || []).length);
+  await drop(a, list.map((n) => n.id));
+  await talk(b, a);
+  ok(left(a) === 0 && left(b) === 0, `${what}: then all the others, and none comes back`, [left(a), left(b)]);
+  const errors = [a, b].map((c) => (JSON.parse(c.local.data.get("syncInfo") || "{}") || {}).error).filter(Boolean);
+  ok(!errors.length, `${what}: ...and the browser's sync takes it`, errors.join(", "));
+  if (web) continue;
+  // Undo, or Restore all
+  const rec = a.rec(k);
+  clock += 60e3;
+  await a.save(k, { ...rec, notes: rec.trash.map(({ deletedAt, ...n }) => n), trash: [] });
+  await talk(a, b);
+  ok(left(a) === 250 && left(b) === 250, `${what}: all of them restored, they're back on both`, [left(a), left(b)]);
+}
+
 const t0 = Date.now();
 for (let i = 0; i < RUNS && bad.length < 5; i++) await day(SEED + i);
 for (const b of bad.slice(0, 3)) console.log(`FAIL  seed ${b.seed}: ${b.what}\n      ${b.log.join(", ")}`);
 console.log(bad.length ? `${bad.length} FAILED` : `PASS  ${RUNS} random days on two or three computers, ${deeds} things done: nothing lost, nothing back, all the same (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
-process.exit(bad.length ? 1 : 0);
+process.exit(bad.length || failed ? 1 : 0);

@@ -848,6 +848,9 @@ var __marginMain = () => {
     if (n.mode === "pin" && !n.scr) n.mode = "dock";
     delete n.collapsed;
     delete n.kept;
+    // (one odd note must never keep all the others off the page)
+    if (typeof n.quote !== "string") n.quote = String(n.lineText || "");
+    if (typeof n.lineText !== "string") n.lineText = codeIn(n.quote) ?? n.quote;
     if (!Array.isArray(n.turns) || !n.turns.length) n.turns = [{ q: "?", a: "" }];
     if (!n.turns[n.turns.length - 1].a) n.error = "This answer was interrupted. Try again.";
     else if (n.unfinished) n.error = CUT_OFF;
@@ -858,9 +861,10 @@ var __marginMain = () => {
   // for this long. After that it's up to you, as when it failed and the note told you so.
   const STILL_WANTED = 10 * 60e3;
   const UP_TO_YOU = 1; // (in place of the time you asked)
-  // Recently deleted: ✕ moves a note here for 30 days (the newest 30), so a slip is never final.
+  // Recently deleted: ✕ moves a note here for 30 days, so a slip is never final. (All you delete at
+  // once must fit: Undo brings every one of them back.)
   const TRASH_DAYS = 30;
-  const TRASH_MAX = 30;
+  const TRASH_MAX = 300;
   const keepTrash = (t) =>
     (Array.isArray(t) ? t : []).filter((n) => n && n.id && Array.isArray(n.turns) && Date.now() - (n.deletedAt || 0) < TRASH_DAYS * 864e5).slice(0, TRASH_MAX).map(migrate);
   const fromStore = (rec) => {
@@ -4297,6 +4301,22 @@ ${followRule(note, turn.q)}`;
       },
     });
   }
+  // Several at once (picked in the notes list, or all that are green)
+  function removeNotes(list) {
+    // from the last to the first, so each remembers its own place; they come back the other way round
+    const gone = [...list].sort((a, b) => store.notes.indexOf(b) - store.notes.indexOf(a));
+    if (gone.length < 2) return gone.forEach((n) => removeNote(n));
+    for (const n of gone) removeNote(n, { quiet: true });
+    const key = convKey;
+    const home = store;
+    toast(`${gone.length} notes moved to Recently deleted`, 9000, {
+      label: "Undo",
+      run: () => {
+        if (convKey !== key && store !== home) return; // you've moved on to another chat
+        for (const n of gone.reverse()) restoreNote(n.id);
+      },
+    });
+  }
   // Bring a note back from Recently deleted, where it was in the list.
   function restoreNote(id) {
     const i = (store.trash || []).findIndex((t) => t.id === id);
@@ -4571,6 +4591,7 @@ ${followRule(note, turn.q)}`;
           const n = byId(id);
           if (n) removeNote(n);
         },
+        removeMany: (ids) => removeNotes(ids.map(byId).filter(Boolean)),
         tidy: () => tidy(),
         foldAll: () => {
           for (const n of store.notes) if (n.state === "open") n.state = "folded";
@@ -4629,6 +4650,7 @@ ${followRule(note, turn.q)}`;
         settleFocus: () => settleFocus(),
         clearGot: () => clearGot(),
         restore: (id) => restoreNote(id),
+        restoreAll: () => (store.trash || []).map((n) => n.id).forEach(restoreNote), // (the last one deleted first: each back in its place)
         emptyTrash: () => {
           store.trash = [];
           barSoon();
@@ -4929,14 +4951,7 @@ ${followRule(note, turn.q)}`;
     });
   }
   // Got-it notes you no longer need on the page: off to Recently deleted together.
-  function clearGot() {
-    const list = store.notes.filter((n) => levelOf(n) === "got");
-    for (const n of list.reverse()) removeNote(n, { quiet: true });
-    if (list.length) toast(`${list.length} note${list.length === 1 ? "" : "s"} moved to Recently deleted.`, 6000, {
-      label: "Undo",
-      run: () => list.forEach((n) => restoreNote(n.id)),
-    });
-  }
+  const clearGot = () => removeNotes(store.notes.filter((n) => levelOf(n) === "got"));
 
   // One note as Markdown: its title as a heading, the line it's about, then every question and answer.
   function noteMd(n, level) {

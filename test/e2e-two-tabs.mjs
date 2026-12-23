@@ -214,6 +214,83 @@ const two = await open(CHAT);
   ok(kept(await saved(), "Q2", "Q3", "Q4+Q5", "Q6"), "...nor does closing the other tab lose any", await saved());
 }
 {
+  // a lot of notes, deleted in one go from the notes list (⋯, Delete notes…), and Undo: more than
+  // Recently deleted used to hold, in a study session too
+  const chat = "33333333-2222-4333-8444-555555555555";
+  const key = `margin:claude:${chat}`;
+  const text = (await lines(one).allInnerTexts()).filter((t) => t.trim().length > 20);
+  const ids = Array.from({ length: 45 }, (_, i) => `many${String(i).padStart(4, "0")}`);
+  const now = Date.now();
+  await sw.evaluate(([k, v, sessions]) => chrome.storage.local.set({ [k]: v, sessions }), [
+    key,
+    { sideConvId: null, chatTitle: "Many", updated: now, notes: ids.map((id, i) => ({ id, quote: text[i % text.length], title: `About ${i}`, turns: [{ q: `Why ${i}?`, a: `Because of ${i}.` }], state: "folded", mode: "dock", createdAt: now + i, session: "s1" })) },
+    { active: "s1", list: [{ id: "s1", name: "Beams", startedAt: now, notes: ids.map((id) => ({ id, key, site: "claude", at: now })) }] },
+  ]);
+  const [a, b] = [await open(`https://claude.ai/chat/${chat}`), await open(`https://claude.ai/chat/${chat}`)];
+  const M = (page, q) => page.locator("margin-notes").locator(q);
+  const cards = (page) => M(page, ".card:has(.turns)").count();
+  const list = () => sw.evaluate((k) => chrome.storage.local.get([k, "sessions"]).then((r) => ({ notes: ((r[k] || {}).notes || []).map((n) => n.id), trash: ((r[k] || {}).trash || []).length, session: (((r.sessions || {}).list || [])[0] || { notes: [] }).notes.length })), key);
+  const settled = async (test, ms = 6000) => {
+    const t0 = Date.now();
+    let l = await list();
+    while (!test(l) && Date.now() - t0 < ms) await pause(80), (l = await list());
+    return l;
+  };
+  await a.bringToFront();
+  await M(a, ".mb-pill").click();
+  await a.waitForTimeout(400);
+  const pick = async () => {
+    await M(a, ".mb-more").click();
+    await a.waitForTimeout(200);
+    await M(a, ".mb-del-some").click();
+    await a.waitForTimeout(300);
+  };
+  // three of them
+  await pick();
+  for (const i of [1, 4, 7]) await M(a, `.mb-item[data-id="${ids[i]}"] .mb-main`).click();
+  await M(a, ".mb-pick-go").click();
+  const few = await settled((l) => l.notes.length === 42 && l.session === 42);
+  await pause(500);
+  ok(few.notes.length === 42 && few.trash === 3 && few.session === 42 && !few.notes.includes(ids[4]) && (await cards(a)) === 42 && (await cards(b)) === 42, "three notes picked and deleted: gone in both tabs, and from the study session", { ...few, notes: few.notes.length, a: await cards(a), b: await cards(b) });
+  await M(a, ".toast-act").click();
+  const again = await settled((l) => l.notes.length === 45 && l.session === 45);
+  ok(again.notes.join() === ids.join() && again.session === 45 && !again.trash, "...Undo: all three are back, each where it was", { ...again, notes: again.notes.length });
+  ok((await M(a, ".mb-bar.mb-open").count()) === 1 && (await M(a, ".mb-item").count()) === 45, "...and the notes list, still open, shows them");
+  // all of them
+  await pick();
+  await M(a, ".mb-pick-all").click();
+  await M(a, ".mb-pick-go").click();
+  await a.waitForTimeout(450);
+  ok((await cards(a)) === 45, "all 45: it asks first");
+  await M(a, ".mb-pick-yes").click();
+  const none = await settled((l) => !l.notes.length && !l.session);
+  await pause(500);
+  ok(!none.notes.length && none.trash === 45 && !none.session && !(await cards(a)) && !(await cards(b)), "...and then they're gone, in both tabs", { ...none, a: await cards(a), b: await cards(b) });
+  ok(/45 notes moved to Recently deleted/.test(await M(a, ".toast").last().innerText()), "...a message says so, with Undo");
+  await M(a, ".toast-act").click();
+  const all = await settled((l) => l.notes.length === 45 && l.session === 45);
+  ok(all.notes.join() === ids.join() && all.session === 45 && !all.trash, "...Undo brings all 45 back, in their order, into their study session", { ...all, notes: all.notes.length });
+  await until(b, (l) => l.notes.length === 45, 4000);
+  ok((await cards(a)) === 45 && (await cards(b)) === 45, "...in both tabs", { a: await cards(a), b: await cards(b) });
+  // later, from Recently deleted
+  await pick();
+  await M(a, ".mb-pick-all").click();
+  await M(a, ".mb-pick-go").click();
+  await a.waitForTimeout(450);
+  await M(a, ".mb-pick-yes").click();
+  await settled((l) => !l.notes.length);
+  await a.reload();
+  await a.waitForTimeout(900);
+  await M(a, ".mb-pill").click();
+  await a.waitForTimeout(400);
+  await M(a, ".mb-trash-t").click();
+  await M(a, ".mb-restore-all").click();
+  const back = await settled((l) => l.notes.length === 45);
+  ok(back.notes.join() === ids.join() && !back.trash, "...and after a reload, Restore all does the same", { ...back, notes: back.notes.length });
+  await a.close();
+  await b.close();
+}
+{
   // ChatGPT, where the answers come from Margin's own tabs: a question in each, at the same moment
   const GPT = "https://chatgpt.com/c/22222222-2222-4333-8444-555555555555";
   const tabs = [await open(GPT), await open(GPT)];

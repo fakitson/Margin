@@ -12,8 +12,9 @@
 :where(.mb-bar) button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .mb-bar {
   position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end;
-  pointer-events: none; font-size: 13px; line-height: 1.4; color: var(--ink);
+  pointer-events: none; font-size: 13px; line-height: 1.4; color: var(--ink); --mb-red: #c4372c;
 }
+.dark .mb-bar { --mb-red: #ff7b70; }
 .mb-bar[hidden], .mb-bar [hidden] { display: none !important; }
 .mb-bar button:focus { outline: none; }
 .mb-bar button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 75%, transparent); outline-offset: 2px; }
@@ -268,9 +269,11 @@
 .mb-trash-open .mb-trash-list { display: block; }
 .mb-trow { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 6px 0 32px; font-size: 12.5px; }
 .mb-trow span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.mb-trow button, .mb-trash-empty { font-size: 12px; font-weight: 600; color: var(--focus); padding: 4px 9px; border-radius: 9px; white-space: nowrap; }
-.mb-trow button:hover, .mb-trash-empty:hover { background: color-mix(in srgb, var(--focus) 12%, transparent); }
-.mb-trash-empty { color: var(--muted); margin: 2px 0 4px 23px; font-weight: 500; }
+.mb-trow button, .mb-trash-act { font-size: 12px; font-weight: 600; color: var(--focus); padding: 4px 9px; border-radius: 9px; white-space: nowrap; }
+.mb-trow button:hover, .mb-trash-act:hover { background: color-mix(in srgb, var(--focus) 12%, transparent); }
+.mb-trash-foot { display: flex; gap: 2px; margin: 2px 0 4px 23px; }
+.mb-trash-act.mb-trash-empty { color: var(--muted); font-weight: 500; }
+.mb-trash-act.mb-confirm, .mb-trash-act.mb-confirm:hover { color: #fff; background: #c4372c; font-weight: 600; }
 
 /* ⋯: everything you can do with your notes, each named by what happens. It opens over the
    tray, downwards or upwards, wherever it fits. */
@@ -395,6 +398,48 @@
 .mb-act:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .mb-act svg { width: 14px; height: 14px; }
 
+/* deleting several at once (⋯, Delete notes…): a circle before each note, and at the foot what to do
+   with the ones you picked. Whatever else is in the list waits, where it is. */
+.mb-pick-all, .mb-pick-off { display: none; flex: none; align-items: center; height: 30px; margin-top: -4px; padding: 0 9px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--focus); white-space: nowrap; transition: color .12s ease, background-color .12s ease; }
+.mb-pick-all:hover { background: color-mix(in srgb, var(--focus) 11%, transparent); }
+.mb-pick-off { color: var(--muted); font-weight: 500; }
+.mb-pick-off:hover { color: var(--ink); background: var(--chip); }
+.mb-picking .mb-pick-all, .mb-picking .mb-pick-off { display: inline-flex; }
+.mb-picking :is(.mb-more, .mb-shut, .mb-streak, .mb-prog-txt, .mb-prog-stuck, .mb-acts, .mb-tick, .mb-sec-acts, .mb-topic-send) { display: none; }
+.mb-picking .mb-count { display: inline; }
+.mb-picking :is(.mb-prog, .mb-next, .mb-sess, .mb-notice, .mb-trash) { opacity: .35; pointer-events: none; }
+.mb-picking .mb-main { position: relative; padding-left: 42px; }
+.mb-picking .mb-main::before, .mb-picking .mb-main::after { content: ""; position: absolute; box-sizing: border-box; }
+.mb-picking .mb-main::before { left: 12px; top: 11px; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--muted) 55%, transparent); transition: background-color .15s ease, border-color .15s ease; animation: mb-pick-in .22s var(--ease); }
+.mb-picking .mb-main::after { left: 18.5px; top: 14.5px; width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; opacity: 0; transform: rotate(45deg) scale(.5); transition: opacity .12s ease, transform .25s var(--spring); }
+.mb-picking .mb-main:hover::before { border-color: var(--focus); }
+.mb-picking .mb-item { --mb-bg: transparent; }
+.mb-picking .mb-item:hover { --mb-bg: color-mix(in srgb, var(--chip) 60%, var(--paper)); }
+.mb-picking .mb-item.mb-picked { --mb-bg: color-mix(in srgb, var(--focus) 9%, transparent); }
+.mb-picked .mb-main::before { background: var(--focus); border-color: var(--focus); }
+.mb-picked .mb-main::after { opacity: 1; transform: rotate(45deg); }
+.mb-picking .mb-item .mb-status { opacity: 1; }
+.mb-pick-foot { flex: none; display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .24s var(--ease), visibility 0s linear .24s; }
+.mb-picking .mb-pick-foot { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows .24s var(--ease), visibility 0s; }
+.mb-pick-clip { min-height: 0; overflow: hidden; }
+.mb-pick-row { display: flex; align-items: center; gap: 8px; padding: 12px 14px 14px; border-top: .5px solid var(--line); }
+.mb-pick-row button { height: 36px; padding: 0 14px; border-radius: 11px; font-size: 13px; font-weight: 600; white-space: nowrap; transition: color .15s ease, background-color .15s ease, transform .2s var(--spring); }
+.mb-pick-go { flex: 1; color: var(--mb-red); background: color-mix(in srgb, var(--mb-red) 11%, transparent); font-variant-numeric: tabular-nums; }
+.mb-pick-go:hover { background: color-mix(in srgb, var(--mb-red) 18%, transparent); }
+.mb-pick-go:disabled, .mb-pick-go:disabled:hover { color: var(--faint); background: var(--chip); }
+.mb-pick-ask { flex: 1; min-width: 0; padding-left: 8px; font-size: 13px; line-height: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mb-pick-no { color: var(--ink); background: var(--chip); }
+.mb-pick-no:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.mb-bar .mb-pick-yes { color: #fff; background: #c4372c; }
+.mb-bar .mb-pick-yes:hover { background: #ad2f25; }
+.mb-pick-row:not(.mb-asking) :is(.mb-pick-ask, .mb-pick-no, .mb-pick-yes), .mb-asking .mb-pick-go { display: none; }
+/* (the words glide aside for the circles, and back) */
+.mb-bar:not(.mb-ticks).mb-picking :is(.mb-q, .mb-under) { animation: mb-aside .24s var(--ease); }
+.mb-bar:not(.mb-ticks).mb-picked-off :is(.mb-q, .mb-under) { animation: mb-back .24s var(--ease); }
+@keyframes mb-aside { from { transform: translateX(-30px); } }
+@keyframes mb-back { from { transform: translateX(30px); } }
+@keyframes mb-pick-in { from { opacity: 0; transform: scale(.5); } }
+
 .mb-empty { padding: 14px 30px 32px; text-align: center; }
 .mb-empty-icon {
   width: 38px; height: 38px; margin: 0 auto 12px; border-radius: 50%; background: var(--chip); color: var(--focus);
@@ -415,6 +460,8 @@
   .mb-tray, .mb-open .mb-tray, .mb-pop, .mb-more-open .mb-pop, .mb-caret, .mb-main, .mb-acts, .mb-status, .mb-tick i { transition: none; }
   .mb-tray, .mb-pop { transform: none; }
   .mb-spin, .mb-pulse { animation-duration: 2.4s; }
+  .mb-pick-foot, .mb-picking .mb-pick-foot { transition: none; }
+  .mb-bar .mb-main::before, .mb-bar .mb-q, .mb-bar .mb-under { animation: none !important; }
 }
 `;
 
@@ -423,6 +470,7 @@
     eyeOff:
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.3 3.8A6.9 6.9 0 0 1 8 3.6C12 3.6 14.4 8 14.4 8a12 12 0 0 1-1.7 2.3M10.2 11.9a5.9 5.9 0 0 1-2.2.5C4 12.4 1.6 8 1.6 8a12.3 12.3 0 0 1 2.6-3.1"/><path d="M2.5 2.5l11 11"/></svg>',
     x: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+    bin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.9 4.5h10.2M6.2 4.5V3.4a.9.9 0 0 1 .9-.9h1.8a.9.9 0 0 1 .9.9v1.1"/><path d="M4.2 4.5l.5 7.7a1.3 1.3 0 0 0 1.3 1.2h4a1.3 1.3 0 0 0 1.3-1.2l.5-7.7M6.8 7.2v3.5M9.2 7.2v3.5"/></svg>',
     power: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2v5.3"/><path d="M4.6 4.4a5 5 0 1 0 6.8 0"/></svg>',
     sliders:
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h6M12 4.5h1.5M2.5 11.5h1.5M7.5 11.5h6"/><circle cx="10.2" cy="4.5" r="1.7"/><circle cx="5.8" cy="11.5" r="1.7"/></svg>',
@@ -549,7 +597,10 @@
       streakBtn.title = `${streak} days in a row with Margin. Tap to see how you're doing`;
       streakBtn.setAttribute("aria-label", streakBtn.title);
     }
-    head.append(heads, streakBtn, moreBtn, closeBtn);
+    // while you pick notes to delete: these two instead
+    const pickAll = button("mb-pick-all", "Select all");
+    const pickOff = button("mb-pick-off", "Cancel", "Keep them all");
+    head.append(heads, streakBtn, moreBtn, pickAll, pickOff, closeBtn);
 
     // A study session (IDEAS step 10): while one is on, ● its name · its notes, from every chat ·
     // See all · End. Starting one is in ⋯ (a name, then Enter).
@@ -652,6 +703,7 @@
     const foldBtn = tool("mb-fold", ICON.fold, "Fold all notes", "");
     const hideBtn = tool("mb-hide", ICON.eyeOff, "Hide all notes", "");
     const tidyBtn = tool("mb-tidy", ICON.back, "Put notes back", "Every note back beside its line, folded except the newest");
+    const delBtn = tool("mb-del-some", ICON.bin, "Delete notes…", "Pick the ones you don't need, or all of them. They go to Recently deleted, so you can get them back");
     // beyond this chat
     const allBtn = tool("mb-all", ICON.folder, "Notes from all chats", "Every note from every chat, in folders by subject, on one page");
     const sessBtn = tool("mb-sess-start", ICON.session, "Start a study session", "Name what you're working on. Every note you make after that, in any chat on any AI, goes into it until you end it");
@@ -659,7 +711,7 @@
     const setBtn = tool("mb-set", ICON.sliders, "Settings", "");
     const popGroups = [
       [copyBtn, shareBtn, sheetBtn, cardsBtn, stuckBtn],
-      [foldBtn, hideBtn, tidyBtn],
+      [foldBtn, hideBtn, tidyBtn, delBtn],
       [sessBtn, allBtn, exportBtn],
       [setBtn],
     ].map((items) => {
@@ -787,7 +839,20 @@
     trash.hidden = true;
     list.append(trash);
 
-    tray.append(noticeBox, head, prog, next, sess, searchBox, cardHelp, list, nomatch, empty);
+    // ...and what to do with them, at the foot. Every note of the chat: it asks once.
+    const pickFoot = el("div", "mb-pick-foot");
+    const pickRow = el("div", "mb-pick-row");
+    const pickGo = button("mb-pick-go");
+    const pickAsk = el("span", "mb-pick-ask");
+    pickAsk.setAttribute("role", "status");
+    const pickNo = button("mb-pick-no", "Keep them");
+    const pickYes = button("mb-pick-yes", "Delete all");
+    pickRow.append(pickGo, pickAsk, pickNo, pickYes);
+    pickFoot.append(el("div", "mb-pick-clip"));
+    pickFoot.firstChild.append(pickRow);
+    pickFoot.inert = true;
+
+    tray.append(noticeBox, head, prog, next, sess, searchBox, cardHelp, list, nomatch, empty, pickFoot);
 
     const pill = button("mb-pill");
     pill.setAttribute("aria-expanded", "false");
@@ -906,6 +971,7 @@
       cardsBtn.hidden = !study.on || !study.cards || !has("exportCards");
       stuckBtn.hidden = !study.on || !has("stuckFile") || !notes.some((n) => n.stuck);
       foldBtn.hidden = hideBtn.hidden = !any;
+      delBtn.hidden = !any || !has("removeMany");
       tidyBtn.hidden = !notes.some((n) => n.moved);
       allBtn.hidden = !has("allNotes");
       sessBtn.hidden = !canSession || !study.on || !!session;
@@ -1280,7 +1346,7 @@
       under.children[1].textContent = n.questions > 1 ? `${n.questions} questions` : "";
       const asked = String(n.asked || "").replace(/\s+/g, " ").trim();
       main.title = [titleText, asked && asked !== titleText ? `You asked: ${asked}` : "", quoteText ? `On: “${quoteText}”` : ""].filter(Boolean).join("\n");
-      main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.key ? ", key idea" : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}${n.lost ? ", its line isn't on the page" : ""}. Jump to note`);
+      main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.key ? ", key idea" : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}${n.lost ? ", its line isn't on the page" : ""}`);
       if (n.focused) main.setAttribute("aria-current", "true");
       else main.removeAttribute("aria-current");
 
@@ -1362,6 +1428,7 @@
       }
       nomatch.hidden = !(notes.length && !shown && words.length);
       if (!nomatch.hidden) nomatch.textContent = `No notes match “${query.trim()}”`;
+      renderPicking();
     }
 
     function renderPill() {
@@ -1397,7 +1464,6 @@
       notes = list0;
 
       renderPill();
-      count.textContent = notes.length ? `${notes.length} note${notes.length === 1 ? "" : "s"}` : "";
       sub.hidden = !notes.length;
       bar.classList.toggle("mb-ticks", study.colors);
 
@@ -1466,7 +1532,7 @@
         topicLabels.delete(id);
       }
       renderSections();
-      applyFilter();
+      applyFilter(); // (and what you've picked)
 
       const none = !notes.length;
       empty.hidden = !none;
@@ -1584,7 +1650,11 @@
         r.append(el("span", null, String(x.title || "Untitled note")), button("mb-restore", "Restore", "Put this note back"));
         trashList.append(r);
       }
-      if (t.length) trashList.append(button("mb-trash-empty", "Empty", "Delete these for good"));
+      if (!t.length) return;
+      const foot = el("div", "mb-trash-foot");
+      if (t.length > 1 && actions.restoreAll) foot.append(button("mb-trash-act mb-restore-all", "Restore all", `Put these ${t.length} notes back`));
+      foot.append(button("mb-trash-act mb-trash-empty", "Empty", "Delete these for good"));
+      trashList.append(foot);
     }
 
     function renderNotice() {
@@ -1645,6 +1715,7 @@
       } else {
         if (focusInside()) pill.focus({ preventScroll: true });
         setPop(false);
+        setPicking(false);
         clearSearch(); // the list opens complete next time
         cardHelp.hidden = true; // and without the flashcard steps (they come back with the next file until you say Got it)
         bar.classList.remove("mb-ch-on");
@@ -1680,32 +1751,35 @@
       if (!b) return;
       if (b.classList.contains("mb-topic-send")) return call("sendToChat", b.dataset.topic);
       if (b.classList.contains("mb-settle")) return call("settleFocus");
-      if (b.classList.contains("mb-clear-got")) {
-        // two steps, though it can be undone: a whole group at once deserves a second look
-        if (!b.classList.contains("mb-confirm")) {
-          b.classList.add("mb-confirm");
-          b.textContent = "Clear all?";
-          setTimeout(() => {
-            if (b.isConnected) {
-              b.classList.remove("mb-confirm");
-              b.textContent = "Clear";
-            }
-          }, 2600);
-          return;
-        }
-        return call("clearGot");
-      }
+      // two steps, though it can be undone: a whole group at once deserves a second look
+      if (b.classList.contains("mb-clear-got")) return twice(b, "Clear all?") && call("clearGot");
       if (b === trashT) {
         trashOpen = !trashOpen;
         lastTrashSig = null;
         return renderTrash();
       }
       if (b.classList.contains("mb-restore")) return call("restore", b.closest(".mb-trow").dataset.id);
-      if (b.classList.contains("mb-trash-empty")) {
+      if (b.classList.contains("mb-restore-all")) return call("restoreAll");
+      if (b.classList.contains("mb-trash-empty") && twice(b, "Delete for good?")) {
         trashOpen = false;
         return call("emptyTrash");
       }
     });
+    // The first click asks, on the button itself, the second does it. (Not a double-click.)
+    const asking = new WeakMap(); // the button -> since when
+    function twice(b, question) {
+      if (asking.has(b)) return performance.now() - asking.get(b) > 350;
+      const was = b.textContent;
+      b.classList.add("mb-confirm");
+      b.textContent = question;
+      asking.set(b, performance.now());
+      setTimeout(() => {
+        asking.delete(b);
+        b.classList.remove("mb-confirm");
+        b.textContent = was;
+      }, 2600);
+      return false;
+    }
 
     searchIn.addEventListener("input", () => {
       query = searchIn.value;
@@ -1749,6 +1823,7 @@
         run();
       });
     pick(tidyBtn, () => call("tidy"));
+    pick(delBtn, () => setPicking(true));
     pick(foldBtn, () => {
       allFolded = !allFolded;
       renderFoldBtn();
@@ -1826,6 +1901,7 @@
       if (!btn || !row) return;
       const id = idOf(row);
       if (id === undefined) return;
+      if (picked || (actions.removeMany && btn.classList.contains("mb-main") && (e.shiftKey || e.ctrlKey || e.metaKey))) return pickNote(row.dataset.id, e);
       if (btn.classList.contains("mb-main")) {
         call("jump", id);
         // On smaller screens get out of the way so the bubble is visible.
@@ -1840,6 +1916,107 @@
         if (hadFocus && next && next.isConnected) next.querySelector(".mb-main").focus({ preventScroll: true });
         else if (hadFocus && !row.isConnected) closeBtn.focus({ preventScroll: true });
       }
+    });
+
+    // ---- deleting several at once ----
+    // ⋯, Delete notes… (or Ctrl, ⌘ or Shift and a click on one): then a click picks a note instead of
+    // going to it, Shift takes all from the last one, and Select all takes what you see (search first
+    // for "all about X"). They go to Recently deleted, like one you delete by itself.
+    let picked = null; // the ids, while you're picking
+    let pickedLast = null;
+    const plural = (n) => `${n} note${n === 1 ? "" : "s"}`;
+    const inSight = () => [...list.querySelectorAll(".mb-item:not([hidden])")].map((x) => x.dataset.id);
+    const everySeen = (ids = inSight()) => ids.length > 0 && ids.every((k) => picked.has(k));
+    function setPicking(on, focus = true) {
+      if (on === !!picked || (on && !(actions.removeMany && notes.length))) return;
+      const inside = focusInside();
+      picked = on ? new Set() : null;
+      pickedLast = null;
+      bar.classList.toggle("mb-picking", on);
+      bar.classList.toggle("mb-picked-off", !on);
+      pickFoot.inert = !on;
+      for (const x of [noticeBox, prog, next, sess, trash]) x.inert = on; // (they wait)
+      askAll(false);
+      title.textContent = on ? "Select notes" : "Notes in this chat";
+      if (on && !isOpen) setOpen(true);
+      if (!on) for (const { row } of rows.values()) drawPick(row, false);
+      renderPicking();
+      if (on && focus) (list.querySelector(".mb-item:not([hidden]) .mb-main") || pickOff).focus({ preventScroll: true });
+      else if (!on && inside && isOpen) moreBtn.focus({ preventScroll: true });
+    }
+    function drawPick(row, on) {
+      const main = row.firstElementChild;
+      row.classList.toggle("mb-picked", !!on);
+      if (!picked) return main.removeAttribute("role"), main.removeAttribute("aria-checked"); // (a button again: it goes to the note)
+      main.setAttribute("role", "checkbox");
+      main.setAttribute("aria-checked", String(!!on));
+    }
+    function renderPicking() {
+      count.textContent = notes.length ? plural(notes.length) : "";
+      if (!picked) return;
+      for (const k of [...picked]) if (!rows.has(k)) picked.delete(k); // (deleted in another tab meanwhile)
+      if (!notes.length) return setPicking(false);
+      for (const [k, { row }] of rows) drawPick(row, picked.has(k));
+      const n = picked.size;
+      count.textContent = !n ? "None selected" : n < notes.length ? `${n} of ${notes.length} selected` : n > 1 ? `All ${n} selected` : "1 selected";
+      pickAll.textContent = everySeen() ? "Select none" : "Select all";
+      pickAll.disabled = !inSight().length;
+      pickGo.disabled = !n;
+      pickGo.textContent = n ? `Delete ${plural(n)}` : "Delete";
+      if (n < notes.length) askAll(false);
+    }
+    function pickNote(k, { shiftKey } = {}) {
+      if (!picked) setPicking(true, false);
+      const ids = inSight();
+      const on = !picked.has(k);
+      const [a, b] = [shiftKey && pickedLast !== null ? ids.indexOf(pickedLast) : -1, ids.indexOf(k)];
+      for (const x of a < 0 ? [k] : ids.slice(Math.min(a, b), Math.max(a, b) + 1)) picked[on ? "add" : "delete"](x);
+      pickedLast = k;
+      renderPicking();
+    }
+    function pickEvery() {
+      const ids = inSight();
+      const off = everySeen(ids);
+      for (const k of ids) picked[off ? "delete" : "add"](k);
+      renderPicking();
+    }
+    let askedAt = 0;
+    function askAll(v) {
+      const was = pickRow.classList.contains("mb-asking");
+      if (v === was) return;
+      const inside = focusInside();
+      pickRow.classList.toggle("mb-asking", v);
+      askedAt = v ? performance.now() : 0;
+      if (v) pickAsk.textContent = `Delete all ${plural(notes.length)}?`;
+      if (inside && picked) (v ? pickNo : pickGo).focus({ preventScroll: true });
+    }
+    function deletePicked(sure) {
+      if (!picked || !picked.size) return;
+      if (!sure && picked.size > 1 && picked.size === notes.length) return askAll(true);
+      const ids = notes.filter((n) => picked.has(String(n.id))).map((n) => n.id);
+      setPicking(false);
+      call("removeMany", ids);
+    }
+    pickAll.addEventListener("click", pickEvery);
+    pickOff.addEventListener("click", () => setPicking(false));
+    pickGo.addEventListener("click", () => deletePicked());
+    // (the second click of a double-click on Delete is no answer)
+    const answered = (e) => e.detail < 2 && performance.now() - askedAt > 350;
+    pickNo.addEventListener("click", (e) => answered(e) && askAll(false));
+    pickYes.addEventListener("click", (e) => answered(e) && deletePicked(true));
+    list.addEventListener("mousedown", (e) => {
+      const main = e.shiftKey && actions.removeMany && e.target.closest && e.target.closest(".mb-main");
+      if (!main) return;
+      e.preventDefault(); // (Shift and a click would select text up to there)
+      main.focus({ preventScroll: true });
+    });
+    tray.addEventListener("keydown", (e) => {
+      if (!picked || e.target === searchIn || composing(e)) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a") pickEvery();
+      else if ((e.key === "Delete" || e.key === "Backspace") && !e.repeat) deletePicked();
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
     });
 
     // Arrow keys move between notes.
@@ -1888,17 +2065,19 @@
           return moreBtn.focus({ preventScroll: true });
         }
         if (path.includes(searchIn) && clearSearch()) return e.preventDefault(); // first Esc clears the search
+        if (picked) return e.preventDefault(), pickRow.classList.contains("mb-asking") ? askAll(false) : setPicking(false);
         setOpen(false);
         return;
       }
       const t = path[0] || e.target;
       if (t && t.nodeType === 1 && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (picked) return setPicking(false);
       setOpen(false);
     }
-    // A click on the page (not on Margin's own UI) closes the tray.
+    // A click on the page closes the tray (not one on "Undo" in a message: what comes back shows in the list).
     function onDown(e) {
       const path = e.composedPath ? e.composedPath() : [];
-      if (path.includes(mount)) return;
+      if (path.includes(mount) || path.some((x) => x.classList && x.classList.contains("toast"))) return;
       if (menuOpen) setMenu(false);
       if (quickOpen) setQuick(false);
       if (isOpen) setOpen(false);

@@ -64,7 +64,8 @@
   // next push. Of a note both have, all that was said on either counts, and of the rest (title,
   // colour, …) what was changed last (the copy's "when": id → [said, the rest]). A note that's missing
   // on purpose is named in its "gone". With a chat's last note deleted, that list is all that stays
-  // in sync, without the chat's address: { u, m: 1, g: gone }.
+  // in sync, without the chat's address: { u, m: 1, g: gone }, there as { time: "id id …" }: when you
+  // delete a whole chat's notes at once, one time is enough for all of them.
   // (m: from a Margin that works this way. An older one sends its copy as it is: the newest counts.)
   const SYNC = chrome.storage.sync;
   const BUDGET = 92 * 1024; // of the browser's 100 KB
@@ -110,12 +111,19 @@
   // What goes to sync: the chat's notes (not the Recently deleted bin; that stays on each computer)
   const syncable = ({ trash, by, updated, gone, when, ...rest }, web) => ({ ...tidy(rest), notes: wholes(rest, web) });
 
+  const byTime = (g) => {
+    const all = {};
+    for (const [id, t] of Object.entries(g)) (all[t] = all[t] || []).push(id);
+    return Object.fromEntries(Object.entries(all).map(([t, ids]) => [t, ids.sort().join(" ")]));
+  };
+  const byId = (all) => Object.fromEntries(Object.entries(all).flatMap(([t, ids]) => String(ids).split(" ").map((id) => [id, Number(t)])));
+
   // Remote chats, put back together from their pieces
   function readRemote(all) {
     const chats = new Map();
     for (const [key, v] of Object.entries(all)) {
       if (!/^n[0-9a-z]+$/.test(key) || !v || typeof v !== "object") continue;
-      if (v.g && typeof v.g === "object") chats.set(key, { id: key, u: v.u || 0, m: 1, c: 1, ok: true, data: "", gone: v.g });
+      if (v.g && typeof v.g === "object") chats.set(key, { id: key, u: v.u || 0, m: 1, c: 1, ok: true, data: "", gone: byId(v.g) });
       if (typeof v.k !== "string" || !isNoteKey(v.k)) continue;
       const parts = [v.d];
       let ok = typeof v.d === "string";
@@ -167,7 +175,7 @@
       Object.entries(g)
         .filter(([, t]) => typeof t === "number" && Date.now() - Math.abs(t) < KEEP_MARKS)
         .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
-        .slice(0, 60)
+        .slice(0, 300)
     );
 
   // The same note here and there (first: the one changed first): all that was said on either, each
@@ -263,7 +271,7 @@
     delete next.by;
     // deleted there: in a chat it goes to this computer's Recently deleted, so nothing is lost to sync
     const left = new Set(notes.map((x) => x.id));
-    const trash = [...(web ? [] : deleted.map((x) => ({ ...x, deletedAt: g[x.id] }))), ...bin].filter((x, i, all) => !left.has(x.id) && all.findIndex((y) => y.id === x.id) === i).slice(0, 30);
+    const trash = [...(web ? [] : deleted.map((x) => ({ ...x, deletedAt: g[x.id] }))), ...bin].filter((x, i, all) => !left.has(x.id) && all.findIndex((y) => y.id === x.id) === i).slice(0, 300);
     if (trash.length) next.trash = trash;
     else delete next.trash;
 
@@ -396,12 +404,12 @@
     }
     for (const { id, g, u } of empty.sort((a, b) => b.u - a.u)) {
       state[id] = { n: {}, g, r: sigOf({ u, m: 1, data: "", gone: g }) };
-      marks += stable(g).length + 40;
+      marks += stable(byTime(g)).length + 40;
       if (marks > 6000 || items >= MAX_ITEMS) continue;
       items++;
       keep.add(id);
       const r = remote.get(id);
-      if (!(r && r.gone && r.u === u && stable(r.gone) === stable(g))) set[id] = { u, m: 1, g };
+      if (!(r && r.gone && r.u === u && stable(r.gone) === stable(g))) set[id] = { u, m: 1, g: byTime(g) };
     }
     const drop = Object.keys(all).filter((k) => /^n[0-9a-z]+(_\d+)?$/.test(k) && !keep.has(k));
     if (stable(state) !== stable(known)) await local.set({ syncState: state }); // (before it goes out: what's sent from here is known here)

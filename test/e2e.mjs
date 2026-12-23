@@ -296,7 +296,7 @@ if (!record) {
   await page.waitForTimeout(300);
   ok((await S('.card [data-act="copy"]').first().evaluate((e) => getComputedStyle(e.closest(".tail")).opacity)) === "1" && (await S('.card [data-act="quiz"]').count()) === 0, "...copy and the rest of its buttons show when you point at it; no Test me");
   await openMore();
-  ok(JSON.stringify(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()) === '["Copy all notes","Fold all notes","Hide all notes","Notes from all chats","Settings"]', `...the notes list's ⋯ has five things (${(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()).join(", ")})`);
+  ok(JSON.stringify(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()) === '["Copy all notes","Fold all notes","Hide all notes","Delete notes…","Notes from all chats","Settings"]', `...the notes list's ⋯ has six things (${(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()).join(", ")})`);
   await page.keyboard.press("Escape");
   await S(".mb-shut").click();
 }

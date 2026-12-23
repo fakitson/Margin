@@ -2,6 +2,8 @@
 
 ## v1.3.1
 
+**Clear out notes in one go.** Some notes you only needed for a minute. In the notes list, press **⋯**, then *Delete notes…*, and tick the ones you don't need, or press *Select all*. A few go at once. Before it deletes every note in a chat, Margin asks. *Undo* brings them back either way, and they stay in *Recently deleted* for 30 days. Only want to clear one subject? Search for it first: *Select all* takes just what you see.
+
 **Beside the line, on a smaller screen too.** In a chat, a note slid under its line as soon as the window got a bit small, and pushed the text apart, though there was room for it. Now it makes itself slimmer first and stays beside the line. Its title is level with the line, so what joins them runs straight.
 
 **Nothing jumps any more.** The question box turns into the note right where it is. The note grows line by line as the answer comes in, and the notes below it move only when the answer needs the room. No scrollbar flashes by, and words you're reading don't hop to the next line. While you type, the quick questions stay where they are and just fade back.

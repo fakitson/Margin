@@ -248,7 +248,7 @@ ok(JSON.stringify(c) === '[["remove","n8"]]', "one click deletes (it goes to Rec
 ok((await page.locator('.mb-item[data-id="n8"]').count()) === 0 && /7 notes/.test(await pill.innerText()), "removed note leaves the list and the count");
 // ---- ⋯: everything else, each named by what happens ----
 await openMore();
-const NAMES = ["Copy all notes", "Share a summary", "Study sheet to print", "Fold all notes", "Hide all notes", "Notes from all chats", "Save notes from all chats", "Settings"];
+const NAMES = ["Copy all notes", "Share a summary", "Study sheet to print", "Fold all notes", "Hide all notes", "Delete notes…", "Notes from all chats", "Save notes from all chats", "Settings"];
 ok(JSON.stringify(await tools.allInnerTexts()) === JSON.stringify(NAMES), `⋯ in Study mode (${(await tools.allInnerTexts()).join(", ")})`);
 {
   const inside = await page.evaluate(() => {
@@ -309,6 +309,164 @@ await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   ok(a === NAMES[0] && b === NAMES[1] && z === "Settings" && /^More/.test(await on()) && !(await popOn()) && (await isOpen()), `⋯ by keyboard: ${[a, b, z, await on()].join(" → ")}`);
 }
+
+// ---- deleting several at once: pick them, or all, and off they go to Recently deleted ----
+{
+  await page.evaluate(() => (window.trash = []));
+  await setNotes(sample());
+  await calls();
+  const bar = page.locator(".mb-bar");
+  const picking = () => bar.evaluate((e) => e.classList.contains("mb-picking"));
+  const asks = () => page.locator(".mb-pick-yes").isVisible();
+  const said = () => page.locator(".mb-count").innerText();
+  const go = page.locator(".mb-pick-go");
+  const all = page.locator(".mb-pick-all");
+  const main = (id) => page.locator(`.mb-item[data-id="${id}"] .mb-main`);
+  const chosen = () => page.locator(".mb-item.mb-picked").evaluateAll((l) => l.map((e) => e.dataset.id).join(" "));
+  const tops = () => page.locator(".mb-item").evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().top)).join(" "));
+  await page.waitForTimeout(300);
+  const before = await tops();
+  await press("Delete notes…");
+  await page.waitForTimeout(320);
+  ok((await picking()) && (await page.locator(".mb-title").innerText()) === "Select notes" && (await said()) === "None selected", `Delete notes… lets you pick (${await said()})`);
+  ok((await tops()) === before, "...and nothing in the list moves");
+  ok((await go.isDisabled()) && (await go.innerText()) === "Delete" && !(await more.isVisible()) && !(await page.locator(".mb-del, .mb-hide-one").evaluateAll((l) => l.some((e) => e.checkVisibility()))), "...with nothing picked there's nothing to delete, and no other buttons in the way");
+  ok((await page.locator('.mb-main[role="checkbox"][aria-checked="false"]').count()) === 8, "...every note is a checkbox now");
+  await main("n1").click();
+  await main("n4").click();
+  ok((await chosen()) === "n1 n4" && (await said()) === "2 of 8 selected" && (await go.innerText()) === "Delete 2 notes", `a click picks a note (${await chosen()}: ${await said()}, "${await go.innerText()}")`);
+  ok(!(await calls()).length && (await main("n4").getAttribute("aria-checked")) === "true", "...and doesn't jump to it");
+  await main("n1").click();
+  await main("n3").click();
+  await go.click();
+  c = await calls();
+  ok(JSON.stringify(c) === '[["removeMany",["n3","n4"]]]' && !(await asks()), `a few notes go at once, without a question (${JSON.stringify(c)})`);
+  ok(!(await picking()) && (await items.count()) === 6 && (await page.locator(".mb-title").innerText()) === "Notes in this chat" && !(await page.locator(".mb-main[role]").count()) && (await more.isVisible()), "...and the list is the usual one again");
+  await main("n2").click();
+  ok(JSON.stringify(await calls()) === '[["jump","n2"]]', "...where a click goes to the note");
+
+  // like files on your computer: Ctrl (⌘) or Shift and a click
+  await main("n2").click({ modifiers: ["ControlOrMeta"] });
+  ok((await picking()) && (await chosen()) === "n2" && !(await calls()).length, "Ctrl (⌘) and a click on a note picks it, right from the list");
+  await main("n7").click({ modifiers: ["Shift"] });
+  ok((await chosen()) === "n2 n5 n6 n7", `Shift and a click picks all the way there (${await chosen()})`);
+  await main("n5").click();
+  ok((await chosen()) === "n2 n6 n7", "a click on a picked one takes it back");
+
+  // all of them: it asks, once
+  await all.click();
+  ok((await said()) === "All 6 selected" && (await all.innerText()) === "Select none", `Select all (${await said()})`);
+  await all.click();
+  ok((await said()) === "None selected" && (await go.isDisabled()), "...and none");
+  await all.click();
+  const at = await go.boundingBox();
+  const double = async (x) => {
+    await page.mouse.click(at.x + x, at.y + at.height / 2, { clickCount: 2, delay: 5 });
+    await page.waitForTimeout(80);
+  };
+  await double(at.width - 30);
+  ok((await asks()) && !(await calls()).length && (await page.locator(".mb-pick-ask").innerText()) === "Delete all 6 notes?", "every note of the chat: it asks first, and a double-click is no yes");
+  await page.waitForTimeout(400);
+  await page.locator(".mb-pick-no").click();
+  ok(!(await asks()) && (await picking()) && (await said()) === "All 6 selected", "Keep them: back to picking, nothing lost");
+  const no = await go.boundingBox().then((b) => b.width - 130);
+  await double(no);
+  ok((await asks()) && (await page.locator(".mb-pick-no").boundingBox()).x < at.x + no, "...nor is a double-click a no");
+  await page.waitForTimeout(400);
+  await main("n5").click();
+  ok(!(await asks()) && (await go.innerText()) === "Delete 5 notes", "keep one after all, and there's no question any more");
+  await main("n5").click();
+  await go.click();
+  await page.waitForTimeout(400);
+  await page.locator(".mb-pick-yes").click();
+  c = await calls();
+  ok(JSON.stringify(c) === '[["removeMany",["n1","n2","n5","n6","n7","n8"]]]' && !(await items.count()) && !(await picking()), `Delete all: they're gone (${JSON.stringify(c)})`);
+
+  // Recently deleted: all back at once, and "for good" asks
+  const openTrash = async () => (await page.locator(".mb-trow").first().isVisible()) || page.locator(".mb-trash-t").click();
+  await openTrash();
+  ok((await page.locator(".mb-trow").count()) === 8 && (await page.locator(".mb-trow").first().isVisible()), "...into Recently deleted, all of them");
+  await page.locator(".mb-trash-empty").click();
+  await page.waitForTimeout(400);
+  ok(!(await calls()).length && (await page.locator(".mb-trash-empty").innerText()) === "Delete for good?", "Empty asks first, on the button itself");
+  await page.locator(".mb-restore-all").click();
+  ok(JSON.stringify(await calls()) === '[["restoreAll"]]' && (await items.count()) === 8, "Restore all puts them back");
+  await page.evaluate(() => {
+    window.trash = [{ id: "t9", title: "An old one" }];
+    window.bar.update();
+  });
+  await openTrash();
+  ok(!(await page.locator(".mb-restore-all").count()), "(one deleted note: Restore is enough)");
+  await page.locator(".mb-trash-empty").dblclick();
+  ok(!(await calls()).length, "...a double-click on Empty doesn't empty it");
+  await page.waitForTimeout(400);
+  await page.locator(".mb-trash-empty").click();
+  ok(JSON.stringify(await calls()) === '[["emptyTrash"]]', "...the second click does");
+
+  // "all about X": search, then all you see
+  await setNotes(sample());
+  await press("Delete notes…");
+  await main("n7").click();
+  await page.locator(".mb-search input").fill("minus");
+  await all.click();
+  ok((await said()) === "2 of 8 selected" && (await all.innerText()) === "Select none", `with a search, Select all takes what you see, and what you'd picked stays picked (${await said()})`);
+  await page.locator(".mb-search input").focus();
+  await page.keyboard.press("Backspace");
+  ok((await page.locator(".mb-search input").inputValue()) === "minu" && !(await calls()).length, "...⌫ in the search is for the search");
+  await page.keyboard.press("Escape");
+  ok((await chosen()) === "n1 n7" && (await picking()), "...Esc clears the search first");
+  await page.evaluate(() => window.setNotes(window.notes.filter((n) => n.id !== "n1")));
+  ok((await said()) === "1 of 7 selected", "a note deleted elsewhere meanwhile isn't counted");
+
+  // by keyboard
+  await main("n2").focus();
+  await page.keyboard.press("Space");
+  ok((await chosen()) === "n2 n7", "Space picks the note you're on");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Delete");
+  ok((await asks()) && !(await calls()).length, "Ctrl+A and Delete: it asks");
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Enter");
+  ok(!(await calls()).length, "...and Enter right after doesn't delete anything");
+  await page.waitForTimeout(400);
+  if (await asks()) await page.keyboard.press("Escape");
+  ok(!(await asks()) && (await picking()), "Esc: back to picking");
+  await page.keyboard.press("Escape");
+  ok(!(await picking()) && (await isOpen()), "...Esc: back to the list");
+  await page.keyboard.press("Escape");
+  ok(!(await isOpen()), "...Esc: the list closes");
+  await pill.click();
+  await press("Delete notes…");
+  await main("n2").click();
+  await page.mouse.click(300, 300);
+  await pill.click();
+  ok(!(await picking()) && (await isOpen()), "closed and opened again, the list is the usual one");
+  await setNotes([]);
+  await openMore();
+  ok(!(await tools.allInnerTexts()).includes("Delete notes…"), "no notes: nothing to delete in ⋯");
+  await page.keyboard.press("Escape");
+
+  // in a small window everything is still on one line
+  await setNotes(sample());
+  await page.setViewportSize({ width: 320, height: 600 });
+  await press("Delete notes…");
+  await all.click();
+  const row = await page.evaluate(() => {
+    const at = (q) => window.shadowRootEl.querySelector(q).getBoundingClientRect();
+    const [t, a, b, box] = [".mb-title", ".mb-pick-all", ".mb-pick-off", ".mb-tray"].map(at);
+    return { line: Math.abs(t.top + t.height / 2 - a.top - a.height / 2) < 4 && t.height < 26, order: t.right <= a.left && a.right <= b.left && b.right <= box.right, title: window.shadowRootEl.querySelector(".mb-title").scrollWidth <= Math.ceil(t.width) + 1 };
+  });
+  ok(row.line && row.order && row.title, `320 px: title, Select none and Cancel fit side by side (${JSON.stringify(row)})`);
+  await go.click();
+  const foot = await page.locator(".mb-pick-row").evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, height: Math.round(e.getBoundingClientRect().height) }));
+  ok(foot.over <= 0 && foot.height < 80, `...and so does the question (${JSON.stringify(foot)})`);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await setNotes(sample().filter((n) => n.id !== "n8"));
+  await calls();
+}
+if (!(await isOpen())) await pill.click();
 
 // ---- search (shows from 8 notes: with fewer you see them all) ----
 const search = page.locator(".mb-search input");
@@ -592,7 +750,7 @@ await rm.close();
   await p5.locator(".mb-more").click();
   await p5.waitForTimeout(180);
   const names = await p5.locator(".mb-pop .mb-tool:not([hidden])").allInnerTexts();
-  ok(JSON.stringify(names) === '["Copy all notes","Fold all notes","Hide all notes","Notes from all chats","Settings"]', `the simple version: ⋯ has five things (${names.join(", ")})`);
+  ok(JSON.stringify(names) === '["Copy all notes","Fold all notes","Hide all notes","Delete notes…","Notes from all chats","Settings"]', `the simple version: ⋯ has six things (${names.join(", ")})`);
   // quick settings: what each choice means is written under it, and Study mode is one switch
   await p5.locator(".mb-pop .mb-set").click();
   await p5.waitForTimeout(250);
