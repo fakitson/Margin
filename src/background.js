@@ -166,7 +166,25 @@ const captures = new Map(); // reqId -> (progress) => void
 function relay(tabId, msg) {
   const cap = msg && msg.type === "gpt-progress" && captures.get(msg.reqId);
   if (cap) return void cap(msg);
+  if (msg && msg.type === "gpt-progress") {
+    tabId = backIn.get(msg.reqId) || tabId;
+    if (msg.done) lately.set(msg.reqId, msg);
+    if (msg.done || msg.error) setTimeout(() => (lately.delete(msg.reqId), backIn.delete(msg.reqId)), 10 * 60e3);
+  }
   chrome.tabs.sendMessage(tabId, msg).catch(() => {});
+}
+// You reloaded a page while its answer was being written, or closed it and came back: it asks
+// for the answer again, under the same name (reqId). That isn't asked twice: one on its way goes
+// on, to the tab the page is in now, and one that's finished meanwhile is there.
+const lately = new Map(); // reqId -> its finished answer
+const backIn = new Map(); // reqId -> the tab its page came back in
+const onItsWay = new Set(); // questions from websites being answered
+function haveIt(msg, tabId) {
+  const done = lately.get(msg.reqId);
+  if (!done && !active.has(msg.reqId) && !pending.has(msg.reqId) && !onItsWay.has(msg.reqId)) return false;
+  backIn.set(msg.reqId, tabId);
+  if (done) relay(tabId, done);
+  return true;
 }
 
 // Which helper tab a question goes to: the one holding this note's chat (a follow-up),
@@ -902,7 +920,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "gpt-ask" && sender.tab) {
     const origin = sender.tab;
-    if (active.has(msg.reqId) || pending.has(msg.reqId)) return void reply({ queued: true }); // sent again, but we have it
+    if (haveIt(msg, origin.id)) return void reply({ queued: true }); // sent again
     const stopBeat = heartbeat(origin.id, msg.reqId);
     inLane(msg, origin, siteOf(sender))
       .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
@@ -943,10 +961,8 @@ chrome.tabs.onRemoved.addListener((id) => {
   // a helper page still loading (a fresh chat for a question): say so now, not after 40 s
   const r = ready.get(id);
   if (r) r.resolve({ ok: false, closed: true });
-  for (const a of [...active.values()]) {
-    if (a.data.workerTabId === id) a.finish(CLOSED(NAMES[a.data.site]));
-    else if (a.data.origin.id === id) a.finish(); // the page that asked is gone: nobody to answer
-  }
+  // (when it's the page that asked that is gone, its answer is still read to the end: you may be back for it)
+  for (const a of [...active.values()]) if (a.data.workerTabId === id) a.finish(CLOSED(NAMES[a.data.site]));
   for (const st of Object.values(state)) {
     if (st.workerTabId === id) {
       st.workerTabId = null;
@@ -1068,7 +1084,9 @@ const PAGE_SCRIPT = {
 
 // "On every website": needs the browser's permission (asked once, from the welcome page or
 // Settings). Margin then shows a small "Ask Margin" button when you highlight text.
-async function syncEverywhere(injectOpenTabs) {
+let syncing = Promise.resolve(); // (one at a time: two at once would both try to register it)
+const syncEverywhere = (injectOpenTabs) => (syncing = syncing.then(() => syncNow(injectOpenTabs)));
+async function syncNow(injectOpenTabs) {
   try {
     const has = await chrome.permissions.contains({ origins: EVERYWHERE });
     const { everywhere, web } = await chrome.storage.local.get(["everywhere", "web"]);
@@ -1087,8 +1105,8 @@ async function syncEverywhere(injectOpenTabs) {
         try {
           host = new URL(t.url).hostname;
         } catch {}
-        if (!t.url || CHAT_RE.test(t.url) || sensitive.test(host) || t.discarded) continue;
-        chrome.scripting.executeScript({ target: { tabId: t.id }, files: PAGE_SCRIPT.js }).catch(() => {});
+        if (!t.url || CHAT_RE.test(t.url) || sensitive.test(host)) continue;
+        putInto(t.id, PAGE_SCRIPT.js, "__marginPage");
       }
     }
     return on;
@@ -1142,6 +1160,36 @@ chrome.runtime.onStartup.addListener(() => {
   makeMenu();
   syncEverywhere(false);
 });
+// ---------- pages that are open already ----------
+// The browser puts Margin only into pages that load after it was installed, updated or turned on.
+// You don't have to reload any: each time Margin starts anew (this storage is empty then, also
+// when the browser opens), it puts itself into your open chats, and into open websites if it's on
+// there. A copy from before an update steps aside for it (retire in content.js and page.js).
+chrome.storage.session
+  .get("started")
+  .then(async ({ started }) => {
+    if (started) return;
+    await chrome.storage.session.set({ started: true });
+    await closeLeftoverHelpers();
+    for (const { matches, js, world } of chrome.runtime.getManifest().content_scripts)
+      if (world !== "MAIN") for (const t of await chrome.tabs.query({ url: matches })) putInto(t.id, js, "__marginRole"); // (the other one is only for Margin's own background tab)
+    syncEverywhere(true);
+  })
+  .catch(() => {});
+// Puts Margin into a page, unless it's there (mark: what it leaves in the page's Margin space). A
+// page still loading may get it from the browser, so that's looked at when it has loaded.
+async function putInto(tabId, files, mark, tries = 40) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.discarded) return; // asleep: it loads when you go there, with Margin
+    if (tab.status === "loading" && tries) return void setTimeout(() => putInto(tabId, files, mark, tries - 1), 500);
+    const target = { tabId };
+    const [there] = await chrome.scripting.executeScript({ target, func: (m) => !!window[m], args: [mark] });
+    if (!there.result) await chrome.scripting.executeScript({ target, files });
+  } catch {
+    /* closed meanwhile, or a page no extension may touch */
+  }
+}
 // Puts Margin into one tab (if it isn't there yet) and tells it what to do.
 async function intoTab(tabId, frameId, msg) {
   if (!(await webOn())) return false; // Margin on websites is off
@@ -1186,10 +1234,12 @@ async function pageEngine() {
   return URLS[e] ? e : "claude";
 }
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  // a chat site's Margin starting up: remember which assistant you use
-  if (msg && msg.type === "margin-status" && sender.tab && CHAT_RE.test(sender.url || "")) {
+  // Which assistant you use: the one you last asked something, or whose chat you last opened.
+  // (Not every chat that starts up: after an update all that are open do, at once.)
+  if (msg && (msg.type === "usage-add" || msg.type === "margin-status") && sender.tab && CHAT_RE.test(sender.url || "")) {
     const site = siteOf(sender);
-    chrome.storage.local.get("lastChatSite").then((r) => r.lastChatSite !== site && chrome.storage.local.set({ lastChatSite: site })).catch(() => {});
+    const yours = msg.type === "usage-add" || sender.tab.active;
+    chrome.storage.local.get("lastChatSite").then((r) => r.lastChatSite !== site && (yours || !r.lastChatSite) && chrome.storage.local.set({ lastChatSite: site })).catch(() => {});
   }
 });
 
@@ -1398,12 +1448,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !sender.tab) return;
   if (msg.type === "page-ask") {
     const origin = sender.tab;
+    if (haveIt(msg, origin.id)) return void reply({ queued: true, engine: null });
     if (globalThis.MarginUsage) usageWrite((u) => MarginUsage.add(u, {})); // a question on a website: a day you used Margin
+    onItsWay.add(msg.reqId);
     const stopBeat = heartbeat(origin.id, msg.reqId);
     // (Claude answers through its web API in parallel; typed questions wait for a free lane.)
     pageAsk(msg, origin)
       .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
-      .finally(stopBeat);
+      .finally(() => (onItsWay.delete(msg.reqId), stopBeat()));
     reply({ queued: true, engine: null });
     return;
   }

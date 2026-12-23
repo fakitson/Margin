@@ -14,6 +14,14 @@
 
 **Every double-click counts.** In a small window, double-clicking another line did nothing while an empty question box was open: the text moved between your two clicks. In a chat, the same happened right after a follow-up you'd typed. Now the new line's box opens at once, and the line stays under your mouse.
 
+**Nothing to reload.** Install or update Margin, and it works right away in the chats and pages you have open. Before, every open tab had to be loaded again first.
+
+**An answer always finishes.** Reload the page, close it, or update Margin while an answer is on its way: when you're back, so is the answer. It used to stop halfway, and on websites the question was gone too.
+
+**Notes stay with their page.** Many sites (YouTube, Reddit, GitHub, X) take you to another page without loading one. There, the question box could close while you were typing, and notes got lost. Now the box stays, and every note is there again when you come back to its page.
+
+**Deleted means deleted.** On a website, a note you had deleted could come back a few seconds later, from your browser's sync. Not any more.
+
 **A better first try.** The text you can practise on after installing now looks and moves just like a chat: the question field has its outline, a small circle turns while you wait, and the page stays still when the answer comes.
 
 **Quick questions fit.** The third one was cut off in the middle of a word. It's *Explain simply* now, as on websites.

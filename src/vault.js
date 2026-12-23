@@ -82,7 +82,7 @@
   // What goes to sync: the chat's notes (not the Recently deleted bin; that stays on each computer)
   const syncable = (v) => {
     const { trash, ...rest } = v;
-    return { ...rest, notes: cleanNotes(v).map(({ busy, error, firstPrompt, ...n }) => n) };
+    return { ...rest, notes: cleanNotes(v).map(({ busy, error, firstPrompt, unfinished, reqId, ...n }) => n) }; // (an answer on its way: here only)
   };
   const packCache = new Map(); // local key -> { sig, data }
 
@@ -103,6 +103,16 @@
     return chats;
   }
 
+  // You deleted the last note of a page here: its record goes, and the browser's sync still has it
+  // until the next push. Without this list, that would bring it back, as on a new computer.
+  const forget = (gone) =>
+    (forgetting = forgetting.then(async () => {
+      const { syncGone } = await local.get("syncGone");
+      const all = Object.entries({ ...syncGone, ...gone }).sort((a, b) => b[1] - a[1]);
+      await local.set({ syncGone: Object.fromEntries(all.slice(0, 300)) });
+    }).catch(() => {}));
+  let forgetting = Promise.resolve();
+
   // Bring in chats that changed on another computer. A note that's gone there moves to this
   // computer's Recently deleted, so nothing is ever lost to sync.
   async function pull() {
@@ -111,12 +121,13 @@
     const remote = readRemote(all);
     const keys = [...remote.values()].map((r) => r.k);
     if (!keys.length) return;
-    const mine = await local.get(keys);
+    await forgetting;
+    const { syncGone, ...mine } = await local.get([...keys, "syncGone"]);
     const out = {};
     for (const r of remote.values()) {
       if (!r.ok) continue;
       const cur = mine[r.k];
-      if (cur && (cur.updated || 0) >= r.u) continue;
+      if (cur ? (cur.updated || 0) >= r.u : (syncGone || {})[r.id] >= r.u) continue;
       let got;
       try {
         got = await unpack(r.data);
@@ -432,6 +443,8 @@
       return;
     }
     if (area !== "local") return;
+    const gone = keys.filter((k) => isNoteKey(k) && ch[k].oldValue && !ch[k].newValue);
+    if (gone.length) forget(Object.fromEntries(gone.map((k) => [idOf(k), ch[k].oldValue.updated || 0])));
     if (keys.some(isNoteKey)) {
       soonPush();
       soonBackup();

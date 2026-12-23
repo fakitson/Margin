@@ -1,8 +1,24 @@
 // Margin: double-click any line of a Claude, ChatGPT or Gemini answer, ask about
 // just that line, and get a short answer right next to it.
-const __marginMain = () => {
+var __marginMain = () => {
   if (window !== window.top || window.__marginLoaded) return; // frames run nothing here
   window.__marginLoaded = true;
+
+  // Margin was updated with this chat open? The background puts the new copy into the tab, and the
+  // one from before steps aside as soon as it hears this (retire).
+  const NEW_COPY = "margin-new-copy";
+  document.dispatchEvent(new Event(NEW_COPY));
+  // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
+  // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
+  const olderAsks = (e) => e.localName === "div" && /^✎ Margin was updated\. Reload/.test(e.textContent);
+  const older = [...document.querySelectorAll("margin-notes, html > div")].filter((e) => e.localName === "margin-notes" || olderAsks(e));
+  if (older.length) {
+    older.forEach((e) => e.remove());
+    new MutationObserver((rs) => rs.forEach((r) => r.addedNodes.forEach((e) => olderAsks(e) && e.remove()))).observe(document.documentElement, { childList: true });
+  }
+  // What Margin listens to on the page: all of it ends together when this copy steps aside
+  const leaving = new AbortController();
+  const hear = (where, type, fn, opts) => where.addEventListener(type, fn, { ...(typeof opts === "object" ? opts : { capture: !!opts }), signal: leaving.signal });
 
   const API = window.MarginClaude;
   const STUDY = globalThis.MarginStudy;
@@ -642,10 +658,14 @@ const __marginMain = () => {
     delete n.collapsed;
     delete n.kept;
     if (!Array.isArray(n.turns) || !n.turns.length) n.turns = [{ q: "?", a: "" }];
-    const last = n.turns[n.turns.length - 1];
-    if (!last.a) n.error = "This answer was interrupted. Try again.";
+    if (!n.turns[n.turns.length - 1].a) n.error = "This answer was interrupted. Try again.";
+    else if (n.unfinished) n.error = CUT_OFF;
     return n;
   }
+  const CUT_OFF = "The answer was cut off part way. Try again for the rest.";
+  // An answer that was on its way when the page went away still comes when you're back (resume),
+  // for this long. After that it's up to you.
+  const STILL_WANTED = 10 * 60e3;
   // Recently deleted: ✕ moves a note here for 30 days (the newest 30), so a slip is never final.
   const TRASH_DAYS = 30;
   const TRASH_MAX = 30;
@@ -656,6 +676,7 @@ const __marginMain = () => {
       const got = await chrome.storage.local.get(storageKey(k));
       const s = got[storageKey(k)] || { sideConvId: null, notes: [] };
       s.notes = (s.notes || []).filter((n) => n && n.id).map(migrate);
+      for (const n of s.notes) if (Date.now() - (n.unfinished || 0) < STILL_WANTED) Object.assign(n, { busy: true, error: null });
       s.trash = keepTrash(s.trash);
       return s;
     } catch {
@@ -677,10 +698,10 @@ const __marginMain = () => {
     try {
       if (key === convKey) lastSaved = stable(data);
       if (data.notes.length || data.sideConvId || data.trash)
-        chrome.storage.local.set({ [storageKey(key)]: data }).catch((e) => {
+        return chrome.storage.local.set({ [storageKey(key)]: data }).catch((e) => {
           if (!isDeadContext(e)) toast("Couldn't save your notes. Copy all notes (⋯ in your notes list) keeps a copy.", 8000);
         });
-      else chrome.storage.local.remove(storageKey(key)).catch(() => {});
+      return chrome.storage.local.remove(storageKey(key)).catch(() => {});
     } catch {
       /* extension reloaded; ignore */
     }
@@ -688,13 +709,13 @@ const __marginMain = () => {
   function save() {
     clearTimeout(saveTimer);
     saveTimer = 0;
-    if (convKey) persist(convKey, store);
+    if (convKey && !retired) return persist(convKey, store);
   }
   const saveSoon = () => {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 250);
   };
-  addEventListener("pagehide", () => saveTimer && save());
+  hear(window, "pagehide", () => (saveTimer || store.notes.some((n) => n.busy)) && save());
 
   // ---------- overlay UI ----------
   const host = document.createElement("margin-notes");
@@ -1263,7 +1284,7 @@ const __marginMain = () => {
   let lastMove = null; // previous mousemove: x, y, time
   let speed = 0; // px/ms, smoothed
   let lastButtons = 0;
-  window.addEventListener(
+  hear(window,
     "mousemove",
     (e) => {
       const t = e.timeStamp;
@@ -1319,9 +1340,9 @@ const __marginMain = () => {
     { passive: true, capture: true }
   );
   // the mouse left the window
-  document.addEventListener("mouseout", (e) => !e.relatedTarget && (setMarkHover(null), hoverLine || pendingHit) && dropHover(), true);
+  hear(document, "mouseout", (e) => !e.relatedTarget && (setMarkHover(null), hoverLine || pendingHit) && dropHover(), true);
   // typing (in the chat box, say) puts the highlight away until you move the mouse again
-  addEventListener(
+  hear(window,
     "keydown",
     (e) => {
       if (hoverLine && e.key.length === 1 && !e.altKey && !e.ctrlKey && !e.metaKey) dropHover();
@@ -1329,7 +1350,7 @@ const __marginMain = () => {
     true
   );
   // Remember, at the press, whether you were writing: the press itself takes the focus away.
-  window.addEventListener(
+  hear(window,
     "pointerdown",
     (e) => {
       if (e.composedPath().includes(host)) return (downFromTyping = false);
@@ -1375,7 +1396,7 @@ const __marginMain = () => {
     hintUses++;
     chrome.storage.local.set({ dblUses: hintUses }).catch(() => {});
   }
-  window.addEventListener(
+  hear(window,
     "mousedown",
     (e) => {
       if (e.detail !== 2) return;
@@ -1389,7 +1410,7 @@ const __marginMain = () => {
     },
     true
   );
-  window.addEventListener(
+  hear(window,
     "dblclick",
     (e) => {
       if (pressOpened) return void (pressOpened = false);
@@ -1402,7 +1423,7 @@ const __marginMain = () => {
   );
 
   // Click a line that has a note: its note comes forward (and opens if folded away).
-  window.addEventListener(
+  hear(window,
     "click",
     (e) => {
       if (retired || !convKey || hidden || e.detail !== 1 || e.composedPath().includes(host)) return;
@@ -1529,7 +1550,7 @@ const __marginMain = () => {
     }
     Object.assign(selChip.style, { left: `${Math.round(at.left)}px`, top: `${Math.round(at.top)}px` });
   }
-  document.addEventListener("mouseup", (e) => {
+  hear(document, "mouseup", (e) => {
     if (retired || e.composedPath().includes(host) || e.detail >= 2) return; // double/triple clicks aren't "select some words"
     const fromTyping = downFromTyping;
     const seq = ++chipSeq;
@@ -1539,7 +1560,7 @@ const __marginMain = () => {
     setTimeout(() => placeChip(seq, fromTyping, false, pt), 250);
   });
   // the selection went away (a click elsewhere, typing): so does the chip
-  document.addEventListener("selectionchange", () => {
+  hear(document, "selectionchange", () => {
     if (selChip.style.display === "none") return;
     const s = getSelection();
     if (!s || s.isCollapsed || !s.rangeCount) hideChip();
@@ -2531,7 +2552,7 @@ const __marginMain = () => {
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local" || !Object.keys(ch).some((k) => k.startsWith("margin:"))) return;
     clearTimeout(otherTimer);
-    otherTimer = setTimeout(loadOtherNotes, 3000);
+    otherTimer = setTimeout(() => alive() && loadOtherNotes(), 3000);
   });
   // This chat's subject: the one most of its notes have
   function chatSubject(note) {
@@ -2790,6 +2811,7 @@ const __marginMain = () => {
       ...(at.part ? { part: at.part } : {}),
       color: accent,
       turns: [{ q: question, a: "" }],
+      unfinished: Date.now(),
       lastUuid: null,
       state: "open",
       mode: "dock",
@@ -2801,6 +2823,7 @@ const __marginMain = () => {
     countUse(at.lineEl, at.quote);
     store.notes.push(note);
     joinSession(note);
+    saveSoon(); // (your question, whatever happens to this page before the answer is here)
     anchorOn(note);
     note.busy = true;
     renderNote(note);
@@ -2982,7 +3005,9 @@ const __marginMain = () => {
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
     const inline = withRules(ctx.inline, note);
     const fullPrompt = follow == null ? inline : `${inline}\n\n${past}\n\nNow: ${follow}`;
-    const res = await window.MarginHelper.send({ key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, project: helperProject() });
+    note.reqId = note.reqId || uid(); // (a page that comes back asks for this very answer: resume)
+    saveSoon();
+    const res = await window.MarginHelper.send({ reqId: note.reqId, key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, project: helperProject() });
     if (res && res.chatUrl) note.chatUrl = res.chatUrl;
     return res;
   }
@@ -3075,7 +3100,55 @@ const __marginMain = () => {
     }
   }
 
+  // While a note is being answered its tab holds a lock with its name. The browser lets go of it
+  // when the page goes away, however that happens: so another page can tell whether the answer
+  // is still coming (resume).
+  const lockOf = (id) => `margin-note-${id}`;
+  function hold(id) {
+    let letGo;
+    const held = new Promise((r) => (letGo = r));
+    leaving.signal.addEventListener("abort", letGo);
+    navigator.locks.request(lockOf(id), () => held).catch(() => {});
+    return letGo;
+  }
   async function runTurn(note) {
+    const letGo = hold(note.id);
+    note.unfinished = Date.now();
+    saveSoon();
+    try {
+      await answerTurn(note);
+      await save();
+    } finally {
+      letGo();
+    }
+  }
+  // An answer was on its way when the page went away (you reloaded or closed it, or Margin was
+  // updated): it still comes. This tab may be at it itself (you went to another chat and came
+  // back), or another tab with this chat: then it comes from there. Else it's asked for again.
+  async function resume(note, key) {
+    const turn = lastTurn(note);
+    const had = turn.a;
+    const since = note.unfinished;
+    turn.a = ""; // (the circle turns until it's here)
+    const still = () => !retired && convKey === key && byId(note.id) === note && note.busy;
+    await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
+    if (!still()) return;
+    const now = (await load(key)).notes.find((n) => n.id === note.id);
+    if (!still()) return;
+    if (!now || !now.busy) {
+      Object.assign(note, now || { error: "This answer was interrupted. Try again." }, { busy: false }); // (gone: deleted in another tab)
+      return renderNote(note);
+    }
+    for (const t0 = Date.now(); !findAnchor(note) && Date.now() - t0 < 8000; ) await sleep(200); // (the chat fills in first)
+    if (!still()) return;
+    await askAgain(note);
+    if (!note.error || turn.a || !had) return;
+    Object.assign(turn, { a: had }); // no luck: what had arrived is better than nothing
+    note.unfinished = since;
+    renderNote(note);
+    saveSoon();
+  }
+  async function answerTurn(note) {
     const turn = note.turns[note.turns.length - 1];
     const first = note.turns.length === 1;
     const home = store;
@@ -3165,6 +3238,7 @@ ${followRule(note, turn.q)}`;
       takeTitle(note, turn);
       if (e && e.cancelled) {
         note.busy = false; // the note was deleted (Undo brings it back ready for Try again)
+        delete note.unfinished;
         if (!turn.a) note.error = "Stopped.";
         return;
       }
@@ -3174,6 +3248,8 @@ ${followRule(note, turn.q)}`;
     }
     takeTitle(note, turn);
     note.busy = false;
+    delete note.reqId;
+    if (!note.error || !(turn.a || stranded.has(note.id))) delete note.unfinished; // (half an answer, or offline: still to come)
     if (turn.maybeQuiz && !note.error && (mcOf(turn.a) || {}).key) turn.kind = "quiz"; // the AI gave you another test question
     delete turn.maybeQuiz;
     if (turn.kind === "check" && !note.error) {
@@ -3189,19 +3265,19 @@ ${followRule(note, turn.q)}`;
   // the chat it belongs to (and show it, if you've come back to that chat).
   async function finishedElsewhere(note, key) {
     if (!key) return;
-    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, domCount: note.domCount, chatUrl: note.chatUrl, viaHelper: note.viaHelper, error: note.error, same: note.same, level: note.level, tests: note.tests, gotAt: note.gotAt };
+    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, domCount: note.domCount, chatUrl: note.chatUrl, viaHelper: note.viaHelper, unfinished: note.unfinished, reqId: note.reqId, busy: false, error: note.error, same: note.same, level: note.level, tests: note.tests, gotAt: note.gotAt };
     const here = convKey === key && byId(note.id);
     if (here) {
       Object.assign(here, done);
       renderNote(here);
-      return saveSoon();
+      return save();
     }
     const s = await load(key);
     const n = s.notes.find((x) => x.id === note.id);
     if (!n) return; // deleted meanwhile
     if (convKey === key && byId(note.id)) return finishedElsewhere(note, key); // came back while loading
     Object.assign(n, done);
-    persist(key, s);
+    return persist(key, s);
   }
 
   const isDeadContext = (e) => /context invalidated|Extension context|Receiving end does not exist|background part isn't running/i.test(String(e && e.message));
@@ -3209,7 +3285,7 @@ ${followRule(note, turn.q)}`;
   // No connection: a question waits, and goes out by itself once you're back
   const offline = () => navigator.onLine === false;
   const stranded = new Set(); // ids of the notes waiting for it
-  addEventListener("online", () =>
+  hear(window, "online", () =>
     setTimeout(() => {
       for (const id of [...stranded]) {
         const note = byId(id);
@@ -3219,7 +3295,7 @@ ${followRule(note, turn.q)}`;
   );
   function askAgain(note) {
     lastTurn(note).a = "";
-    runTurn(note);
+    return runTurn(note);
   }
   const lostNetwork = (e) => !e.status && /failed to fetch|networkerror|network error|load failed/i.test(String(e.message));
   // The main chat would run into the same trouble: a limit, no login, no connection
@@ -3228,7 +3304,7 @@ ${followRule(note, turn.q)}`;
   function explain(e) {
     if (e.offline || (lostNetwork(e) && offline())) return "You were offline.";
     if (isDeadContext(e)) return "Margin was just updated or reloaded. Reload this tab (F5) and ask again.";
-    if (e.cutOff) return "The answer was cut off part way. Try again for the rest.";
+    if (e.cutOff) return CUT_OFF;
     if (site.usesHelper) return e.message || `${site.label} didn't answer.`;
     if (e.challenge) return "claude.ai wants to check this browser. Reload the page, then try again.";
     if (e.tooBig || tooBig(e)) return `claude.ai wouldn't take this question even with a short excerpt of the chat${saidOf(e).trim() ? ` ("${trimTo(saidOf(e).trim(), 120)}")` : ""}. Try again, or ask in the main chat.`;
@@ -4010,7 +4086,7 @@ ${followRule(note, turn.q)}`;
   }
   // the palette doesn't follow its note, so it goes away when the page scrolls
   // things that point at a spot on the page don't follow it when it scrolls: put them away
-  addEventListener(
+  hear(window,
     "scroll",
     () => {
       // (sites fire scroll events for tiny shifts too; only a real scroll closes the palette)
@@ -4020,7 +4096,7 @@ ${followRule(note, turn.q)}`;
     },
     { capture: true, passive: true }
   );
-  window.addEventListener(
+  hear(window,
     "pointerdown",
     (e) => {
       const path = e.composedPath();
@@ -4874,8 +4950,8 @@ ${followRule(note, turn.q)}`;
   let along = null; // { id (null: the question box), till, busy, goal }
   const SETTLE = 700; // (its last words, and its suggestions)
   for (const t of ["wheel", "touchmove"]) addEventListener(t, () => (along = null), { capture: true, passive: true });
-  addEventListener("pointerdown", (e) => e.target.clientWidth && e.offsetX >= e.target.clientWidth && e.target.scrollHeight > e.target.clientHeight && (along = null), true); // (the scrollbar)
-  addEventListener("keydown", (e) => /^(Page|Arrow|Home|End| )/.test(e.key) && !(e.target.closest && e.target.closest("input, textarea, [contenteditable]")) && !host.contains(e.target) && (along = null), true);
+  hear(window, "pointerdown", (e) => e.target.clientWidth && e.offsetX >= e.target.clientWidth && e.target.scrollHeight > e.target.clientHeight && (along = null), true); // (the scrollbar)
+  hear(window, "keydown", (e) => /^(Page|Arrow|Home|End| )/.test(e.key) && !(e.target.closest && e.target.closest("input, textarea, [contenteditable]")) && !host.contains(e.target) && (along = null), true);
   // how far down a note between `left` and `right` can be seen: not behind the site's message box, nor Margin's own bar
   function footOf(left, right, vpTop, vpBottom) {
     let foot = vpBottom - 12;
@@ -4905,22 +4981,28 @@ ${followRule(note, turn.q)}`;
   let lastAnchor = null;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
+  // Margin was updated, turned off or removed: this copy can't talk to it any more, so it takes
+  // everything of Margin's off the page and hears nothing from now on. After an update there's
+  // nothing to do: the new copy is there already, or on its way, with your notes.
   let retired = false;
   function retire() {
-    // Margin was updated or reloaded: this copy can't talk to the extension any more.
+    if (retired) return;
     retired = true;
+    leaving.abort();
+    inflight.forEach((c) => c.abort()); // (answers still on their way: the new copy sees to them)
+    clearTimeout(otherTimer);
+    pageWatch.disconnect();
+    ro.disconnect();
     clearInterval(routeTimer);
     try {
       if (bar) bar.destroy(); // its timers stop too
     } catch {}
     spacers.forEach((sp) => sp.remove());
+    const st = document.getElementById("margin-page-style");
+    if (st) st.remove();
     host.remove();
-    const b = document.createElement("div");
-    b.textContent = "✎ Margin was updated. Reload this tab (F5) to use the new version.";
-    b.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483000;background:#23211c;color:#fffdf8;padding:8px 12px;border-radius:10px;font:13px system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.2);cursor:pointer";
-    b.onclick = () => b.remove();
-    document.documentElement.appendChild(b);
   }
+  hear(document, NEW_COPY, () => alive() || retire());
   const alive = () => {
     try {
       return !!(chrome.runtime && chrome.runtime.id);
@@ -5478,7 +5560,7 @@ ${followRule(note, turn.q)}`;
   }
 
   // keep everything glued to the page while it scrolls, resizes or re-renders
-  addEventListener(
+  hear(window,
     "scroll",
     () => {
       hoverBandEl = null; // the site's UI covers a different part of the line now
@@ -5486,7 +5568,7 @@ ${followRule(note, turn.q)}`;
     },
     { capture: true, passive: true }
   );
-  addEventListener(
+  hear(window,
     "resize",
     () => {
       hoverBandEl = null;
@@ -5494,7 +5576,7 @@ ${followRule(note, turn.q)}`;
     },
     { passive: true }
   );
-  new MutationObserver((records) => {
+  const pageWatch = new MutationObserver((records) => {
     domGen++;
     // a change outside the answers found so far may add or remove an answer
     if (!site._dirty) for (const r of records) if (!site.inAnswer(r.target)) {
@@ -5502,7 +5584,8 @@ ${followRule(note, turn.q)}`;
       break;
     }
     schedule();
-  }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  });
+  pageWatch.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
   function debugReport() {
     const desc = (n) => {
       const cls = [...n.classList].slice(0, 5).join(".");
@@ -5790,7 +5873,7 @@ ${followRule(note, turn.q)}`;
   let tapDown = 0;
   let lastTap = 0;
   let tapClean = false;
-  addEventListener(
+  hear(window,
     "keydown",
     (e) => {
       if ((e.key === hotkey || e.key === toggleKey) && e.key !== "off" && !e.repeat) {
@@ -5802,7 +5885,7 @@ ${followRule(note, turn.q)}`;
     },
     true
   );
-  addEventListener(
+  hear(window,
     "keyup",
     (e) => {
       if (retired || e.key !== tapKey || !tapClean) return;
@@ -5820,9 +5903,9 @@ ${followRule(note, turn.q)}`;
     },
     true
   );
-  addEventListener("mousedown", () => (lastTap = 0), true);
+  hear(window, "mousedown", () => (lastTap = 0), true);
 
-  document.addEventListener(
+  hear(document,
     "keydown",
     (e) => {
       if (e.key === "Escape") {
@@ -5878,6 +5961,7 @@ ${followRule(note, turn.q)}`;
       const loaded = await load(k);
       if (site.convKey() !== k) return;
       store = loaded;
+      store.notes.forEach((n) => n.busy && resume(n, k));
       store.notes.forEach((n) => renderNote(n));
       reviseIfAsked(k);
       jumpIfAsked(k);
@@ -5939,10 +6023,10 @@ ${followRule(note, turn.q)}`;
     lastHref = location.href;
     onRoute();
   };
-  addEventListener("popstate", hrefChanged);
-  addEventListener("hashchange", hrefChanged);
+  hear(window, "popstate", hrefChanged);
+  hear(window, "hashchange", hrefChanged);
   try {
-    if (window.navigation) window.navigation.addEventListener("navigatesuccess", hrefChanged);
+    if (window.navigation) hear(window.navigation, "navigatesuccess", hrefChanged);
   } catch {}
   onRoute();
 };

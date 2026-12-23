@@ -8,7 +8,7 @@
 // helper tab types the question and reads the reply; the page you're reading sends
 // questions and gets answers.
 (() => {
-  if (window !== window.top) return;
+  if (window !== window.top || window.__marginRole) return;
   const SITE_NAME = /chatgpt\.com$/.test(location.hostname) ? "chatgpt" : /gemini\.google\.com$/.test(location.hostname) ? "gemini" : "claude";
   // The sites' own markers. They change often, so each is only the first thing tried:
   // when none matches, Margin finds the chat box, the buttons and the answer by their
@@ -1102,8 +1102,9 @@
   // project: ask inside this project (ChatGPT "g-p-…" or Claude project uuid);
   // left out on ChatGPT, it's read from this page's address.
   // Resolves to { text, chatUrl } (chatUrl is null for temporary chats).
-  function send({ key, prompt, fullPrompt, onText, project }) {
-    const reqId = Math.random().toString(36).slice(2);
+  // reqId: a page that comes back for an answer (it was reloaded meanwhile) asks for it under
+  // the same name, and gets that very answer.
+  function send({ reqId = Math.random().toString(36).slice(2), key, prompt, fullPrompt, onText, project }) {
     if (project === undefined) project = gptProject();
     const msg = { type: "gpt-ask", reqId, key, prompt, fullPrompt, project: project || null };
     return new Promise((resolve, reject) => {
@@ -1118,7 +1119,7 @@
       // hadn't started yet is sent again, and one that had is reported at once (instead of
       // after minutes).
       const watch = setInterval(() => {
-        if (!waiting.has(reqId)) return clearInterval(watch);
+        if (!waiting.has(reqId) || !chrome.runtime?.id) return clearInterval(watch); // (or Margin was updated: its new copy sees to it)
         const quiet = Date.now() - w.heard;
         if (quiet > SILENT_MS) {
           clearInterval(watch);

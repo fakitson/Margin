@@ -54,8 +54,45 @@ let info = (await ev(() => chrome.storage.local.get("syncInfo"))).syncInfo;
 ok(info && info.syncedNotes === 6 && info.totalNotes === 6 && !info.full && !info.error, `syncInfo says all 6 notes synced (${JSON.stringify(info)})`);
 ok(!JSON.stringify(sync).includes("variance"), "notes are packed, not plain text");
 
+// ---- you delete a page's last note here: sync doesn't bring it back
+{
+  const k = "margin-web:https://news.example/a";
+  const [rec, before] = await ev(async (k) => [(await chrome.storage.local.get(k))[k], await chrome.storage.sync.get(null)], k);
+  await ev(async (k) => {
+    await chrome.storage.local.remove(k);
+    await new Promise((r) => setTimeout(r, 150));
+    await self.__marginVault.push();
+  }, k);
+  const here = () => ev(async (k) => !!(await chrome.storage.local.get(k))[k], k);
+  const inSync = async () => Object.values(await ev(() => chrome.storage.sync.get(null))).some((v) => v && v.k === k);
+  ok(!(await here()) && !(await inSync()), "delete a page's last note: it's gone here and from sync");
+  // another computer still has it, and puts its copy in sync again
+  await ev(async (all) => {
+    await chrome.storage.sync.set(all);
+    await self.__marginVault.pull();
+  }, before);
+  ok(!(await here()), "...and another computer's copy from before doesn't bring it back");
+  // there, a note is added to that page later on
+  await ev(async ([k, rec]) => {
+    const all = await chrome.storage.sync.get(null);
+    const id = Object.keys(all).find((x) => all[x].k === k);
+    const next = { ...rec, updated: rec.updated + 60000 };
+    await chrome.storage.sync.set({ [id]: { k, u: next.updated, c: 1, d: await self.__marginVault.pack(next) } });
+    await self.__marginVault.pull();
+  }, [k, rec]);
+  ok(await here(), "...but notes added there since then do come");
+  await ev(async ([k, rec, all]) => {
+    await chrome.storage.local.set({ [k]: rec });
+    await chrome.storage.sync.set(all);
+  }, [k, rec, before]);
+}
+
 // ---- a second computer: its notes are empty, it pulls everything
-await ev(() => chrome.storage.local.remove(["margin:claude:aaaa-1", "margin:chatgpt:bbbb", "margin:gemini:cccc", "margin-web:https://news.example/a"]));
+await ev(async () => {
+  await chrome.storage.local.remove(["margin:claude:aaaa-1", "margin:chatgpt:bbbb", "margin:gemini:cccc", "margin-web:https://news.example/a"]);
+  await new Promise((r) => setTimeout(r, 150));
+  await chrome.storage.local.remove("syncGone"); // (what you deleted: each computer's own list)
+});
 await ev(() => self.__marginVault.pull());
 let got = await ev(() => chrome.storage.local.get(null));
 ok(got["margin:claude:aaaa-1"] && got["margin:claude:aaaa-1"].notes.length === 3 && got["margin:claude:aaaa-1"].chatTitle === "Variance and spread", "pulled the Claude chat back with all its notes");

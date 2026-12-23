@@ -38,6 +38,6 @@ jobs:
 
           **Firefox (experimental):** download \`margin-firefox.zip\`, open \`about:debugging#/runtime/this-firefox\`, click **Load Temporary Add-on** and pick the zip. Then click the puzzle icon and allow Margin on claude.ai / chatgpt.com.
 
-          **Update:** unzip over the old folder, click ↻ on Margin in the extensions page, reload your chat tab." >> notes.md
+          **Update:** unzip over the old folder and click ↻ on Margin in the extensions page. Chats and pages you have open get the new version by themselves." >> notes.md
           gh release create "${{ steps.v.outputs.tag }}" dist/margin.zip dist/margin-firefox.zip --target "$GITHUB_SHA" \
             --title "Margin ${{ steps.v.outputs.tag }}" --notes-file notes.md

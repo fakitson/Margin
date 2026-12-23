@@ -5,7 +5,7 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 ## Run it
 
 1. Clone the repo and load the folder as an unpacked extension (`chrome://extensions` → Developer mode → Load unpacked).
-2. Edit, then click ↻ on Margin and reload your claude.ai / chatgpt.com / gemini.google.com tab.
+2. Edit, then click ↻ on Margin. Chats and pages that are open get the new code by themselves.
 
 ## Where things are
 
@@ -45,7 +45,8 @@ node test/e2e-projects.mjs        # side chats go into the same Claude/ChatGPT p
 node test/e2e-markup.mjs          # ChatGPT and Gemini with all their markup renamed (--markup=known for the real names)
 node test/e2e-perf.mjs            # a 200-message chat: hover and streaming stay cheap
 node test/e2e-web.mjs             # Margin on a stand-in news site, and Settings
-node test/e2e-web-lines.mjs       # double-click a line on a stand-in Wikipedia: the right line, notes beside it, smooth
+node test/e2e-web-lines.mjs       # double-click a line on a stand-in Wikipedia: the right line, notes beside it, smooth, on a site that never loads a new page too
+node test/e2e-open-tabs.mjs       # pages that are open when Margin is installed, updated or turned off; answers that a reload cut short
 node test/e2e-smooth.mjs          # nothing jumps from the double-click to the end of the answer: chat, narrow chat, website
 node test/e2e-bar.mjs             # the notes list: what shows, what's behind ⋯, small windows, the keyboard
 node test/e2e-vault.mjs           # sync across computers and the backup folder

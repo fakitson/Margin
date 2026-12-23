@@ -43,6 +43,26 @@ How it was checked: 45 kinds of text in `unit-render`; the released v1.3.0 gets 
 
 Also: the test browsers can now see only the stand-in sites. The oldest suites still opened an empty connection to the real claude.ai (no page, no question). A check keeps it that way.
 
+## Part 3: it's there, and it stays
+
+Smooth is worth little when Margin isn't there, or a note gets lost. So this looked at the moments around asking: just installed, just updated, a page reloaded, a site that never loads a new page.
+
+| You | v1.3.0 | Now |
+| --- | --- | --- |
+| install Margin with a chat open, and double-click a line in it | nothing happens until you reload the chat | it works |
+| update Margin | "Margin was updated. Reload this tab (F5)" in every chat | nothing to do |
+| reload or close a page while an answer is on its way | half an answer, or (websites) no question either | the answer is there when you're back |
+| type a question on a site that took you there without loading a page (YouTube, Reddit, GitHub, X) | the box closes within 1.2 s | it stays |
+| go on to the next page there, and come back | notes missing, or replaced by the next question | each page has its own notes |
+| delete a page's only note | back after 4 seconds, from your browser's sync | gone |
+| start your browser with several chats open, and ask on a website | any of the AIs may answer | the one you use |
+
+The third from last matters most: it's in the released version, on some of the most visited sites. It was found by reading the code again, and played through on a stand-in page before and after.
+
+How it was checked: a new suite `test/e2e-open-tabs.mjs` installs Margin with chats and websites open, updates it, turns it off and on, and reloads and closes pages in the middle of an answer (38 checks). 12 new checks in `e2e-web-lines` and 3 in `e2e-vault` play through a site that never loads a page, and the note that came back.
+
+Margin's manifest now names the three chat sites as places it may put its files into by itself. Tried in a real browser: the question at install stays word for word the same, and an update asks nothing.
+
 ## Not tried
 
 The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies.

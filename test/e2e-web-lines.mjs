@@ -165,7 +165,10 @@ const ask = async (q = "") => {
   await pause(420); // (settled)
 };
 const clearAll = async () => {
-  await sw.evaluate(async () => chrome.storage.local.remove(Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith("margin-web:"))));
+  await sw.evaluate(async () => {
+    await chrome.storage.sync.clear(); // (else the browser's sync brings them back, as on a new computer)
+    await chrome.storage.local.remove(Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith("margin-web:")));
+  });
   await open();
 };
 const near = (a, b, d = 2) => Math.abs(a - b) <= d;
@@ -672,6 +675,144 @@ await clearAll();
   await pause(300);
   const { notes } = await look();
   ok(notes.length === 1 && near(notes[0].top, was.top) && near(notes[0].height, was.height) && notes[0].shown, "...and the note is still there as you left it", { was, is: notes[0] });
+}
+
+// ---------- a note you deleted stays deleted ----------
+{
+  await clearAll();
+  const sync = () => sw.evaluate(() => self.__marginVault.push()); // (what it does by itself a moment after every change)
+  const kept = () => sw.evaluate(async () => Object.entries(await chrome.storage.local.get(null)).filter(([k]) => k.startsWith("margin-web:")).flatMap(([, v]) => v.notes.map((n) => n.title)));
+  await dbl("#lead", "cupful");
+  await ask("which ones?");
+  await pause(300);
+  await sync();
+  const had = await kept();
+  const note = await S(".card").boundingBox();
+  await page.mouse.move(note.x + 60, note.y + 12);
+  await S(".card [data-act=del]").click();
+  await pause(500);
+  await sync();
+  const left = await kept();
+  await open();
+  await pause(300);
+  const { notes } = await look();
+  ok(had.length === 1 && !left.length && !notes.length, "delete a page's only note: it doesn't come back with your browser's sync", { had, left, notes: notes.map((n) => n.title) });
+}
+
+// ---------- a site that goes on to another page without loading one (most big sites do) ----------
+{
+  await clearAll();
+  const STAR = `<h1 id="top">Sea star</h1><p id="lead">A sea star has no brain and no blood. Seawater runs through it instead, pumped by hundreds of tiny tube feet.</p><p id="second">Most kinds have five arms. One that loses an arm grows it back within a year.</p><p id="short">Each arm ends in a small red eye.</p><p style="height:1400px"></p>`;
+  // the address changes at once, the text a moment later
+  const goOn = (to, ms = 300) =>
+    page.evaluate(
+      ([to, star, ms]) => {
+        const main = document.querySelector("main.body > div");
+        window.pool = window.pool || main.innerHTML;
+        history.pushState(null, "", to);
+        setTimeout(() => (main.innerHTML = to.includes("star") ? star : window.pool), ms);
+      },
+      [to, STAR, ms]
+    );
+  const saved = () =>
+    sw.evaluate(async () => {
+      const all = Object.entries(await chrome.storage.local.get(null)).filter(([k]) => k.startsWith("margin-web:"));
+      return Object.fromEntries(all.map(([k, v]) => [k.split("/wiki/")[1], v.notes.map((n) => n.turns.map((t) => `${t.q}${t.a ? "" : " (no answer)"}`).join()).join(" | ")]));
+    });
+
+  await goOn("/wiki/Sea_star");
+  await pause(600);
+  await dbl("#lead", "brain");
+  await page.keyboard.type("how does it", { delay: 10 });
+  await pause(2600);
+  const box = (await look()).notes;
+  ok(box.length === 1 && box[0].typing, "a page you got to without the site loading one: the question box stays while you think", box);
+  await ask(" move then?");
+  const first = await saved();
+  ok(first["Sea_star"] === "how does it move then?" && !first["Tide_pool"], "...and your note is saved with the page it's on", first);
+
+  wait = 1500;
+  await dbl("#second", "arms");
+  await page.keyboard.type("only five?");
+  await page.keyboard.press("Enter");
+  await pause(400);
+  await goOn("/wiki/Tide_pool");
+  await pause(500);
+  const left = (await look()).notes;
+  ok(!left.length, "you go on while an answer is on its way: its note goes with its line, at once", left);
+  await pause(1700);
+  wait = 0;
+  await dbl("#short", "band");
+  await ask("which ones?");
+  const both = await saved();
+  ok(both["Sea_star"] === "how does it move then? | only five?" && both["Tide_pool"] === "which ones?", "...the answer is saved with its own page, and what you ask next with the one you're on", both);
+
+  await page.evaluate(() => {
+    // (every note in sight whose line isn't on the page, as painted: two frames in a row, because
+    // between two frames a change is seen here before Margin has had its turn)
+    window.early = [];
+    const until = performance.now() + 2200;
+    let last = [];
+    const look = () => {
+      const text = document.querySelector("main.body > div").textContent;
+      const now = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].filter((c) => getComputedStyle(c).visibility === "visible" && !c.classList.contains("away")).map((c) => c.querySelector(".quote").textContent).filter((q) => !text.includes(q));
+      window.early.push(...now.filter((q) => last.includes(q)));
+      last = now;
+      if (performance.now() < until) requestAnimationFrame(() => setTimeout(look));
+    };
+    requestAnimationFrame(() => setTimeout(look));
+  });
+  await goOn("/wiki/Sea_star", 900);
+  await pause(2600);
+  const back = await look();
+  ok(back.notes.length === 2 && back.notes.every((n) => n.shown) && back.wires.length === 2, "back again: that page's notes come up by themselves, beside their lines", back.notes);
+  const early = await page.evaluate(() => [...new Set(window.early)]);
+  ok(!early.length, "...and not before their lines are there", early);
+  await dbl("#short", "eye");
+  await ask("can it see?");
+  const all = await saved();
+  ok(all["Sea_star"] === "how does it move then? | only five? | can it see?" && all["Tide_pool"] === "which ones?", "...and asking there keeps them", all);
+
+  // back before the answer is there: it goes on where it was
+  wait = 1500;
+  await goOn("/wiki/Tide_pool", 0);
+  await pause(300);
+  await dbl("#second", "anemones");
+  await page.keyboard.type("who wins?");
+  await page.keyboard.press("Enter");
+  await pause(300);
+  await goOn("/wiki/Sea_star", 0);
+  await pause(300);
+  const n0 = bodies.length;
+  await goOn("/wiki/Tide_pool", 0);
+  await pause(400);
+  const mid = await S(".card:has(.turns)").evaluateAll((all) => all.filter((c) => c.querySelector(".field input").disabled).length);
+  await pause(1500);
+  wait = 0;
+  const done = (await look()).notes;
+  ok(mid === 1 && done.length === 2 && done.some((n) => /^Answer/.test(n.title) && /^Lower down/.test(n.quote)) && bodies.length === n0, "come back before the answer is there: the note is there, still waiting, and its answer comes", { mid, done: done.map((n) => [n.title, n.quote.slice(0, 20)]), asked: bodies.length - n0 });
+  await goOn("/wiki/Sea_star", 0);
+  await pause(500);
+
+  // the address changes while you read (the next article as you scroll, a photo you open)
+  await dbl("#top", "star");
+  await page.keyboard.type("is it");
+  await page.evaluate(() => history.replaceState(null, "", "/wiki/Sea_star/photo"));
+  await pause(1600);
+  const still = (await look()).notes;
+  ok(still.length === 4 && still.some((n) => n.typing), "the address changes while your line is still there: the box stays, and so do the notes", still.map((n) => n.quote));
+  // some sites draw the same text anew when their address changes
+  await page.evaluate(() => {
+    const main = document.querySelector("main.body > div");
+    history.replaceState(null, "", "/wiki/Sea_star/photo/2");
+    main.innerHTML = main.innerHTML;
+  });
+  await pause(500);
+  const anew = (await look()).notes;
+  ok(anew.some((n) => n.typing && n.shown), "...also when the site draws the same text anew", anew.map((n) => n.quote));
+  await ask(" a fish?");
+  const end = await saved();
+  ok(end["Sea_star"] === "how does it move then? | only five? | can it see? | is it a fish?" && !end["Sea_star/photo"], "...the note is saved with the page you opened it on", end);
 }
 
 // ---------- a PDF in the browser's own viewer: Margin can't see inside it, and says so ----------

@@ -20,6 +20,11 @@
     "activeTab",
     "debugger"
   ],
+  "host_permissions": [
+    "https://claude.ai/*",
+    "https://chatgpt.com/*",
+    "https://gemini.google.com/*"
+  ],
   "optional_host_permissions": [
     "https://*/*",
     "http://*/*"
