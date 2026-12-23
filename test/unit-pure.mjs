@@ -303,9 +303,42 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const all = JSON.parse(read("manifest.json")).content_scripts.map((c) => c.js).filter((js) => js.includes("src/content.js"));
   const before = (js) => js.indexOf("src/md.js") >= 0 && js.indexOf("src/md.js") < js.indexOf("src/ui-css.js") && js.indexOf("src/md.js") < js.indexOf("src/content.js");
   ok(all.length === 3 && all.every(before), "answers: every chat site loads src/md.js first");
-  ok(/js: \["src\/md\.js", "src\/page\.js"\]/.test(read("src/background.js")), "answers: ...and so does every website");
+  ok(/js: \["src\/md\.js", "src\/place\.js", "src\/page\.js"\]/.test(read("src/background.js")), "answers: ...and so does every website");
   const own = ["src/content.js", "src/page.js", "src/welcome.js", "src/notebook.js", "src/sheet.js", "src/share.js"].filter((f) => !/MarginMd/.test(read(f)) || /renderToString|<strong>\$1/.test(read(f)));
   ok(!own.length, `answers: ...and nothing draws them in its own way${own.length ? ` (${own})` : ""}`);
+}
+
+// Websites that tell their pages apart by "?…" or "#/…": which page a note is from (src/place.js),
+// without what only counts visitors, and never with anything that could let someone in
+{
+  const g = vm.createContext({ URL, URLSearchParams });
+  vm.runInContext(read("src/place.js"), g);
+  const is = [
+    ["https://www.youtube.com/watch?v=abc&t=12s&list=PL1&pp=x", "?v=abc"],
+    ["https://moodle.example/mod/page/view.php?id=12&sesskey=k1", "?id=12"],
+    ["https://forum.example/viewtopic.php?t=7&f=2&sid=s1", "?f=2&t=7"],
+    ["https://news.example/a?utm_source=x&fbclid=1&ref=home", ""],
+    ["https://www.google.com/search?q=tide+pool&ei=abc&ved=1", "?q=tide%20pool"],
+    ["https://app.example/#/lesson/3?token=k1&tab=2", "#/lesson/3?tab=2"],
+    ["https://x.example/reset?token=1&email=a@b.example&access_token=2&apiKey=3&Signature=4&X-Amz-Credential=5&PHPSESSID=6&code=7&pwd=8&otp=9&passcode=10", ""],
+    ["https://moodle.example/mod/quiz.php?assessment=4&attempt=2", "?assessment=4&attempt=2"],
+    ["https://en.wikipedia.org/wiki/Tide#History", ""],
+    ["https://x.example/a#:~:text=hello", ""],
+    ["not an address", ""],
+  ].filter(([from, to]) => g.MarginPlace.at(from) !== to);
+  ok(!is.length, "pages: told apart by what matters in their address", is.map(([from]) => [from, g.MarginPlace.at(from)]));
+  ok(g.MarginPlace.at("https://x.example/?b=2&a=1") === g.MarginPlace.at("https://x.example/?a=1&b=2"), "pages: ...in whatever order it's written");
+
+  // your notes page: each such page on its own, with its own title, link and subject
+  vm.runInContext(read("src/folders.js"), g);
+  const n = (id, at, pageTitle, subject) => ({ id, at, pageTitle, subject, turns: [{ q: "why?", a: "Because." }], createdAt: 1 });
+  const its = g.MarginFolders.gather({
+    "margin-web:https://v.example/watch": { title: "Kelp - Talks", url: "https://v.example/watch", notes: [n("a", "?v=1", "Crabs - Talks", "Biology"), n("b", "?v=1", "Crabs - Talks"), n("c", "?v=2", "Kelp - Talks")] },
+    "margin-web:https://w.example/tide": { title: "Tide, updated", url: "https://w.example/tide", notes: [n("d", undefined, "Tide", "Sea"), n("e", "", "Tide", "")] },
+  });
+  const of = (id) => its.find((it) => it.id === id);
+  ok(of("a").chat.title === "Crabs - Talks" && of("a").chat.url === "https://v.example/watch?v=1" && of("a").chat === of("b").chat && of("c").chat.url === "https://v.example/watch?v=2" && of("b").home === "Biology" && of("c").home === "", "pages: ...on your notes page too, each with its own title, link and subject", its.map((it) => [it.id, it.chat.title, it.chat.url, it.home]));
+  ok(of("d").chat === of("e").chat && of("e").chat.title === "Tide, updated" && of("e").home === "Sea", "pages: a page with older notes stays one page", [of("d").chat, of("e").chat]);
 }
 
 // The tests only ever see their own copies of the sites, never the real ones

@@ -35,6 +35,8 @@ Margin is a Chrome MV3 extension (Edge, Brave, Arc too; Firefox experimental). N
 - **One copy at a time:** the copy that comes in calls `margin-new-copy` on the page. An older one whose extension is gone (`alive()`) hears that and steps aside without a trace (`retire()`): listeners, timers, highlights, notes on the screen. Everything a copy listens to goes through `hear`, so one `leaving.abort()` ends it.
 - **An answer cut short** (the page reloaded or closed, Margin updated): the note is saved as `unfinished` (the time you asked) with its `reqId` the moment you ask. While it's being answered, that page holds a Web Lock `margin-note-<id>`, which the browser lets go of when the page is gone. A page that finds an unfinished note, up to ten minutes old, waits for the lock (`resume`). Did another tab finish it? Then it takes that answer. Else it asks again under the same `reqId`, and `background.js` hands over an answer it already has, or one still on its way, instead of asking twice (`haveIt`).
 - **Websites that go on to another address without loading a page:** a note belongs to the address it was made on (`note.url`) and is saved there, wherever you are by then (`saveApart`). `moved()` notices the new address, from the Navigation API or within 1.2 s. Notes of the page before stay for as long as their line is on the screen (`leftBehind`); the new page's come up as its text fills in (`fillsIn`).
+- **Websites that tell pages apart by "?…" or "#/…" alone:** all of them share one record (their address without it), and each note says which one it's from: `at`, made by `src/place.js` from the end of the address, without what only counts visitors and without anything secret. `page.js` shows a page its own notes (`ownPage`), and one from another page only when its line is there too (`alsoHere`). `MarginFolders.gather` makes each its own chat object with its own title and link, so every list and count goes by `it.chat`, not `it.key`.
+- **The same page in two tabs, or changed on your notes page:** `page.js` keeps what's in storage (`filed`), follows each change to it (`take`) and adds only its own notes when it saves.
 
 ## The simple version and Study mode
 
@@ -53,7 +55,7 @@ The chat (long chats trimmed with an outline, never silently cut), Claude's arti
 | Key | What |
 | --- | --- |
 | `margin:<site>:<chat>` | A chat's notes: `{ notes, chatTitle, url, updated }` |
-| `margin-web:<origin + path>` | A web page's notes |
+| `margin-web:<origin + path>` | A web page's notes (`at` on a note: which one, where the pages differ only in "?…") |
 | `sessions` | Study sessions: `{ active, list: [{ id, name, startedAt, lastNoteAt, endedAt, folder?, summary?, notes: [{ key, id, site, at }] }] }` (`folder`: one you picked; `summary`: its session notes `{ text, at, engine, count, subject?, cut? }`, or `making` / `error` while they're asked for). A note in one also carries `session: <id>`. Notes are never moved into a session: it only lists them. |
 | `folders` | Your folders: `{ names: { "<subject, lower case>": "Folder name" }, moved: { "<note key>#<note id>": "Folder name" } }`, the folders you renamed and the notes you moved by hand, laid over the notes' own subjects. *Sort my notes into …* writes here too, the same two kinds of change (and each name you typed, mapped to itself). |
 | `studyMode`, `studyPick`, `length`, `web`, `everywhereActive`, `pageOff`, `summaryChip`, … | Settings |

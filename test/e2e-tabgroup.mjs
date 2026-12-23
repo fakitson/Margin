@@ -248,6 +248,19 @@ try {
     await sleep(250);
   }
   ok(back && back.groups.length === 0, `after the restart, the tab Margin had open (and its group) is gone (${JSON.stringify(back && back.groups)})`);
+  // The browser was closed before your last question was answered. It's asked again, but only once
+  // you look at that chat: until then Margin opens nothing.
+  await sleep(3000);
+  const quiet = await look(w3);
+  const chatTab = (await b.json("/json")).find((t) => t.type === "page" && /chatgpt\.com\/c\//.test(t.url));
+  const p3 = chatTab && (await attach(chatTab.webSocketDebuggerUrl));
+  const answers = () => p3.evaluate(`[...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card .a")].filter((e) => /for even/.test(e.innerText)).length`).catch(() => 0);
+  const beforeYouLook = p3 ? await answers() : -1;
+  await w3.evaluate(`chrome.tabs.query({ url: "https://chatgpt.com/c/*" }).then(([t]) => chrome.tabs.update(t.id, { active: true })).then(() => 1)`);
+  let came = 0;
+  for (let i = 0; i < 100 && came < 2 && p3; i++) (came = await answers()), await sleep(200);
+  const then = await look(w3);
+  ok(quiet && !quiet.groups.length && beforeYouLook < 2 && came === 2 && then && then.groups.length === 1 && then.groups[0].folded, `...a question the restart cut short is answered once you look at that chat, and not before (${JSON.stringify({ groups: quiet && quiet.groups.length, beforeYouLook, came, then: then && then.groups })})`);
   ok(back && back.tabs.length >= 2, `...and your own tabs came back (${back && back.tabs.length} tabs)`);
   w3.close();
 } catch (e) {

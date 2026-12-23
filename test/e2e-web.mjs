@@ -956,6 +956,8 @@ await page.keyboard.type("SLOWLY why?");
 await page.keyboard.press("Enter");
 const webCard = M(".card").nth(webBefore);
 await webCard.locator('.a:has-text("square wave")').waitFor({ timeout: 60000 }).catch(async () => console.log("DIAG web card:", await webCard.innerText().catch(() => "?")));
+const ended = (card) => card.locator(".foot input:enabled, .err").first().waitFor({ timeout: 60000 }).catch(() => console.log("DIAG: an answer that didn't end"));
+await ended(webCard); // (all of it: an answer you leave half-way is picked up when you're back)
 const gCard = G(".card:not(.composer)").first();
 await gCard.locator('.a:has-text("square wave")').waitFor({ timeout: 60000 }).catch(async () => console.log("DIAG chat card:", await gCard.innerText().catch(() => "?")));
 ok((await webCard.locator(".a").innerText().catch(() => "")).includes("square wave") && (await webCard.locator(".err").count()) === 0, "ChatGPT on websites: the website note is answered");

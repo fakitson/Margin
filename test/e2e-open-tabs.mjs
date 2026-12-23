@@ -259,9 +259,15 @@ const CHAT = "https://claude.ai/chat/11111111-2222-4333-8444-555555555555";
   limit = false;
   ok(half(kept) && /limit/i.test(kept.errors.join()), "no luck asking again: what had arrived is kept, and the note says why", kept);
 
-  // long ago: it's up to you
+  // you've seen that it failed: from here it's up to you, also when you open the chat again
   await pause(700);
   const tries = asked.length;
+  await claude.reload();
+  const told = await until(claude, (l) => l.errors.length > 0);
+  await pause(1500);
+  ok(half(told) && /cut off part way/.test(told.errors.join()) && asked.length === tries, "...opened again: nothing is asked behind your back, it waits for your Try again", { told, asked: asked.length - tries });
+
+  // the same when it was cut off long ago
   await inMargin((k) => chrome.storage.local.get(k).then((r) => (r[k].notes.forEach((x) => x.unfinished && (x.unfinished = Date.now() - 20 * 60e3)), chrome.storage.local.set(r))), "margin:claude:11111111-2222-4333-8444-555555555555");
   await claude.reload();
   const old = await until(claude, (l) => l.errors.length > 0);
@@ -364,6 +370,26 @@ hold = 4000;
   const all = await until(again, (l) => /clamps the beam\.$/.test(last(l)) || l.errors.length > 0, 15000);
   ok(/clamps the beam\.$/.test(last(all)) && all.took < 3000 && asked.length === n + 1, "...closed, and opened again: the answer that was finished meanwhile is there", { all, asked: asked.length - n });
   wiki = again;
+
+  // a question that failed: it's kept with its page, and asked again only when you say so
+  await pause(700);
+  limit = true;
+  await dbl(wiki, wiki.locator("#lead"));
+  await ask(wiki, "what does it hold?");
+  const failed = await until(wiki, (l) => l.errors.length > 0, 15000);
+  limit = false;
+  await pause(700);
+  const tried = asked.length;
+  await wiki.reload();
+  const kept = await until(wiki, (l) => l.errors.length > 0);
+  await pause(1500);
+  ok(failed.notes === kept.notes && kept.errors.length === 1 && asked.length === tried, "a question that couldn't be answered is still there after a reload, and isn't asked behind your back", { failed, kept, asked: asked.length - tried });
+  const card = wiki.locator("margin-page .card", { hasText: "what does it hold?" });
+  await card.locator(".title").click();
+  await pause(300);
+  await card.getByRole("button", { name: "Try again" }).click();
+  const then = await until(wiki, (l) => !l.errors.length && l.answers.every((a) => /clamps the beam\.$/.test(a)), 15000);
+  ok(!then.errors.length && asked.length === tried + 1, "...one click on Try again answers it", { then, asked: asked.length - tried });
 }
 await turn(false);
 const webOff = await until(wiki, (l) => !l.copies, 5000);

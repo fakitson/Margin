@@ -36,11 +36,17 @@ async function load() {
   } catch {}
   const [, what, name] = h.match(/^(session|folder)=(.+)$/) || [];
   if (!what) {
-    const all = await chrome.storage.local.get([h, "levels"]);
-    const chat = all[h] || {};
+    // (a website that tells its pages apart by "?…": only this one's notes. "?" alone: the one without)
+    const [, page, rest] = h.match(/^(margin-web:[^?#]*)([?#].*)$/) || [];
+    const key = page || h;
+    const at = page && (rest === "?" ? "" : rest);
+    const all = await chrome.storage.local.get([key, "levels"]);
+    const chat = all[key] || {};
     const site = h.match(/^margin:(claude|chatgpt|gemini):/);
-    const url = /^https?:\/\//.test(chat.url || "") ? chat.url : "";
-    return { levels: all.levels, title: chat.chatTitle || chat.title || "your chat", notes: chat.notes || [], from: site ? `${SITES[site[1]]} chat` : url ? new URL(url).hostname.replace(/^www\./, "") : "", url };
+    const url = /^https?:\/\//.test(chat.url || "") ? chat.url + (at || "") : "";
+    const notes = (chat.notes || []).filter((n) => !page || !n || n.at === undefined || n.at === at);
+    const own = page && notes.findLast((n) => n && n.at === at && n.pageTitle);
+    return { levels: all.levels, title: chat.chatTitle || (own && own.pageTitle) || chat.title || "your chat", notes, from: site ? `${SITES[site[1]]} chat` : url ? new URL(url).hostname.replace(/^www\./, "") : "", url };
   }
   const all = await chrome.storage.local.get(null);
   const items = globalThis.MarginFolders.gather(all, all.folders);
@@ -53,7 +59,7 @@ async function load() {
   } else its = items.filter((it) => it.folder === name).sort((a, b) => (a.at || 0) - (b.at || 0));
   const aiOf = (it) => (it.chat.site === "web" ? String(it.note.engine || "") : SITES[it.chat.site] || "");
   const place = (it) => (it.chat.site === "web" ? `${it.chat.title || "A web page"}${/^https?:/.test(it.chat.url || "") ? ` (${new URL(it.chat.url).hostname.replace(/^www\./, "")})` : ""}` : it.chat.title || "A chat");
-  const chats = new Set(its.map((it) => it.key)).size;
+  const chats = new Set(its.map((it) => it.chat)).size;
   const ais = [...new Set(its.map(aiOf).filter(Boolean))];
   return {
     levels: all.levels,

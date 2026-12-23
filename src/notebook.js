@@ -202,7 +202,7 @@ const moreBtn = (left) => (left ? `<button class="pill soft page-more" id="more"
 // ---------- a folder ----------
 function folderView(v, name) {
   const these = items.filter((it) => it.folder === name);
-  const chats = new Set(these.map((it) => it.key)).size;
+  const chats = new Set(these.map((it) => it.chat)).size;
   const meta = these.length ? [`${plural(these.length, "note")}${chats > 1 ? ` from ${chats} chats` : ""}`, aisOf(these).join(", ")].filter(Boolean).join(" · ") : "No notes in it yet";
   const sess = name ? newestFirst(v).filter((s) => (sessFolder.get(s.id) || {}).name === name) : [];
   const head = `<div class="kicker">${name ? "Folder" : "Notes without a subject"}</div><h1 id="title">${esc(label(name))}</h1><div class="meta">${esc(meta)}</div>
@@ -243,8 +243,8 @@ function contents(s) {
       if (!there && Date.now() - ref.at > 60e3) missing++; // (a note made a moment ago may not be saved yet)
       continue;
     }
-    if (!groups.has(ref.key)) groups.set(ref.key, { key: ref.key, chat: it.chat, notes: [] });
-    groups.get(ref.key).notes.push({ it, at: ref.at || it.at });
+    if (!groups.has(it.chat)) groups.set(it.chat, { key: ref.key, chat: it.chat, notes: [] });
+    groups.get(it.chat).notes.push({ it, at: ref.at || it.at });
   }
   return { groups: [...groups.values()], missing };
 }
@@ -266,7 +266,7 @@ function sessionView(v, id) {
       groups
         .map((g) => {
           const url = /^https?:\/\//.test(g.chat.url) ? g.chat.url : "";
-          return `<section class="chat"><div class="chat-h">${aiLabel(g.chat)}<span class="chat-t">${esc(g.chat.title)}</span>${url ? `<button class="link" type="button" data-key="${esc(g.key)}">Open ${g.chat.site === "web" ? "page" : "chat"}</button>` : ""}</div>${g.notes.map(({ it, at }) => noteHtml(it, { time: true, at })).join("")}</section>`;
+          return `<section class="chat"><div class="chat-h">${aiLabel(g.chat)}<span class="chat-t">${esc(g.chat.title)}</span>${url ? `<button class="link" type="button" data-key="${esc(g.key)}" data-url="${esc(url)}">Open ${g.chat.site === "web" ? "page" : "chat"}</button>` : ""}</div>${g.notes.map(({ it, at }) => noteHtml(it, { time: true, at })).join("")}</section>`;
         })
         .join("")
     : `<div class="empty"><b>No notes yet</b>${on ? "Every note you make now, in any chat on Claude, ChatGPT or Gemini, comes here." : "This session has no notes left."}</div>`;
@@ -579,7 +579,7 @@ $("main").addEventListener("click", (e) => {
     b.hidden = true;
     opened.add(b.closest(".note").dataset.ref);
   } else if (b.classList.contains("card")) go({ kind: "session", id: b.dataset.session });
-  else if (b.classList.contains("link")) send({ type: "open-note", key: b.dataset.key, id: "", url: (all[b.dataset.key] || {}).url });
+  else if (b.classList.contains("link")) send({ type: "open-note", key: b.dataset.key, id: "", url: b.dataset.url });
 });
 $("main").addEventListener(
   "toggle",

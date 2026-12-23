@@ -54,10 +54,15 @@ Smooth is worth little when Margin isn't there, or a note gets lost. So this loo
 | reload or close a page while an answer is on its way | half an answer, or (websites) no question either | the answer is there when you're back |
 | type a question on a site that took you there without loading a page (YouTube, Reddit, GitHub, X) | the box closes within 1.2 s | it stays |
 | go on to the next page there, and come back | notes missing, or replaced by the next question | each page has its own notes |
+| open another YouTube video, course page or forum thread | the first one's notes pile up at the top right; *Summarise* opens the first one's summary | each its own notes and summary |
+| have the same page open in two tabs | the tab that saves last wipes out what you asked in the other | both have all of it |
+| reload a website after a question that failed (not logged in, at your limit) | your question is gone | it's there, with *Try again* |
 | delete a page's only note | back after 4 seconds, from your browser's sync | gone |
 | start your browser with several chats open, and ask on a website | any of the AIs may answer | the one you use |
 
-The third from last matters most: it's in the released version, on some of the most visited sites. It was found by reading the code again, and played through on a stand-in page before and after.
+The ones about moving on to another page matter most: they're in the released version, on some of the most visited sites. They were found by reading the code again, and played through on stand-in pages before and after.
+
+Margin asks again by itself only when leaving the page cut an answer short, and only once you're looking at that page. A question that failed in front of you waits for your *Try again*.
 
 How it was checked: a new suite `test/e2e-open-tabs.mjs` installs Margin with chats and websites open, updates it, turns it off and on, and reloads and closes pages in the middle of an answer (38 checks). 12 new checks in `e2e-web-lines` and 3 in `e2e-vault` play through a site that never loads a page, and the note that came back.
 

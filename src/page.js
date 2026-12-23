@@ -43,11 +43,16 @@
   let auto = false; // "Ask Margin on every website" is on
   let chipOn = true; // the "Summarise" button beside an article's headline
   let webOn = false; // "Margin on websites" (Settings): off = nothing of Margin on websites at all
-  // Notes belong to the page they were made on: its address without "?" or "#". Many sites go on
-  // to another address without loading a page (see moved): shownFor is the one whose notes are up.
+  // Notes belong to the page they were made on: its address (url), and what tells pages with the
+  // same address apart (at: src/place.js). Many sites go on to another page without loading one
+  // (see moved): shownFor and shownAt are the one whose notes are up.
   const address = () => location.origin + location.pathname;
+  const placeNow = () => globalThis.MarginPlace.at(location.href);
   let shownFor = address();
+  let shownAt = placeNow();
   const keyOf = (note) => `margin-web:${note.url}`;
+  const sameTitle = (n) => norm(n.pageTitle).replace(/^\(\d+\) /, "") === pageTitle().replace(/^\(\d+\) /, "");
+  const ownPage = (n) => n.url === shownFor && (n.at === undefined ? !shownAt || sameTitle(n) : n.at === shownAt); // (undefined: made before Margin kept it)
   const readSettings = () =>
     chrome.storage.local
       .get(["length", "pageOff", "everywhereActive", "summaryChip", "web"])
@@ -60,7 +65,9 @@
       })
       .catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area !== "local") return;
+    if (area !== "local" || !alive()) return;
+    const here = ch[`margin-web:${shownFor}`];
+    if (here && !stamps.delete((here.newValue || {}).updated)) filed && webOn ? take(here.newValue) : (missed = true); // (not this tab's own save)
     if (ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
     if (ch.web) readSettings().then(applyWeb);
   });
@@ -982,7 +989,8 @@ ${globalThis.MarginMd.css}
     }
     note.busy = false;
     delete note.reqId;
-    if (!note.error || !(turn.a || stranded.has(note.id))) delete note.unfinished; // (half an answer, or offline: still to come)
+    if (!note.error) delete note.unfinished;
+    else if (!stranded.has(note.id)) note.unfinished = UP_TO_YOU; // (offline: it still comes)
     running.delete(note.id);
     render(note);
     await (notes.includes(note) ? write() : saveApart(note));
@@ -998,7 +1006,8 @@ ${globalThis.MarginMd.css}
   // name, which the browser lets go of when that page is gone: while another tab with this page
   // is at it, this one waits and takes the answer from there. Else it's asked for again (one the
   // background still has isn't asked twice: it goes by the same reqId).
-  const STILL_WANTED = 10 * 60e3; // (after that, it's up to you)
+  const STILL_WANTED = 10 * 60e3; // (after that it's up to you, as when it failed and the note told you so)
+  const UP_TO_YOU = 1; // (in place of the time you asked)
   const lockOf = (id) => `margin-note-${id}`;
   function hold(id) {
     let letGo;
@@ -1007,25 +1016,30 @@ ${globalThis.MarginMd.css}
     if (navigator.locks) navigator.locks.request(lockOf(id), () => held).catch(() => {}); // (not on http pages)
     return letGo;
   }
+  // (once you're looking at this page: Margin never opens its tab for one in the background)
+  const seen = () => (document.hidden ? new Promise((done) => hear(document, "visibilitychange", done, { once: true })).then(seen) : null);
+  const elsewhere = new Set(); // ids of the notes another tab may still be answering
   async function resume(note) {
     const key = keyOf(note);
     const turn = note.turns.at(-1);
     const had = turn.a;
-    const since = note.unfinished;
     turn.a = ""; // (the circle turns until it's here)
     note.busy = true;
+    elsewhere.add(note.id);
     const still = () => !retired && notes.includes(note) && note.busy;
+    await seen();
     if (navigator.locks) await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
     const r = still() && (await chrome.storage.local.get(key).catch(() => ({})));
+    elsewhere.delete(note.id);
     if (!still()) return;
     const now = ((r[key] || {}).notes || []).find((n) => n.id === note.id);
     note.busy = false;
     if (now && !now.unfinished) return render(Object.assign(note, now, { folded: note.folded, unfinished: undefined, reqId: undefined }));
+    if (!inTime(note)) return render(Object.assign(note, { turns: now ? now.turns : note.turns, error: cutOff(now || note) }));
     await askAgain(note);
     const last = note.turns.at(-1);
     if (!note.error || last.a || !had) return;
     last.a = had; // no luck: what had arrived is better than nothing
-    note.unfinished = since;
     render(note);
     save();
   }
@@ -1231,7 +1245,7 @@ ${globalThis.MarginMd.css}
       }
       if (act === "retry") askAgain(note);
       if (act === "copy") {
-        const text = [`> ${note.quote}`, "", ...note.turns.flatMap((t, i) => [...(i ? [`**${t.q}**`] : []), t.a, ""]), `${note.pageTitle} · ${note.url}`].join("\n");
+        const text = [`> ${note.quote}`, "", ...note.turns.flatMap((t, i) => [...(i ? [`**${t.q}**`] : []), t.a, ""]), `${note.pageTitle} · ${note.url}${note.at || ""}`].join("\n");
         navigator.clipboard.writeText(text).then(() => toast("Copied")).catch(() => toast("Couldn't copy here"));
       }
     });
@@ -1353,14 +1367,14 @@ ${globalThis.MarginMd.css}
     if (i < 0) return;
     takeOff(note);
     if (!note.turns.length) return; // a question box you closed: nothing to undo
-    if (note.url === shownFor) save();
+    if (filed && note.url === shownFor) filed.delete(note.id), save();
     else saveApart(note, "gone");
     const key = keyOf(note);
     if (note.session) chrome.runtime.sendMessage({ type: "session-unnote", key, id: note.id }).catch(() => {}); // (out of its session too)
     clearTimeout(undoTimer);
     toast("Note deleted", 5000, "Undo", () => {
       note.busy = false;
-      if (note.url !== shownFor) saveApart(note, "back"); // (you've gone on to another page)
+      if (!ownPage(note)) saveApart(note, "back"); // (you've gone on to another page)
       else {
         notes.splice(Math.min(i, notes.length), 0, note);
         anchor(note);
@@ -1391,6 +1405,13 @@ ${globalThis.MarginMd.css}
   }
 
   // ---------- saving ----------
+  // filed: this page's notes as they are in storage, also those that aren't shown here (another
+  // page with this address has them, see at). Another tab with this page, your notes page or your
+  // other computer may change them too: then this tab follows (take), so its saves undo nothing.
+  let filed = null; // Map id → note (null: not read yet)
+  let missed = false; // (it changed meanwhile)
+  const stamps = new Set(); // this tab's own saves…
+  const wrote = new Map(); // …and when it last changed a note (id → time)
   let saveTimer = 0;
   function save() {
     clearTimeout(saveTimer);
@@ -1400,11 +1421,21 @@ ${globalThis.MarginMd.css}
     clearTimeout(saveTimer);
     saveTimer = 0;
     if (!alive()) return;
-    const key = `margin-web:${shownFor}`;
-    const keep = notes.filter((n) => n.url === shownFor && worth(n)).map(kept);
-    const title = address() === shownFor || !keep.length ? pageTitle() : keep[0].pageTitle;
-    await (keep.length ? chrome.storage.local.set({ [key]: { title, url: shownFor, updated: Date.now(), notes: keep } }) : chrome.storage.local.remove(key)).catch(() => {});
-    for (const n of notes) if (n.url !== shownFor && worth(n)) await saveApart(n, "back");
+    const all = notes.filter((n) => worth(n) && !elsewhere.has(n.id));
+    const here = filed ? all.filter((n) => n.url === shownFor) : [];
+    if (filed) {
+      for (const n of here) {
+        if (JSON.stringify(kept(n)) !== JSON.stringify(filed.get(n.id))) wrote.set(n.id, Date.now());
+        filed.set(n.id, kept(n));
+      }
+      const list = [...filed.values()];
+      const updated = Date.now();
+      stamps.add(updated);
+      const title = address() === shownFor || !list.length ? pageTitle() : list.at(-1).pageTitle;
+      const key = `margin-web:${shownFor}`;
+      await (list.length ? chrome.storage.local.set({ [key]: { title, url: shownFor, updated, notes: list } }) : chrome.storage.local.remove(key)).catch(() => {});
+    }
+    for (const n of all) if (!here.includes(n)) await saveApart(n, "back");
   }
   const worth = (n) => n.turns.length && (n.turns[0].a || n.unfinished);
   const kept = ({ busy, error, ...n }) => (n.kind === "summary" ? { ...n, context: undefined } : n);
@@ -1422,30 +1453,79 @@ ${globalThis.MarginMd.css}
       await (page.notes.length ? chrome.storage.local.set({ [key]: { ...page, updated: Date.now() } }) : chrome.storage.local.remove(key));
     }).catch(() => {}));
   hear(window, "pagehide", () => (saveTimer || notes.some((n) => n.busy)) && write());
+  hear(window, "pageshow", (e) => e.persisted && webOn && loadNotes()); // (Back brought the page as you left it: its notes may have changed since)
   async function loadNotes() {
     const url = shownFor;
     const key = `margin-web:${url}`;
+    missed = false;
     const r = await chrome.storage.local.get(key).catch(() => ({}));
-    if (url !== shownFor || retired) return;
-    const saved = ((r[key] || {}).notes || []).filter((n) => n && n.id && Array.isArray(n.turns) && n.turns.length);
-    for (const was of saved) {
-      if (cards.has(was.id)) continue;
-      const on = running.get(was.id); // (you're back while its answer is still arriving: it goes on)
-      const n = on || { ...was, url };
+    if (url === shownFor && !retired) missed ? loadNotes() : take(r[key]);
+  }
+  // This page's notes, as they are in storage now
+  const words = (n) => [n.title, ...n.turns.flatMap((t) => [t.q, t.a])].join("\n");
+  const OWN = ["url", "busy", "error", "context", "folded", "off", "pin"]; // (up to each tab)
+  function take(rec) {
+    const had = filed;
+    let again = false;
+    filed = new Map(((rec || {}).notes || []).filter((n) => n && n.id && Array.isArray(n.turns) && n.turns.length).map((n) => [n.id, n]));
+    for (const n of notes.filter((x) => x.url === shownFor && x.turns.length)) {
+      const t = filed.get(n.id);
+      if (!t && had && had.has(n.id)) {
+        // deleted elsewhere, or two tabs saved at the same moment: then this one's goes in again
+        if (rec && Math.abs((rec.updated || 0) - (wrote.get(n.id) || 0)) < 1000) again = true;
+        else takeOff(n);
+      }
+      if (!t || n.busy) continue;
+      if (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length) again = true; // (this tab has the answer)
+      else {
+        const same = words(t) === words(n);
+        for (const k of Object.keys(n)) if (!(k in t) && !OWN.includes(k)) delete n[k];
+        for (const k of Object.keys(t)) if (!OWN.includes(k) && !(same && k === "turns")) n[k] = t[k];
+        if (same) continue;
+        n.error = null;
+        if (inTime(n)) resume(n);
+        render(n);
+      }
+    }
+    if (again) save();
+    bringUp();
+    if (filed.size) fillsIn();
+  }
+  const inTime = (n) => Date.now() - (n.unfinished || 0) < STILL_WANTED;
+  const cutOff = (n) => (n.turns.at(-1).a ? "The answer was cut off part way. Try again for the rest." : "This answer was interrupted. Try again.");
+  // Shows the notes made on this page, and one made on another with this address when its line is
+  // here too (the same article under another "?…").
+  let broughtUp = 0;
+  function bringUp() {
+    if (retired) return;
+    broughtUp = Date.now();
+    for (const [id, was] of filed || []) {
+      if (cards.has(id)) continue;
+      const on = running.get(id); // (you're back while its answer is still arriving: it goes on)
+      const n = on || { ...was, url: shownFor };
+      if (!ownPage(n) && !alsoHere(n)) continue;
+      notes.push(n);
       if (!on) {
         // come back to a calm page: notes start folded, beside their text (one still waiting for its
         // answer stays open)
-        const waits = Date.now() - (n.unfinished || 0) < STILL_WANTED;
-        n.folded = !waits;
-        if (n.unfinished && !waits) n.error = n.turns.at(-1).a ? "The answer was cut off part way. Try again for the rest." : "This answer was interrupted. Try again.";
-        notes.push(n);
-        if (waits) resume(n);
-      } else notes.push(n);
+        n.folded = !inTime(n);
+        if (n.unfinished && n.folded) n.error = cutOff(n);
+        else if (n.unfinished) resume(n);
+      }
       anchor(n);
+      if (n.at === undefined && cards.get(n.id).range && ownPage(n)) n.at = shownAt; // (an older note: now it's known)
       cards.get(n.id).soon = Date.now() + 5000; // (its line may still be on its way: until then it isn't lost)
       render(n);
     }
-    if (saved.length) fillsIn();
+  }
+  function alsoHere(n) {
+    if (n.unfinished) return false;
+    if (n.kind === "summary") return sameTitle(n);
+    if (n.kind === "picture") return !!(n.pic && (n.pic.key || n.pic.file) && findPicture({ ...n.pic, alt: "", idx: -1 }));
+    const start = norm(n.quote).replace(/\s/g, "").slice(0, 20);
+    if (!/[$|]/.test(start) && !textIndex().text.includes(start)) return false; // (quick: most aren't)
+    const r = rangeFor(n.quote, n.before);
+    return !!r && (norm(n.quote).length > 24 || (norm(n.before).length > 11 && beforeOf(r) === n.before)); // (a word: in the same sentence)
   }
 
   // ---------- finding a note's text again ----------
@@ -2007,7 +2087,7 @@ ${globalThis.MarginMd.css}
       const rec = cards.get(n.id);
       if (!rec) continue;
       rec.home = null;
-      if (lineGone(n, rec) && n.url === shownFor && (rec.tries || 0) < 5) {
+      if (lineGone(n, rec) && ownPage(n) && (rec.tries || 0) < 5) {
         rec.tries = (rec.tries || 0) + 1; // look for it again, a few times (a page that fills in late)
         anchor(n);
       }
@@ -2020,34 +2100,37 @@ ${globalThis.MarginMd.css}
   let lookAgain = 0;
   let fillTimer = 0;
   const filling = new MutationObserver(() => {
-    if (!notes.length) return;
-    layoutSoon();
+    if (notes.length) layoutSoon();
     lookAgain = lookAgain || setTimeout(() => {
       lookAgain = 0;
-      const late = notes.filter((n) => n.url === shownFor && cards.has(n.id) && lineGone(n, cards.get(n.id)));
-      if (late.length) late.forEach((n) => anchor(n)), layoutSoon();
+      const late = notes.filter((n) => ownPage(n) && cards.has(n.id) && lineGone(n, cards.get(n.id)));
+      late.forEach((n) => anchor(n));
+      if (Date.now() - broughtUp > 1000) bringUp();
+      if (notes.length) layoutSoon();
     }, 250);
   });
   function fillsIn() {
     if (retired) return;
     filling.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
     clearTimeout(fillTimer);
-    fillTimer = setTimeout(() => filling.disconnect(), 6000);
+    fillTimer = setTimeout(() => (filling.disconnect(), bringUp()), 6000);
   }
   // The site went on to another address without loading a page (most big sites do): that one's notes
   // come up. A note from the page before stays for as long as its line is there (an address can
   // change while you read: the next article as you scroll, a photo you open), and goes with it.
   function moved() {
-    if (address() === shownFor) return;
+    const [url, at] = [address(), placeNow()];
+    if (url === shownFor && at === shownAt) return;
     if (saveTimer) write();
-    shownFor = address();
+    if (url !== shownFor) filed = null;
+    [shownFor, shownAt] = [url, at];
     leftBehind();
     if (notes.length) fillsIn();
     if (webOn && !CHAT_HOST.test(location.hostname)) loadNotes();
   }
   if (window.navigation) hear(window.navigation, "currententrychange", moved);
   function leftBehind() {
-    for (const n of notes.filter((x) => x.url !== shownFor)) {
+    for (const n of notes.filter((x) => !ownPage(x))) {
       const there = () => {
         const { range: r, words } = cards.get(n.id) || {};
         return r && r.startContainer.isConnected && r.toString() === words && r.getClientRects().length;
@@ -2223,6 +2306,7 @@ ${globalThis.MarginMd.css}
       where: headingsAbove(info.range.startContainer),
       pageTitle: pageTitle(),
       url: shownFor,
+      at: shownAt,
       turns: [],
       createdAt: Date.now(),
     };
@@ -2256,7 +2340,7 @@ ${globalThis.MarginMd.css}
     readSettings().then(() => {
       paint();
       moved();
-      const had = notes.find((n) => n.kind === "summary" && n.url === shownFor);
+      const had = notes.find((n) => n.kind === "summary" && ownPage(n));
       if (had) {
         had.folded = false;
         render(had);
@@ -2274,6 +2358,7 @@ ${globalThis.MarginMd.css}
         context: pageText(),
         pageTitle: pageTitle(),
         url: shownFor,
+        at: shownAt,
         turns: [],
         createdAt: Date.now(),
       };
@@ -2706,6 +2791,7 @@ ${globalThis.MarginMd.css}
       where: el ? headingsAbove(el) : "",
       pageTitle: pageTitle(),
       url: shownFor,
+      at: shownAt,
       turns: [],
       createdAt: Date.now(),
     };
@@ -2861,7 +2947,7 @@ ${globalThis.MarginMd.css}
     return isArticle;
   }
   function placeChip() {
-    const allowed = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary" && n.url === shownFor) && !sensitive();
+    const allowed = webOn && chipOn && auto && !offHere && !CHAT_HOST.test(location.hostname) && !notes.some((n) => n.kind === "summary" && ownPage(n)) && !sensitive();
     let kind = allowed ? pageKind() : null;
     if (allowed && !kind && chipKind && chipKind.url === location.href) kind = chipKind.kind;
     if (kind) chipKind = { url: location.href, kind };
@@ -2941,6 +3027,7 @@ ${globalThis.MarginMd.css}
     leaving.abort();
     [keepUp, chipTimer, menuTimer].forEach(clearInterval);
     [pageSize, sizes, filling].forEach((o) => o.disconnect());
+    clearTimeout(fillTimer);
     for (const [name, h] of [["margin-note", marks], ["margin-note-on", markOn]]) if (h && CSS.highlights.get(name) === h) CSS.highlights.delete(name);
     try {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets].filter((s) => s !== pageSheet);

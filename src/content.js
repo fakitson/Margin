@@ -664,8 +664,9 @@ var __marginMain = () => {
   }
   const CUT_OFF = "The answer was cut off part way. Try again for the rest.";
   // An answer that was on its way when the page went away still comes when you're back (resume),
-  // for this long. After that it's up to you.
+  // for this long. After that it's up to you, as when it failed and the note told you so.
   const STILL_WANTED = 10 * 60e3;
+  const UP_TO_YOU = 1; // (in place of the time you asked)
   // Recently deleted: ✕ moves a note here for 30 days (the newest 30), so a slip is never final.
   const TRASH_DAYS = 30;
   const TRASH_MAX = 30;
@@ -3124,13 +3125,15 @@ var __marginMain = () => {
   }
   // An answer was on its way when the page went away (you reloaded or closed it, or Margin was
   // updated): it still comes. This tab may be at it itself (you went to another chat and came
-  // back), or another tab with this chat: then it comes from there. Else it's asked for again.
+  // back), or another tab with this chat: then it comes from there. Else it's asked for again, once
+  // you're looking at this chat: Margin never opens its tab for a page in the background.
+  const seen = () => (document.hidden ? new Promise((done) => hear(document, "visibilitychange", done, { once: true })).then(seen) : null);
   async function resume(note, key) {
     const turn = lastTurn(note);
     const had = turn.a;
-    const since = note.unfinished;
     turn.a = ""; // (the circle turns until it's here)
     const still = () => !retired && convKey === key && byId(note.id) === note && note.busy;
+    await seen();
     await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
     if (!still()) return;
     const now = (await load(key)).notes.find((n) => n.id === note.id);
@@ -3144,7 +3147,7 @@ var __marginMain = () => {
     await askAgain(note);
     if (!note.error || turn.a || !had) return;
     Object.assign(turn, { a: had }); // no luck: what had arrived is better than nothing
-    note.unfinished = since;
+    note.unfinished = note.unfinished || UP_TO_YOU;
     renderNote(note);
     saveSoon();
   }
@@ -3249,7 +3252,8 @@ ${followRule(note, turn.q)}`;
     takeTitle(note, turn);
     note.busy = false;
     delete note.reqId;
-    if (!note.error || !(turn.a || stranded.has(note.id))) delete note.unfinished; // (half an answer, or offline: still to come)
+    if (!note.error || !(turn.a || stranded.has(note.id))) delete note.unfinished;
+    else if (!stranded.has(note.id)) note.unfinished = UP_TO_YOU; // (half an answer. Offline: it still comes)
     if (turn.maybeQuiz && !note.error && (mcOf(turn.a) || {}).key) turn.kind = "quiz"; // the AI gave you another test question
     delete turn.maybeQuiz;
     if (turn.kind === "check" && !note.error) {

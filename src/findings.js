@@ -150,7 +150,7 @@
   // entries: MarginSessionNotes.notesOf(s, items)
   function fromSession(s, entries) {
     const its = entries.map(({ it }) => it);
-    const chats = new Set(its.map((it) => it.key)).size;
+    const chats = new Set(its.map((it) => it.chat)).size;
     return {
       title: plain(s && s.name) || "Study session",
       from: `From a study session${chats > 1 ? ` across ${chats} chats` : ""}${aisOf(its)}`,
@@ -162,7 +162,7 @@
   // its: the items in it (MarginFolders.gather)
   function fromFolder(name, its) {
     const sorted = [...its].sort((a, b) => (a.at || 0) - (b.at || 0));
-    const count = (web) => new Set(sorted.filter((it) => (it.chat.site === "web") === web).map((it) => it.key)).size;
+    const count = (web) => new Set(sorted.filter((it) => (it.chat.site === "web") === web).map((it) => it.chat)).size;
     const [chats, pages] = [count(false), count(true)];
     const what = [chats && (chats === 1 ? "a chat" : `${chats} chats`), pages && (pages === 1 ? "a web page" : `${pages} web pages`)].filter(Boolean);
     return {

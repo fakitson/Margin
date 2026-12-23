@@ -44,7 +44,7 @@
   function groups(items) {
     const map = new Map();
     for (const it of items) {
-      const k = [it.key, low(it.folder), low(it.topic)].join("\u0001");
+      const k = [it.key, it.chat.url, low(it.folder), low(it.topic)].join("\u0001");
       if (!map.has(k)) map.set(k, []);
       map.get(k).push(it);
     }

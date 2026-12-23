@@ -43,13 +43,17 @@ trailer<</Root 1 0 R>>
 // a page with a note on every few words of it
 const POOLS = Array.from({ length: 70 }, (_, i) => `Pool number ${i + 1} sits ${i * 3 + 4} cm above low water.`);
 const MANY = `<!doctype html><title>Many pools</title><style>body{font:16px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 80px 180px}</style><main><h1>Many pools</h1>${POOLS.map((t) => `<p>${t}</p>`).join("")}</main>`;
+// a site that tells its pages apart by "?v=…" alone, as many video sites, forums and course sites do
+const TALKS = { crab: ["How crabs count", "Fiddler crabs know how many steps they are from home, even when they can't see the burrow.", "They were made to walk over sandpaper, and came home just as straight."], kelp: ["Why kelp is not a plant", "Kelp has no roots at all, only a claw that holds on to the rock while the blades do the eating.", "It can grow half a metre in a single day."] };
+const talk = (v) => `<div id="talk"><h1>${TALKS[v][0]}</h1>${TALKS[v].slice(1).map((t, i) => `<p id="t${i + 1}">${t}</p>`).join("")}<p>${"Subscribe for a new talk every week, and tell us what you'd like to hear about next. ".repeat(3)}</p></div>`;
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
-  const { pathname: p } = new URL(req.url, "https://x");
+  const { pathname: p, searchParams } = new URL(req.url, "https://x");
   const json = (obj) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", async () => {
     if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
+    if (p === "/watch") return res.writeHead(200, { "content-type": "text/html" }), res.end(`<!doctype html><title>${TALKS[searchParams.get("v")][0]} - Talks</title><style>body{font:17px/1.6 sans-serif;margin:0}#talk{width:660px;margin:30px 0 900px 200px}</style>${talk(searchParams.get("v"))}`);
     if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
     if (!(req.headers.host || "").startsWith("claude.ai")) return res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-wiki.html")));
     if (p.startsWith("/api/")) calls.push(`${req.method} ${p}`);
@@ -813,6 +817,139 @@ await clearAll();
   await ask(" a fish?");
   const end = await saved();
   ok(end["Sea_star"] === "how does it move then? | only five? | can it see? | is it a fish?" && !end["Sea_star/photo"], "...the note is saved with the page you opened it on", end);
+}
+
+// ---------- a site that tells its pages apart by "?…" alone: each page has its own notes ----------
+{
+  await clearAll();
+  const go = async (q) => {
+    await page.goto(`https://wiki.example/watch?${q}`);
+    await page.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 });
+    await pause(500);
+  };
+  const quotes = async () => (await look()).notes.filter((n) => n.shown).map((n) => n.quote.slice(0, 13)).sort();
+  await go("v=crab");
+  await dbl("#t1", "steps");
+  await ask("how?");
+  await sw.evaluate(async () => intoTab((await chrome.tabs.query({ active: true, currentWindow: true }))[0].id, 0, { type: "page-summary" }));
+  await pause(300);
+  await answered();
+  await pause(700);
+  const first = (await look()).notes.length;
+  await go("v=kelp");
+  await pause(6500); // (a note whose line is gone from its page shows at the side by then)
+  const other = await quotes();
+  ok(first === 2 && !other.length, "another video, thread or lesson at the same address: the first one's notes aren't there", { first, other });
+  await dbl("#t1", "roots");
+  await ask("what then?");
+  await sw.evaluate(async () => intoTab((await chrome.tabs.query({ active: true, currentWindow: true }))[0].id, 0, { type: "page-summary" }));
+  await pause(300);
+  await answered();
+  await pause(700);
+  const kelp = (await look()).notes;
+  ok(kelp.length === 2 && /Why kelp is not a plant/.test(bodies.at(-1)), "...it can be summarised too (that used to open the first one's summary)", { notes: kelp.map((n) => n.title), asked: bodies.at(-1).slice(0, 80) });
+  await go("utm_source=letter&v=crab&fbclid=1");
+  const back = (await look()).notes;
+  ok(back.length === 2 && back.every((n) => n.shown) && back.some((n) => /^Fiddler crabs/.test(n.quote)), "...and the first one's notes are there when you're back", back.map((n) => n.quote));
+  // the same site, going on without loading a page
+  await page.evaluate((html) => {
+    history.pushState(null, "", "/watch?v=kelp");
+    document.title = "Why kelp is not a plant - Talks";
+    setTimeout(() => (document.querySelector("#talk").outerHTML = html), 200);
+  }, `${talk("kelp")}`);
+  await pause(900);
+  const on = (await look()).notes;
+  ok(on.length === 2 && on.every((n) => n.shown) && on.some((n) => /^Kelp has/.test(n.quote)), "...also when the site goes on without loading a page", on.map((n) => n.quote));
+  // the same page, sorted another way
+  await go("v=kelp&order=new");
+  await pause(500);
+  const sorted = await quotes();
+  ok(sorted.includes("Kelp has no r"), "the same text at another ?…: the note is beside its line", sorted);
+  const { notes: list } = await sw.evaluate(async () => (await chrome.storage.local.get("margin-web:https://wiki.example/watch"))["margin-web:https://wiki.example/watch"]);
+  ok(list.length === 4 && list.filter((n) => n.at === "?v=crab").length === 2, "none of them is lost on the way", list.map((n) => [n.at, n.title]));
+  // on your notes page: each has its own page's title, and the way back to it
+  const book = await ctx.newPage();
+  await book.goto(`chrome-extension://${sw.url().split("/")[2]}/src/notebook.html`);
+  await book.waitForSelector(".note .from .ct");
+  const from = await book.evaluate(() => [...document.querySelectorAll(".note")].map((n) => [n.querySelector(".from .ct").textContent, (n.querySelector(".q") || { textContent: "" }).textContent.slice(0, 13)]).sort());
+  const mine = (q) => from.find((f) => f[1] === q) || [""];
+  ok(from.length === 4 && /^How crabs count/.test(mine("Fiddler crabs")[0]) && /^Why kelp/.test(mine("Kelp has no r")[0]), "your notes page says for each which page it's from", from);
+  const [there] = await Promise.all([ctx.waitForEvent("page"), book.locator(".note", { hasText: "Fiddler crabs" }).getByRole("button", { name: "Show in page" }).click()]);
+  await there.waitForLoadState();
+  ok(/\/watch\?v=crab$/.test(there.url()), "...and Show in page opens that one", there.url());
+  await there.close();
+  await book.close();
+}
+
+// ---------- the same page in two tabs ----------
+{
+  await clearAll();
+  const two = await ctx.newPage();
+  await two.goto(URL1);
+  await two.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 });
+  await two.waitForTimeout(500);
+  const there = () => two.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => ({ quote: c.querySelector(".quote").textContent.slice(0, 13), a: (c.querySelector(".a") || {}).textContent || "" })));
+  const saved = () => sw.evaluate(async () => Object.entries(await chrome.storage.local.get(null)).filter(([k]) => k.startsWith("margin-web:")).flatMap(([, v]) => v.notes.map((n) => n.quote.slice(0, 13))).sort());
+  await page.bringToFront();
+  await dbl("#lead", "cupful");
+  await ask("which?");
+  await pause(500);
+  const seen = await there();
+  ok(seen.length === 1 && seen[0].quote === "Some pools ho" && /^The higher/.test(seen[0].a), "the same page in two tabs: a note you make in one is in the other", seen);
+  await two.bringToFront();
+  const pt = await two.evaluate(() => {
+    const el = document.querySelector("#short");
+    el.scrollIntoView({ block: "center" });
+    const b = el.getBoundingClientRect();
+    return { x: b.left + 40, y: b.top + b.height / 2 };
+  });
+  await two.mouse.dblclick(pt.x, pt.y);
+  await two.waitForTimeout(150);
+  await two.keyboard.type("why?");
+  await two.keyboard.press("Enter");
+  await two.waitForTimeout(1200);
+  const both = await saved();
+  const here = (await look()).notes.map((n) => n.quote.slice(0, 13)).sort();
+  ok(both.join() === "Each band has,Some pools ho" && here.join() === both.join(), "...asking in the other one too: both are kept, and both tabs have them", { both, here });
+  await page.bringToFront();
+  const old = await S(".card").filter({ hasText: "Some pools hold" }).boundingBox();
+  await page.mouse.move(old.x + 60, old.y + 12);
+  await S(".card").filter({ hasText: "Some pools hold" }).locator("[data-act=del]").click();
+  await pause(700);
+  const after = await there();
+  await two.close();
+  await pause(300);
+  const end = await saved();
+  ok(after.length === 1 && after[0].quote === "Each band has" && end.join() === "Each band has", "...a note you delete in one goes from both, and stays gone", { after, end });
+}
+{
+  // your notes page changes a note while its page is open: the page doesn't change it back
+  const KEY = `margin-web:${URL1}`;
+  const stored = () => sw.evaluate(async (k) => (await chrome.storage.local.get(k))[k], KEY);
+  const [first] = (await stored()).notes;
+  await sw.evaluate(async ([k, n]) => {
+    const r = (await chrome.storage.local.get(k))[k];
+    r.notes[0] = { ...n, folder: "Coast", title: "Bands on the shore" };
+    await chrome.storage.local.set({ [k]: r });
+  }, [KEY, first]);
+  await pause(400);
+  const renamed = (await look()).notes.map((n) => n.title);
+  await dbl("#lead", "cupful");
+  await ask("which?");
+  await pause(700);
+  const now = (await stored()).notes;
+  ok(renamed.includes("Bands on the shore") && now.length === 2 && now[0].folder === "Coast" && now[0].title === "Bands on the shore", "changed on your notes page while the page is open: it follows, and keeps the change", { renamed, now: now.map((n) => [n.title, n.folder]) });
+  // two tabs save at the same moment: the second one's save doesn't have the first one's note yet
+  await dbl("#second", "anemones");
+  await ask("and now?");
+  await pause(260);
+  await sw.evaluate(async ([k, old]) => {
+    const r = (await chrome.storage.local.get(k))[k];
+    await chrome.storage.local.set({ [k]: { ...r, updated: r.updated + 1, notes: old } });
+  }, [KEY, now]);
+  await pause(900);
+  const kept = (await stored()).notes.length;
+  ok(kept === 3 && (await look()).notes.length === 3, "two tabs saving at the same moment: neither undoes the other", { kept, here: (await look()).notes.length });
 }
 
 // ---------- a PDF in the browser's own viewer: Margin can't see inside it, and says so ----------
