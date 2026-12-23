@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release
+## v1.3.0
 
 **Double-click a line, get a quick answer beside it. That's it.** Chats with an AI are one endless scroll, and the more you ask, the harder it is to find the answer you want. Margin has one job: a short answer right next to the line you're stuck on. From now on that's all you see when you install it. Everything else is optional.
 
@@ -35,6 +35,10 @@
 **One click is enough.** Clicking a button on a note you weren't on, like its ✕, sometimes did nothing: the notes moved to make room while you were still pressing, so the button slid away from under your mouse. Now nothing moves until you let go.
 
 **Every note stays within reach.** Ask about several lines at the start of a chat, and the first notes used to slide up past the top of the window, where you couldn't scroll to them. Now the ones there's no room for show just their title, like a small stack of cards, and the answer you just asked for is always right beside its line. Click a title, or its line, and that note opens there instead. And a line you ask about more than once keeps one soft tint; it used to get darker with every question.
+
+**The note you press stays put.** Pressing a note you weren't on could make it jump, because its suggestions opened and the other note's closed. Now it doesn't move at all: the others make room, and everything settles once your mouse has left.
+
+**Read every answer to its end.** A longer answer about a chat's last line ran past the end of the chat, where you can't scroll. Now a note near the end, or low in the window, starts high enough to be read whole, still beside its line, and it's never taller than the chat you see. In a small window, where notes sit under their line, the chat glides along just enough to show the question box and the answer. It stops the moment you scroll yourself.
 
 **Small messages in the right place.** On websites, Margin's short messages at the bottom of the window sat off to the right, sometimes over a note. They're in the middle now. In a slim note, the grey words in the box are shorter, so they're no longer cut off.
 

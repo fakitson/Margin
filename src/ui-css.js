@@ -99,6 +99,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .card {
   --quiet: #8a8a8f; /* captions: quieter than body text, still readable */
   position: absolute; pointer-events: auto; overflow: hidden; display: flex; flex-direction: column; z-index: 1;
+  max-height: var(--room, 92vh); /* never taller than what you see of the chat */
   --card-bg: var(--paper);
   background: var(--card-bg);
   border-radius: 18px; box-shadow: var(--shadow); border: 0;
@@ -276,6 +277,10 @@ svg.wires .mk.on .u { opacity: .56; }
 /* (the simple version: copy, the model and the chat's link show when you point at the note, like its other buttons) */
 @media (hover: hover) {
   .root.nocolors.noquiz.nocards .card .tail { opacity: 0; transition: opacity .16s ease; }
+  /* beside Simpler and the others, never on a row of its own (which would look empty until then): where there's little room, copy comes first */
+  .root.nocolors.noquiz.nocards .card .tail { flex: 1 1 28px; flex-flow: row-reverse wrap; gap: 8px 2px; height: 28px; overflow: clip; overflow-clip-margin: 3px; }
+  .root.nocolors.noquiz.nocards .card .tail > a { order: 1; }
+  .root.nocolors.noquiz.nocards .card .tail > .meta { order: 2; }
   .root.nocolors.noquiz.nocards .card:is(:hover, :focus-within) .tail { opacity: 1; }
 }
 .meta { display: inline-flex; align-items: center; gap: 0 5px; margin-right: 4px; font-size: 11.5px; line-height: 20px; color: var(--quiet); letter-spacing: 0; white-space: nowrap; }

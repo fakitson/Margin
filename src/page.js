@@ -173,7 +173,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 
 /* a note */
 .card {
-  position: absolute; display: flex; flex-direction: column; width: 320px; overflow: hidden; background: var(--paper); border-radius: 18px; box-shadow: var(--shadow);
+  position: absolute; display: flex; flex-direction: column; width: 320px; max-height: max(260px, calc(100vh - 24px)); overflow: hidden; background: var(--paper); border-radius: 18px; box-shadow: var(--shadow);
   animation: card-in .32s var(--ease) backwards; transform-origin: 0 0; transition: box-shadow .25s var(--ease), opacity .16s ease, transform .16s var(--ease), visibility 0s; contain: layout paint style; will-change: transform;
 }
 .card.away { opacity: 0; transform: translateY(-3px) scale(.98); visibility: hidden; transition: opacity .12s ease, transform .12s ease, visibility 0s .12s; }
@@ -1089,6 +1089,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   function grow(rec, change) {
     const { card } = rec;
     const from = heights.has(card) ? card.offsetHeight : 0; // (part of the way, if it was still growing)
+    rec.closing = false;
     change();
     if (rec.growing) rec.growing.cancel();
     rec.growing = null;
@@ -1205,8 +1206,18 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     const focus = () => focusedId !== note.id && notes.includes(note) && focusOn(note);
     card.addEventListener("focusin", () => held || focus());
     card.addEventListener("pointerdown", (e) => {
-      const go = () => (notes.includes(note) && !e.target.closest("button") && opens()) || focus();
+      const go = () => {
+        if (!notes.includes(note) || (!e.target.closest("button") && opens())) return;
+        if (!rec.tight && !note.pin && !note.off && rec.dy != null && card.matches(":hover")) stay = { id: note.id, dy: rec.dy };
+        focus();
+      };
       return e.button === 0 ? holdStill(go) : go();
+    });
+    card.addEventListener("pointerleave", () => {
+      if (!stay || stay.id !== note.id) return;
+      stay = null;
+      lastAnchor = ""; // (it glides there)
+      layoutSoon();
     });
     // drag a note by its title bar; it stays where you put it
     card.addEventListener("pointerdown", (e) => {
@@ -1222,6 +1233,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         if (!rec.dragged && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
         rec.dragged = true;
         if (held) held();
+        stay = null;
         card.classList.add("drag");
         // a pinned note moves on the screen; any other moves on the page
         const at = note.pin ? (note.pin = { x: Math.round(ev.clientX - dx), y: Math.round(ev.clientY - dy) }) : (note.off = { x: Math.round(ev.clientX - dx + scrollX), y: Math.round(ev.clientY - dy + scrollY) });
@@ -1430,6 +1442,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     const id = note ? note.id : null;
     if (move) {
       anchorId = id;
+      stay = null;
       const rec = cards.get(id);
       const r = rec && rec.range && rec.range.getClientRects().length ? rec.range.getBoundingClientRect() : null;
       // how much of the window is above and below its line now: the note keeps inside that
@@ -1443,7 +1456,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         if (now && now.range && marks.has(now.range)) markOn.add(now.range);
       }
       // its suggestions open, the last one's close
-      for (const rec of [old, now]) if (rec && rec.card && rec.card.isConnected) grow(rec, () => rec.card.classList.toggle("on", rec === now));
+      for (const rec of [old, now]) if (rec && rec.card && rec.card.isConnected) grow(rec, () => rec.card.classList.toggle("on", rec === now)), (rec.closing = rec === old);
     }
     layoutSoon();
   }
@@ -1466,6 +1479,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   const TITLE = 45; // a folded note's height…
   const PEEK = 34; // …how much of it shows in a stack of them: all of its words
   const HEAD_Y = 24; // …and the middle of a note's title, where the line from its text arrives
+  const SHORT = 200; // about what a brief answer and its suggestions take: there's room for that from the start
   const EASE = "cubic-bezier(.22,.8,.24,1)";
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const setS = (el, k, v) => {
@@ -1589,6 +1603,9 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       layoutSoon();
     };
   }
+  // And it stays there while the mouse is still on it, so a second click never lands on something
+  // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
+  let stay = null; // { id, dy: how far below the top of its line it is }
   function layout() {
     if (held) return;
     mount();
@@ -1666,11 +1683,11 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       list.sort((a, b) => a.top - b.top || a.left - b.left);
       const a = Math.max(0, list.findIndex((it) => it.n.id === anchorId));
       const top = box ? -Infinity : EDGE; // (never above the top of the page)
-      for (const it of list) it.y = it.want = wanted(it);
+      for (const it of list) (it.more = moreOf(it)), (it.y = it.want = wanted(it));
       // near the top of the page there may be no room for the ones before it: the first of them
       // show only their title, until you click them or their line
       let over = top - list[a].y;
-      for (let i = 0; i < a; i++) over += list[i].open + 10;
+      for (let i = 0; i < a; i++) over += list[i].open - (list[i].n.id === focusedId ? list[i].more : 0) + 10;
       for (let i = 0; i < a && over > 0; i++) {
         const { n, open } = list[i];
         if (open <= TITLE || n.id === focusedId || !n.turns.length) continue;
@@ -1685,7 +1702,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       const thin = (it) => it.tight || it.n.folded;
       const step = (it) => (it.behind ? 0 : it.h + (thin(it) ? gap : 10));
       const up = () => {
-        for (let i = a - 1; i >= 0; i--) list[i].y = Math.min(list[i].want, list[i + 1].y - step(list[i]));
+        for (let i = a - 1; i >= 0; i--) list[i].y = Math.min(list[i].want, list[i + 1].y - step(list[i]) + (thin(list[i]) ? 0 : list[i].more));
         return list[0].y;
       };
       list[a].y = Math.max(list[a].want, a ? top + PEEK : top);
@@ -1693,6 +1710,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       list.forEach((it, i) => {
         it.z = gap < 0 && i <= a ? i + 1 : "";
         if (i < a && it.y < top) (it.y = top), (it.behind = thin(it));
+        if (stay && stay.id === focusedId && it.n.id === stay.id) it.y = it.top + stay.dy;
         if (i) it.y = Math.max(it.y, list[i - 1].y + step(list[i - 1]));
       });
     }
@@ -1747,7 +1765,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       }
       if (it.side) {
         rec.lost = null;
-        const dy = Math.round(it.y - it.top);
+        const dy = it.y - it.top;
         if (slide && rec.dy != null && Math.abs(rec.dy - dy) > 2) {
           const from = rec.dy - dy + glideOf(rec);
           rec.glide = card.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], { duration: 320, easing: EASE });
@@ -1818,11 +1836,22 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   }
   // How high a note would like to be: its title level with its line. The one you're on also keeps
   // inside the window as it was when you got to it (at the foot of the window it grows upwards).
+  // Its suggestions open and close as you go from note to note: the room for them is kept free.
   function wanted(it) {
+    const level = it.mid - it.top - HEAD_Y;
     const room = it.n.id === anchorId ? it.rec.room : null;
     if (it.side === "under") return it.up ? it.top - it.h - 10 : it.bottom + 10;
-    const level = it.mid - it.top - HEAD_Y;
-    return it.top + (room ? Math.max(EDGE - room.above, Math.min(level, room.below - it.h - 12)) : level);
+    if (!room) return it.top + level;
+    const row = it.n.turns.length ? it.rec.more || (it.w < 300 ? 78 : 42) : 0;
+    const high = Math.min(Math.max(it.h - it.more + row, SHORT), innerHeight - 2 * EDGE - 8);
+    return it.top + Math.max(EDGE - room.above, Math.min(level, room.below - high - 12));
+  }
+  // How much of a note's height is its suggestions (or was: they may still be closing). They push
+  // what's below it down, never the note itself up.
+  function moreOf({ n, rec, card, h, open }) {
+    if (n.id !== focusedId) return rec.closing ? Math.max(0, h - open) : 0;
+    const more = n.turns.length && card.querySelector(".more"); // (the question box's own buttons are always there)
+    return more ? Math.max(0, h - open + (rec.more = more.offsetHeight)) : 0;
   }
   // The line to a note you moved or pinned: from whichever side of the text faces it; down (or up)
   // the side of the text when it's below (or above); none when the note lies on its own line.

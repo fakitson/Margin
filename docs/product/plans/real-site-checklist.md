@@ -4,7 +4,7 @@ About 45 minutes. Everything here works against our test copies of the sites; th
 
 ## Install
 
-1. Download https://github.com/fakitson/margin/archive/refs/heads/main.zip and unzip it.
+1. Download `margin.zip` from the [latest release](https://github.com/fakitson/Margin/releases/latest) and unzip it.
 2. Open `chrome://extensions`. Turn off (or remove) the Margin you have now.
 3. Turn on **Developer mode** (top right), click **Load unpacked**, and pick the unzipped folder.
 4. Click Margin's icon in the toolbar and turn on **Use Margin on any website** (say yes when the browser asks).
@@ -39,6 +39,10 @@ About 45 minutes. Everything here works against our test copies of the sites; th
 **06. Question after question**
 - Do: at the start of a chat, ask about three or four of the first lines of the answer. Then click one of the titles above your newest note.
 - You should see: the newest answer right beside its line, and the earlier ones as titles above it. One click on a title opens that note beside its own line.
+
+**07. The last line of a chat**
+- Do: scroll to the end of a chat, double-click its last line and ask *explain in detail*. Then make the window about half as wide and do the same on another line near the bottom.
+- You should see: the whole note, beside its line. In the small window it's under the line, and the chat moves up just enough to show it.
 
 ## In the chats
 

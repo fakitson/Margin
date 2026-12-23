@@ -1,6 +1,6 @@
 # Product roadmap
 
-_Last updated: 2026-12-22 (the next release is in review)_
+_Last updated: 2026-12-23 (v1.3.0 released)_
 
 | Release / initiative | Status | What it is |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ _Last updated: 2026-12-22 (the next release is in review)_
 | Batch 2: Make people feel good | Done ([#46](https://github.com/fakitson/margin/pull/46)), in v1.2.0 | 🔥 streak counter and one shareable achievement card ([IDEAS](IDEAS.md#batch-2-make-people-feel-good-and-share-it) steps 4–5). |
 | Batch 3: Test me, no pressure | Done ([#42](https://github.com/fakitson/margin/pull/42)), in v1.2.0 | Skipping never colours a note; pick the level in one tap ([IDEAS](IDEAS.md#batch-3-test-me-no-pressure) steps 6–7). |
 | Batch 4: Notes matter | Done ([#50](https://github.com/fakitson/margin/pull/50)–[#54](https://github.com/fakitson/margin/pull/54), [#56](https://github.com/fakitson/margin/pull/56)), in v1.2.0 | Study sessions across chats and AIs, your notes in folders by subject, session notes, *Sort my notes into …*, *Share my findings*, *Read big* ([IDEAS](IDEAS.md#batch-4-notes-matter) steps 10–12). Sharing as a link waits on a decision ([#55](https://github.com/fakitson/margin/issues/55)). |
-| **Next release: simple, and perfect** | In review ([#62](https://github.com/fakitson/Margin/pull/62)) | What you download is the simple version: double-click a line, get a brief note beside it. Study mode is one optional switch, Settings are one screen, any website works like a chat, the notes list has room to breathe, plus every open bug report up to Dec 22, the ChatGPT one first. Waits for a try on the real sites and the Product Owner's word. ([IDEAS](IDEAS.md#batch-5-simple-and-perfect-dec-22-before-anything-new) steps 13–17) |
+| **v1.3.0: simple, and perfect** | Completed (released 2026-12-23, [#62](https://github.com/fakitson/Margin/pull/62)) | What you download is the simple version: double-click a line, get a brief note beside it. Study mode is one optional switch, Settings are one screen, any website works like a chat, the notes list has room to breathe, plus every open bug report up to Dec 23, the ChatGPT and Gemini ones first. Released before a try on the real sites, on the Product Owner's word. [Release](https://github.com/fakitson/Margin/releases/tag/v1.3.0) ([IDEAS](IDEAS.md#batch-5-simple-and-perfect-dec-22-before-anything-new) steps 13–17) |
 | Margin on PDFs | In progress, to look at only | A viewer of Margin's own, opened with a small button, with the answer beside the line. Built so the Product Owner can see it; not shipped until the basics are perfect. |
 | Chrome Web Store and Edge Add-ons | Planned, last | Once Margin is fully ready ([IDEAS](IDEAS.md#final-step) step 9). |
 | Maybe, parked and dropped ideas | — | In [IDEAS.md](IDEAS.md) sections B, C and Dropped. |

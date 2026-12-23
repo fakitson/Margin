@@ -951,6 +951,15 @@ const __marginMain = () => {
   // the browser for them in the middle of moving things (that's what makes
   // pages with many notes stutter).
   const heights = new WeakMap(); // card -> height
+  const mores = new WeakMap(); // card -> how much of that is its suggestions
+  // They close when you leave a note, so they push what's below it down, never the note itself up.
+  // (In a note you gave a size, or one as tall as the chat allows, they take their room from the answer.)
+  const calmHigh = (card) => {
+    const { height, maxHeight } = getComputedStyle(card);
+    const h = parseFloat(height) || 0;
+    const more = card.classList.contains("sized") || h >= parseFloat(maxHeight) - 0.5 ? null : card.querySelector(".more");
+    return Math.round(h - (more ? parseFloat(getComputedStyle(more).height) || 0 : 0));
+  };
   const ro = new ResizeObserver((entries) => {
     let changed = false;
     for (const e of entries) {
@@ -959,6 +968,7 @@ const __marginMain = () => {
         heights.set(e.target, hgt);
         changed = true;
       }
+      if (hgt > 0) mores.set(e.target, Math.max(0, hgt - calmHigh(e.target)));
     }
     if (!changed) return;
     // (in the same frame, so the notes around one that grows or shrinks never lag behind it)
@@ -1567,7 +1577,7 @@ const __marginMain = () => {
     {
       const note = mine[(mine.findIndex((n) => n.id === focusedId) + 1) % mine.length]; // several notes on one line: each click brings the next
       if (note.state !== "open") note.state = "open";
-      focusedId = anchorId = note.id;
+      anchorOn(note);
       renderNote(note);
       const rec = live.get(note.id);
       if (rec) {
@@ -1701,6 +1711,7 @@ const __marginMain = () => {
     if (composer) {
       ro.unobserve(composer.card);
       composer.card.remove();
+      along = null; // (asking starts it again, for the new note)
     }
     composer = null;
     schedule();
@@ -1784,6 +1795,7 @@ const __marginMain = () => {
     clip.appendChild(card);
     ro.observe(card);
     composer = { lineEl, msg, quote, part, card, accent };
+    along = { id: null };
     ta.focus({ preventScroll: true }); // type at once (focused first: the page is laid out once for both)
     // placed, sized and its line marked right now, so the very next frame shows it all
     // (not a frame later, and not first in the wrong place or at the wrong height)
@@ -2940,7 +2952,7 @@ const __marginMain = () => {
     countUse(at.lineEl, at.quote);
     store.notes.push(note);
     joinSession(note);
-    focusedId = anchorId = note.id;
+    anchorOn(note);
     note.busy = true;
     renderNote(note);
     // the side chat is set up at the same time as the conversation is gathered
@@ -3028,6 +3040,8 @@ const __marginMain = () => {
     countUse(null, "");
     note.turns.push({ q: question, a: "", ...(extra || {}) });
     if (note.state !== "open") note.state = "open";
+    if (note.mode === "dock") anchorOn(note); // (one you pinned or moved: the others stay where they are)
+    else setFocus(note);
     await runTurn(note);
   }
 
@@ -3538,6 +3552,12 @@ ${followRule(note, turn.q)}`;
     live.set(note.id, rec);
     clip.append(card, pin);
     ro.observe(card);
+    card.addEventListener("pointerleave", () => {
+      if (!stay || stay.id !== card.dataset.id) return;
+      stay = null;
+      lastAnchor = ""; // (it glides there)
+      schedule();
+    });
     pin.onclick = () => {
       const n = byId(card.dataset.id);
       if (!n) return;
@@ -3553,6 +3573,7 @@ ${followRule(note, turn.q)}`;
     // The pop-in and flash animations play once. Without this they replay whenever
     // the card is shown again or a drag ends (the animation property changes back).
     card.addEventListener("animationend", (e) => {
+      if (e.animationName === "grow") e.target.classList.remove("fresh"); // (so its suggestions close as smoothly as they opened)
       if (e.target !== card) return;
       if (e.animationName === "pop") card.classList.add("seen");
       if (e.animationName === "flash") card.classList.remove("flash");
@@ -3601,21 +3622,24 @@ ${followRule(note, turn.q)}`;
 
   function glide(rec, from) {
     if (rec.glide) rec.glide.cancel();
-    rec.goal = rec.card.offsetHeight;
-    rec.glide = Math.abs(rec.goal - from) > 2 ? rec.card.animate([{ height: `${from}px` }, { height: `${rec.goal}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)" }) : null;
+    const to = rec.card.offsetHeight;
+    rec.rest = calmHigh(rec.card);
+    rec.glide = Math.abs(to - from) > 2 ? rec.card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)" }) : null;
   }
 
   // A note there's no room for near the top of the chat shows only its title (see crowd).
   const TITLE = 45; // how high that is
   const PEEK = 34; // how much of one shows in a stack of them: all of its words
-  // its suggestions: they close when you leave a note, so they don't count
-  const moreHigh = (rec) => ((more) => (more ? more.offsetHeight : 0))(rec.card.querySelector(".more"));
+  const ROW = 42; // a row of suggestions: there's always room left for one
+  const moreHigh = (rec) => mores.get(rec.card) || 0;
+  // how high it is without them, once it's done growing
+  const restHigh = (rec) => (rec.tight ? rec.full : rec.glide && rec.glide.playState === "running" ? rec.rest : heightOf(rec.card) - moreHigh(rec));
   function setTight(rec, on, from) {
     const { card } = rec;
     if (rec.glide) rec.glide = rec.glide.cancel() || null;
     card.classList.remove("tight");
     if (on) {
-      const open = card.offsetHeight - moreHigh(rec); // to know when there's room for it again
+      const open = calmHigh(card); // to know when there's room for it again
       if (open > 0) rec.full = open;
       rec.fullAt = card.style.width;
       card.classList.add("tight");
@@ -3784,9 +3808,9 @@ ${followRule(note, turn.q)}`;
   // Only its title was showing, for want of room: it opens, right beside its line.
   function openTight(note, rec) {
     if (!rec.tight) return false;
-    anchorId = note.id;
     rec.openedAt = performance.now();
-    setFocus(note);
+    anchorOn(note);
+    barSoon();
     schedule();
     return true;
   }
@@ -4091,7 +4115,11 @@ ${followRule(note, turn.q)}`;
   function onCardPointerDown(e, note, rec) {
     if (!note) return;
     front(rec);
-    const focus = () => store.notes.includes(note) && ((!e.target.closest("button") && openTight(note, rec)) || setFocus(note));
+    const focus = () => {
+      if (!store.notes.includes(note) || (!e.target.closest("button") && openTight(note, rec))) return;
+      if (!rec.tight && note.mode === "dock" && rec.card.matches(":hover")) stay = { id: note.id, dy: rec.dy };
+      setFocus(note);
+    };
     if (e.button !== 0) return focus();
     holdStill(focus);
     if (e.target.closest(".grip")) return startDrag(e, note, rec, "resize");
@@ -4111,6 +4139,7 @@ ${followRule(note, turn.q)}`;
       if (!moved) {
         moved = true;
         if (held) held(); // (not a click: the others make room as you go)
+        stay = null;
         drag = { note, rec, kind };
         card.classList.add(kind === "move" ? "dragging" : "resizing");
         setS(card, "width", `${Math.round(r0.width)}px`);
@@ -4158,6 +4187,19 @@ ${followRule(note, turn.q)}`;
     addEventListener("pointercancel", up, true);
   }
 
+  function messageBox() {
+    let el = site.composer();
+    if (!el) return null;
+    const w0 = el.getBoundingClientRect().width;
+    // up to the box around it (not the page's full-width bottom strip)
+    for (let i = 0, p = el.parentElement; i < 8 && p && p !== document.body; i++, p = p.parentElement) {
+      const r = p.getBoundingClientRect();
+      if (r.height > 320 || r.width > w0 + 160) break;
+      el = p;
+    }
+    return el.getBoundingClientRect();
+  }
+
   // ---------- the notes bar ----------
   const bar =
     window.MarginBar &&
@@ -4173,18 +4215,7 @@ ${followRule(note, turn.q)}`;
         return { left: r.left, right: r.right, top: 0, bottom: innerHeight };
       },
       // the site's whole message box (with its model menu and Send), which ✎ waits above
-      box: () => {
-        let el = site.composer();
-        if (!el) return null;
-        const w0 = el.getBoundingClientRect().width;
-        // up to the box around it (not the page's full-width bottom strip)
-        for (let i = 0, p = el.parentElement; i < 8 && p && p !== document.body; i++, p = p.parentElement) {
-          const r = p.getBoundingClientRect();
-          if (r.height > 320 || r.width > w0 + 160) break;
-          el = p;
-        }
-        return el.getBoundingClientRect();
-      },
+      box: messageBox,
       models: site.name === "claude" ? MODELS : null,
       study,
       getPrefs: () => ({
@@ -4348,7 +4379,7 @@ ${followRule(note, turn.q)}`;
     const note = byId(id);
     if (!note) return;
     if (!keepState && note.state !== "open") note.state = "open";
-    focusedId = anchorId = note.id;
+    anchorOn(note);
     renderNote(note);
     saveSoon();
     const rec = live.get(note.id);
@@ -4748,6 +4779,9 @@ ${followRule(note, turn.q)}`;
       schedule();
     };
   }
+  // And it stays there while the mouse is still on it, so a second click never lands on something
+  // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
+  let stay = null; // { id, dy: how far below the top of its line it is }
   // Inline mode makes room for notes with an empty block under the line.
   const spacers = new Map(); // anchor element -> spacer
   function spacerFor(el) {
@@ -4889,6 +4923,41 @@ ${followRule(note, turn.q)}`;
   // it): the one you just asked, clicked the line of, or picked in the notes list.
   // Clicking inside a note doesn't move it, so nothing jumps away from your mouse.
   let anchorId = null;
+  let anchorNew = false; // (since the last layout)
+  function anchorOn(note) {
+    focusedId = anchorId = note.id;
+    anchorNew = true;
+    stay = null;
+    along = { id: note.id, till: performance.now() + SETTLE };
+  }
+  const SHORT = 200; // about what a brief answer and its suggestions take: there's room for that from the start
+  // In a narrow window a note sits under its line, and near the foot of the window that's out of
+  // sight. From your question until its answer is there, the chat scrolls along just enough to show
+  // it, as far as its line stays in view. Not once you scroll yourself.
+  let along = null; // { id (null: the question box), till, busy, goal }
+  const SETTLE = 700; // (its last words, and its suggestions)
+  for (const t of ["wheel", "touchmove"]) addEventListener(t, () => (along = null), { capture: true, passive: true });
+  addEventListener("pointerdown", (e) => e.target.clientWidth && e.offsetX >= e.target.clientWidth && e.target.scrollHeight > e.target.clientHeight && (along = null), true); // (the scrollbar)
+  addEventListener("keydown", (e) => /^(Page|Arrow|Home|End| )/.test(e.key) && !(e.target.closest && e.target.closest("input, textarea, [contenteditable]")) && !host.contains(e.target) && (along = null), true);
+  function scrollAlong({ composer: asking, note, rec, r }, top, scroller, vpTop, vpBottom) {
+    const now = performance.now();
+    if (along.busy && !note.busy) along.till = now + SETTLE;
+    along.busy = !!note.busy;
+    if (!asking && !note.busy && now > along.till) return void (along = null);
+    const left = parseFloat(rec.card.style.left) || 0;
+    const right = left + (parseFloat(rec.card.style.width) || 0);
+    let foot = vpBottom - 12;
+    // (not behind the site's message box, nor Margin's own bar)
+    const row = barMount.querySelector(".mb-row");
+    for (const b of [messageBox(), row && row.getBoundingClientRect()]) if (b && b.height && b.top > vpTop + 200 && b.right > left && b.left < right) foot = Math.min(foot, b.top - 10);
+    const h = heightOf(rec.card);
+    const d = Math.min(top + (note.state === "folded" ? h : Math.max(h + (asking ? 0 : ROW - moreHigh(rec)), SHORT)) - foot, r.top - vpTop - 64);
+    const box = scroller || document.scrollingElement;
+    const goal = Math.round(box.scrollTop + d);
+    if (d < 2 || Math.abs(goal - along.goal) < 2) return;
+    along.goal = goal;
+    box.scrollTo({ top: goal, behavior: calm.matches ? "auto" : "smooth" });
+  }
   let lastAnchor = null;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -4964,6 +5033,7 @@ ${followRule(note, turn.q)}`;
   // the window or the number of messages changes, or every 2 s (not on every change to the page,
   // which would cost a long chat a lot while an answer streams in; scrolling moves nothing sideways).
   let chatRightMemo = null;
+  let chatRoom = 0;
   function chatRight(right) {
     const msgs = site.assistantMessages();
     const key = `${innerWidth}:${innerHeight}:${msgs.length}`;
@@ -4986,23 +5056,27 @@ ${followRule(note, turn.q)}`;
   // Near the top of a chat there may be no room above the note you're on for the ones before it, and
   // no way to scroll further up to them. The first of them then show only their title, until you
   // click them or their line. Fills in `tight`; returns how high up the notes may go.
-  function crowd(before, y, tight, scroller, vp) {
-    const start = !scroller ? -scrollY : /reverse/.test(getComputedStyle(scroller).flexDirection) ? -Infinity : vp.top - scroller.scrollTop;
-    const high = ({ rec }) => (rec.tight ? rec.full : rec.glide && rec.glide.playState === "running" ? rec.goal : heightOf(rec.card));
-    const sum = (hs) => hs.reduce((a, b) => a + b + 10, 0);
-    if (y - sum(before.map(high)) >= start + 120) return -Infinity; // plenty
+  function crowd(before, y, tight, start) {
+    const hs = before.map((it) => restHigh(it.rec));
+    const all = hs.reduce((a, b) => a + b + 10, 0);
+    if (y - all >= start + 120) return -Infinity; // plenty
     // up to where the chat's words begin (a long chat may have dropped its first messages: then up to near its top)
     const words = [site.assistantMessages()[0], site.userMessages()[0]].filter(Boolean).map((m) => m.getBoundingClientRect().top);
     const first = Math.max(start + 8, Math.min(start + 120, ...words));
     const mine = composer ? null : focusedId; // the one you're in stays as it is
-    const hs = before.map((it) => high(it) - (it.note.id === mine || it.rec.tight ? 0 : moreHigh(it.rec)));
-    let over = first + sum(hs) - y;
+    let over = first + all - y;
     before.forEach((it, i) => {
       if (over <= 0 || hs[i] <= TITLE || it.note.id === mine) return;
       over -= hs[i] - TITLE;
       tight.add(it.rec);
     });
     return first;
+  }
+  // Where the chat starts and ends on the screen now, as far as you can scroll to it.
+  function endsOf(scroller, vp) {
+    const el = scroller || document.scrollingElement || document.documentElement;
+    if (scroller && /reverse/.test(getComputedStyle(scroller).flexDirection)) return { start: -Infinity, rest: Math.max(0, -el.scrollTop) };
+    return { start: scroller ? vp.top - el.scrollTop : -scrollY, rest: Math.max(0, el.scrollHeight - el.clientHeight - el.scrollTop) };
   }
   function layout() {
     raf = 0;
@@ -5028,6 +5102,10 @@ ${followRule(note, turn.q)}`;
     const vpTop = Math.max(0, vp.top);
     const vpBottom = Math.min(innerHeight, vp.bottom);
     clip.style.clipPath = `inset(${vpTop}px 0 ${Math.max(0, innerHeight - vpBottom)}px 0)`;
+    const foot = Math.min(vpBottom - 12, innerHeight - 58); // (above Margin's own bar)
+    // a note is never taller than what you can see of the chat: a long answer scrolls inside it
+    const most = Math.max(260, Math.round(foot - vpTop - 8));
+    if (most !== chatRoom) root.style.setProperty("--room", `${(chatRoom = most)}px`);
 
     let svg = "";
     markEls = [];
@@ -5114,15 +5192,55 @@ ${followRule(note, turn.q)}`;
     let from = 0;
     const high = (rec) => (tight.has(rec) || (rec.tight && !calm.matches) ? TITLE : rec.tight ? rec.full : heightOf(rec.card)); // (one that opens again grows from its title)
     if (wide && docked.length) {
-      const want = docked.map((it) => (it.composer ? Math.min(it.r.top - 6, vpBottom - heightOf(it.rec.card) - 12) : it.r.top - 6));
+      const { start, rest } = endsOf(scroller, vp);
+      const want = docked.map((it) => it.r.top - 6);
       let a = docked.findIndex((it) => it.composer);
       if (a < 0 && (a = docked.findIndex((it) => it.note.id === anchorId)) < 0) anchorId = null; // (moved, hidden or deleted: the others glide back)
+      const bare = ({ rec }) => high(rec) - (tight.has(rec) || rec.tight ? 0 : moreHigh(rec)); // (without its suggestions)
+      const row = (it) => Math.max(0, Math.min(ROW, most - bare(it))); // (what they'll need below it)
+      // What's below the end of the chat can't be scrolled to: notes near it start higher up, so
+      // all of them can be read. `low`: how far down each may start.
+      const low = [];
+      const lows = () => {
+        const mine = docked.slice(from);
+        let y = foot + rest + 10 - Math.max(...mine.map(row), mine.reduce((sum, it) => sum + moreHigh(it.rec), 0));
+        for (let i = docked.length - 1; i >= from; i--) low[i] = y = y - 10 - bare(docked[i]);
+        return y;
+      };
       from = Math.max(0, a);
-      const first = from ? crowd(docked.slice(0, from), want[from], tight, scroller, vp) : -Infinity;
+      if (a < 0 && lows() < start + 8) from = docked.length - 1; // (a short chat full of notes)
+      if (a >= 0) {
+        const { composer: asking, r, rec } = docked[a];
+        // The one you're on also keeps inside the window as it was when you got to it: near the
+        // foot of the window it grows upwards.
+        if (asking) want[a] = Math.min(want[a], foot - Math.max(heightOf(rec.card), SHORT));
+        else {
+          if (anchorNew) rec.room = r.top >= vpTop && r.top < foot ? { above: r.top - vpTop, below: foot - r.top } : null;
+          anchorNew = false;
+          if (rec.room) want[a] = r.top + Math.max(8 - rec.room.above, Math.min(-6, rec.room.below - Math.max(bare(docked[a]) + row(docked[a]), SHORT)));
+        }
+        // the ones after it show only their title if there's no room for them before the chat ends
+        let over = want[a] - 10 + docked.reduce((sum, it, i) => sum + (i < a ? 0 : restHigh(it.rec) + 10), 0) - (foot + rest - ROW);
+        for (let i = docked.length - 1; i > a && over > 0; i--) {
+          const { rec, note } = docked[i];
+          const h = restHigh(rec);
+          if (h <= TITLE || (!composer && note.id === focusedId)) continue;
+          over -= h - TITLE;
+          tight.add(rec);
+        }
+      }
+      lows();
+      for (let i = from; i < docked.length; i++) {
+        // (the one you're on goes no higher than where its line still is beside it, unless that's what it takes to read it)
+        const top = i === a ? Math.max(low[i], Math.min(foot + rest - row(docked[i]), docked[i].r.top + 37) - bare(docked[i])) : low[i];
+        want[i] = Math.min(want[i], top);
+      }
+      const first = from ? crowd(docked.slice(0, from), want[from], tight, start) : -Infinity;
       const thin = (it) => tight.has(it.rec) || it.note.state === "folded";
-      const step = (it) => (behind.has(it.rec) ? 0 : high(it.rec) + (thin(it) ? gap : 10));
+      const step = (it, i) => (behind.has(it.rec) ? 0 : high(it.rec) + (i < from && thin(it) ? gap : 10));
+      const more = docked.map((it, i) => (i < from ? high(it.rec) - bare(it) : 0));
       const up = () => {
-        for (let i = from - 1; i >= 0; i--) tops[i] = Math.min(want[i], tops[i + 1] - step(docked[i]));
+        for (let i = from - 1; i >= 0; i--) tops[i] = Math.min(want[i], tops[i + 1] - step(docked[i], i) + more[i]);
         return tops[0];
       };
       // The note you're on stays beside its line, however many there are above it: their titles
@@ -5135,13 +5253,15 @@ ${followRule(note, turn.q)}`;
           tops[i] = first;
           if (i < from && thin(it)) behind.add(it.rec);
         }
-        if (i) tops[i] = Math.max(tops[i], tops[i - 1] + step(docked[i - 1]));
+        if (stay && stay.id === focusedId && it.note.id === stay.id && stay.dy != null) tops[i] = it.r.top + stay.dy;
+        if (i) tops[i] = Math.max(tops[i], tops[i - 1] + step(docked[i - 1], i - 1));
       });
     }
     const nowAnchor = composer ? "composer" : anchorId;
     let moving = false;
     const slide = (nowAnchor !== lastAnchor || docked.some(({ rec }) => rec.card.style.display !== "none" && tight.has(rec) !== !!rec.tight)) && !calm.matches;
     lastAnchor = nowAnchor;
+    const still = !calm.matches && !docked.some(({ rec }) => rec.glide && rec.glide.playState === "running"); // (one that grows takes the others along)
     for (const [i, it] of docked.entries()) {
       const { r, mr, rec, note } = it;
       const card = rec.card;
@@ -5155,9 +5275,10 @@ ${followRule(note, turn.q)}`;
         const top = tops[i];
         // when the note in focus changes, the others glide to their new places
         // (scrolling never animates: a note's place next to its line stays the same)
-        const dy = Math.round(top - r.top);
-        if (slide && !it.composer && !dragging && rec.dy != null && Math.abs(rec.dy - dy) > 2 && card.style.display !== "none" && card.animate) {
-          rec.slid = card.animate([{ transform: `translateY(${rec.dy - dy + wayOf(rec)}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22,.8,.24,1)" });
+        const dy = top - r.top;
+        const rises = still && i <= from && rec.dy - dy > 2; // (another line of its answer, or of the one below it)
+        if ((slide || rises) && !it.composer && !dragging && rec.dy != null && Math.abs(rec.dy - dy) > 2 && card.style.display !== "none" && card.animate) {
+          rec.slid = card.animate([{ transform: `translateY(${rec.dy - dy + wayOf(rec)}px)` }, { transform: "none" }], { duration: slide ? 320 : 220, easing: "cubic-bezier(.22,.8,.24,1)" });
         }
         if (!it.composer) rec.dy = dy;
         const visible = top < vpBottom + 200 && top + hgt > vpTop - 200 && !behind.has(rec);
@@ -5172,7 +5293,10 @@ ${followRule(note, turn.q)}`;
         }
         const way = dragging ? 0 : wayOf(rec);
         if (way) moving = true;
-        if (r.bottom > vpTop && r.top < vpBottom) svg += curve(Math.min(mr.right, r.right) + 8, r.top + Math.min(r.height, 26) / 2, gutterX, top + way + HEAD_Y, colorOf(note), it.composer || note.id === focusedId);
+        if (r.bottom > vpTop && r.top < vpBottom) {
+          const y = r.top + Math.min(r.height, 26) / 2;
+          svg += curve(Math.min(mr.right, r.right) + 8, y, gutterX, Math.max(top + way + HEAD_Y, Math.min(y, top + way + hgt - HEAD_Y)), colorOf(note), it.composer || note.id === focusedId);
+        }
       } else {
         // narrow: notes sit in a gap under their line (a folded one keeps its title bar there)
         if (rec.pin) show(rec.pin, false);
@@ -5187,6 +5311,10 @@ ${followRule(note, turn.q)}`;
     // browser lays the page out once per frame instead of once per spacer)
     const used = new Set();
     const inline = [];
+    // (the note under your mouse stays there too: when what's above it on the page gets smaller, the chat scrolls along)
+    const mine = stay && stay.id === focusedId && [...groups.values()].find((its) => its.some((it) => it.note.id === stay.id));
+    const sp0 = mine && spacers.get(mine[0].el);
+    const y0 = sp0 && sp0.isConnected ? sp0.getBoundingClientRect().top + (mine.find((it) => it.note.id === stay.id).rec.down || 0) : null;
     for (const [el, its] of groups) {
       const sp = spacerFor(el);
       used.add(sp);
@@ -5200,12 +5328,24 @@ ${followRule(note, turn.q)}`;
       if (sp.style.height !== want) sp.style.height = want;
       inline.push({ sp, its, hs });
     }
+    if (y0 != null) {
+      const { hs } = inline.find((g) => g.its === mine);
+      const down = hs.slice(0, mine.findIndex((it) => it.note.id === stay.id)).reduce((a, b) => a + b + 10, 0);
+      const d = Math.round(sp0.getBoundingClientRect().top + down - y0);
+      const box = scroller || document.scrollingElement;
+      const was = box.scrollTop;
+      if (d) box.scrollTo({ top: was + d, behavior: "instant" });
+      if (box.scrollTop !== was) return layout(); // (everything on the page is somewhere else now)
+    }
     for (const g of inline) g.sr = g.sp.getBoundingClientRect();
+    let shown = null; // the note the chat scrolls along with, and where it is
     for (const { its, hs, sr } of inline) {
       const mr = its[0].mr;
       let total = 0;
       its.forEach((it, i) => {
         const top = sr.top + 6 + total;
+        it.rec.down = total;
+        if (along && (it.composer ? along.id == null : it.note.id === along.id)) shown = [it, top];
         if (!(drag && drag.rec === it.rec)) {
           setS(it.rec.card, "left", `${Math.round(mr.left + 20)}px`);
           setS(it.rec.card, "top", `${Math.round(top)}px`);
@@ -5214,6 +5354,7 @@ ${followRule(note, turn.q)}`;
         svg += elbow((markLeft.get(it.el) ?? it.r.left - 8) + 1, it.r.bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), it.composer || it.note.id === focusedId, false);
       });
     }
+    if (shown) scrollAlong(...shown, scroller, vpTop, vpBottom);
     for (const rec of live.values()) {
       const on = tight.has(rec);
       if (on ? rec.card.style.display !== "none" && (!rec.tight || rec.fullAt !== rec.card.style.width) : rec.tight) setTight(rec, on, calm.matches || rec.away ? 0 : rec.card.offsetHeight); // (one that comes back into view is simply there)

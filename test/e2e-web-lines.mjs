@@ -390,6 +390,37 @@ await clearAll();
   await press(S(".card").nth(1).locator('[data-act="del"]'));
   const { notes } = await look();
   ok(notes.length === 3 && !notes.some((c) => /^Some pools/.test(c.quote)), "press the ✕ of a note you're not on: it closes the first time", notes.map((c) => c.quote.slice(0, 20)));
+  // reading on from note to note: the one you press doesn't move, its suggestions open below it
+  await clearAll();
+  for (const [sel, word] of [["#second", "anemones"], ["#abbr", "bands"], ["#short", "band"]]) {
+    await dbl(sel, word, false);
+    await ask();
+  }
+  const moved = [];
+  for (const i of [1, 2, 1, 2]) {
+    const b = await S(".card .a").nth(i).boundingBox();
+    await page.mouse.move(b.x + 60, b.y + 8, { steps: 6 });
+    await pause(350);
+    const track = page.evaluate(async (i) => {
+      const card = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")][i];
+      const top = () => card.getBoundingClientRect().top;
+      const was = top();
+      let off = 0;
+      for (const t0 = performance.now(); performance.now() - t0 < 800; ) {
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+        off = Math.max(off, Math.abs(top() - was));
+      }
+      return { off, on: card.classList.contains("on"), more: [...card.querySelectorAll(".more button")].some((b) => b.getClientRects().length) };
+    }, i);
+    await pause(120);
+    await page.mouse.down();
+    await pause(110);
+    await page.mouse.up();
+    moved.push(await track);
+  }
+  const { notes: three } = await look();
+  const apart = [...three].sort((a, b) => a.top - b.top).every((n, i, all) => !i || n.top >= all[i - 1].bottom + 5);
+  ok(apart && moved.every((m) => m.on && m.more && m.off <= 1.5), "press a note you're not on: it stays exactly where it is under your mouse, and the others make room", moved);
 }
 
 // ---------- question after question about one line at the top of the page ----------
