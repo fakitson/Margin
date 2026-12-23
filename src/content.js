@@ -685,12 +685,16 @@ var __marginMain = () => {
   const TRASH_MAX = 30;
   const keepTrash = (t) =>
     (Array.isArray(t) ? t : []).filter((n) => n && n.id && Array.isArray(n.turns) && Date.now() - (n.deletedAt || 0) < TRASH_DAYS * 864e5).slice(0, TRASH_MAX).map(migrate);
+  const fromStore = (rec) => {
+    const notes = ((rec && rec.notes) || []).filter((n) => n && n.id).map(migrate);
+    for (const n of notes) if (Date.now() - (n.unfinished || 0) < STILL_WANTED) Object.assign(n, { busy: true, error: null });
+    return notes;
+  };
   async function load(k) {
     try {
       const got = await chrome.storage.local.get(storageKey(k));
       const s = got[storageKey(k)] || { sideConvId: null, notes: [] };
-      s.notes = (s.notes || []).filter((n) => n && n.id).map(migrate);
-      for (const n of s.notes) if (Date.now() - (n.unfinished || 0) < STILL_WANTED) Object.assign(n, { busy: true, error: null });
+      s.notes = fromStore(s);
       s.trash = keepTrash(s.trash);
       return s;
     } catch {
@@ -700,7 +704,26 @@ var __marginMain = () => {
   // Every note is saved (shortly after it changes), so your notebook is still
   // there next time you open this chat.
   let saveTimer = 0;
-  let lastSaved = ""; // what this tab wrote last, so its own saves aren't mistaken for another tab's
+  let loading = null; // (this chat's notes are being read: nothing is saved before they're here)
+  // What's stored of this chat, as far as this tab knows. Another tab with the same chat, or your
+  // other computer, may change it too: this tab follows, note by note (take), so its saves undo nothing.
+  let filed = new Map(); // id → the note
+  let filedTrash = new Set(); // ids
+  // Every save of this tab is signed, each with a mark of its own that counts once: whoever changes
+  // the notes later may leave it in.
+  const ownSaves = new Set();
+  const sign = (s = Math.random().toString(36).slice(2, 10)) => (ownSaves.add(s), s);
+  const isOwn = (rec) => ownSaves.delete((rec || {}).by);
+  const wrote = new Map(); // when this tab last changed a note (id → time)
+  const LOOKS = ["state", "mode", "off", "scr", "w", "h", "expanded"]; // how a note looks is up to each tab
+  const PASSING = ["busy", "error", "firstPrompt"]; // (never stored)
+  const said = (n) => stable(Object.fromEntries(Object.entries(n).filter(([k]) => !LOOKS.includes(k) && !PASSING.includes(k))));
+  function nowFiled(notes, trash, savedAt) {
+    const had = filed;
+    filed = new Map(notes.map((n) => [n.id, said(n)]));
+    filedTrash = new Set((trash || []).map((n) => n.id));
+    if (savedAt) for (const [id, n] of filed) if (had.get(id) !== n) wrote.set(id, savedAt);
+  }
   // JSON with sorted keys: chrome.storage hands objects back with their keys sorted
   const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
   function persist(key, s) {
@@ -711,7 +734,10 @@ var __marginMain = () => {
     if (key === convKey) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
     if (s.chatTitle) Object.assign(data, { chatTitle: s.chatTitle, url: s.url || null, updated: s.updated || 0 });
     try {
-      if (key === convKey) lastSaved = stable(data);
+      if (key === convKey) {
+        data.by = sign();
+        nowFiled(s.notes, s.trash, s.updated);
+      }
       if (data.notes.length || data.sideConvId || data.trash)
         return chrome.storage.local.set({ [storageKey(key)]: data }).catch((e) => {
           if (!isDeadContext(e)) toast("Couldn't save your notes. Copy all notes (⋯ in your notes list) keeps a copy.", 8000);
@@ -724,7 +750,7 @@ var __marginMain = () => {
   function save() {
     clearTimeout(saveTimer);
     saveTimer = 0;
-    if (convKey && !retired) return persist(convKey, store);
+    if (convKey && convKey !== loading && !retired) return persist(convKey, store);
   }
   const saveSoon = () => {
     clearTimeout(saveTimer);
@@ -3120,9 +3146,11 @@ var __marginMain = () => {
   // when the page goes away, however that happens: so another page can tell whether the answer
   // is still coming (resume).
   const lockOf = (id) => `margin-note-${id}`;
+  const answering = new Set(); // ids of the notes being answered in this tab
   function hold(id) {
     let letGo;
-    const held = new Promise((r) => (letGo = r));
+    const held = new Promise((r) => (letGo = () => (answering.delete(id), r())));
+    answering.add(id);
     leaving.signal.addEventListener("abort", letGo);
     navigator.locks.request(lockOf(id), () => held).catch(() => {});
     return letGo;
@@ -3143,18 +3171,22 @@ var __marginMain = () => {
   // back), or another tab with this chat: then it comes from there. Else it's asked for again, once
   // you're looking at this chat: Margin never opens its tab for a page in the background.
   const seen = () => (document.hidden ? new Promise((done) => hear(document, "visibilitychange", done, { once: true })).then(seen) : null);
+  const resuming = new Map(); // note id → the latest try (it may be asked again in the other tab while this one waits)
   async function resume(note, key) {
     const turn = lastTurn(note);
     const had = turn.a;
     turn.a = ""; // (the circle turns until it's here)
-    const still = () => !retired && convKey === key && byId(note.id) === note && note.busy;
+    const me = {};
+    resuming.set(note.id, me);
+    const still = () => !retired && convKey === key && byId(note.id) === note && note.busy && resuming.get(note.id) === me;
     await seen();
     await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
     if (!still()) return;
     const now = (await load(key)).notes.find((n) => n.id === note.id);
     if (!still()) return;
     if (!now || !now.busy) {
-      Object.assign(note, now || { error: "This answer was interrupted. Try again." }, { busy: false }); // (gone: deleted in another tab)
+      if (now) follow(note, now);
+      else Object.assign(note, { error: "This answer was interrupted. Try again.", busy: false }); // (gone: deleted in another tab)
       return renderNote(note);
     }
     for (const t0 = Date.now(); !findAnchor(note) && Date.now() - t0 < 8000; ) await sleep(200); // (the chat fills in first)
@@ -3992,18 +4024,21 @@ ${followRule(note, turn.q)}`;
     saveSoon();
   }
 
-  function removeNote(note, opts = {}) {
-    const idx = store.notes.indexOf(note);
-    if (idx < 0) return;
-    store.notes.splice(idx, 1);
+  function takeOff(note) {
+    store.notes.splice(store.notes.indexOf(note), 1);
     easeRoom = true;
     destroyRec(note.id);
     contexts.delete(note.id);
     const running = inflight.get(note.id);
     if (running) running.abort(); // stop an answer that's still arriving
-    if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id);
     if (focusedId === note.id) focusedId = null;
     note.busy = false;
+  }
+  function removeNote(note, opts = {}) {
+    const idx = store.notes.indexOf(note);
+    if (idx < 0) return;
+    takeOff(note);
+    if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id);
     store.trash = [{ ...note, deletedAt: Date.now(), at: idx }, ...(store.trash || []).filter((t) => t.id !== note.id)].slice(0, TRASH_MAX);
     if (note.session && convKey) chrome.runtime.sendMessage({ type: "session-unnote", key: storageKey(convKey), id: note.id }).catch(() => {}); // (out of its session too)
     saveSoon();
@@ -5984,10 +6019,14 @@ ${followRule(note, turn.q)}`;
     spacers.clear();
     store = { sideConvId: null, notes: [] };
     focusedId = null;
+    nowFiled([]);
+    loading = k;
     if (k) {
       const loaded = await load(k);
-      if (site.convKey() !== k) return;
+      if (convKey !== k || loading !== k) return;
+      loading = null;
       store = loaded;
+      nowFiled(store.notes, store.trash);
       store.notes.forEach((n) => n.busy && resume(n, k));
       store.notes.forEach((n) => renderNote(n));
       reviseIfAsked(k);
@@ -6014,18 +6053,15 @@ ${followRule(note, turn.q)}`;
     else return true;
   }
   async function settleIn(k) {
-    const was = await load(k);
+    const r = await chrome.storage.local.get(storageKey(k)).catch(() => ({}));
     if (convKey !== HERE || site.convKey() !== k) return;
     convKey = store.movedTo = k;
     leftHere = 0;
-    const old = was.notes.filter((n) => !byId(n.id));
-    store.notes.unshift(...old);
-    store.trash = keepTrash([...(store.trash || []), ...(was.trash || [])]);
-    if (sessionNow()) store.notes.forEach((n) => old.includes(n) || joinSession(n));
-    for (const n of old) n.busy ? resume(n, k) : renderNote(n);
+    const mine = [...store.notes];
+    nowFiled([]);
+    take(r[storageKey(k)]);
+    if (sessionNow()) mine.forEach((n) => joinSession(n));
     save();
-    if (bar) bar.update();
-    schedule();
   }
   // The toolbar popup's "to revise" list opened this chat: start Revise once its notes are in place.
   async function reviseIfAsked(k) {
@@ -6059,14 +6095,60 @@ ${followRule(note, turn.q)}`;
     reply({ here: true });
     jumpIfAsked(convKey);
   });
-  // Another tab of the same chat changed its notes: pick them up when you come back.
+  // Another tab with this chat changed its notes (or your other computer did): this one follows at
+  // once, note by note. What you're doing here stays: a question you're typing, an answer on its way.
   chrome.storage.onChanged.addListener((ch, area) => {
-    const c = area === "local" && convKey && ch[storageKey(convKey)];
-    if (!c || saveTimer || stable(c.newValue || { sideConvId: null, sideProject: null, notes: [] }) === lastSaved) return;
-    if (document.hasFocus() || store.notes.some((n) => n.busy)) return;
-    convKey = null; // forces a reload of this chat's notes
-    onRoute();
+    const c = area === "local" && convKey && !retired && ch[storageKey(convKey)];
+    if (!c || isOwn(c.newValue)) return; // (this tab's own save)
+    if (loading) loading = null, (convKey = null), onRoute(); // (they were just being read: again)
+    else take(c.newValue);
   });
+  // (Back brought the page as you left it: its notes may have changed since)
+  hear(window, "pageshow", async (e) => {
+    const key = convKey;
+    if (!e.persisted || !key || key === HERE) return;
+    const r = await chrome.storage.local.get(storageKey(key)).catch(() => null);
+    if (r && convKey === key && !loading && !retired) take(r[storageKey(key)]);
+  });
+  function follow(n, t) {
+    for (const k of Object.keys(n)) if (!(k in t) && !LOOKS.includes(k)) delete n[k];
+    for (const k of Object.keys(t)) if (!LOOKS.includes(k)) n[k] = t[k];
+  }
+  function take(rec) {
+    const had = filed;
+    const notes = fromStore(rec);
+    const trash = keepTrash(rec && rec.trash);
+    const cut = (store.trash || []).filter((n) => !filedTrash.has(n.id)); // deleted here just now, not saved yet
+    nowFiled(notes, trash);
+    let again = cut.length > 0;
+    for (const n of [...store.notes]) {
+      if (filed.has(n.id)) continue;
+      // deleted there; or both tabs saved at the same moment: then this one's goes in again
+      if (had.has(n.id) && (filedTrash.has(n.id) || (wrote.get(n.id) || 0) < ((rec && rec.updated) || Date.now()) - 1500)) takeOff(n);
+      else again = true;
+    }
+    notes.forEach((t, i) => {
+      const n = byId(t.id);
+      if (!n) {
+        if (cut.some((x) => x.id === t.id)) return;
+        store.notes.splice(Math.min(i, store.notes.length), 0, t);
+        easeRoom = true;
+        renderNote(t);
+        return void (t.busy && resume(t, convKey));
+      }
+      if (answering.has(n.id) || (n.busy && t.busy) || said(n) === filed.get(n.id)) return;
+      // changed here just now, or finished here before the other tab knew: this tab's stays
+      if (!n.busy && ((had.has(n.id) && said(n) !== had.get(n.id)) || (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length))) return void (again = true);
+      follow(n, t);
+      if (n.busy) resume(n, convKey);
+      renderNote(n);
+    });
+    store.trash = keepTrash([...cut, ...trash.filter((n) => !byId(n.id) && !cut.some((x) => x.id === n.id))]);
+    if (rec && rec.sideConvId && !store.sideConvId) for (const k of ["sideConvId", "sideProject", "sideSlot"]) store[k] = rec[k];
+    if (again) saveSoon();
+    schedule();
+    barSoon();
+  }
   const routeTimer = setInterval(() => {
     if (!alive()) return retire();
     onRoute();

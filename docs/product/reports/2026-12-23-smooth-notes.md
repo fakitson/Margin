@@ -19,7 +19,7 @@ What was rough in v1.3.0, and is fixed:
 | read on ChatGPT or Gemini, your mouse over an answer | Margin's tab and its tab group can show up | nothing opens until you ask |
 | try Margin on the first page | a field without an outline, no sign that it's working, a blink, and the page jumps | the same look and movement as in a chat |
 
-How it was checked: a new suite `test/e2e-smooth.mjs`: it notes where everything is after each painted frame and fails on any jump, overlap, scrollbar or lost double-click. On the released v1.3.0, more than half of its 51 checks fail. Two new checks for the first page are in `e2e.mjs`, and one each for getting ready while you type in `e2e-web-lines.mjs` and `e2e-web.mjs`, and two for the tab that opened by itself in `e2e-helper.mjs`; they fail on v1.3.0 too.
+How it was checked: a new suite `test/e2e-smooth.mjs`: it notes where everything is after each painted frame and fails on any jump, overlap, scrollbar or lost double-click. On the released v1.3.0, more than half of its checks fail (31 of 51 at the last count; it has 53 now). Two new checks for the first page are in `e2e.mjs`, and one each for getting ready while you type in `e2e-web-lines.mjs` and `e2e-web.mjs`, and two for the tab that opened by itself in `e2e-helper.mjs`; they fail on v1.3.0 too.
 
 ## Part 2: every answer reads well
 
@@ -64,13 +64,33 @@ The ones about moving on to another page matter most: they're in the released ve
 
 Margin asks again by itself only when leaving the page cut an answer short, and only once you're looking at that page. A question that failed in front of you waits for your *Try again*.
 
-How it was checked: a new suite `test/e2e-open-tabs.mjs` installs Margin with chats and websites open, updates it, turns it off and on, and reloads and closes pages in the middle of an answer (38 checks). 12 new checks in `e2e-web-lines` and 3 in `e2e-vault` play through a site that never loads a page, and the note that came back.
+How it was checked: a new suite `test/e2e-open-tabs.mjs` installs Margin with chats and websites open, updates it, turns it off and on, and reloads and closes pages in the middle of an answer (41 checks). 25 new checks in `e2e-web-lines` and 3 in `e2e-vault` play through a site that never loads a page, videos and threads that share an address, two tabs, and the note that came back. `unit-pure` has a list of addresses, and which of them are the same page.
 
 Margin's manifest now names the three chat sites as places it may put its files into by itself. Tried in a real browser: the question at install stays word for word the same, and an update asks nothing.
 
+## Part 4: every chat, every time
+
+Then the places in a chat where a double-click did nothing, or an answer took far too long.
+
+| You | v1.3.0 | Now |
+| --- | --- | --- |
+| double-click a line in a temporary chat, on ChatGPT without logging in, or in a chat someone shared | nothing happens | it works like anywhere else |
+| double-click in a chat that has only just begun | nothing, until the chat gets its address | the box opens, and the note stays with the chat |
+| ask your first question in a Claude chat | up to four things are looked up first: 0.24 s before the question goes out (with a request taking 0.25 s), 0.8 s on a slower line | 0.04 s, and 0.3 s |
+| press Enter right after the double-click, on ChatGPT or Gemini | now and then, no answer for 40 s | answered like any other (300 out of 300 tries) |
+| look at Margin's tab while it loads for your question | the question is lost for 40 s | it's answered |
+| press *Show in page* on your notes page (websites) | the page opens at its top | it goes to the line, with the note open |
+| have the same chat open in two tabs | a new note can be wiped out, a deleted one can come back, and what you're typing goes when the other tab saves | both tabs have the same notes at once, and your question stays |
+
+The 40 seconds came from two steps that both loaded Margin's own tab at the same moment, a few hundredths of a second apart. The browser refused one of them. Now every step waits for its turn.
+
+A temporary chat isn't kept by the AI, so its notes aren't either. The notes list says so, and *Copy all notes* keeps a copy.
+
+How it was checked: two new suites. `e2e-no-address` (22 checks) has temporary, brand-new, login-free and shared chats; nearly all of it fails on v1.3.0. `e2e-two-tabs` (16 checks) has one chat in two tabs, with the focus going back and forth like in a real browser; most of it failed before. New checks in `e2e-helper`, `e2e-smooth` and `e2e-web-lines` cover the rest.
+
 ## Not tried
 
-The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies.
+The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them.
 
 ## Decision needed
 

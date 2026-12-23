@@ -81,7 +81,7 @@
   }
   // What goes to sync: the chat's notes (not the Recently deleted bin; that stays on each computer)
   const syncable = (v) => {
-    const { trash, ...rest } = v;
+    const { trash, by, ...rest } = v;
     return { ...rest, notes: cleanNotes(v).map(({ busy, error, firstPrompt, unfinished, reqId, ...n }) => n) }; // (an answer on its way: here only)
   };
   const packCache = new Map(); // local key -> { sig, data }

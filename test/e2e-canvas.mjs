@@ -100,7 +100,8 @@ const shot = (name) => page.screenshot({ path: path.join(out, `canvas-${name}.pn
 
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 const stored = (k = KEY) => sw.evaluate((key) => chrome.storage.local.get(key).then((r) => r[key] || null), k);
-const putStore = (k, v) => sw.evaluate(([key, val]) => chrome.storage.local.set({ [key]: val }), [k, v]);
+// (with the time, like Margin's own saves: without it, the browser's sync takes what it has for newer)
+const putStore = (k, v) => sw.evaluate(([key, val]) => chrome.storage.local.set({ [key]: { ...val, updated: Date.now() } }), [k, v]);
 const storedNote = async (id, k = KEY) => ((await stored(k)) || { notes: [] }).notes.find((n) => n.id === id);
 
 const S = (sel, opts) => page.locator("margin-notes").locator(sel, opts);

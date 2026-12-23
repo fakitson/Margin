@@ -60,6 +60,7 @@ jobs:
           - e2e-smooth.mjs
           - e2e-open-tabs.mjs
           - e2e-no-address.mjs
+          - e2e-two-tabs.mjs
           - e2e-vault.mjs
           - e2e-sessions.mjs
           - e2e-folders.mjs

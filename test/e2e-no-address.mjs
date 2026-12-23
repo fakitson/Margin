@@ -107,7 +107,7 @@ const TIDES = ["The moon pulls on the sea, and the water nearest to it bulges ou
 const BREAD = ["Yeast eats the sugar in the flour and gives off gas.", "Gluten is the net that keeps the gas in.", "That is why the dough has to rest."];
 const look = (page) =>
   page.evaluate(() => {
-    const r = document.querySelector("margin-notes").shadowRoot;
+    const r = (document.querySelector("margin-notes") || document.createElement("p").attachShadow({ mode: "open" }).host).shadowRoot; // (not there yet: nothing to see)
     const cards = [...r.querySelectorAll(".card:has(.turns)")].filter((e) => e.checkVisibility());
     const field = r.querySelector(".card:not(:has(.turns)) textarea");
     return { box: field ? field.value : null, notes: cards.map((c) => ({ q: [...c.querySelectorAll(".q")].map((e) => e.innerText.trim()).join(" / "), a: [...c.querySelectorAll(".a")].map((e) => e.innerText.trim()).join(" / "), err: (c.querySelector(".err") || {}).innerText || "" })) };

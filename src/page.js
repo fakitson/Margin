@@ -67,7 +67,7 @@
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local" || !alive()) return;
     const here = ch[`margin-web:${shownFor}`];
-    if (here && !stamps.delete((here.newValue || {}).updated)) filed && webOn ? take(here.newValue) : (missed = true); // (not this tab's own save)
+    if (here && !isOwn(here.newValue)) filed && webOn ? take(here.newValue) : (missed = true); // (not this tab's own save)
     if (ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
     if (ch.web) readSettings().then(applyWeb);
   });
@@ -1415,8 +1415,12 @@ ${globalThis.MarginMd.css}
   // other computer may change them too: then this tab follows (take), so its saves undo nothing.
   let filed = null; // Map id → note (null: not read yet)
   let missed = false; // (it changed meanwhile)
-  const stamps = new Set(); // this tab's own saves…
-  const wrote = new Map(); // …and when it last changed a note (id → time)
+  // Every save of this tab is signed, each with a mark of its own that counts once: whoever changes
+  // the notes later may leave it in.
+  const ownSaves = new Set();
+  const sign = (s = Math.random().toString(36).slice(2, 10)) => (ownSaves.add(s), s);
+  const isOwn = (rec) => ownSaves.delete((rec || {}).by);
+  const wrote = new Map(); // when this tab last changed a note (id → time)
   let saveTimer = 0;
   function save() {
     clearTimeout(saveTimer);
@@ -1435,10 +1439,9 @@ ${globalThis.MarginMd.css}
       }
       const list = [...filed.values()];
       const updated = Date.now();
-      stamps.add(updated);
       const title = address() === shownFor || !list.length ? pageTitle() : list.at(-1).pageTitle;
       const key = `margin-web:${shownFor}`;
-      await (list.length ? chrome.storage.local.set({ [key]: { title, url: shownFor, updated, notes: list } }) : chrome.storage.local.remove(key)).catch(() => {});
+      await (list.length ? chrome.storage.local.set({ [key]: { title, url: shownFor, updated, by: sign(), notes: list } }) : chrome.storage.local.remove(key)).catch(() => {});
     }
     for (const n of all) if (!here.includes(n)) await saveApart(n, "back");
   }

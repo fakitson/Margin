@@ -26,7 +26,7 @@
 
 **Notes stay with their page.** Many sites (YouTube, Reddit, GitHub, X) take you to another page without loading one. There, the question box could close while you were typing, and notes got lost. Now the box stays, and every note is there again when you come back to its page. Each YouTube video, course page or forum thread also has its own notes now. They used to share them, so the notes of one piled up on the other, and *Summarise* opened the wrong summary.
 
-**One page, two tabs.** With the same page open twice, a note you make in one tab is in the other too. Before, the tab that saved last could wipe out what you had asked in the first.
+**One chat, two tabs.** With the same chat or page open twice, a note you make in one tab is in the other too, and the question you're typing there stays. Before, a tab could undo what you did in the other: a note you had just made was gone, or one you had deleted came back.
 
 **Deleted means deleted.** On a website, a note you had deleted could come back a few seconds later, from your browser's sync. Not any more.
 
