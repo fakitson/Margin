@@ -4,9 +4,13 @@
 
 **Make any note bigger.** Every note has the button again, at its top right, next to pin, hide and delete. One press, and the note is in the middle of the screen, in bigger type, with its line on top. The same button puts it back, and so does *Esc* or a click beside it. It grows out of its place and returns to it, and nothing behind it moves. The same on websites.
 
-**Clear out notes in one go.** Some notes you only needed for a minute. In the notes list, press **⋯**, then *Delete notes…*, and tick the ones you don't need, or press *Select all*. A few go at once. Before it deletes every note in a chat, Margin asks. *Undo* brings them back either way, and they stay in *Recently deleted* for 30 days. Only want to clear one subject? Search for it first: *Select all* takes just what you see.
+**A nicer wait.** Until your answer is there, three small orange dots swirl around each other, instead of a turning circle. Beside them, a word or two say what's really going on: *On it*, *Thinking*, *Searching the web*. Nothing is made up, and nothing gets in the way of your reading. If you've set your computer to show less movement, the dots stand still and just glow.
 
-**Unfold all means all.** After *Fold all notes* and *Unfold all notes*, a note or two could stay closed, because there was no room for them above the note you were in. Now every note opens. When your notes are longer than the chat, they share the space, and the one you press opens in full.
+**Less behind ⋯.** What you do with all your notes is now on top, side by side: *Fold*, *Hide*, *Copy* and *Delete*. Under that, there's only *Notes from all chats* and *Settings*. Study mode adds its own. Are you looking for *Save notes from all chats*? It's on that page: open *Notes from all chats*, then press *Save all as a file*.
+
+**Clear out notes in one go.** Some notes you only needed for a minute. In the notes list, press **⋯**, then *Delete…*, and tick the ones you don't need, or press *Select all*. A few go at once. Before it deletes every note in a chat, Margin asks. *Undo* brings them back either way, and they stay in *Recently deleted* for 30 days. Only want to clear one subject? Search for it first: *Select all* takes just what you see.
+
+**Unfold all means all.** When you folded all your notes and unfolded them again, one or two could stay closed, because there was no room for them above the note you were in. Now every note opens. When your notes are longer than the chat, they share the space, and the one you press opens in full.
 
 **Beside the line, on a smaller screen too.** In a chat, a note slid under its line as soon as the window got a bit small, and pushed the text apart, though there was room for it. Now it makes itself slimmer first and stays beside the line. Its title is level with the line, so what joins them runs straight.
 
@@ -30,7 +34,7 @@
 
 **An answer always finishes.** Reload the page, close it, or update Margin while an answer is on its way: when you're back, so is the answer. It used to stop halfway, and on websites the question was gone too. A question that couldn't be answered is kept as well, with *Try again*.
 
-**Margin works in every chat.** In a temporary chat, on ChatGPT without logging in, in the first moments of a new chat, and in a chat someone shared with you, a double-click did nothing. Now it works there like anywhere else. A temporary chat isn't kept, so the notes in it aren't either: *Copy all notes* keeps a copy.
+**Margin works in every chat.** In a temporary chat, on ChatGPT without logging in, in the first moments of a new chat, and in a chat someone shared with you, a double-click did nothing. Now it works there like anywhere else. A temporary chat isn't kept, so the notes in it aren't either. To keep a copy, press *Copy* behind ⋯ in your notes list.
 
 **As quick as you are.** Your first question in a Claude chat goes out the moment you press Enter; it used to wait for things Margin can look up while you read. And on ChatGPT and Gemini, pressing Enter right after your double-click could leave you waiting for 40 seconds. Not any more.
 
@@ -44,7 +48,7 @@
 
 **Deleted means deleted.** On a website, a note you had deleted could come back a few seconds later, from your browser's sync. Not any more. And a note you delete on one computer goes on the others too, until you press *Undo*.
 
-**A better first try.** The text you can practise on after installing now looks and moves just like a chat: the question field has its outline, a small circle turns while you wait, and the page stays still when the answer comes.
+**A better first try.** The text you can practise on after installing now looks and moves just like a chat: the question field has its outline, you see that your answer is on its way, and the page stays still when it comes.
 
 **Answers in your language.** Tapped *Why?* or *Explain simply* in a chat that isn't in English? Then Margin asked for the answer in English, because its own questions are. Now those are answered in the language of the chat or the page. A question you type is answered in the language you type it in, as before.
 

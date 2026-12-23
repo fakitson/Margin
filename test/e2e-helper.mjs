@@ -197,32 +197,38 @@ for (const name of ["chatgpt", "gemini"]) {
 }
 
 // ---------------- several questions at once ----------------
-// Three notes asked one right after the other are answered side by side, each in its own
-// helper tab (no more than 3), and the helper tabs sit in one collapsed "Margin" group.
+// Notes asked one right after the other are answered side by side, each in its own helper tab
+// (no more than 3), and the helper tabs sit in one collapsed "Margin" group. A fourth waits for
+// its turn, and its note says so until then.
 {
   const { page, S } = await open("chatgpt");
   const before = await S(".card:not(.composer)").count();
-  const paras = page.locator(`${SITES.chatgpt.answer} p`);
+  const lines = page.locator(`${SITES.chatgpt.answer} > *`);
   const t0 = Date.now();
-  for (let i = 0; i < 3; i++) {
-    const b = await paras.nth(i).boundingBox();
-    await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 3 });
+  for (let i = 0; i < 4; i++) {
+    await lines.nth(i).scrollIntoViewIfNeeded();
+    const b = await lines.nth(i).boundingBox();
+    const x = i === 2 ? b.x + b.width / 2 : b.x + 60; // (the third is a formula, in the middle)
+    await page.mouse.move(x, b.y + b.height / 2, { steps: 3 });
     await page.waitForTimeout(150);
-    await page.mouse.dblclick(b.x + 60, b.y + b.height / 2);
+    await page.mouse.dblclick(x, b.y + b.height / 2);
     await S(".compose textarea").waitFor();
     await page.keyboard.type(`SLOWLY question ${i + 1}`, { delay: 0 });
     await page.keyboard.press("Enter");
     await page.waitForTimeout(150);
   }
   let states = [];
+  const said = {}; // what each note says while it waits, by its question
   const end = Date.now() + 90000;
   while (Date.now() < end) {
-    states = await S(".card:not(.composer)").evaluateAll((cs, n) => cs.slice(n).map((c) => ({ text: ((c.querySelector(".a") || {}).innerText || "").trim(), err: (c.querySelector(".err") || {}).innerText || "", done: !!c.querySelector(".foot input") && !c.querySelector(".foot input").disabled })), before);
-    if (states.length >= 3 && states.every((x) => x.err || (x.done && x.text))) break;
+    states = await S(".card:not(.composer)").evaluateAll((cs, n) => cs.slice(n).map((c) => ({ q: (c.querySelector(".title").innerText.match(/question (\d)/) || [])[1], say: (c.querySelector(".turns .say > span:not(.out)") || {}).textContent || "", text: ((c.querySelector(".a:not(:has(.skel))") || {}).innerText || "").trim(), err: (c.querySelector(".err") || {}).innerText || "", done: !!c.querySelector(".foot input") && !c.querySelector(".foot input").disabled })), before);
+    for (const x of states) if (x.q && x.say && (said[x.q] ||= []).at(-1) !== x.say) said[x.q].push(x.say);
+    if (states.length >= 4 && states.every((x) => x.err || (x.done && x.text))) break;
     await page.waitForTimeout(100);
   }
   const took = Date.now() - t0;
-  ok(states.length === 3 && states.every((x) => !x.err && x.text), `three questions at once: all three answered (${took} ms) ${JSON.stringify(states.map((x) => x.err || x.text.slice(0, 30)))}`);
+  ok(states.length === 4 && states.every((x) => !x.err && x.text), `four questions at once: all answered (${took} ms) ${JSON.stringify(states.map((x) => x.err || x.text.slice(0, 30)))}`);
+  ok([1, 2, 3].every((i) => said[i] && said[i][0] === "On it" && !said[i].includes("Next in line")) && (said[4] || []).slice(0, 2).join(" → ") === "Next in line → On it", `...three of them right away; the fourth says it's next in line, until its turn comes (${JSON.stringify(said)})`);
   const helpers = ctx.pages().filter((p) => p !== page && SITES.chatgpt.helper(p.url()));
   ok(helpers.length >= 2 && helpers.length <= 3, `answered side by side in ${helpers.length} helper tabs (at most 3)`);
   const groups = await ctx.serviceWorkers()[0].evaluate(async () => {

@@ -70,6 +70,12 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     await new Promise((r) => setTimeout(r, wait));
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.write(event("message_start", { message: { uuid: `a-${n}`, model: "claude-haiku-5-5" } }));
+    if (/LOOKUP/.test(b.prompt)) {
+      // (it searches the web first)
+      await new Promise((r) => setTimeout(r, 400));
+      res.write(event("content_block_start", { index: 0, content_block: { type: "tool_use", name: "web_search", input: {} } }));
+      await new Promise((r) => setTimeout(r, 2600));
+    }
     for (const t of `${text}\n\nSubject: Biology\nNote title: Answer ${n}`.match(/[\s\S]{1,60}/g)) {
       res.write(event("content_block_delta", { index: 0, delta: { type: "text_delta", text: t } }));
       await new Promise((r) => setTimeout(r, 12));
@@ -312,8 +318,8 @@ await clearAll();
   wait = 700;
   await page.keyboard.press("Enter");
   await pause(350);
-  const circle = await S(".spin .arc").evaluate((el) => ({ stroke: getComputedStyle(el).stroke, seen: el.getBoundingClientRect().width > 4 }));
-  ok(/^rgb\(217, 119, 87\)$/.test(circle.stroke) && circle.seen, "while it answers, the small circle shows (it was invisible on websites)", circle);
+  const dots = await S(".turns .skel").evaluate((el) => ({ n: [...el.querySelectorAll(".swirl i")].slice(-3).filter((d) => /rgb\(217, 119, 87\)/.test(getComputedStyle(d).backgroundImage) && getComputedStyle(d).animationName === "swirl" && d.getBoundingClientRect().width > 2).length, said: el.querySelector(".say").innerText.trim() }));
+  ok(dots.n === 3 && dots.said === "On it", "while it answers, three orange dots swirl where the answer will be, as in the chats", dots);
   await answered();
   wait = 150;
   ok(/<the_part_i_mean>\nSome pools hold only a cupful,[^\n]* at a time\.\n<\/the_part_i_mean>/.test(bodies[0]) && /My question about that part: Explain this\./.test(bodies[0]) && /goes out\.\[1\] ⟦Some pools hold only a cupful,[^⟧]*⟧ Because/.test(bodies[0]), "Enter on its own asks to explain that line, marked where it is on the page", bodies[0] && bodies[0].slice(0, 300));
@@ -331,6 +337,21 @@ await clearAll();
   ok((await S(".card.asking .quote .katex").count()) === 1, "a line with a formula: the box shows it typeset");
   await ask();
   ok(bodies[2].includes("the salinity is $S=S_{0}{\\frac {V}{V-Et}}$ for as long as") && /⟦Written as one line, the salinity is \$S=S_\{0\}/.test(bodies[2]), "...and the formula itself is sent, not a gap where its picture was", bodies[2] && bodies[2].slice(0, 300));
+  // what Claude is really doing meanwhile (it comes a longer way than in a chat: from claude.ai's tab through Margin's background)
+  await dbl("#second", "highest tides");
+  await page.keyboard.type("LOOKUP is that so?");
+  await page.keyboard.press("Enter");
+  const said = [];
+  for (const end = Date.now() + 9000; Date.now() < end; await pause(40)) {
+    const now = await S(".card").evaluateAll((cs) => cs.map((c) => c.querySelector(".say > span:not(.out)")).filter(Boolean).map((e) => e.textContent)[0] || "");
+    if (now ? now !== said.at(-1) : said.length) {
+      if (!now) break;
+      said.push(now);
+    }
+  }
+  ok(said.join(" → ") === "On it → Searching the web", "a note on a website says what's really being done, too", said);
+  await answered();
+  await pause(420);
   await page.mouse.click(700, 6);
   await pause(80);
 }

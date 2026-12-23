@@ -207,9 +207,10 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.short .foot { display: none; }
 .card.short.goes-on .body { padding-bottom: 0; }
 .card.short.goes-on .body::after { content: ""; display: block; position: sticky; bottom: 0; height: 22px; background: linear-gradient(transparent, var(--card-bg)); pointer-events: none; }
-/* ...and while its answer is on the way, a small circle in front of it */
+/* ...and while its answer is on the way, the dots in front of it */
 .card.busy:is(.folded, .tight) .dot { display: none; }
-.card.busy:is(.folded, .tight) .title::before { content: ""; box-sizing: border-box; display: inline-block; width: 12px; height: 12px; margin: 0 8px 0 0; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }
+.title .swirl { display: none; width: 17px; height: 17px; margin-inline: -1px 6px; vertical-align: -4px; }
+.card:is(.folded, .tight) .title .swirl { display: inline-block; }
 .card.composer { display: block; }
 
 /* the answer */
@@ -232,14 +233,6 @@ ${window.MarginMd.css}
 .card.busy .turns > .a:last-child { min-height: 50px; overflow-x: clip; }
 /* (a new note: at least as high as the question box it comes from) */
 .card.busy:not(.folded, .tight, .sized) { min-height: var(--least, 0px); }
-/* waiting for the answer: one small circle turning, calm enough to keep reading beside it */
-.skel { display: flex; align-items: center; min-height: 20px; padding: 2px 0; }
-.spin { display: block; animation: spin-in .3s ease .15s both, spin-turn 1.1s linear infinite; }
-.spin circle { fill: none; stroke-width: 2; stroke: color-mix(in srgb, var(--accent) 16%, transparent); }
-.spin .arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 39.3; stroke-dashoffset: 30; transform-origin: 8px 8px; animation: spin-arc 1.6s ease-in-out infinite; }
-@keyframes spin-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes spin-turn { to { transform: rotate(360deg); } }
-@keyframes spin-arc { 0% { stroke-dashoffset: 33; transform: rotate(0); } 50% { stroke-dashoffset: 13; transform: rotate(140deg); } 100% { stroke-dashoffset: 33; transform: rotate(360deg); } }
 /* on the note you're on, after its one-click follow-ups: which model answered, copy, its chat */
 .tail { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; min-width: 0; }
 /* (the simple version: copy, the model and the chat's link show when you point at the note, like its other buttons) */
@@ -295,6 +288,8 @@ ${window.MarginMd.css}
   border: 0; background: var(--chip); color: var(--muted); border-radius: 999px; height: 28px; line-height: 28px; white-space: nowrap;
   font: inherit; font-size: 12.5px; font-weight: 500; padding: 0 12px; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease, transform .15s var(--spring);
 }
+/* (a slim note: a little closer together, so they and the copy button fit on one row in any font) */
+@container (max-width: 262px) { .more-row { gap: 6px; } .more-row > button { padding: 0 10px; } }
 /* Claude Code: hand the line and question to the session, which can act on the repo */
 .more-row > button.to-session { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--chip)); }
 .more button.to-session svg { width: 12px; height: 12px; flex: none; }
@@ -368,6 +363,8 @@ ${window.MarginMd.css}
   font: inherit; font-size: 13px; line-height: 18px; padding: 8px 36px 8px 14px; resize: none;
 }
 .foot input:disabled { cursor: default; }
+/* (while an answer is on its way: there, but not yet) */
+.card.busy .field { opacity: .6; }
 .foot input::placeholder, .compose textarea::placeholder { color: var(--faint); }
 .go {
   position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
@@ -491,8 +488,7 @@ ${window.MarginMd.css}
 .card.tinted .hb:hover, .card.tinted .icon:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 
 @media (prefers-reduced-motion: reduce) {
-  .spin .arc, .tex-wait, .card.busy .turns > .a:last-child *::after, .more.fresh { animation: none !important; }
-  .spin, .card.busy .title::before { animation: spin-turn 2.4s linear infinite !important; }
+  .tex-wait, .card.busy .turns > .a:last-child *::after, .more.fresh { animation: none !important; }
   .more, .card.focus .more { transition: none; }
   .len-thumb, .chips, .grip, .quote, .hb, .hbs, .icon, .go, .len.compact .len-track { transition: none; }
 }

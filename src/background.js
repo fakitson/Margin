@@ -568,10 +568,14 @@ async function inLane(msg, origin, site) {
     return;
   }
   const slot = chooseLane(slotKey(site, cleanProject(site, msg.project)), msg.key);
-  if (!laneLoad.get(slot)) asking.add(slot); // (first in line: a tab that's getting ready does so for it)
+  const first = !laneLoad.get(slot);
+  if (first) asking.add(slot); // (a tab that's getting ready does so for it)
   laneLoad.set(slot, (laneLoad.get(slot) || 0) + 1);
+  // (behind another question: its note says so, until it's its turn)
+  const says = (step) => first || relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, step });
+  says("line");
   const next = Promise.resolve(queues.get(slot))
-    .then(() => (asking.add(slot), pending.delete(msg.reqId), ask(msg, origin, site, slot)))
+    .then(() => (asking.add(slot), pending.delete(msg.reqId), says("ask"), ask(msg, origin, site, slot)))
     .finally(() => (pending.delete(msg.reqId), laneDone(slot)));
   const settled = next.catch(() => {});
   queues.set(slot, settled);
@@ -1310,6 +1314,7 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
     const listener = (m, sender) => {
       if (!m || m.type !== "proxy-progress" || m.reqId !== msg.reqId || !sender.tab || sender.tab.id !== tabId) return;
       if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0, noUpload: !!m.noUpload }));
+      if (m.step) return relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: m.step });
       relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, engine: "claude" } : {}) });
       if (m.done) end(resolve);
     };

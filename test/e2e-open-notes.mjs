@@ -88,7 +88,7 @@ async function menu(name) {
   }
   if (!(await S(".mb-bar.mb-more-open").count())) await S(".mb-more").click();
   await wait(200);
-  await S(".mb-pop .mb-tool:not([hidden])", { hasText: name }).first().click();
+  await S(`.mb-pop .mb-tool:not([hidden])[aria-label="${name}"]`).click();
 }
 async function foldAndUnfold(pauseMs) {
   await menu("Fold all notes");

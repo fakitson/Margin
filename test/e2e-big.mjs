@@ -180,6 +180,30 @@ for (const [way, back] of [
   ok(!a.big && !a.shade && a.notes === 4 && same(a.places, before.places) && a.scrolled === before.scrolled && !a.asking, `chat: ${way} puts it back exactly where it was, and nothing is left over`, { places: a.places, before: before.places, notes: a.notes, shade: a.shade });
 }
 
+// Study mode's suggestions take two rows in a slim note. The last notes of a chat keep that much room
+// from the start, so nothing slips when you get to one, make it big and put it back.
+{
+  await sw.evaluate(() => chrome.storage.local.set({ studyMode: true }));
+  await chat(four());
+  const seen = [await look()];
+  await card(1).locator(".a").first().click({ position: { x: 5, y: 5 } });
+  await wait(settled);
+  seen.push(await look());
+  const row = await card(1).locator(".more-row").evaluate((e) => e.offsetHeight);
+  await card(1).hover();
+  await button(card(1)).click();
+  await wait(settled);
+  await button(S(".card.big")).click();
+  await wait(settled);
+  seen.push(await look());
+  await page.mouse.move(60, 450);
+  await wait(settled);
+  seen.push(await look());
+  const tops = seen.map((l) => l.places.slice(0, 2).map((p) => p[1]).join());
+  ok(row > 60 && new Set(tops).size === 1 && same(seen[2].places, seen[1].places) && same(seen[3].places, seen[1].places), `chat: Study mode, near the end of the chat: a note and the one above it never move (${tops.join(" | ")}; suggestions ${row} px)`, seen.map((l) => l.places));
+  await sw.evaluate(() => chrome.storage.local.remove("studyMode"));
+}
+
 // Two quick presses
 await card(1).hover();
 await button(card(1)).dblclick();

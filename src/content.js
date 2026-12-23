@@ -922,7 +922,7 @@ var __marginMain = () => {
       }
       if (data.notes.length || data.sideConvId || data.trash)
         return chrome.storage.local.set({ [storageKey(key)]: data }).catch((e) => {
-          if (!isDeadContext(e)) toast("Couldn't save your notes. Copy all notes (⋯ in your notes list) keeps a copy.", 8000);
+          if (!isDeadContext(e)) toast("Couldn't save your notes. To keep a copy: ⋯ in your notes list, then Copy.", 8000);
         });
       return chrome.storage.local.remove(storageKey(key)).catch(() => {});
     } catch {
@@ -1039,6 +1039,13 @@ var __marginMain = () => {
   // pages with many notes stutter).
   const heights = new WeakMap(); // card -> height
   const mores = new WeakMap(); // card -> how much of that is its suggestions
+  const askRows = new WeakMap(); // card -> how much that is once they're open (in a slim note they can take two rows)
+  const ROW = 42; // (one row, for a card that hasn't been measured)
+  const rowHigh = (rec) => askRows.get(rec.card) ?? ROW;
+  const seeRow = (card) => {
+    const row = card.querySelector(".more-row"); // (as wide and high when they're closed)
+    if (row && row.offsetHeight) askRows.set(card, row.offsetHeight);
+  };
   // They close when you leave a note, so they push what's below it down, never the note itself up.
   // (In a note you gave a size, or one as tall as the chat allows, they take their room from the answer.)
   const calmHigh = (card) => {
@@ -1060,7 +1067,7 @@ var __marginMain = () => {
         const rec = live.get(e.target.dataset.id);
         if (rec && rec.glide && rec.glide.playState !== "running") rec.glide = null; // (done growing: this is how high it is)
       }
-      if (hgt > 0) mores.set(e.target, Math.max(0, hgt - calmHigh(e.target)));
+      if (hgt > 0) mores.set(e.target, Math.max(0, hgt - calmHigh(e.target))), seeRow(e.target);
     }
     if (!changed) return;
     // (in the same frame, so the notes around one that grows or shrinks never lag behind it)
@@ -3298,7 +3305,9 @@ var __marginMain = () => {
     const fullPrompt = follow == null ? inline : `${inline}\n\n${past}\n\nNow: ${follow}`;
     note.reqId = note.reqId || uid(); // (a page that comes back asks for this very answer: resume)
     saveSoon();
-    const res = await window.MarginHelper.send({ reqId: note.reqId, key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, project: helperProject() });
+    const turn = note.turns[note.turns.length - 1];
+    const onStep = (what) => meanwhile.now(turn, what);
+    const res = await window.MarginHelper.send({ reqId: note.reqId, key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, onStep, project: helperProject() });
     if (res && res.chatUrl) note.chatUrl = res.chatUrl;
     return res;
   }
@@ -3308,6 +3317,8 @@ var __marginMain = () => {
   const refusedModels = new Set();
   const aboutModel = (e) => /model/i.test(saidOf(e));
   async function apiSend(opts, note) {
+    const turn = note.turns && note.turns[note.turns.length - 1]; // (none: Margin asks something for itself)
+    opts = { ...opts, onStep: (what) => meanwhile.now(turn, what) };
     const model = modelFor(note) || null;
     if (!model || refusedModels.has(model)) return API.send(opts);
     try {
@@ -3510,6 +3521,7 @@ ${followRule(note, turn.q)}`;
               turn.a = "";
               renderNote(note, true);
               await sleep(backoff(i));
+              meanwhile.now(turn, "again");
               if (ctl.signal.aborted) throw Object.assign(new Error("cancelled"), { status: 0, cancelled: true });
             }
           }
@@ -3624,9 +3636,9 @@ ${followRule(note, turn.q)}`;
   // (not an incognito side chat: claude.ai keeps those out of sight, and may not open them later)
   const sideChatUrl = (note) => (/^https:\/\/(chatgpt\.com|claude\.ai|gemini\.google\.com)\//.test(note.chatUrl || "") ? note.chatUrl : null) || (site.name === "claude" && !note.viaHelper && (note.convId || store.sideConvId) && !API.isIncognito(note.convId || store.sideConvId) ? `/chat/${note.convId || store.sideConvId}` : null);
 
-  // While an answer is on its way: one small circle turning where the answer will be. (Words that
-  // moved on as it waited, "Thinking it through…", pulled the eye away from your reading.)
-  const skeleton = () => `<div class="skel" role="status" aria-label="Waiting for the answer"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><circle class="arc" cx="8" cy="8" r="6.25"/></svg></div>`;
+  // While an answer is on its way: the dots where it will be, and what's really being done (see md.js)
+  const { swirl } = window.MarginMd;
+  const meanwhile = window.MarginMd.waits(() => root.getRootNode());
   // One set of line icons for every button on a note: same size, same stroke, no emoji.
   const svg = (d) => `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {
@@ -3794,7 +3806,7 @@ ${followRule(note, turn.q)}`;
         }
         if (t.kind === "check" && t.pick) return `<div class="a check${t.ok === true ? " ok" : t.ok === false ? " no" : " skip"}">${renderMd(t.a)}</div>`;
         const shown = asShown(t, last && note.busy);
-        const a = (shown && renderMd(shown, last && note.busy)) || (last && note.busy ? skeleton() : "");
+        const a = (shown && renderMd(shown, last && note.busy)) || (last && note.busy ? meanwhile.html(t) : "");
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
         return `<div class="q${tag}"${dir(t.q)}>${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
       })
@@ -3911,7 +3923,6 @@ ${followRule(note, turn.q)}`;
   // A note there's no room for near the top of the chat shows only its title (see crowd).
   const TITLE = 45; // how high that is
   const PEEK = 34; // how much of one shows in a stack of them: all of its words
-  const ROW = 42; // a row of suggestions: there's always room left for one
   const moreHigh = (rec) => mores.get(rec.card) || 0;
   // how high it is without them, once it's done growing
   const restHigh = (rec) => (rec.tight || rec.short ? rec.full : rec.glide ? rec.rest : heightOf(rec.card) - moreHigh(rec));
@@ -3985,7 +3996,7 @@ ${followRule(note, turn.q)}`;
         const t = asShown(lt, true);
         const text = t && renderMd(t, true); // ("" while there's only a mark: "1." or "-")
         if (text) window.MarginMd.show(lastA, text);
-        else if (!lastA.querySelector(".skel")) lastA.innerHTML = skeleton();
+        else if (!lastA.querySelector(".skel")) lastA.innerHTML = meanwhile.html(lt);
         if (turnsEl.offsetHeight !== high) {
           // another line: the note grows to show it, and the ones above it stay where they are
           stopGlide(rec);
@@ -4036,7 +4047,7 @@ ${followRule(note, turn.q)}`;
     card.innerHTML = `
       <div class="head"${note.id === big.id ? "" : ` title="Drag to move · click the title to fold · double-click to put it back"`}>
         <button class="dot${level ? "" : " plain"}${level === "got" ? " got" : ""}" data-act="color" title="${level ? `${esc(levels[level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
-        <div class="title" data-act="fold"${dir(noteTitle(note))}><b>${esc(noteTitle(note))}</b>${study.on && note.importance === "key" ? `<span class="star" title="Key idea: other parts build on it" aria-label="Key idea">★</span>` : ""}</div>
+        <div class="title" data-act="fold"${dir(noteTitle(note))}>${note.busy ? swirl() : ""}<b>${esc(noteTitle(note))}</b>${study.on && note.importance === "key" ? `<span class="star" title="Key idea: other parts build on it" aria-label="Key idea">★</span>` : ""}</div>
         <div class="hbs">
         ${note.mode !== "dock" ? `<button class="hb" data-act="dock" title="Back beside its line" aria-label="Back beside its line">${ICON.dock}</button>` : ""}
         ${bigButton(note)}
@@ -4052,7 +4063,7 @@ ${followRule(note, turn.q)}`;
         ${after}
       </div>
       <div class="foot">
-        <div class="field"><input dir="auto" placeholder="${note.busy ? "Answering…" : awaitingAnswer(note) ? (mcOf(lastTurn(note).a) ? "Tap an answer, or type your own…" : "Your answer…") : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Follow-up question"}" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><input dir="auto" placeholder="${!note.busy && awaitingAnswer(note) ? (mcOf(lastTurn(note).a) ? "Tap an answer, or type your own…" : "Your answer…") : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Follow-up question"}" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
       </div>
       ${more}
       <div class="grip" title="Drag to resize"></div>`;
@@ -4631,7 +4642,6 @@ ${followRule(note, turn.q)}`;
           saveSoon();
         },
         exportMarkdown: () => exportMarkdown(),
-        exportAll: () => exportAll(),
         exportCards: () => exportCards(),
         cardsHelpDone: () => {
           // "Got it": after this, saving flashcards just says so (with a How? to see the steps again)
@@ -4991,9 +5001,8 @@ ${followRule(note, turn.q)}`;
     for (const n of store.notes) md.push(...noteMd(n, 2));
     return md.join("\n");
   }
-  // "Export": every note from every chat (Claude, ChatGPT and Gemini) in one .md file to keep
-  // with your course files. Newest chats first; this chat's notes as they are right now.
-  const SITE_LABEL = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
+  // Every note from every chat (Claude, ChatGPT and Gemini), for the flashcards. Newest chats
+  // first; this chat's notes as they are right now.
   async function allChats() {
     let all = {};
     try {
@@ -5018,31 +5027,6 @@ ${followRule(note, turn.q)}`;
     chats.sort((a, b) => b.updated - a.updated);
     return chats;
   }
-  async function exportAll() {
-    const chats = await allChats();
-    if (!chats) return;
-    if (!chats.some((c) => c.notes.length)) return toast("No notes to export yet.");
-    const count = chats.reduce((a, c) => a + c.notes.length, 0);
-    const date = new Date();
-    const md = [
-      "# Margin notes",
-      "",
-      `_Exported ${date.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })} · ${count} note${count === 1 ? "" : "s"} from ${chats.length} chat${chats.length === 1 ? "" : "s"}_`,
-      "",
-    ];
-    if (chats.length > 1) {
-      md.push("## Contents", "");
-      for (const c of chats) md.push(`- ${c.title} (${c.notes.length})`);
-      md.push("");
-    }
-    for (const c of chats) {
-      md.push("---", "", `## ${c.title}`, "", `_${SITE_LABEL[c.site]} · ${c.notes.length} note${c.notes.length === 1 ? "" : "s"}${c.url ? ` · [open chat](${c.url})` : ""}_`, "");
-      for (const n of c.notes) md.push(...noteMd(n, 3));
-    }
-    download(md.join("\n"), `Margin notes ${date.toISOString().slice(0, 10)}.md`);
-    return count;
-  }
-
   // "Flashcards": every note from every chat as a deck for Anki (File → Import), one card per
   // note: the front is what it's about, the back what you were told. Formulas stay formulas
   // (Anki's MathJax), and each card is tagged with its subject and how well you know it.
@@ -5325,7 +5309,7 @@ ${followRule(note, turn.q)}`;
     along.busy = !!note.busy;
     if (!asking && !note.busy && now > along.till) return void (along = null);
     const h = heightOf(rec.card);
-    const end = top + (note.state === "folded" ? h : Math.max(asking ? h : restHigh(rec) + ROW, SHORT)); // (where it ends up, while it's still growing)
+    const end = top + (note.state === "folded" ? h : Math.max(asking ? h : restHigh(rec) + rowHigh(rec), SHORT)); // (where it ends up, while it's still growing)
     if (end < vpBottom - 360) return; // (nowhere near it)
     const left = parseFloat(rec.card.style.left) || 0;
     const foot = footOf(left, left + (parseFloat(rec.card.style.width) || 0), vpTop, vpBottom);
@@ -5393,6 +5377,7 @@ ${followRule(note, turn.q)}`;
       stand.style.height = `${high}px`;
       heights.set(stand, Math.round(high));
       mores.set(stand, more);
+      if (row) askRows.set(stand, row.offsetHeight);
       rec.stand = Object.assign(Object.create(rec), { card: stand, glide: null, folding: null });
     },
     draw(id) {
@@ -5585,8 +5570,10 @@ ${followRule(note, turn.q)}`;
         show(rec.card, false);
         if (el) pins.push(it);
         else show(rec.pin, false);
-      } else if (note.mode === "dock") docked.push(it);
-      else placed.push(it);
+      } else if (note.mode === "dock") {
+        docked.push(it);
+        if (!rec.at) seeRow(rec.card); // (just drawn: it may have others now)
+      } else placed.push(it);
     });
     if (composer) {
       if (!composer.lineEl.isConnected || hidden) closeComposer();
@@ -5648,6 +5635,7 @@ ${followRule(note, turn.q)}`;
         if (cut) rec.full = open;
         else heights.set(rec.card, hgt);
         mores.set(rec.card, cut ? 0 : Math.max(0, hgt - open));
+        seeRow(rec.card);
       }
       unseen.forEach(({ rec }, i) => {
         if (rec.tight || rec.short) rec.fullAt = rec.card.style.width;
@@ -5675,7 +5663,8 @@ ${followRule(note, turn.q)}`;
       let a = docked.findIndex((it) => it.composer);
       if (a < 0 && (a = docked.findIndex((it) => it.note.id === anchorId)) < 0) anchorId = null; // (moved, hidden or deleted: the others glide back)
       const bare = ({ rec }) => high(rec) - (tight.has(rec) || rec.tight || parts.has(rec) ? 0 : moreHigh(rec)); // (without its suggestions)
-      const row = (it) => Math.max(0, Math.min(ROW, most - bare(it))); // (what they'll need below it)
+      const row = (it) => (it.note.h ? 0 : Math.max(0, Math.min(rowHigh(it.rec), most - bare(it)))); // (what they'll need below it, once you're on it)
+      const spare = Math.max(...docked.map(row)); // (you're on one at a time)
       // What's below the end of the chat can't be scrolled to: notes near it start higher up, so
       // all of them can be read. `low`: how far down each may start.
       const low = [];
@@ -5687,8 +5676,8 @@ ${followRule(note, turn.q)}`;
       };
       from = Math.max(0, a);
       // (more notes than the chat has room for. Told from how high they are when open: folding some makes room, and must not open them again)
-      if (a < 0 && docked.reduce((y, it) => y - 10 - restHigh(it.rec), foot + rest - ROW) < start + 8) {
-        parts = share(docked, foot + rest - ROW - firstOf(start), tight) || parts;
+      if (a < 0 && docked.reduce((y, it) => y - 10 - restHigh(it.rec), foot + rest - spare) < start + 8) {
+        parts = share(docked, foot + rest - spare - firstOf(start), tight) || parts;
         if (!parts.size && !tight.size) from = docked.length - 1; // (not even their titles fit: a stack of them)
       }
       if (a >= 0) {
@@ -5702,7 +5691,7 @@ ${followRule(note, turn.q)}`;
           if (rec.room) want[a] = r.top + Math.max(8 - rec.room.above, Math.min(startOf(r), rec.room.below - Math.max(bare(docked[a]) + row(docked[a]), SHORT)));
         }
         // the ones after it show only their title if there's no room for them before the chat ends
-        let over = want[a] - 10 + docked.reduce((sum, it, i) => sum + (i < a ? 0 : restHigh(it.rec) + 10), 0) - (foot + rest - ROW);
+        let over = want[a] - 10 + docked.reduce((sum, it, i) => sum + (i < a ? 0 : restHigh(it.rec) + 10), 0) - (foot + rest - spare);
         for (let i = docked.length - 1; i > a && over > 0; i--) {
           const { rec, note } = docked[i];
           const h = restHigh(rec);
@@ -6039,7 +6028,7 @@ ${followRule(note, turn.q)}`;
     }
     return lines.join("\n"); // structure only, never the text of your chats
   }
-  const NOT_KEPT = "This chat isn't kept, so its notes aren't either. Copy all notes keeps a copy.";
+  const NOT_KEPT = "This chat isn't kept, so its notes aren't either. To keep a copy: ⋯ in your notes list, then Copy.";
   // On/off per site, shared with the toolbar popup.
   function setHidden(v) {
     hidden = v;

@@ -49,7 +49,7 @@ const items = page.locator(".mb-item:not([hidden])");
 const calls = () => page.evaluate(() => window.calls.splice(0));
 const setNotes = (list) => page.evaluate((l) => window.setNotes(l), list);
 const isOpen = () => page.evaluate(() => window.bar.isOpen());
-// ⋯: what's in it, by name; press(name) opens it and picks one
+// ⋯: what's in it, by its whole name (a tile shows one word of it); press(name) opens it and picks one
 const more = page.locator(".mb-more");
 const pop = page.locator(".mb-pop");
 const tools = page.locator(".mb-pop .mb-tool:not([hidden])");
@@ -58,11 +58,15 @@ const openMore = async () => {
   if (!(await popOn())) await more.click();
   await page.waitForTimeout(180);
 };
+const whole = () => tools.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label") || b.innerText.trim()));
 const press = async (name) => {
   await openMore();
-  await tools.filter({ hasText: name }).first().click();
+  const i = (await whole()).indexOf(name);
+  if (i < 0) throw new Error(`⋯ has no "${name}": ${(await whole()).join(", ")}`);
+  await tools.nth(i).click();
   await page.waitForTimeout(60);
 };
+const word = (cls) => page.locator(cls).innerText(); // what's written on it
 const popShut = () => page.waitForFunction(() => !window.shadowRootEl.querySelector(".mb-bar").classList.contains("mb-more-open"), null, { timeout: 4000 });
 // the buttons between the top of the panel and the first note
 const above = (p = page) =>
@@ -146,7 +150,7 @@ ok(await page.locator(".mb-count").innerText() === "8 notes", "under the title: 
 }
 
 // ---- indicators ----
-ok((await page.locator('.mb-item[data-id="n5"] .mb-status .mb-spin').count()) === 1 && (await page.locator('.mb-item[data-id="n5"] .mb-status').innerText()).trim() === "", "status: busy shows a small circle, no words");
+ok((await page.locator('.mb-item[data-id="n5"] .mb-status .swirl').count()) === 1 && (await page.locator('.mb-item[data-id="n5"] .mb-status').innerText()).trim() === "", "status: busy shows the small swirling dots, no words");
 ok((await page.locator('.mb-item[data-id="n7"] .mb-st-err').innerText()) === "!", "status: error shows !");
 ok((await page.locator('.mb-item[data-id="n7"] .mb-st-err').getAttribute("title")).includes("didn't answer"), "status: error message in tooltip");
 ok((await page.locator('.mb-item[data-id="n2"] .mb-status').innerText()).includes("📌"), "status: pinned shows 📌");
@@ -248,15 +252,19 @@ ok(JSON.stringify(c) === '[["remove","n8"]]', "one click deletes (it goes to Rec
 ok((await page.locator('.mb-item[data-id="n8"]').count()) === 0 && /7 notes/.test(await pill.innerText()), "removed note leaves the list and the count");
 // ---- ⋯: everything else, each named by what happens ----
 await openMore();
-const NAMES = ["Copy all notes", "Share a summary", "Study sheet to print", "Fold all notes", "Hide all notes", "Delete notes…", "Notes from all chats", "Save notes from all chats", "Settings"];
-ok(JSON.stringify(await tools.allInnerTexts()) === JSON.stringify(NAMES), `⋯ in Study mode (${(await tools.allInnerTexts()).join(", ")})`);
+const NAMES = ["Fold all notes", "Hide all notes", "Copy all notes", "Delete notes…", "Share a summary", "Study sheet to print", "Notes from all chats", "Settings"];
+ok(JSON.stringify(await whole()) === JSON.stringify(NAMES), `⋯ in Study mode (${(await whole()).join(", ")})`);
 {
   const inside = await page.evaluate(() => {
     const r = window.shadowRootEl.querySelector(".mb-pop").getBoundingClientRect();
-    const rows = [...window.shadowRootEl.querySelectorAll(".mb-pop .mb-tool:not([hidden])")].map((e) => Math.round(e.getBoundingClientRect().height));
-    return { in: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, rows };
+    const all = [...window.shadowRootEl.querySelectorAll(".mb-pop .mb-tool:not([hidden])")];
+    const box = (e) => e.getBoundingClientRect();
+    const tiles = all.filter((e) => e.closest(".mb-tiles"));
+    const cut = all.filter((e) => e.lastChild.scrollWidth > e.clientWidth + 1).map((e) => e.innerText);
+    return { in: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, words: tiles.map((e) => e.innerText.trim()), beside: new Set(tiles.map((e) => Math.round(box(e).top))).size, wide: tiles.map((e) => Math.round(box(e).width)), rows: [...new Set(all.filter((e) => !tiles.includes(e)).map((e) => Math.round(box(e).height)))], cut };
   });
-  ok(inside.in && new Set(inside.rows).size === 1, `the menu is inside the window, every item on one line (${JSON.stringify(inside)})`);
+  ok(inside.in && inside.rows.length === 1 && !inside.cut.length, `the menu is inside the window, every other thing on a line of its own (${JSON.stringify(inside)})`);
+  ok(inside.words.join() === "Fold,Hide,Copy,Delete…" && inside.beside === 1 && Math.min(...inside.wide) >= 56, `what you do with all your notes is on top, side by side: ${inside.words.join(" · ")}`);
 }
 await page.keyboard.press("Escape");
 await calls();
@@ -272,13 +280,13 @@ await page.evaluate(() => {
 });
 await press("Fold all notes");
 await openMore();
-ok(!(await tools.allInnerTexts()).includes("Put notes back") && (await page.locator(".mb-fold").innerText()) === "Unfold all notes", "Fold all notes becomes Unfold all notes");
+ok(!(await whole()).includes("Put notes back") && (await word(".mb-fold")) === "Unfold", "Fold becomes Unfold");
 await press("Unfold all notes");
 await openMore();
-ok((await page.locator(".mb-fold").innerText()) === "Fold all notes", "and back");
+ok((await word(".mb-fold")) === "Fold", "and back");
 await press("Hide all notes");
 await openMore();
-ok((await page.locator(".mb-hide").innerText()) === "Show all notes", "Hide all notes becomes Show all notes");
+ok((await word(".mb-hide")) === "Show", "Hide becomes Show");
 await press("Show all notes");
 c = await calls();
 ok(JSON.stringify(c) === '[["foldAll"],["unfoldAll"],["setAllHidden",true],["setAllHidden",false]]', "foldAll / unfoldAll / setAllHidden(true, false) fire");
@@ -288,26 +296,31 @@ for (const [name, call] of [["Share a summary", "shareFindings"], ["Study sheet 
 }
 await page.evaluate(() => window.bar.setAllHidden(true));
 await openMore();
-ok((await page.locator(".mb-hide").innerText()) === "Show all notes", "bar.setAllHidden(true) reflected in the menu");
+ok((await word(".mb-hide")) === "Show", "bar.setAllHidden(true) reflected in the menu");
 await page.evaluate(() => window.bar.setAllHidden(false));
 // Every note hidden: folding would change nothing you can see, so it rests.
 await page.evaluate(() => window.bar.setFoldable(false));
-ok((await page.locator(".mb-fold").isDisabled()) && /hidden/i.test(await page.locator(".mb-fold").getAttribute("title")), "Fold all notes is disabled while every note is hidden, and says why");
+ok((await page.locator(".mb-fold").isDisabled()) && /hidden/i.test(await page.locator(".mb-fold").getAttribute("title")), "Fold rests while every note is hidden, and says why");
+{
+  const fill = (cls) => page.locator(cls).evaluate((b) => [getComputedStyle(b).backgroundColor, getComputedStyle(b.lastChild).opacity].join(" "));
+  ok((await fill(".mb-fold")) !== (await fill(".mb-copy")), `...and looks it (${await fill(".mb-fold")}, the others ${await fill(".mb-copy")})`);
+}
 await page.evaluate(() => window.bar.setFoldable(true));
 ok(!(await page.locator(".mb-fold").isDisabled()), "...and comes back when notes are shown");
 await page.keyboard.press("Escape");
-// by keyboard: Enter opens it on the first item, arrows move, End goes last, Esc goes back to ⋯
+// by keyboard: Enter opens it on the first tile, ← → go along the tiles, ↓ below them and ↑ back,
+// End goes last, Esc goes back to ⋯
 {
-  const on = () => page.evaluate(() => window.shadowRootEl.activeElement?.textContent.trim() || window.shadowRootEl.activeElement?.getAttribute("aria-label"));
+  const on = () => page.evaluate(() => window.shadowRootEl.activeElement?.getAttribute("aria-label") || window.shadowRootEl.activeElement?.textContent.trim());
   await more.focus();
-  await page.keyboard.press("Enter");
-  const a = await on();
-  await page.keyboard.press("ArrowDown");
-  const b = await on();
-  await page.keyboard.press("End");
-  const z = await on();
+  const seen = [];
+  for (const key of ["Enter", "ArrowRight", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowLeft", "End"]) {
+    await page.keyboard.press(key);
+    seen.push(await on());
+  }
   await page.keyboard.press("Escape");
-  ok(a === NAMES[0] && b === NAMES[1] && z === "Settings" && /^More/.test(await on()) && !(await popOn()) && (await isOpen()), `⋯ by keyboard: ${[a, b, z, await on()].join(" → ")}`);
+  const want = [NAMES[0], NAMES[1], NAMES[4], NAMES[5], NAMES[4], NAMES[0], "Settings", "Settings"];
+  ok(JSON.stringify(seen) === JSON.stringify(want) && /^More/.test(await on()) && !(await popOn()) && (await isOpen()), `⋯ by keyboard: ${[...seen, await on()].join(" → ")}`);
 }
 
 // ---- deleting several at once: pick them, or all, and off they go to Recently deleted ----
@@ -443,7 +456,9 @@ await page.keyboard.press("Escape");
   ok(!(await picking()) && (await isOpen()), "closed and opened again, the list is the usual one");
   await setNotes([]);
   await openMore();
-  ok(!(await tools.allInnerTexts()).includes("Delete notes…"), "no notes: nothing to delete in ⋯");
+  ok((await whole()).join() === "Notes from all chats,Settings", `no notes: nothing to fold, copy or delete in ⋯ (${(await whole()).join(", ")})`);
+  const line = await tools.first().evaluate((b) => getComputedStyle(b.parentElement).borderTopWidth);
+  ok(line === "0px", `...and no line left over at the top of it (${line})`);
   await page.keyboard.press("Escape");
 
   // in a small window everything is still on one line
@@ -489,23 +504,20 @@ await search.press("ArrowDown");
 ok(await page.evaluate(() => window.shadowRootEl.activeElement?.closest(".mb-item")?.dataset.id === "n6"), "ArrowDown from search goes to the first match");
 await search.fill("");
 await calls();
-await press("Save notes from all chats");
-ok(JSON.stringify(await calls()) === '[["exportAll"]]' && (await page.locator(".mb-export").innerText()).includes("Saved"), "Save notes from all chats: a file in one tap, and it says so");
-await popShut();
 await press("Copy all notes");
 c = await calls();
 const copied = await page.evaluate(() => window.copied);
 ok(JSON.stringify(c) === '[["exportMarkdown"]]' && copied && copied.includes("**Q:** Where does the minus sign come from?"), "Copy all notes puts them on the clipboard");
-ok((await page.locator(".mb-copy").innerText()).includes("Copied"), "...and says Copied");
+ok((await word(".mb-copy")) === "Copied" && (await whole()).includes("Copied"), "...and says Copied, also to who can't see it");
 await popShut();
 await openMore();
-ok((await page.locator(".mb-copy").innerText()) === "Copy all notes" && (await page.locator(".mb-export").innerText()) === "Save notes from all chats", "...then the menu closes, and its names are back");
+ok((await word(".mb-copy")) === "Copy", "...then the menu closes, and its word is back");
 // closed and opened again right after: it stays open (the "Copied" from before doesn't close it)
 await press("Copy all notes");
 await more.click();
 await openMore();
 await page.waitForTimeout(1300);
-ok((await popOn()) && (await page.locator(".mb-copy").innerText()) === "Copy all notes", "opened again right after Copied: the menu stays open, with its own names");
+ok((await popOn()) && (await word(".mb-copy")) === "Copy", "opened again right after Copied: the menu stays open, with its own words");
 await page.keyboard.press("Escape");
 await calls();
 // Clipboard API blocked: quiet fallback, no exception.
@@ -753,7 +765,7 @@ await rm.close();
   await p5.locator(".mb-more").click();
   await p5.waitForTimeout(180);
   const names = await p5.locator(".mb-pop .mb-tool:not([hidden])").allInnerTexts();
-  ok(JSON.stringify(names) === '["Copy all notes","Fold all notes","Hide all notes","Delete notes…","Notes from all chats","Settings"]', `the simple version: ⋯ has six things (${names.join(", ")})`);
+  ok(JSON.stringify(names) === '["Fold","Hide","Copy","Delete…","Notes from all chats","Settings"]', `the simple version: ⋯ has four tiles and two lines (${names.join(", ")})`);
   // quick settings: what each choice means is written under it, and Study mode is one switch
   await p5.locator(".mb-pop .mb-set").click();
   await p5.waitForTimeout(250);

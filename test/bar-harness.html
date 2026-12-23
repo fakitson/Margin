@@ -60,7 +60,6 @@ window.actions = {
   clearGot() { calls.push(["clearGot"]); },
   restore(id) { calls.push(["restore", id]); window.trash = window.trash.filter((t) => t.id !== id); bar.update(); },
   emptyTrash() { calls.push(["emptyTrash"]); window.trash = []; bar.update(); },
-  exportAll() { calls.push(["exportAll"]); return window.notes.length; },
   shareFindings() { calls.push(["shareFindings"]); },
   studySheet() { calls.push(["studySheet"]); },
   allNotes() { calls.push(["allNotes"]); },

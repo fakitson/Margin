@@ -84,7 +84,7 @@ Then the places in a chat where a double-click did nothing, or an answer took fa
 
 The 40 seconds came from two steps that both loaded Margin's own tab at the same moment, a few hundredths of a second apart. The browser refused one of them. Now every step waits for its turn.
 
-A temporary chat isn't kept by the AI, so its notes aren't either. The notes list says so, and *Copy all notes* keeps a copy.
+A temporary chat isn't kept by the AI, so its notes aren't either. The notes list says so, and *Copy* behind its ⋯ keeps a copy.
 
 How it was checked: two new suites. `e2e-no-address` (24 checks) has temporary, brand-new, login-free and shared chats; nearly all of it fails on v1.3.0. `e2e-two-tabs` (16 checks) has one chat in two tabs, with the focus going back and forth like in a real browser; most of it failed before. New checks in `e2e-helper`, `e2e-smooth` and `e2e-web-lines` cover the rest.
 
@@ -189,7 +189,7 @@ How it was checked: a new suite `test/e2e-code-lines.mjs` (66 checks) in the mar
 
 Three things the Product Owner asked for while trying v1.3.0.
 
-**Clear out notes in one go.** ⋯ → *Delete notes…*, tick the ones that can go, or *Select all*. A few go at once; all of a chat's notes ask first. *Undo* brings them back either way.
+**Clear out notes in one go.** ⋯ → *Delete…*, tick the ones that can go, or *Select all*. A few go at once; all of a chat's notes ask first. *Undo* brings them back either way.
 
 **Unfold all opens every note.** Near the top of a chat with six notes, two to four of them stayed closed, because the last note you were in kept its place and there was no room above it. Now they all open and share the space, and the one you press is whole.
 
@@ -203,6 +203,45 @@ Three things the Product Owner asked for while trying v1.3.0.
 | close it | it's back beside its line | the same, and you see it go back into its place |
 
 How it was checked: a new suite `test/e2e-big.mjs` (37 checks) with short, long, folded, pinned and moved notes, an answer still arriving, a note deleted in another tab meanwhile, the keyboard, half a screen, less movement asked for, and a website; `e2e-web` for a note about a picture. The movement was looked at frame by frame: the first and last frame are the note as it stands beside its line.
+
+GitHub's own tests, which have a wider font, found one thing more: near the end of a chat, the notes slipped by 11 px when you closed a big one. In Study mode it happened with any font. Margin kept room for one row of suggestions under the note you're on, and in a slim note they can take two. Now it keeps what each note really needs, so nothing moves: not when you press a note, not when it's big, not when it's back.
+
+## Part 11: a nicer wait, a shorter menu
+
+Two more things the Product Owner asked for, with the calm look of v1.3.0 as the measure.
+
+**Three dots instead of a circle.** They swirl around each other in Claude's orange, each shaded like a little ball. Beside them a word or two say what's really going on, and a soft light passes over the words.
+
+| It says | When |
+| --- | --- |
+| *On it* | your question is on its way |
+| *Thinking* | the AI is thinking before it writes |
+| *Searching the web* | the AI is looking something up |
+| *Next in line* | your question waits until an earlier one is answered |
+| *Trying again* | the AI was busy, and Margin asks once more |
+| *Still on it* | nothing has come for 12 seconds |
+
+Each stays for at least a second and a half, so nothing flickers. With ChatGPT and Gemini, Margin can't tell for sure when they think or search, so there it doesn't say so.
+
+**Less behind ⋯.**
+
+| | v1.3.0 | Now |
+| --- | --- | --- |
+| the simple version | five lines | four tiles in one row (*Fold · Hide · Copy · Delete…*), two lines |
+| Study mode | eight lines or more | the same tiles, four lines or more |
+| *Save notes from all chats* | in the menu (Study mode) | on the notes page, as *Save all as a file*, for everyone |
+| ⋯ when every note is hidden | *Fold all notes* looked as if it worked | it's greyed out |
+
+What waiting costs the page (Claude chat, 1440×1000, the browser's own count of its main thread):
+
+| | v1.3.0 | Now |
+| --- | --- | --- |
+| one note waiting | 131 ms of every second | 12 ms |
+| five notes waiting | 202 ms of every second | 18 ms |
+
+The old circle made the page work out its layout again for every frame. The dots and the light only move and fade, which the browser does by itself.
+
+How it was checked: `e2e-waiting` is new inside (15 checks: which word, when and for how long, nothing below moves, less movement asked for); `e2e-helper` asks four things at once and sees *Next in line* on the fourth; `e2e-web-lines` for a website; `e2e-bar` for the menu (its words, the keyboard, a small window, a chat without notes). Pictures were looked at in light and dark, in a chat, a folded note, a big note, the notes list, on a website and on the first page.
 
 ## Not tried
 

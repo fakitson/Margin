@@ -6,7 +6,7 @@
 // Plain JS, no dependencies. Everything is prefixed mb- so it can't clash.
 (() => {
   if (window.MarginBar) return;
-  const { dir, composing, plain } = window.MarginMd;
+  const { dir, composing, plain, swirl } = window.MarginMd;
 
   const css = `
 :where(.mb-bar) button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -275,17 +275,17 @@
 .mb-trash-act.mb-trash-empty { color: var(--muted); font-weight: 500; }
 .mb-trash-act.mb-confirm, .mb-trash-act.mb-confirm:hover { color: #fff; background: #c4372c; font-weight: 600; }
 
-/* ⋯: everything you can do with your notes, each named by what happens. It opens over the
-   tray, downwards or upwards, wherever it fits. */
+/* ⋯: everything you can do with your notes. What you do with all of them is on top, in tiles
+   side by side; the rest is a line each. It opens over the tray, downwards or upwards, wherever it fits. */
 .mb-pop {
-  position: absolute; z-index: 2; pointer-events: auto; box-sizing: border-box; min-width: 236px; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 6px; border-radius: 16px;
+  position: absolute; z-index: 2; pointer-events: auto; box-sizing: border-box; min-width: 268px; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 6px; border-radius: 16px;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); box-shadow: var(--shadow-lift);
   opacity: 0; visibility: hidden; transform: scale(.94); transform-origin: calc(100% - 18px) 0; transition: opacity .12s ease, transform .16s var(--ease), visibility 0s linear .16s;
 }
 .mb-pop.mb-up { transform-origin: calc(100% - 18px) 100%; }
 .dark .mb-pop { background: rgba(56,55,52,.97); } /* a step lighter than the tray under it */
 .mb-more-open .mb-pop { opacity: 1; visibility: visible; transform: none; transition: opacity .14s ease, transform .3s var(--spring), visibility 0s; }
-.mb-pop-g + .mb-pop-g { margin-top: 6px; padding-top: 6px; border-top: .5px solid var(--line); }
+.mb-pop-g:not([hidden]) ~ .mb-pop-g { margin-top: 6px; padding-top: 6px; border-top: .5px solid var(--line); }
 .mb-tool {
   display: flex; align-items: center; gap: 12px; width: 100%; height: 34px; box-sizing: border-box; padding: 0 16px 0 12px; border-radius: 11px;
   font-size: 13.5px; font-weight: 500; color: var(--ink); text-align: left; white-space: nowrap; transition: color .12s ease, background-color .12s ease;
@@ -294,7 +294,15 @@
 .mb-tool:hover, .mb-tool:focus-visible, .mb-tool.mb-done { color: var(--focus); background: color-mix(in srgb, var(--focus) 11%, transparent); }
 .mb-tool:hover svg, .mb-tool:focus-visible svg, .mb-tool.mb-done svg { color: var(--focus); }
 .mb-bar .mb-tool:focus-visible { outline: none; }
+.mb-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+.mb-tiles .mb-tool { flex-direction: column; justify-content: center; gap: 6px; height: 60px; padding: 2px 0 0; border-radius: 11px; font-size: 11.5px; line-height: 14px; background: color-mix(in srgb, var(--ink) 4.5%, transparent); }
+.mb-tiles .mb-tool svg { width: 18px; height: 18px; color: var(--ink); }
+.mb-tiles .mb-tool:is(:hover, :focus-visible, .mb-done) { background: color-mix(in srgb, var(--focus) 12%, transparent); }
+.mb-tiles .mb-tool:is(:hover, :focus-visible, .mb-done) svg { color: var(--focus); }
 .mb-bar .mb-tool:active { transform: none; background: color-mix(in srgb, var(--focus) 18%, transparent); }
+.mb-bar .mb-tool:disabled { cursor: default; background: none; }
+.mb-tool:disabled > * { opacity: .38; }
+.mb-bar .mb-tool:disabled:hover, .mb-bar .mb-tool:disabled:hover svg { color: var(--ink); }
 
 /* flashcards: what to do with the file, in three steps (until you say Got it) */
 .mb-ch {
@@ -362,8 +370,7 @@
 .mb-status:empty { display: none; }
 .mb-item:hover .mb-status, .mb-item:focus-within .mb-status { opacity: 0; }
 .mb-st-busy { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-.mb-spin { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--line); border-top-color: var(--focus); animation: mb-spin .8s linear infinite; }
-@keyframes mb-spin { to { transform: rotate(360deg); } }
+.mb-st-busy .swirl { width: 18px; height: 18px; margin: 0; }
 .mb-st-err {
   width: 16px; height: 16px; border-radius: 50%; background: #c4372c; color: #fff; font-weight: 700; font-size: 11px;
   display: inline-flex; align-items: center; justify-content: center;
@@ -398,7 +405,7 @@
 .mb-act:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .mb-act svg { width: 14px; height: 14px; }
 
-/* deleting several at once (⋯, Delete notes…): a circle before each note, and at the foot what to do
+/* deleting several at once (⋯, Delete…): a circle before each note, and at the foot what to do
    with the ones you picked. Whatever else is in the list waits, where it is. */
 .mb-pick-all, .mb-pick-off { display: none; flex: none; align-items: center; height: 30px; margin-top: -4px; padding: 0 9px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--focus); white-space: nowrap; transition: color .12s ease, background-color .12s ease; }
 .mb-pick-all:hover { background: color-mix(in srgb, var(--focus) 11%, transparent); }
@@ -468,7 +475,7 @@
   .mb-menu, .mb-menu-open .mb-menu, .mb-quick, .mb-quick-open .mb-quick, .mb-seg-thumb, .mb-sw::after { transition: none; }
   .mb-tray, .mb-open .mb-tray, .mb-pop, .mb-more-open .mb-pop, .mb-caret, .mb-main, .mb-acts, .mb-status, .mb-tick i { transition: none; }
   .mb-tray, .mb-pop { transform: none; }
-  .mb-spin, .mb-pulse { animation-duration: 2.4s; }
+  .mb-pulse { animation-duration: 2.4s; }
   .mb-pick-foot, .mb-picking .mb-pick-foot { transition: none; }
   .mb-bar .mb-main::before, .mb-bar .mb-q, .mb-bar .mb-under { animation: none !important; }
 }
@@ -497,7 +504,6 @@
     back: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.4 3L2.5 5.9l2.9 2.9"/><path d="M2.8 5.9h6.8a3.6 3.6 0 0 1 0 7.2H6.4"/></svg>',
     session: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.7"/><circle cx="8" cy="8" r="1.9" fill="currentColor" stroke="none"/></svg>',
     folder: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 11.7V4.2a1.4 1.4 0 0 1 1.4-1.4h2.5l1.6 1.8h4.7a1.4 1.4 0 0 1 1.4 1.4v5.7a1.4 1.4 0 0 1-1.4 1.4H3.6a1.4 1.4 0 0 1-1.4-1.4z"/></svg>',
-    save: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.4v7.2M5.2 7L8 9.8 10.8 7"/><path d="M2.7 10.9v1.3a1.5 1.5 0 0 0 1.5 1.5h7.6a1.5 1.5 0 0 0 1.5-1.5v-1.3"/></svg>',
   };
 
   const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");
@@ -686,8 +692,9 @@
       call("endSession", was);
     });
 
-    // ⋯: everything else you can do with your notes, each named by what happens. In the simple
-    // version that's a handful; Study mode adds its own.
+    // ⋯: everything else you can do with your notes. On top, side by side, what you do with all of
+    // them (fold, hide, copy, delete); under that a line for each other thing. In the simple version
+    // there are two of those; Study mode adds its own.
     const pop = el("div", "mb-pop");
     pop.setAttribute("role", "menu");
     pop.setAttribute("aria-label", "More");
@@ -699,33 +706,38 @@
       b.append(el("span", null, text));
       return b;
     };
+    // (a tile has one word under its sign; its whole name is there for who can't see it)
+    const tile = (cls, icon, word, name, hint) => {
+      const b = tool(cls, icon, word, hint);
+      b.setAttribute("aria-label", name);
+      return b;
+    };
     const say = (b, text) => {
       if (b.lastChild.textContent !== text) b.lastChild.textContent = text;
     };
+    // all the notes of this chat
+    const foldBtn = tile("mb-fold", ICON.fold, "Fold", "Fold all notes", "");
+    const hideBtn = tile("mb-hide", ICON.eyeOff, "Hide", "Hide all notes", "");
+    const copyBtn = tile("mb-copy", ICON.copy, "Copy", "Copy all notes", "This chat's notes as text, to paste anywhere");
+    const delBtn = tile("mb-del-some", ICON.bin, "Delete…", "Delete notes…", "Pick the ones you don't need, or all of them. They go to Recently deleted, so you can get them back");
+    const tidyBtn = tool("mb-tidy", ICON.back, "Put notes back", "Every note back beside its line, folded except the newest");
     // take them with you
-    const copyBtn = tool("mb-copy", ICON.copy, "Copy all notes", "This chat's notes as text, to paste anywhere");
     const shareBtn = tool("mb-share", ICON.share, "Share a summary", "This chat's notes as a short summary for your group: the line, your question, the key answer. Copy it or save it");
     const sheetBtn = tool("mb-sheet", ICON.sheet, "Study sheet to print", "This chat's notes on one printable page: key ideas first, then what you're stuck on (print it, or save it as a PDF)");
     const cardsBtn = tool("mb-cards", ICON.cards, "Flashcards for Anki", "Save your notes from every chat as flashcards for Anki, the free flashcard app: one card per note");
     const stuckBtn = tool("mb-stuck", ICON.flag, "What I'm stuck on, as a file", "Download what you got stuck on as a file, with a ready-made prompt: drop it into this chat or any AI");
-    // the notes on the page
-    const foldBtn = tool("mb-fold", ICON.fold, "Fold all notes", "");
-    const hideBtn = tool("mb-hide", ICON.eyeOff, "Hide all notes", "");
-    const tidyBtn = tool("mb-tidy", ICON.back, "Put notes back", "Every note back beside its line, folded except the newest");
-    const delBtn = tool("mb-del-some", ICON.bin, "Delete notes…", "Pick the ones you don't need, or all of them. They go to Recently deleted, so you can get them back");
-    // beyond this chat
+    // beyond this chat (saving every note as one file is on that page)
     const allBtn = tool("mb-all", ICON.folder, "Notes from all chats", "Every note from every chat, in folders by subject, on one page");
     const sessBtn = tool("mb-sess-start", ICON.session, "Start a study session", "Name what you're working on. Every note you make after that, in any chat on any AI, goes into it until you end it");
-    const exportBtn = tool("mb-export", ICON.save, "Save notes from all chats", "Every note from every chat, as one Markdown (.md) file");
     const setBtn = tool("mb-set", ICON.sliders, "Settings", "");
     const popGroups = [
-      [copyBtn, shareBtn, sheetBtn, cardsBtn, stuckBtn],
-      [foldBtn, hideBtn, tidyBtn, delBtn],
-      [sessBtn, allBtn, exportBtn],
-      [setBtn],
+      [foldBtn, hideBtn, copyBtn, delBtn],
+      [tidyBtn, shareBtn, sheetBtn, cardsBtn, stuckBtn, sessBtn],
+      [allBtn, setBtn],
     ].map((items) => {
       const g = el("div", "mb-pop-g");
       g.setAttribute("role", "group");
+      if (items.includes(foldBtn)) (g.classList.add("mb-tiles"), g.setAttribute("aria-label", "All notes in this chat"));
       g.append(...items);
       pop.append(g);
       return { g, items };
@@ -984,7 +996,6 @@
       tidyBtn.hidden = !notes.some((n) => n.moved);
       allBtn.hidden = !has("allNotes");
       sessBtn.hidden = !canSession || !study.on || !!session;
-      exportBtn.hidden = !any || !study.on || !has("exportAll");
       setBtn.hidden = !has("settings");
       for (const { g, items } of popGroups) g.hidden = items.every((b) => b.hidden);
     }
@@ -1027,13 +1038,16 @@
       clearTimeout(doneTimer);
       if (undone) undone();
       const was = b.lastChild.textContent;
+      const name = b.getAttribute("aria-label");
       const icon = b.firstElementChild.outerHTML;
       say(b, text);
+      if (name) b.setAttribute("aria-label", text);
       b.classList.toggle("mb-done", ok);
       if (ok) b.firstElementChild.outerHTML = ICON.tick;
       undone = () => {
         undone = null;
         say(b, was);
+        if (name) b.setAttribute("aria-label", name);
         b.classList.remove("mb-done");
         if (ok) b.firstElementChild.outerHTML = icon;
       };
@@ -1043,7 +1057,10 @@
     pop.addEventListener("keydown", (e) => {
       const all = popItems();
       const i = all.indexOf(e.target.closest(".mb-tool"));
-      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      const n = all.filter((b) => popGroups[0].items.includes(b)).length; // the tiles: ← → between them, ↑ ↓ past them
+      const down = i < n ? n : i + 1;
+      const up = i < n ? all.length - 1 : i === n ? 0 : i - 1;
+      const to = { ArrowDown: down, ArrowUp: up, ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
       if (to === undefined || !all.length) return;
       e.preventDefault();
       e.stopPropagation();
@@ -1366,7 +1383,7 @@
         status.append(e);
         return e;
       };
-      if (n.busy) mark("mb-st-busy", "", "Waiting for the answer").append(el("span", "mb-spin"));
+      if (n.busy) mark("mb-st-busy", "", "Waiting for the answer").innerHTML = swirl();
       if (n.error) mark("mb-st-err", "!", String(n.error));
       if (n.hidden) mark("mb-st-hidden", "hidden", "Hidden on the page. Click to bring it back");
       if (n.lost) mark("mb-st-lost", "line not found", "Its line isn't on the page right now. Click to see the note anyway.");
@@ -1683,13 +1700,15 @@
       if (b.dataset.icon !== svg) (b.firstElementChild.outerHTML = svg), (b.dataset.icon = svg);
     };
     function renderFoldBtn() {
-      say(foldBtn, allFolded ? "Unfold all notes" : "Fold all notes");
+      say(foldBtn, allFolded ? "Unfold" : "Fold");
+      foldBtn.setAttribute("aria-label", allFolded ? "Unfold all notes" : "Fold all notes");
       setIcon(foldBtn, allFolded ? ICON.unfold : ICON.fold);
       foldBtn.disabled = !foldable;
       foldBtn.title = !foldable ? "Your notes are hidden. Show them to fold or unfold them" : allFolded ? "Open every note on the page again" : "Every note down to just its title";
     }
     function renderHiddenBtn() {
-      say(hideBtn, allHidden ? "Show all notes" : "Hide all notes");
+      say(hideBtn, allHidden ? "Show" : "Hide");
+      hideBtn.setAttribute("aria-label", allHidden ? "Show all notes" : "Hide all notes");
       setIcon(hideBtn, allHidden ? ICON.eye : ICON.eyeOff);
       hideBtn.title = allHidden ? "Every note back on the page" : "The chat on its own. Your notes stay listed here";
     }
@@ -1857,15 +1876,11 @@
       } catch (_) {
         ok = fallbackCopy(md);
       }
-      popDone(copyBtn, ok ? "Copied" : "Couldn't copy", ok);
+      popDone(copyBtn, ok ? "Copied" : "Not copied", ok);
     });
     stuckBtn.addEventListener("click", async () => {
       await call("stuckFile");
       popDone(stuckBtn, "Saved");
-    });
-    exportBtn.addEventListener("click", async () => {
-      if (await call("exportAll")) popDone(exportBtn, "Saved");
-      else setPop(false);
     });
     const saveCards = async () => {
       const r = await call("exportCards");
@@ -1928,7 +1943,7 @@
     });
 
     // ---- deleting several at once ----
-    // ⋯, Delete notes… (or Ctrl, ⌘ or Shift and a click on one): then a click picks a note instead of
+    // ⋯, Delete… (or Ctrl, ⌘ or Shift and a click on one): then a click picks a note instead of
     // going to it, Shift takes all from the last one, and Select all takes what you see (search first
     // for "all about X"). They go to Recently deleted, like one you delete by itself.
     let picked = null; // the ids, while you're picking

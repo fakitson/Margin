@@ -39,10 +39,9 @@
   const icon = (d, s = 14, w = 1.5) => `<svg viewBox="0 0 16 16" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const CLOSE = icon('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>');
   const UP = icon('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25"/>', 13, 1.9);
-  const SPIN = '<div class="skel" role="status" aria-label="Waiting for the answer"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><circle class="arc" cx="8" cy="8" r="6.25"/></svg></div>';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const md = (s) => window.MarginMd.md(s, { note: true });
-  const { dir, composing, copying } = window.MarginMd;
+  const { dir, composing, copying, waits } = window.MarginMd;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const night = matchMedia("(prefers-color-scheme: dark)");
 
@@ -56,6 +55,7 @@
     circle { fill: var(--focus); }
   </style><div class="root nocolors noquiz nocards"><svg class="wires" aria-hidden="true"></svg></div>`;
   const root = shadow.querySelector(".root");
+  const meanwhile = waits(() => shadow);
   const wires = shadow.querySelector(".wires");
   const dark = () => root.classList.toggle("dark", night.matches);
   dark();
@@ -174,7 +174,7 @@
   async function type(el, text) {
     const card = el.closest(".card");
     const put = (html) => change(card, () => (el.innerHTML = html));
-    put(SPIN);
+    put(meanwhile.html({}));
     await new Promise((r) => setTimeout(r, 650));
     const words = text.split(/(?<= )/);
     if (!calm.matches)

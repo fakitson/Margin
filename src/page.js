@@ -198,7 +198,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .dot { position: absolute; width: 20px; height: 20px; margin-top: -10px; display: grid; place-items: center; border-radius: 50%; color: var(--focus); background: var(--paper); box-shadow: 0 0 0 .5px color-mix(in srgb, var(--focus) 34%, transparent), 0 1px 4px rgba(0,0,0,.12); animation: dot-in .2s var(--ease) backwards; transition: transform .18s var(--ease), box-shadow .18s ease; }
 .dot::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; } /* (easier to hit than it looks) */
 .dot:hover { transform: scale(1.12); box-shadow: 0 0 0 1px color-mix(in srgb, var(--focus) 55%, transparent), 0 2px 8px rgba(0,0,0,.16); }
-.dot .spin { width: 12px; height: 12px; }
+.dot .swirl { width: 16px; height: 16px; margin: 0; }
 @keyframes dot-in { from { opacity: 0; transform: scale(.5); } }
 
 /* a note */
@@ -243,8 +243,9 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .card:is(.folded, .tight):not(.folding) .head { padding-bottom: 12px; }
 .card.folding :is(.body, .foot, .more) { pointer-events: none; animation: fold-away .16s ease both; }
 @keyframes fold-away { to { opacity: 0; } }
-/* ...and while its answer is on the way, a small circle in front of it */
-.card.busy:is(.folded, .tight) .title::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-inline-end: 8px; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }
+/* ...and while its answer is on the way, the dots in front of it */
+.title .swirl { display: none; width: 17px; height: 17px; margin-inline: -1px 6px; vertical-align: -4px; }
+.card:is(.folded, .tight):not(.folding) .title .swirl { display: inline-block; }
 .quote { padding-inline-start: 8px; border: 0 solid color-mix(in srgb, var(--accent) 50%, transparent); border-inline-start-width: 2px; color: var(--muted); font-size: 12px; line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .quote .katex { font-size: 1em; }
 /* beside its line, joined to it: no need to repeat the line in the note (one you moved or pinned says which line it's about) */
@@ -277,14 +278,6 @@ ${globalThis.MarginMd.css}
 /* while its answer arrives, a new note is at least as high as the question box it comes from, so nothing below it moves yet */
 .card.busy:not(.folded, .tight) { min-height: var(--least, 0px); }
 .card.busy .turns > .a:last-child { overflow-x: clip; }
-/* waiting for the answer: one small circle turning, calm enough to keep reading beside it */
-.skel { display: flex; align-items: center; min-height: 20px; padding: 2px 0; }
-.spin { display: block; animation: spin-in .3s ease .15s both, spin-turn 1.1s linear infinite; }
-.spin circle { fill: none; stroke-width: 2; stroke: color-mix(in srgb, var(--accent) 16%, transparent); }
-.spin .arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 39.3; stroke-dashoffset: 30; transform-origin: 8px 8px; animation: spin-arc 1.6s ease-in-out infinite; }
-@keyframes spin-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes spin-turn { to { transform: rotate(360deg); } }
-@keyframes spin-arc { 0% { stroke-dashoffset: 33; transform: rotate(0); } 50% { stroke-dashoffset: 13; transform: rotate(140deg); } 100% { stroke-dashoffset: 33; transform: rotate(360deg); } }
 .err { margin-top: 6px; padding: 9px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; background: color-mix(in srgb, #d93025 7%, transparent); }
 .dark .err { background: color-mix(in srgb, #ff6b5e 11%, transparent); }
 .err-msg { display: block; }
@@ -297,6 +290,8 @@ ${globalThis.MarginMd.css}
 .field:focus-within, .asking .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
 .field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; outline: none; text-overflow: ellipsis; }
 .field input::placeholder { color: var(--faint); }
+/* (while an answer is on its way: there, but not yet) */
+.card.busy .field { opacity: .6; }
 .go { transition: opacity .18s ease, filter .15s ease; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; }
 .go:hover { filter: brightness(1.06); }
 /* (under an answer, the arrow comes once there's something to send) */
@@ -326,7 +321,7 @@ ${globalThis.MarginMd.css}
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 .toast button { color: var(--focus); font-weight: 650; }
-@media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .spin { animation: spin-turn 2.4s linear infinite; } .card.busy .title::before { animation-duration: 2.4s; } .spin .arc, .card.busy .turns > .a:last-child *::after { animation: none !important; } .ring { display: none; } .card, .pic canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .card.busy .turns > .a:last-child *::after { animation: none !important; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
 
   // ---------- small helpers ----------
@@ -347,9 +342,9 @@ ${globalThis.MarginMd.css}
     pin: svg('<path d="M10 2.5 13.5 6l-1.6.6-2.3 2.3.2 2.6-1.1 1.1L4.4 8.3l1.1-1.1 2.6.2 2.3-2.3z"/><path d="M6.2 10.2 2.75 13.65"/>'),
     photo: svg('<rect x="2.25" y="3" width="11.5" height="10" rx="2"/><circle cx="6" cy="6.6" r="1.15"/><path d="M13.6 10.6 10.4 7.6 4.2 13"/>', 22),
   };
-  // While an answer is on its way: one small circle turning where the answer will be.
-  const SPIN = '<svg class="spin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><circle class="arc" cx="8" cy="8" r="6.25"/></svg>';
-  const skeleton = () => `<div class="skel" role="status" aria-label="Waiting for the answer">${SPIN}</div>`;
+  // While an answer is on its way: the dots where it will be, and what's really being done (see md.js)
+  const { swirl } = globalThis.MarginMd;
+  const meanwhile = globalThis.MarginMd.waits(() => shadow);
 
   // ---------- answers (drawn by src/md.js, as in the chats) ----------
   // KaTeX isn't put on every page you visit: only once a note on this page has a formula. Margin
@@ -887,11 +882,12 @@ ${globalThis.MarginMd.css}
     } else if (m.done) {
       waiting.delete(m.reqId);
       w.resolve({ ...m, noPicture: !!(w.noPicture || m.noPicture) });
-    } else if (typeof m.text === "string") w.onText(m.text);
+    } else if (m.step) w.onStep(m.step);
+    else if (typeof m.text === "string") w.onText(m.text);
   });
-  function send({ reqId, ...payload }, onText) {
+  function send({ reqId, ...payload }, onText, onStep) {
     return new Promise((resolve, reject) => {
-      const w = { onText, resolve, reject, heard: Date.now() };
+      const w = { onText, onStep, resolve, reject, heard: Date.now() };
       waiting.set(reqId, w);
       const watch = setInterval(() => {
         if (!waiting.has(reqId) || retired) return clearInterval(watch);
@@ -1000,7 +996,8 @@ ${globalThis.MarginMd.css}
         (t) => {
           turn.a = splitTitle(t, true).body;
           render(note, true);
-        }
+        },
+        (step) => meanwhile.now(turn, step)
       );
       const { body, title, subject } = splitTitle(res.text || turn.a);
       turn.a = body;
@@ -1129,7 +1126,7 @@ ${globalThis.MarginMd.css}
       grow(rec, () => {
         const text = last && last.a && renderMd(last.a, note.busy); // ("" while there's only a mark: "1." or "-")
         if (a && text) show(a, text);
-        else if (a && !a.querySelector(".skel")) a.innerHTML = skeleton();
+        else if (a && !a.querySelector(".skel")) a.innerHTML = meanwhile.html(last);
       });
       if (rec.follow) keepPlace(rec);
       return;
@@ -1147,7 +1144,7 @@ ${globalThis.MarginMd.css}
     const who = note.engine || engineName; // which AI you're asking (on a website you can't tell from the page)
     const html = `
       <div class="head" title="${headTip(note)}">
-        ${asking && quote ? quote : `<div class="title" data-act="fold"${dir(title)}>${esc(title)}</div>`}
+        ${asking && quote ? quote : `<div class="title" data-act="fold"${dir(title)}>${note.busy ? swirl() : ""}${esc(title)}</div>`}
         <div class="hbs">
         ${asking ? "" : bigButton(note)}
         ${asking ? "" : `<button class="hb${note.pin ? " on" : ""}" data-act="pin" title="${note.pin ? "Unpin: back beside its text" : "Pin: keep it on screen as you scroll"}" aria-label="Pin" aria-pressed="${!!note.pin}">${ICON.pin}</button>`}
@@ -1160,13 +1157,13 @@ ${globalThis.MarginMd.css}
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `${i || note.turns.length > 1 ? `<div class="q"${dir(t.q)}>${esc(t.q)}</div>` : ""}<div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? skeleton() : "")}</div>`;
+            return `${i || note.turns.length > 1 ? `<div class="q"${dir(t.q)}>${esc(t.q)}</div>` : ""}<div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? meanwhile.html(t) : "")}</div>`;
           })
           .join("")}</div>
         ${note.error ? errorHtml(note) : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">Margin couldn't send the picture itself, so this answer comes from its description, caption and the page around it.</div>` : ""}
       </div>`}
-      <div class="foot"><div class="field"><input dir="auto" data-wide="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="field"><input dir="auto" data-wide="${asking ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
@@ -2035,8 +2032,7 @@ ${globalThis.MarginMd.css}
         }
         rec.dot.title = n.title || n.turns[0].q;
         rec.dot.setAttribute("aria-label", `Open the note: ${rec.dot.title}`);
-        const icon = n.busy ? SPIN : ICON.note;
-        if (rec.dot.kept !== icon) rec.dot.innerHTML = rec.dot.kept = icon;
+        if (rec.dot.busy !== !!n.busy) rec.dot.innerHTML = (rec.dot.busy = !!n.busy) ? swirl() : ICON.note;
         setS(rec.dot, "left", `${Math.round(Math.min(it.from + 3, sx + vw - 21))}px`);
         setS(rec.dot, "top", `${Math.round(it.mid)}px`);
         continue;

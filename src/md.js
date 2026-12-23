@@ -1080,6 +1080,90 @@
     return clip(written(box, null, { addresses: true }));
   }
 
+  // ---------- while an answer is on its way ----------
+  // Three small orange dots, swirling round one another where the answer will be: lovely to look at
+  // when you do, and calm enough to keep reading beside. They follow one path, a third of it apart:
+  // a ring that turns while it leans round, and draws together a little where it goes faster. Each
+  // leaves a faint trail. Only movement and see-through change, so the browser keeps it smooth
+  // however busy the page is. (Its size is its box: 26 px in a note, smaller in a title and in the list.)
+  const SWIRL = 6.6; // seconds, once along the path
+  const swirlPath = () => {
+    const TURNS = 4; // (not a multiple of 3, or the three would lie on top of each other)
+    const LEANS = 3; // (a multiple of 3, or they wouldn't share a path)
+    const [tilt, ring, near, far, dim] = [1.1, 1.74, 1.3, 0.56, 0.5]; // (radians; the rest in dots)
+    const n = (v) => String(+v.toFixed(3));
+    const steps = Array.from({ length: 67 }, (_, i) => {
+      const t = i / 66;
+      const lean = 2 * Math.PI * LEANS * t;
+      const turn = 2 * Math.PI * TURNS * t - 0.26 * Math.sin(lean);
+      const r = ring * (0.92 + 0.08 * Math.cos(lean));
+      const [x, y] = [Math.cos(turn) * r, Math.sin(turn) * Math.cos(tilt) * r];
+      const close = (Math.sin(turn) + 1) / 2; // 0: at the back … 1: in front
+      const [c, k] = [Math.cos(lean), Math.sin(lean)];
+      return `${n(t * 100)}%{transform:translate(${n((c * x - k * y) * 100)}%,${n((k * x + c * y) * 100)}%) scale(${n(far + (near - far) * close)});opacity:${n(dim + (1 - dim) * close)}}`;
+    });
+    return `@keyframes swirl{${steps.join("")}}`;
+  };
+  // (--at: every one on the page is at the same point of the path, and one that's drawn again goes on where it was)
+  const swirl = () => `<span class="swirl" aria-hidden="true" style="--at:${-(Math.round(performance.now()) % (SWIRL * 1000))}ms">${"<i></i>".repeat(9)}</span>`;
+
+  // Beside it, a word or two on what is really happening right now, and nothing that's made up.
+  const SAYS = { ask: "On it", line: "Next in line", think: "Thinking", search: "Searching the web", again: "Trying again", long: "Still on it" };
+  const LONG = 12000; // ms without anything from the AI, before it's "Still on it"
+  const STAY = 1500; // ms: each can be read before the next one comes...
+  const FRESH = 250; // ...unless it only just appeared, so nobody has read it yet
+  // (three times the same word over it, each lit in another place: fading in and out one after the
+  // other, they're a soft light that passes over it, without the page being painted again)
+  const word = (w) => `<span>${w}${`<i data-w="${w}"></i>`.repeat(3)}</span>`;
+  // root(): where the notes are. Each question (a turn of a note) has its own.
+  function waits(root) {
+    const told = new WeakMap();
+    let count = 0;
+    const of = (turn) => {
+      let w = told.get(turn);
+      if (!w) {
+        const now = Date.now();
+        told.set(turn, (w = { n: ++count, real: "ask", at: now, says: "ask", since: now, timer: 0 }));
+        look(w);
+      }
+      return w;
+    };
+    function look(w) {
+      clearTimeout(w.timer);
+      const now = Date.now();
+      const quiet = w.real === "ask" || w.real === "again";
+      const says = quiet && now - w.at >= LONG ? "long" : w.real;
+      if (says !== w.says) {
+        const shown = now - w.since;
+        if (shown > FRESH && shown < STAY) return void (w.timer = setTimeout(look, STAY - shown, w));
+        w.says = says;
+        w.since = now;
+        const el = root()?.querySelector(`.skel[data-n="${w.n}"] .say`); // (none: its answer is there)
+        if (el && shown <= FRESH) el.innerHTML = word(SAYS[says]);
+        else if (el) {
+          for (const old of el.children) old.className = "out";
+          el.insertAdjacentHTML("beforeend", word(SAYS[says]));
+          setTimeout(() => el.querySelectorAll(".out").forEach((old) => old.remove()), 260);
+        }
+      }
+      if (quiet && says !== "long") w.timer = setTimeout(look, w.at + LONG - now, w);
+    }
+    return {
+      html(turn) {
+        const w = of(turn);
+        return `<div class="skel" role="status" aria-label="Waiting for the answer" data-n="${w.n}">${swirl()}<span class="say" aria-hidden="true">${word(SAYS[w.says])}</span></div>`;
+      },
+      // the question got to another step: "ask" (it's being asked), "line", "think", "search", "again"
+      now(turn, real) {
+        const w = turn && SAYS[real] && of(turn);
+        if (!w || w.real === real) return;
+        w.real = real;
+        w.at = Date.now();
+        look(w);
+      },
+    };
+  }
+
   // How an answer looks, wherever it is (in an element of class "a"). Long words and addresses wrap
   // instead of pushing a note wider; what really can't (a wide table, a line of code, a long
   // formula) scrolls sideways on its own, and fades out on the side where it goes on.
@@ -1147,6 +1231,44 @@
   background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
 }
 @keyframes breathe { 50% { opacity: .3; } }
+/* while it's on its way (see swirl): always Claude's orange, whatever colour the note has */
+.skel { display: flex; align-items: center; gap: 9px; min-height: 26px; }
+.swirl { position: relative; display: block; flex: none; width: 26px; height: 26px; margin-inline-start: -3px; animation: say-in .3s ease .1s both; }
+.swirl i {
+  position: absolute; left: 40%; top: 40%; width: 20%; height: 20%; border-radius: 50%; background: radial-gradient(circle at 36% 30%, #f3b298, #d97757 60%, #cd6a4a);
+  animation: swirl ${SWIRL}s linear calc(var(--at, 0s) - ${SWIRL}s - var(--d) * ${+(SWIRL / 3).toFixed(3)}s + var(--g, 0) * 40ms) infinite;
+}
+.swirl i:nth-child(3n + 1) { --d: 0; }
+.swirl i:nth-child(3n + 2) { --d: 1; }
+.swirl i:nth-child(3n) { --d: 2; }
+/* (the trails, faintest first, so the dots themselves lie on top) */
+.swirl i:nth-child(-n + 6) { --g: 1; background: rgb(217 119 87 / .21); }
+.swirl i:nth-child(-n + 3) { --g: 2; background: rgb(217 119 87 / .1); }
+${swirlPath()}
+/* (what's being done: one word goes, the next one comes, in the same place, and a soft light passes over it) */
+.say { display: inline-grid; font-size: 13px; line-height: 20px; letter-spacing: -.01em; white-space: nowrap; user-select: none; color: var(--muted); }
+.say > span { grid-area: 1 / 1; position: relative; width: max-content; animation: say-in .35s ease .1s both; }
+.say i {
+  position: absolute; inset: 0; font-style: normal; opacity: 0; color: transparent; animation: light ${SWIRL / 2}s linear calc(.5s + var(--n) * ${SWIRL * 0.07}s) infinite;
+  background: linear-gradient(97deg, transparent calc(var(--n) * 32% - 16%), #d97757 calc(var(--n) * 32% + 18%), transparent calc(var(--n) * 32% + 52%)); -webkit-background-clip: text; background-clip: text;
+}
+.say i::before { content: attr(data-w); }
+.say i:nth-of-type(1) { --n: 0; }
+.say i:nth-of-type(2) { --n: 1; }
+.say i:nth-of-type(3) { --n: 2; }
+.say > .out { animation: say-out .22s ease both; }
+@keyframes say-in { from { opacity: 0; } }
+@keyframes say-out { to { opacity: 0; } }
+@keyframes light { 14% { opacity: 1; } 28%, to { opacity: 0; } }
+.card.big .swirl { width: 32px; height: 32px; }
+.card.big .say { font-size: 15.5px; }
+@media (forced-colors: active) { .say i { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .swirl i:nth-child(-n + 6) { display: none; }
+  .swirl i { transform: translate(calc((var(--d) - 1) * 150%)); animation: breathe 2.6s ease-in-out calc(var(--d) * .4s) infinite; }
+  .say > span { animation: none; }
+  .say i { display: none; }
+}
 /* A note, big (see bigNote): in the middle of the screen over a soft shade, in bigger type. It's for
    reading: the line it's about on top, and one button, which puts it back. */
 .big-shade { position: fixed; inset: 0; z-index: 2147482990; pointer-events: auto; background: rgba(0,0,0,.26); animation: shade-in .24s ease; transition: opacity .2s ease; }
@@ -1431,5 +1553,5 @@
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits };
 })();

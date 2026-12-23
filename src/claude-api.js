@@ -288,13 +288,14 @@
   }
 
   // Streams one message into a conversation. onText(fullTextSoFar) is called as
-  // tokens arrive. Resolves with { text, assistantUuid, complete }.
+  // tokens arrive, onStep("think" | "search") when Claude does that first. Resolves with
+  // { text, assistantUuid, complete }.
   // attachments: text files sent along with the message, like a file you drop into claude.ai
   // ([{ name, text }]); Claude reads them as part of the message.
   // A reply that goes silent (no first byte in 45 s, or nothing for 60 s) is cut off
   // with a "timeout" error, so the note can try again instead of spinning forever.
   // If it is cut off after some text arrived, the error carries that text as e.partial.
-  async function send({ convId, prompt, parentUuid, onText, signal, attachments, files, model }) {
+  async function send({ convId, prompt, parentUuid, onText, onStep, signal, attachments, files, model }) {
     const org = await getOrgId();
     const ctl = new AbortController();
     let why = null;
@@ -319,6 +320,8 @@
     let stopped = false; // claude.ai said the message is complete
     let started = false; // a message_start came (today's stream format), so a message_stop should too
     let thought = false; // Claude was thinking (extended thinking), which isn't shown
+    let step = ""; // what it's doing before it answers: "think", "search" (the note says so)
+    const doing = (what) => what !== step && !text && ((step = what), onStep && onStep(what));
     const fail = (e) => {
       if (why === "timeout") {
         e = new Error("timeout: claude.ai stopped answering");
@@ -388,6 +391,12 @@
           return;
         } else if (ev.type === "content_block_delta" && ev.delta && /thinking|signature/i.test(String(ev.delta.type || ""))) {
           thought = true;
+          doing("think");
+          return;
+        } else if (ev.type === "content_block_start" && ev.content_block && typeof ev.content_block === "object") {
+          const { type, name } = ev.content_block;
+          if (/thinking/i.test(String(type || ""))) doing("think");
+          else if (/tool_use/i.test(String(type || "")) && /^web_?(search|fetch)/i.test(String(name || ""))) doing("search");
           return;
         } else if (ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string") {
           text += ev.delta.text;

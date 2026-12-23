@@ -131,7 +131,7 @@ const openMore = async () => {
 };
 const pick = async (name) => {
   await openMore();
-  await S(".mb-pop .mb-tool:not([hidden])", { hasText: name }).first().click();
+  await S(`.mb-pop .mb-tool:not([hidden]):is([aria-label="${name}"], :has-text("${name}"))`).first().click();
 };
 const visibleCards = () =>
   page.evaluate(() =>
@@ -586,18 +586,18 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await wait(300);
   ok((await stored()).notes.every((n) => n.state === "folded"), "9. Show all brings them back (folded)");
   await openMore();
-  ok((await S(".mb-fold").innerText()) === "Unfold all notes", "9. with every note folded the menu says Unfold all notes");
+  ok((await S(".mb-fold").innerText()) === "Unfold", "9. with every note folded the menu says Unfold");
   await pick("Unfold all notes");
   await wait(300);
   await openMore();
-  ok((await stored()).notes.every((n) => n.state === "open") && (await S(".mb-fold").innerText()) === "Fold all notes", "9. Unfold all opens every note, and the menu says Fold all notes again");
+  ok((await stored()).notes.every((n) => n.state === "open") && (await S(".mb-fold").innerText()) === "Fold", "9. Unfold all opens every note, and the menu says Fold again");
   // Copy all
   await page.evaluate(() => navigator.clipboard.writeText("before"));
   await pick("Copy all notes");
   await wait(300);
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   ok(clip.startsWith("# Margin notes") && [Q.A, Q.B, Q.C].every((q) => clip.includes(q)), "9. Copy all puts every note on the clipboard as Markdown", clip.slice(0, 60).replace(/\n/g, "⏎"));
-  ok(/Copied/.test(await S(".mb-copy").innerText().catch(() => "")), "9. Copy all notes says Copied");
+  ok(/Copied/.test(await S(".mb-copy").innerText().catch(() => "")), "9. Copy says Copied");
   await wait(1200); // (then the menu closes)
   ok((await S(".mb-bar.mb-open").count()) === 1 && !(await S(".mb-bar.mb-more-open").count()), "9. ...then ⋯ closes and the list stays");
   await page.keyboard.press("Escape");

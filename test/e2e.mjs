@@ -164,12 +164,12 @@ if (welcomeTab) {
   const demo = () =>
     w.evaluate(() => {
       const css = (q, p) => ((e) => (e ? getComputedStyle(e)[p] : ""))(document.querySelector("margin-try").shadowRoot.querySelector(q));
-      return { ring: css(".compose .field", "boxShadow"), send: css(".compose .send", "backgroundColor"), wait: css(".spin .arc", "stroke"), there: +css(".card", "opacity"), line: document.querySelectorAll(".ln")[1].getBoundingClientRect().top };
+      return { ring: css(".compose .field", "boxShadow"), send: css(".compose .send", "backgroundColor"), wait: css(".swirl i:last-child", "backgroundImage"), words: ((e) => (e ? e.innerText.trim() : ""))(document.querySelector("margin-try").shadowRoot.querySelector(".say")), there: +css(".card", "opacity"), line: document.querySelectorAll(".ln")[1].getBoundingClientRect().top };
     });
   const boxed = await demo();
   await w.keyboard.press("Enter");
   const waits = await demo();
-  ok(boxed.ring !== "none" && !/, 0\)$|transparent/.test(boxed.send) && /rgb/.test(waits.wait), "...the field, its button and the loading circle have their colour", JSON.stringify({ ...boxed, wait: waits.wait }));
+  ok(boxed.ring !== "none" && !/, 0\)$|transparent/.test(boxed.send) && /rgb\(217, 119, 87\)/.test(waits.wait) && waits.words === "On it", "...the field, its button and the loading dots have their colour, and it says \"On it\"", JSON.stringify({ ...boxed, wait: waits.wait, words: waits.words }));
   await T('.more button:has-text("More detail")').waitFor().catch(() => {});
   const near = await w.evaluate(() => {
     const ln = document.querySelectorAll(".ln")[1].getClientRects()[0];
@@ -296,7 +296,7 @@ if (!record) {
   await page.waitForTimeout(300);
   ok((await S('.card [data-act="copy"]').first().evaluate((e) => getComputedStyle(e.closest(".tail")).opacity)) === "1" && (await S('.card [data-act="quiz"]').count()) === 0, "...copy and the rest of its buttons show when you point at it; no Test me");
   await openMore();
-  ok(JSON.stringify(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()) === '["Copy all notes","Fold all notes","Hide all notes","Delete notes…","Notes from all chats","Settings"]', `...the notes list's ⋯ has six things (${(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()).join(", ")})`);
+  ok(JSON.stringify(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()) === '["Fold","Hide","Copy","Delete…","Notes from all chats","Settings"]', `...the notes list's ⋯ has six things (${(await S(".mb-pop .mb-tool:not([hidden])").allInnerTexts()).join(", ")})`);
   await page.keyboard.press("Escape");
   await S(".mb-shut").click();
 }
@@ -482,11 +482,6 @@ ok((await S(".mb-item").count()) === 2, "the notes bar lists both notes");
 await shot("4b-arranged");
 if (!record) {
   ok((await S(".mb-item .mb-q").allInnerTexts()).some((t) => t.startsWith("Sign of the bending moment")), "the notes list shows the clean title");
-  const [dl] = await Promise.all([page.waitForEvent("download"), pick(".mb-export")]);
-  const md = fs.readFileSync(await dl.path(), "utf8");
-  ok(/^Margin notes \d{4}-\d\d-\d\d\.md$/.test(dl.suggestedFilename()), `Save notes from all chats: one .md file (${dl.suggestedFilename()})`);
-  ok(/^# Margin notes/.test(md) && /## .+\n\n_Claude · 2 notes · \[open chat\]/.test(md) && /### Sign of the bending moment, simply/.test(md) && !/Note title/.test(md), "it's organised by chat, with the clean note titles");
-  await page.waitForTimeout(1300); // (it says Saved, then the menu closes)
   const [dl2] = await Promise.all([page.waitForEvent("download"), pick(".mb-cards")]);
   const deck = fs.readFileSync(await dl2.path(), "utf8").split("\n");
   const cards = deck.filter((l) => !l.startsWith("#"));

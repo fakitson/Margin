@@ -1078,6 +1078,8 @@
     if (m.error) {
       waiting.delete(m.reqId);
       w.reject(new Error(m.error));
+    } else if (m.step) {
+      w.onStep && w.onStep(m.step); // (what's being done for it now: see waits in md.js)
     } else if (m.alive || m.sent || m.noPicture) {
       /* typing happened in the helper tab; nothing to do here */
     } else if (m.done && m.cutOff) {
@@ -1104,11 +1106,11 @@
   // Resolves to { text, chatUrl } (chatUrl is null for temporary chats).
   // reqId: a page that comes back for an answer (it was reloaded meanwhile) asks for it under
   // the same name, and gets that very answer.
-  function send({ reqId = Math.random().toString(36).slice(2), key, prompt, fullPrompt, onText, project }) {
+  function send({ reqId = Math.random().toString(36).slice(2), key, prompt, fullPrompt, onText, onStep, project }) {
     if (project === undefined) project = gptProject();
     const msg = { type: "gpt-ask", reqId, key, prompt, fullPrompt, project: project || null };
     return new Promise((resolve, reject) => {
-      const w = { onText, resolve, reject, heard: Date.now(), gotText: false, resent: false, checking: false };
+      const w = { onText, onStep, resolve, reject, heard: Date.now(), gotText: false, resent: false, checking: false };
       waiting.set(reqId, w);
       const lost = () => {
         waiting.delete(reqId);
