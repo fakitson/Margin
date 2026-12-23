@@ -3607,6 +3607,7 @@ ${followRule(note, turn.q)}`;
 
   // A note there's no room for near the top of the chat shows only its title (see crowd).
   const TITLE = 45; // how high that is
+  const PEEK = 34; // how much of one shows in a stack of them: all of its words
   // its suggestions: they close when you leave a note, so they don't count
   const moreHigh = (rec) => ((more) => (more ? more.offsetHeight : 0))(rec.card.querySelector(".more"));
   function setTight(rec, on, from) {
@@ -5035,6 +5036,13 @@ ${followRule(note, turn.q)}`;
     const docked = [];
     const placed = [];
     const pins = [];
+    // one line, one tint, however many notes are on it
+    const marked = new Map(); // line -> its marks
+    const mark = (el, part, color, strong) => {
+      if (!marked.has(el)) marked.set(el, new Map());
+      const key = color + JSON.stringify(part || "");
+      marked.get(el).set(key, { part, color, strong: strong || !!(marked.get(el).get(key) || {}).strong });
+    };
     store.notes.forEach((note, i) => {
       const rec = live.get(note.id);
       if (!rec) return;
@@ -5056,7 +5064,7 @@ ${followRule(note, turn.q)}`;
         it.onScreen = it.r.bottom > vpTop && it.r.top < vpBottom;
         // the noted text gets a soft tint and an underline in the note's colour
         // (a little stronger for the note you're on)
-        if (it.onScreen && note.state !== "min") svg += markFor(el, note.part, colorOf(note), note.id === focusedId, dark);
+        if (it.onScreen && note.state !== "min") mark(el, note.part, colorOf(note), note.id === focusedId);
       }
       if (note.state === "min") {
         show(rec.card, false);
@@ -5070,10 +5078,11 @@ ${followRule(note, turn.q)}`;
       else {
         const el = composer.lineEl;
         const r = el.getBoundingClientRect();
-        svg += markFor(el, composer.part, composer.accent, true, dark);
+        mark(el, composer.part, composer.accent, true);
         docked.push({ composer: true, rec: { card: composer.card }, el, r, mr: colRect(el), note: { color: composer.accent, state: "open" } });
       }
     }
+    for (const [el, ms] of marked) for (const m of ms.values()) svg += markFor(el, m.part, m.color, m.strong, dark);
     docked.sort((a, b) => a.r.top - b.r.top);
 
     // Wide window: the margin to the right of the answers has room for notes.
@@ -5100,17 +5109,34 @@ ${followRule(note, turn.q)}`;
     // about is never pushed far below its line by the ones before it.
     const tops = [];
     const tight = new Set(); // the ones that show only their title
+    const behind = new Set(); // ...and the ones a stack of titles has no room for
+    let gap = 10;
+    let from = 0;
     const high = (rec) => (tight.has(rec) || (rec.tight && !calm.matches) ? TITLE : rec.tight ? rec.full : heightOf(rec.card)); // (one that opens again grows from its title)
     if (wide && docked.length) {
       const want = docked.map((it) => (it.composer ? Math.min(it.r.top - 6, vpBottom - heightOf(it.rec.card) - 12) : it.r.top - 6));
       let a = docked.findIndex((it) => it.composer);
       if (a < 0 && (a = docked.findIndex((it) => it.note.id === anchorId)) < 0) anchorId = null; // (moved, hidden or deleted: the others glide back)
-      const from = Math.max(0, a);
+      from = Math.max(0, a);
       const first = from ? crowd(docked.slice(0, from), want[from], tight, scroller, vp) : -Infinity;
-      tops[from] = want[from];
-      for (let i = from - 1; i >= 0; i--) tops[i] = Math.min(want[i], tops[i + 1] - high(docked[i].rec) - 10);
-      tops[0] = Math.max(first, tops[0]);
-      for (let i = 1; i < docked.length; i++) tops[i] = Math.max(i > from ? want[i] : tops[i], tops[i - 1] + high(docked[i - 1].rec) + 10);
+      const thin = (it) => tight.has(it.rec) || it.note.state === "folded";
+      const step = (it) => (behind.has(it.rec) ? 0 : high(it.rec) + (thin(it) ? gap : 10));
+      const up = () => {
+        for (let i = from - 1; i >= 0; i--) tops[i] = Math.min(want[i], tops[i + 1] - step(docked[i]));
+        return tops[0];
+      };
+      // The note you're on stays beside its line, however many there are above it: their titles
+      // move closer together, like a small stack of cards, and the first ones wait behind it.
+      tops[from] = Math.max(want[from], first + PEEK);
+      while (up() < first && gap > PEEK - TITLE) gap--;
+      docked.forEach((it, i) => {
+        if (i > from) tops[i] = want[i];
+        else if (tops[i] < first) {
+          tops[i] = first;
+          if (i < from && thin(it)) behind.add(it.rec);
+        }
+        if (i) tops[i] = Math.max(tops[i], tops[i - 1] + step(docked[i - 1]));
+      });
     }
     const nowAnchor = composer ? "composer" : anchorId;
     let moving = false;
@@ -5134,13 +5160,15 @@ ${followRule(note, turn.q)}`;
           rec.slid = card.animate([{ transform: `translateY(${rec.dy - dy + wayOf(rec)}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22,.8,.24,1)" });
         }
         if (!it.composer) rec.dy = dy;
-        const visible = top < vpBottom + 200 && top + hgt > vpTop - 200;
+        const visible = top < vpBottom + 200 && top + hgt > vpTop - 200 && !behind.has(rec);
+        rec.away = card.style.display === "none";
         show(card, visible || it.composer || dragging); // (a note you're dragging stays visible while the page scrolls)
         if (!visible && !it.composer && !dragging) continue;
         if (!dragging) {
           setS(card, "width", `${Math.round(w)}px`);
           setS(card, "left", `${Math.round(gutterX)}px`);
           setS(card, "top", `${Math.round(top)}px`);
+          if (!it.composer) setS(card, "zIndex", String(gap < 0 && i <= from ? (i < from ? i + 1 : Math.max(i + 1, rec.z || 0)) : rec.z || "")); // (in a stack: each over the one above it)
         }
         const way = dragging ? 0 : wayOf(rec);
         if (way) moving = true;
@@ -5188,7 +5216,7 @@ ${followRule(note, turn.q)}`;
     }
     for (const rec of live.values()) {
       const on = tight.has(rec);
-      if (on ? rec.card.style.display !== "none" && (!rec.tight || rec.fullAt !== rec.card.style.width) : rec.tight) setTight(rec, on, calm.matches ? 0 : rec.card.offsetHeight);
+      if (on ? rec.card.style.display !== "none" && (!rec.tight || rec.fullAt !== rec.card.style.width) : rec.tight) setTight(rec, on, calm.matches || rec.away ? 0 : rec.card.offsetHeight); // (one that comes back into view is simply there)
     }
     for (const [el, sp] of spacers) {
       if (!used.has(sp)) {

@@ -119,9 +119,10 @@ await page.bringToFront();
 const S = (sel) => page.locator("margin-notes").locator(sel);
 // double-click a line of the answer, ask, and wait for the answer to contain `expect`
 // (a new answer: the same chat opened at another address can already show an earlier note with
-// that text, so this waits for one more on screen than before)
+// that text, so this waits for one more on screen than before. An earlier note there's no room for
+// above the new one shows only its title: it's still on screen, so it still counts)
 async function askAbout(lineLoc, question, expect) {
-  const shown = () => S(`.card .a:has-text("${expect}")`).evaluateAll((as) => as.filter((a) => a.getClientRects().length).length);
+  const shown = () => S(`.card .a:has-text("${expect}")`).evaluateAll((as) => as.filter((a) => a.closest(".card").getClientRects().length).length);
   const had = await shown();
   await lineLoc.scrollIntoViewIfNeeded();
   const b = await lineLoc.boundingBox();
@@ -132,7 +133,7 @@ async function askAbout(lineLoc, question, expect) {
   await page.keyboard.type(question);
   await page.keyboard.press("Enter");
   const end = Date.now() + 60000;
-  while ((await shown()) <= had) {
+  while ((await shown()) <= had || !(await S(`.card.focus .a:has-text("${expect}")`).isVisible().catch(() => false))) {
     if (Date.now() > end) {
       console.log("DIAG bubble:", await S(".card").first().innerText().catch(() => "(none)"));
       for (const p of ctx.pages()) console.log("DIAG tab:", p.url());

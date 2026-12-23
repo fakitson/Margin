@@ -34,7 +34,7 @@
 
 **One click is enough.** Clicking a button on a note you weren't on, like its ✕, sometimes did nothing: the notes moved to make room while you were still pressing, so the button slid away from under your mouse. Now nothing moves until you let go.
 
-**Every note stays within reach.** Ask about several lines at the start of a chat, and the first notes used to slide up past the top of the window, where you couldn't scroll to them. Now the ones there's no room for show just their title. Click it, or its line, and the note opens right beside its line.
+**Every note stays within reach.** Ask about several lines at the start of a chat, and the first notes used to slide up past the top of the window, where you couldn't scroll to them. Now the ones there's no room for show just their title, like a small stack of cards, and the answer you just asked for is always right beside its line. Click a title, or its line, and that note opens there instead. And a line you ask about more than once keeps one soft tint; it used to get darker with every question.
 
 **Small messages in the right place.** On websites, Margin's short messages at the bottom of the window sat off to the right, sometimes over a note. They're in the middle now. In a slim note, the grey words in the box are shorter, so they're no longer cut off.
 

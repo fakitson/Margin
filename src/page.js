@@ -134,7 +134,7 @@ button:focus { outline: none; }
 button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, transparent); outline-offset: 2px; }
 
 /* the little "Ask Margin" button that appears when you highlight text */
-.pill, .toast { z-index: 2; }
+.pill, .toast { z-index: 999; }
 .pill {
   position: absolute; display: flex; align-items: center; height: 30px; border-radius: 999px; background: var(--paper);
   box-shadow: var(--shadow); white-space: nowrap; animation: pop .26s var(--spring) both; transform-origin: top left;
@@ -1464,6 +1464,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   const W_MIN = 208; // …and how narrow it gets where that's what it takes to stay beside the text
   const EDGE = 8;
   const TITLE = 45; // a folded note's height…
+  const PEEK = 34; // …how much of it shows in a stack of them: all of its words
   const HEAD_Y = 24; // …and the middle of a note's title, where the line from its text arrives
   const EASE = "cubic-bezier(.22,.8,.24,1)";
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -1664,11 +1665,12 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     for (const { box, list } of stacks) {
       list.sort((a, b) => a.top - b.top || a.left - b.left);
       const a = Math.max(0, list.findIndex((it) => it.n.id === anchorId));
-      for (const it of list) it.y = wanted(it);
+      const top = box ? -Infinity : EDGE; // (never above the top of the page)
+      for (const it of list) it.y = it.want = wanted(it);
       // near the top of the page there may be no room for the ones before it: the first of them
       // show only their title, until you click them or their line
-      let over = box ? 0 : EDGE - list[a].y;
-      if (!box) for (let i = 0; i < a; i++) over += list[i].open + 10;
+      let over = top - list[a].y;
+      for (let i = 0; i < a; i++) over += list[i].open + 10;
       for (let i = 0; i < a && over > 0; i++) {
         const { n, open } = list[i];
         if (open <= TITLE || n.id === focusedId || !n.turns.length) continue;
@@ -1677,9 +1679,22 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       }
       for (const it of list) if (it.tight) it.h = TITLE;
       else if (it.rec.tight && calm.matches) it.h = it.open; // (otherwise one that opens again grows from its title)
-      for (let i = a - 1; i >= 0; i--) list[i].y = Math.min(list[i].y, list[i + 1].y - list[i].h - 10);
-      if (!box) list[0].y = Math.max(EDGE, list[0].y); // (never above the top of the page)
-      for (let i = 1; i < list.length; i++) list[i].y = Math.max(list[i].y, list[i - 1].y + list[i - 1].h + 10);
+      // The note you're on stays beside its line, however many there are above it: their titles move
+      // closer together, like a small stack of cards, and the first ones wait behind it.
+      let gap = 10;
+      const thin = (it) => it.tight || it.n.folded;
+      const step = (it) => (it.behind ? 0 : it.h + (thin(it) ? gap : 10));
+      const up = () => {
+        for (let i = a - 1; i >= 0; i--) list[i].y = Math.min(list[i].want, list[i + 1].y - step(list[i]));
+        return list[0].y;
+      };
+      list[a].y = Math.max(list[a].want, a ? top + PEEK : top);
+      while (up() < top && gap > PEEK - TITLE) gap--;
+      list.forEach((it, i) => {
+        it.z = gap < 0 && i <= a ? i + 1 : "";
+        if (i < a && it.y < top) (it.y = top), (it.behind = thin(it));
+        if (i) it.y = Math.max(it.y, list[i - 1].y + step(list[i - 1]));
+      });
     }
     // when the note you're on changes, the others glide to their new places (scrolling, or a page
     // that grows, never animates: a note's place next to its line stays the same)
@@ -1744,10 +1759,11 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       // a line in a box that scrolls: its note shows only as far as that box does (a small box: for
       // as long as its line shows)
       const c = it.side && it.clip && !it.clip.small && it.clip;
-      const seen = c ? it.y < c.bottom && it.y + it.h > c.top : !(it.side && it.out);
+      const seen = !it.behind && (c ? it.y < c.bottom && it.y + it.h > c.top : !(it.side && it.out));
       setS(card, "visibility", seen ? "" : "hidden");
+      setS(card, "zIndex", String(it.z || "")); // (in a stack: each over the one above it)
       setS(card, "clipPath", c && seen && (it.y < c.top || it.y + it.h > c.bottom) ? `inset(${Math.max(it.y < c.top ? 0 : -60, c.top - it.y)}px -60px ${Math.max(it.y + it.h > c.bottom ? 0 : -60, it.y + it.h - c.bottom)}px)` : "");
-      if (!it.first || it.out || n.kind === "summary") continue;
+      if (!it.first || it.out || it.behind || n.kind === "summary") continue;
       // it meets the note level with the text, so it's straight whenever the note reaches that far
       // (and it stays with the note while that glides)
       const y1 = it.mid;

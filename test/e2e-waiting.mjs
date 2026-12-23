@@ -98,6 +98,7 @@ const t0 = Date.now();
 let opened = false;
 while (Date.now() - t0 < DELAY + 4000) {
   const l = await S(".card .a").last().evaluate((a) => {
+    if (!a.isConnected) return null; // (the note was drawn again between finding it and looking: not on the page any more)
     const sk = a.querySelector(".skel");
     const spin = sk && sk.querySelector("svg.spin");
     return { waiting: !!sk, spin: !!spin, turning: !!spin && getComputedStyle(spin).animationName.includes("spin-turn"), size: spin ? parseFloat(getComputedStyle(spin).width) : 0, shown: !!spin && spin.getClientRects().length > 0, words: sk ? sk.innerText.trim() : "", answer: !sk && a.innerText.includes("wall") };

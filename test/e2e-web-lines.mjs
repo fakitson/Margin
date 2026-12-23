@@ -392,6 +392,28 @@ await clearAll();
   ok(notes.length === 3 && !notes.some((c) => /^Some pools/.test(c.quote)), "press the ✕ of a note you're not on: it closes the first time", notes.map((c) => c.quote.slice(0, 20)));
 }
 
+// ---------- question after question about one line at the top of the page ----------
+await clearAll();
+{
+  await page.evaluate(() => scrollTo(0, 0));
+  for (let i = 0; i < 8; i++) {
+    await dbl("#lead", "pocket", false);
+    await ask();
+  }
+  const stack = await page.evaluate(() => {
+    const line = document.querySelector("#lead").getClientRects()[0].top + 13;
+    const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => ({ top: Math.round(c.getBoundingClientRect().top), on: c.classList.contains("on"), title: c.offsetHeight < 60 })).sort((a, b) => a.top - b.top);
+    return { line, cards };
+  });
+  const last = stack.cards[stack.cards.length - 1];
+  ok(last.on && !last.title && near(last.top + 24, stack.line, 6), "eight questions about the page's first line: the last answer is level with it", stack);
+  ok(stack.cards.length >= 4 && stack.cards.slice(0, -1).every((c, i) => c.title && c.top >= 8 && stack.cards[i + 1].top - c.top >= 33), "...and the ones above it are a small stack of titles you can read", stack.cards);
+  await S(".card.tight .title").last().click(); // (the one right above it)
+  await pause(450);
+  const opened = await page.evaluate(() => ((c) => ({ top: Math.round(c.getBoundingClientRect().top), height: c.offsetHeight }))(document.querySelector("margin-page").shadowRoot.querySelector(".card.on")));
+  ok(near(opened.top + 24, stack.line, 6) && opened.height > 100, "...one click on a title there: that note is beside the line instead", opened);
+}
+
 // ---------- a table's row, a list item and code are found again too ----------
 await clearAll();
 {

@@ -365,6 +365,29 @@ async function suite(name) {
     return apart && cards[0].top >= 8 && !mine.title && Math.abs(mine.top - lines[0]) < 20;
   });
   await step("...and while the notes glide, their lines stay attached", async () => loose.moved > 40 && loose.worst < 3);
+  await step("seven more questions about one line: the last stays beside it, the titles above it like a small stack", async () => {
+    const p = page.locator(`${site.answer} p`).nth(1);
+    for (let i = 0; i < 7; i++) {
+      const b = await p.boundingBox();
+      const at = [b.x + Math.min(120, b.width / 2), b.y + Math.min(b.height, 26) / 2];
+      await page.mouse.move(at[0] - 20, at[1], { steps: 3 });
+      await page.waitForTimeout(250);
+      await page.mouse.dblclick(...at);
+      await S(".compose textarea").waitFor({ timeout: 3000 });
+      await page.keyboard.type(`Explain more simply, time ${i + 1}`);
+      await page.keyboard.press("Enter"); // (and on to the next, without waiting for its answer)
+      await page.waitForTimeout(200);
+    }
+    await page.waitForFunction(() => ((s) => s.querySelectorAll(".card").length === 10 && !s.querySelector(".card.busy"))(document.querySelector("margin-notes").shadowRoot), null, { timeout: 60000 });
+    await page.bringToFront();
+    await page.waitForTimeout(600);
+    const { lines, cards } = await ends();
+    const top = await S(".card.focus").evaluate((c) => c.getBoundingClientRect().top);
+    const above = cards.filter((c) => c.bottom > c.top && c.top < top); // (what the stack has no room for waits behind it)
+    const words = above.every((c, i) => c.title && c.top >= 8 && (above[i + 1] ? above[i + 1].top : top) - c.top >= 33); // each title can be read
+    const tints = await page.evaluate((y) => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg.wires .mk")].filter((g) => ((r) => r.top < y + 13 && r.bottom > y + 13)(g.getBoundingClientRect())).length, lines[1]);
+    return Math.abs(top - lines[1]) < 20 && above.length >= 2 && words && tints === 1;
+  });
   check(errors.length === 0, `no page errors${errors.length ? ` (${errors[0].slice(0, 80)})` : ""}`);
   await page.screenshot({ path: path.join(out, `parity-${name}.png`) });
   await page.close();
