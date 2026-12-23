@@ -1050,7 +1050,7 @@ ${globalThis.MarginMd.css}
     const key = keyOf(note);
     const turn = note.turns.at(-1);
     const had = turn.a;
-    turn.a = ""; // (the circle turns until it's here)
+    turn.a = ""; // (the three dots turn until it's here)
     note.busy = true;
     elsewhere.add(note.id);
     const still = () => !retired && notes.includes(note) && note.busy;

@@ -3435,7 +3435,7 @@ var __marginMain = () => {
   async function resume(note, key) {
     const turn = lastTurn(note);
     const had = turn.a;
-    turn.a = ""; // (the circle turns until it's here)
+    turn.a = ""; // (the three dots turn until it's here)
     const me = {};
     resuming.set(note.id, me);
     const still = () => !retired && convKey === key && byId(note.id) === note && note.busy && resuming.get(note.id) === me;

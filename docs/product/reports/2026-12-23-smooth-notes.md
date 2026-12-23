@@ -202,7 +202,7 @@ Three things the Product Owner asked for while trying v1.3.0.
 | press it | the note opens in the middle of the screen | the same, and its place beside the line stays free, so nothing behind it moves |
 | close it | it's back beside its line | the same, and you see it go back into its place |
 
-How it was checked: a new suite `test/e2e-big.mjs` (37 checks) with short, long, folded, pinned and moved notes, an answer still arriving, a note deleted in another tab meanwhile, the keyboard, half a screen, less movement asked for, and a website; `e2e-web` for a note about a picture. The movement was looked at frame by frame: the first and last frame are the note as it stands beside its line.
+How it was checked: a new suite `test/e2e-big.mjs` (38 checks) with short, long, folded, pinned and moved notes, an answer still arriving, a note deleted in another tab meanwhile, the keyboard, half a screen, less movement asked for, and a website; `e2e-web` for a note about a picture. The movement was looked at frame by frame: the first and last frame are the note as it stands beside its line.
 
 GitHub's own tests, which have a wider font, found one thing more: near the end of a chat, the notes slipped by 11 px when you closed a big one. In Study mode it happened with any font. Margin kept room for one row of suggestions under the note you're on, and in a slim note they can take two. Now it keeps what each note really needs, so nothing moves: not when you press a note, not when it's big, not when it's back.
 
