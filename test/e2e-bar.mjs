@@ -456,10 +456,13 @@ await page.keyboard.press("Escape");
     const [t, a, b, box] = [".mb-title", ".mb-pick-all", ".mb-pick-off", ".mb-tray"].map(at);
     return { line: Math.abs(t.top + t.height / 2 - a.top - a.height / 2) < 4 && t.height < 26, order: t.right <= a.left && a.right <= b.left && b.right <= box.right, title: window.shadowRootEl.querySelector(".mb-title").scrollWidth <= Math.ceil(t.width) + 1 };
   });
-  ok(row.line && row.order && row.title, `320 px: title, Select none and Cancel fit side by side (${JSON.stringify(row)})`);
+  ok(row.line && row.order && row.title && /^none$/i.test(await all.innerText()), `320 px: title, None and Cancel fit side by side (${JSON.stringify(row)})`);
   await go.click();
-  const foot = await page.locator(".mb-pick-row").evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, height: Math.round(e.getBoundingClientRect().height) }));
-  ok(foot.over <= 0 && foot.height < 80, `...and so does the question (${JSON.stringify(foot)})`);
+  const foot = await page.locator(".mb-pick-row").evaluate((e) => {
+    const [ask, no, yes] = [".mb-pick-ask", ".mb-pick-no", ".mb-pick-yes"].map((q) => e.querySelector(q).getBoundingClientRect());
+    return { over: e.scrollWidth - e.clientWidth, ask: Math.round(ask.height), above: ask.bottom <= no.top, side: no.top === yes.top && no.right < yes.left };
+  });
+  ok(foot.over <= 0 && foot.ask < 22 && foot.above && foot.side, `...and the question is on one line, above its two buttons (${JSON.stringify(foot)})`);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1280, height: 800 });

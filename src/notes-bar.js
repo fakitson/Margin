@@ -455,6 +455,15 @@
   .mb-bar { right: 12px; bottom: 12px; }
   .mb-tray, .mb-quick { width: calc(100vw - 24px); }
 }
+/* the narrowest windows, whatever the computer's font: "Select notes · All · Cancel", and the question above its two buttons */
+@media (max-width: 380px) {
+  .mb-pick-all .mb-wide { display: none; }
+  .mb-pick-all .mb-cap { display: inline-block; }
+  .mb-pick-all .mb-cap::first-letter { text-transform: uppercase; }
+  .mb-asking { flex-wrap: wrap; }
+  .mb-asking .mb-pick-ask { flex: 1 0 100%; padding: 0 2px 2px; }
+  .mb-asking :is(.mb-pick-no, .mb-pick-yes) { flex: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
   .mb-menu, .mb-menu-open .mb-menu, .mb-quick, .mb-quick-open .mb-quick, .mb-seg-thumb, .mb-sw::after { transition: none; }
   .mb-tray, .mb-open .mb-tray, .mb-pop, .mb-more-open .mb-pop, .mb-caret, .mb-main, .mb-acts, .mb-status, .mb-tick i { transition: none; }
@@ -1959,7 +1968,7 @@
       for (const [k, { row }] of rows) drawPick(row, picked.has(k));
       const n = picked.size;
       count.textContent = !n ? "None selected" : n < notes.length ? `${n} of ${notes.length} selected` : n > 1 ? `All ${n} selected` : "1 selected";
-      pickAll.textContent = everySeen() ? "Select none" : "Select all";
+      pickAll.innerHTML = `<span><span class="mb-wide">Select </span><span class="mb-cap">${everySeen() ? "none" : "all"}</span></span>`;
       pickAll.disabled = !inSight().length;
       pickGo.disabled = !n;
       pickGo.textContent = n ? `Delete ${plural(n)}` : "Delete";
