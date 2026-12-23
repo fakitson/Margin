@@ -69,6 +69,10 @@ npm test                          # everything, one after another
 
 They run automatically on every pull request, each suite in its own job. No accounts are needed: everything runs against local stand-in pages.
 
+## The website
+
+`docs/index.html`, with everything it shows beside it in `docs/`. GitHub Pages publishes it at https://fakitson.github.io/Margin/ from `main`, folder `/docs` (*Settings → Pages → Build and deployment*: *Deploy from a branch*, `main`, `/docs`; not `/ (root)`, which would show the README). Every push to `main` updates it within a minute or two.
+
 ## Releasing
 
 Bump `version` in `manifest.json` on `main`. GitHub Actions builds `margin.zip` and `margin-firefox.zip` (`scripts/build.mjs`; the Firefox manifest comes from `scripts/firefox.mjs`, which lists every script the background imports) and publishes the release.
