@@ -35,6 +35,17 @@ ok(cleanProject("claude", "0123abcd-ef") === "0123abcd-ef" && cleanProject("clau
 ok(newer("v0.17.0", "0.16.9") && !newer("0.16.0", "v0.16.0") && newer("1.0", "0.99.99") && !newer("0.9.9", "0.10.0"), "newer: compares versions number by number");
 ok(isTemporary("https://chatgpt.com/?temporary-chat=true") && !isTemporary("https://chatgpt.com/"), "isTemporary");
 
+// ---------- the website ----------
+// GitHub serves it under the project's exact name: with a small m the address is a 404
+{
+  const files = ["README.md", "CONTRIBUTING.md", "docs/index.html", ...fs.readdirSync(path.join(here, "../src")).map((f) => `src/${f}`)];
+  const links = files.flatMap((f) => [...read(f).matchAll(/https?:\/\/fakitson\.github\.io\/[^\s"')<`]*/g)].map((m) => `${f}: ${m[0]}`));
+  ok(links.length > 4 && links.every((l) => /github\.io\/Margin\/(?:$|social\.png$)/.test(l)), "website: every link to it is spelled as GitHub has it", links);
+  const page = read("docs/index.html");
+  const needs = [...page.matchAll(/(?:src|href|poster)="(?!https?:|#|data:|mailto:)([^"]+)"|github\.io\/Margin\/([\w.-]+)"/g)].map((m) => m[1] || m[2]);
+  ok(needs.length > 2 && needs.every((f) => fs.existsSync(path.join(here, "../docs", f))), "website: everything its page shows is in docs/", needs);
+}
+
 // ---------- content.js ----------
 const content = read("src/content.js");
 // the source of `function name(...) { ... }`, by matching braces (strings in these
@@ -809,7 +820,7 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(same(doc.notes[0], { ref: "margin:claude:beam#b1", title: "Why the slope is zero", quote: "no deflection and no slope at the wall", q: "Why is the slope zero?", a: "The wall holds it level.", cut: false, full: "The wall holds it level.", key: true }), "findings: each note: the line, your question, the key answer (follow-ups left out), a key idea marked", doc.notes[0]);
   ok(doc.notes[1].title === "Why the cube?", "findings: a note without a title is called by its question");
   const mdText = FI.markdown(doc);
-  ok(mdText.startsWith("# Beam bending\n\n_From a chat with Claude · ") && /· 2 findings_\n\n## 1\. Why the slope is zero ★\n\n> no deflection and no slope at the wall\n\n\*\*Why is the slope zero\?\*\*\n\nThe wall holds it level\.\n\n## 2\. Why the cube\?/.test(mdText) && /\n---\n_Made with Margin, notes beside your AI chats: \[Margin\]\(https:\/\/fakitson\.github\.io\/margin\/\)_\n$/.test(mdText), "findings: as Markdown: title, where from, then each finding, Margin last", mdText);
+  ok(mdText.startsWith("# Beam bending\n\n_From a chat with Claude · ") && /· 2 findings_\n\n## 1\. Why the slope is zero ★\n\n> no deflection and no slope at the wall\n\n\*\*Why is the slope zero\?\*\*\n\nThe wall holds it level\.\n\n## 2\. Why the cube\?/.test(mdText) && /\n---\n_Made with Margin, notes beside your AI chats: \[Margin\]\(https:\/\/fakitson\.github\.io\/Margin\/\)_\n$/.test(mdText), "findings: as Markdown: title, where from, then each finding, Margin last", mdText);
   const tx = FI.text(doc, doc.notes.slice(1));
   ok(/^Beam bending\nFrom a chat with Claude, .+\n\n1\. Why the cube\?\n“δ ∝ L³”\nQ: Why the cube\?\nA: Since δ ∝ L³, doubling L gives 8 times\.\n\nMade with Margin/.test(tx) && !/\*\*|^#/m.test(tx), "findings: as plain text for a group chat (no marks, formulas as you'd type them), only the notes you left in", tx);
   const h = FI.html(doc);

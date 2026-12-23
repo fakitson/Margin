@@ -7,7 +7,7 @@
 (() => {
   if (globalThis.MarginFindings) return;
   const SITES = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
-  const SITE_URL = "https://fakitson.github.io/margin/";
+  const SITE_URL = "https://fakitson.github.io/Margin/";
   const KEY_MAX = 600; // characters of an answer at most
   const ENOUGH = 160; // an answer's opening shorter than this only leads in: the next part comes too
   const plain = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();

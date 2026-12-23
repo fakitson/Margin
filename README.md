@@ -11,7 +11,7 @@
 Chats with Claude, ChatGPT and Gemini are one endless scroll.<br>
 Margin puts a short answer next to the line you're stuck on, so you never lose your place.
 
-<a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip"><b>⬇ Download (free)</b></a> · <a href="#install">Install in 30 s</a> · <a href="https://fakitson.github.io/margin/">Website</a>
+<a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip"><b>⬇ Download (free)</b></a> · <a href="#install">Install in 30 s</a> · <a href="https://fakitson.github.io/Margin/">Website</a>
 
 <img src="docs/demo.gif" alt="Margin demo: asking about one line in the chat itself means endless scrolling; with Margin you double-click the line, press Enter, and a short answer appears right beside it. The same on another line, and on Wikipedia." width="900">
 

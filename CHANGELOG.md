@@ -1,5 +1,9 @@
 # Changelog
 
+## Next release
+
+**Links to Margin's website work.** The *Margin* link at the foot of what you share led to a page that isn't there. Now it opens the website: https://fakitson.github.io/Margin/
+
 ## v1.3.1
 
 **Make any note bigger.** Every note has the button again, at its top right, next to pin, hide and delete. One press, and the note is in the middle of the screen, in bigger type, with its line on top. The same button puts it back, and so does *Esc* or a click beside it. It grows out of its place and returns to it, and nothing behind it moves. The same on websites.
