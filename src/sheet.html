@@ -26,15 +26,10 @@
   .why { color: var(--focus); font-size: 12px; font-weight: 600; margin: 1px 0 4px; }
   .src { color: var(--muted); font-size: 11.5px; margin: 0 0 3px; }
   .q { color: var(--muted); font-style: italic; font-size: 12.5px; margin: 2px 0 6px; border-left: 2px solid var(--c, var(--line)); padding-left: 8px; }
-  .a { overflow-wrap: anywhere; }
+  /* (how an answer looks is in md.js, the same as in a note; a bit closer together here. A formula
+     wider than the page scrolls on screen; on paper it's shrunk to fit: see sheet.js) */
   .a p { margin: 0 0 6px; }
-  .a ul, .a ol { margin: 0 0 6px; padding-left: 20px; }
-  .a code { background: #f2efe9; border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
-  .a pre { background: #f2efe9; border-radius: 8px; padding: 8px 10px; overflow-x: auto; font-size: 12px; }
-  .a pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }
   .a h3, .a h4 { font-size: 14px; margin: 8px 0 4px; }
-  /* a formula wider than the page scrolls on screen (on paper it's shrunk to fit: see sheet.js) */
-  .katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
   .fu { font-weight: 600; font-size: 12.5px; color: var(--muted); margin: 6px 0 2px; }
   .brief .a { color: #3b3935; font-size: 13px; }
   .empty { color: var(--muted); padding: 40px 0; text-align: center; }
@@ -67,10 +62,13 @@
     .why { color: #000; font-size: 9pt; font-style: italic; }
     .q { color: #333; font-size: 9.5pt; }
     .t, .why, .q, .fu, .a h4 { break-after: avoid; }
-    .a li, .a pre, .katex-display, .katex { break-inside: avoid; }
+    .a li, .a pre, .a tr, .katex-display, .katex { break-inside: avoid; }
     .a p { orphans: 3; widows: 3; }
     .a code { background: none; padding: 0; font-size: 9.5pt; }
-    .a pre { background: none; border: .75pt solid #999; border-radius: 4px; padding: 5px 8px; font-size: 8.5pt; white-space: pre-wrap; overflow: visible; }
+    .a pre { background: none; box-shadow: none; border: .75pt solid #999; border-radius: 4px; padding: 5px 8px; font-size: 8.5pt; white-space: pre-wrap; overflow: visible; }
+    .a pre code { font-size: inherit; }
+    .a table { display: table; overflow: visible; font-size: 9.5pt; }
+    .a a { color: inherit; }
     .katex-display { overflow: visible; zoom: var(--fit, 1); }
     .fu { color: #333; font-size: 9.5pt; }
     .brief .a { color: #000; font-size: 10pt; }

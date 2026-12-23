@@ -4,10 +4,8 @@
 (async () => {
   const box = document.getElementById("try");
   if (!box) return;
-  await new Promise((ok) => {
-    const s = Object.assign(document.createElement("script"), { src: "ui-css.js", onload: ok, onerror: ok });
-    document.head.append(s);
-  });
+  for (const src of ["md.js", "ui-css.js"])
+    await new Promise((ok) => document.head.append(Object.assign(document.createElement("script"), { src, onload: ok, onerror: ok })));
   const QUICK = ["Why?", "Where's this from?", "Explain simply"];
   // One for each line: [title, answer] for just Enter and the quick questions, and the two follow-ups
   const SAY = [
@@ -43,7 +41,7 @@
   const UP = icon('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25"/>', 13, 1.9);
   const SPIN = '<div class="skel" role="status" aria-label="Waiting for the answer"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><circle class="arc" cx="8" cy="8" r="6.25"/></svg></div>';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const md = (s) => esc(s).split("\n\n").map((p) => `<p>${p.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")}</p>`).join("");
+  const md = (s) => window.MarginMd.md(s, { note: true });
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const night = matchMedia("(prefers-color-scheme: dark)");
 

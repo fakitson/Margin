@@ -92,6 +92,7 @@ let pasteMode = "ok"; // "slow": ChatGPT shows a pasted picture only after 4.5 s
 let uploadMode = "ok"; // "ok", "newer" (only the /api/organizations/… upload works), "perchat" (only the per-chat one), "broken" (none works)
 let busyOnce = false; // the next answer asked for gets "busy" (409), like a side chat answering in another tab
 const bodies = [];
+let refuse = null; // [status, answer]: claude.ai says no to the next question
 let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
 const createBodies = []; // what Margin sent to make each chat
@@ -153,6 +154,11 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       }
       if (p.endsWith("/completion")) {
         if (apiBroken) return json(400, { error: { message: "unknown field" } });
+        if (refuse) {
+          const [status, says] = refuse;
+          refuse = null;
+          return json(status, says);
+        }
         // like claude.ai: one answer at a time per chat; a second one meanwhile gets 409
         const conv = p.split("/").slice(-2)[0];
         if (inflight.has(conv) || busyOnce) return (busyOnce = false), json(409, { error: { type: "conflict", message: "A response is already being generated" } });
@@ -228,7 +234,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port},MAP www.google.com:443 127.0.0.1:${port},MAP cdn.example:443 127.0.0.1:${port},MAP school.instructure.com:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP news.example:443 127.0.0.1:${port},MAP www.mybank.example:443 127.0.0.1:${port},MAP www.google.com:443 127.0.0.1:${port},MAP cdn.example:443 127.0.0.1:${port},MAP school.instructure.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`,
     "--ignore-certificate-errors",
   ],
 });
@@ -829,6 +835,47 @@ await M('.card .a:has-text("Via the helper tab")').waitFor({ timeout: 40000 }).c
 });
 ok((await M(".card .err").count()) === 0, "if claude.ai's API breaks, the answer still arrives (typed in the background tab)");
 apiBroken = false;
+
+// No answer: why, in plain words, and what you can do about it
+await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched to typing for 5 min)
+{
+  const before = await sw.evaluate(() => chrome.storage.local.get("margin-web:https://news.example/2026/12/rates"));
+  await page.goto("https://news.example/2026/12/rates");
+  await page.waitForTimeout(700);
+  const askOne = async (words, p) => {
+    await dragSelect(words, `article p:nth-of-type(${p})`);
+    await M(".pill .ask").click();
+    await M(".card .field input").last().waitFor();
+    await page.keyboard.type("what is that?");
+    await page.keyboard.press("Enter");
+  };
+  // (how many notes say why by then: the one you just asked is the last of them)
+  const errorNote = async (count) => {
+    await page.waitForFunction((k) => document.querySelector("margin-page").shadowRoot.querySelectorAll(".card .err").length === k, count, { timeout: 20000 }).catch(() => {});
+    return M(".card:has(.err)").last().evaluate((c) => ({ says: (c.querySelector(".err-msg") || c.querySelector(".err")).innerText, can: [...c.querySelectorAll(".err :is(button, a)")].map((b) => b.innerText + (b.href ? ` -> ${b.href}` : "")), left: [...c.querySelectorAll(".err :is(button, .err-msg)")].map((b) => Math.round(b.getBoundingClientRect().left)) })).catch(() => ({ says: "(no error)", can: [], left: [] }));
+  };
+  refuse = [429, { type: "error", error: { type: "rate_limit_error", message: JSON.stringify({ type: "exceeded_limit", resetsAt: Math.floor(Date.now() / 1000) + 900 }) } }];
+  await askOne("labour market", 1);
+  const limit = await errorNote(1);
+  ok(/^You've hit your Claude usage limit for now\. It resets (on \w+ )?at \d+:\d\d.*\.$/.test(limit.says) && limit.can.join() === "Try again" && limit.left[0] === limit.left[1], `a usage limit: the note says when it resets (${limit.says} ${limit.can}, ${limit.left})`);
+  refuse = [401, { type: "error", error: { type: "authentication_error", message: "Invalid authorization" } }];
+  await askOne("one economist said", 3);
+  const login = await errorNote(2);
+  ok(login.says === "Log in to claude.ai in this browser." && login.can.join() === "Try again,Open claude.ai -> https://claude.ai/", `not logged in: a way there, beside Try again (${login.says} ${login.can})`);
+  // offline: said at once; asked by itself when you're back
+  const n = bodies.length;
+  await ctx.setOffline(true);
+  await askOne("the decision had been widely expected", 3);
+  const gone = await errorNote(3);
+  ok(gone.says === "You're offline. Margin asks as soon as you're back." && bodies.length === n, `offline: the note says so (${gone.says})`);
+  await ctx.setOffline(false);
+  await page.waitForFunction(() => document.querySelector("margin-page").shadowRoot.querySelectorAll(".card .err").length === 2, null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  ok(bodies.length === n + 1 && (await M(".card .err").count()) === 2, `...back online: asked and answered without a click (${bodies.length - n} asked, ${await M(".card .err").count()} notes without an answer)`);
+  await page.goto("about:blank");
+  await page.waitForTimeout(300);
+  await sw.evaluate((b) => chrome.storage.local.set(b), before); // (as before this check, for the next ones)
+}
 
 // A note on claude.ai itself, as you download Margin: the note and nothing to manage
 await sw.evaluate(() => chrome.storage.local.set({ welcomed: true }));

@@ -48,7 +48,7 @@ const ctx = await chromium.launchPersistentContext(userDir, {
   headless: true,
   viewport: { width: 1680, height: 940 },
   deviceScaleFactor: 1,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
 });
 { // these tests use the colours: Study tools on
   const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));

@@ -103,6 +103,24 @@ for (const [type, status] of [["overloaded_error", 529], ["rate_limit_error", 42
   ok(e && e.message && e.status === status && e.partial === "Par", `stream error ${type} -> status ${status}, keeps the partial text`, `${e && e.status} ${e && e.partial}`);
 }
 
+// ...and a usage limit says when it ends, from wherever claude.ai's answer has it
+{
+  const soon = Math.floor(Date.now() / 1000) + 3 * 86400;
+  const says = async (src) => (await load(src).api.send({ convId: "c1", prompt: "hi" }).catch((x) => x)).message;
+  const inText = JSON.stringify({ type: "exceeded_limit", resetsAt: soon, remaining: null });
+  const http = (body) => () => new Response(body, { status: 429, headers: { "content-type": "application/json" } });
+  const day = new Date(soon * 1000).toLocaleDateString("en", { weekday: "long" });
+  const want = new RegExp(`^You've hit your Claude usage limit for now\\. It resets on ${day} at \\d+:\\d\\d[^ ]*\\.$`);
+  const all = [
+    await says(http(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: inText } }))),
+    await says(http(JSON.stringify({ error: { type: "rate_limit_error", resets_at: new Date(soon * 1000).toISOString() } }))),
+    await says(sse([start(), ev({ type: "error", error: { type: "rate_limit_error", message: inText } })])),
+  ];
+  ok(all.every((t) => want.test(t)), "a usage limit says when it resets", JSON.stringify(all));
+  const none = [await says(http("Too many requests")), await says(http(JSON.stringify({ error: { message: JSON.stringify({ resetsAt: 1700000000 }) } })))];
+  ok(none.every((t) => t === "You've hit your Claude usage limit for now. Try again later."), "...or just that, when claude.ai doesn't say (or it's long past)", JSON.stringify(none));
+}
+
 // 5) HTTP errors carry the status
 {
   const { api } = load(() => new Response("busy", { status: 503 }));

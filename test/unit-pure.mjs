@@ -297,15 +297,25 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(/id: version\b/.test(form) && /id: browser\b/.test(form), "popup: the bug form has the fields the link fills in");
 }
 
-// Website notes find formulas exactly as chat notes do (src/page.js keeps its own copy)
+// Every answer is drawn by one file (src/md.js), so it reads the same in a chat, on a website and on
+// Margin's own pages: it's loaded wherever answers are shown, before what uses it
 {
-  const mathRe = (f) => {
-    const s = read(f);
-    const i = s.indexOf("const MATH_RE = new RegExp(");
-    const j = s.indexOf('"g"', i);
-    return i < 0 || j < 0 ? null : vm.runInNewContext(`(${s.slice(i + "const MATH_RE = ".length, j)}"g"))`).source;
-  };
-  ok(mathRe("src/content.js") && mathRe("src/content.js") === mathRe("src/page.js"), "maths: website notes and chat notes find formulas the same way");
+  const all = JSON.parse(read("manifest.json")).content_scripts.map((c) => c.js).filter((js) => js.includes("src/content.js"));
+  const before = (js) => js.indexOf("src/md.js") >= 0 && js.indexOf("src/md.js") < js.indexOf("src/ui-css.js") && js.indexOf("src/md.js") < js.indexOf("src/content.js");
+  ok(all.length === 3 && all.every(before), "answers: every chat site loads src/md.js first");
+  ok(/js: \["src\/md\.js", "src\/page\.js"\]/.test(read("src/background.js")), "answers: ...and so does every website");
+  const own = ["src/content.js", "src/page.js", "src/welcome.js", "src/notebook.js", "src/sheet.js", "src/share.js"].filter((f) => !/MarginMd/.test(read(f)) || /renderToString|<strong>\$1/.test(read(f)));
+  ok(!own.length, `answers: ...and nothing draws them in its own way${own.length ? ` (${own})` : ""}`);
+}
+
+// The tests only ever see their own copies of the sites, never the real ones
+{
+  const open = fs.readdirSync(here).filter((f) => f.endsWith(".mjs") && f !== "unit-pure.mjs").filter((f) => {
+    const t = read(`test/${f}`);
+    const n = (re) => (t.match(re) || []).length;
+    return n(/--load-extension/g) > Math.min(n(/--no-proxy-server/g), n(/MAP \* ~NOTFOUND/g));
+  });
+  ok(!open.length, `tests: no test browser can reach a real site${open.length ? ` (${open})` : ""}`);
 }
 
 // How long answers are: the same follow-up rules in chats and on websites (src/page.js keeps its

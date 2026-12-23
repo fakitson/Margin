@@ -37,7 +37,7 @@ async function run({ width, height, dark, name }) {
     headless: true,
     viewport: { width, height },
     deviceScaleFactor: 2,
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
   });
   await ctx.route("https://claude.ai/**", async (route) => {
     const req = route.request();

@@ -25,7 +25,7 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 | `src/session-notes.js` | Session notes: the request for a session's one-page notes, which AI writes them, tidying the answer (asked by `background.js`, shown by `notebook.js`) |
 | `src/findings.js`, `src/share.*` | *Share my findings*: a chat's, a session's or a folder's notes as a short summary for others (the key part of each answer, `keyAnswer`), copied as plain and rich text, saved as Markdown or printed; opened by `background.js` (`open-share`) |
 | `src/sort.js` | *Sort my notes into …*: the names you type, the request (a line per chat and topic), reading the answer, and what Keep writes to `folders` (asked by `background.js`, previewed by `notebook.js`) |
-| `src/md.js` | Answers as HTML (Markdown and maths), for the study sheet, the notes page and the share page (`tex`: formulas as written, for pasting into a document) |
+| `src/md.js` | How every answer is drawn (Markdown and maths, links, the look): notes in chats and on websites, the study sheet, the notes page and the share page (`tex`: formulas as written, for pasting into a document). Try a change with `node test/unit-render.mjs` |
 | `src/ui-css.js` | Styles (inside a shadow root) |
 
 When claude.ai, ChatGPT or Gemini change their pages, the fix is almost always in the selectors at the top of `src/content.js` (`site`) or `src/helper.js` (`SITE`).

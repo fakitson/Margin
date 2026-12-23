@@ -233,25 +233,15 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 /* a follow-up starts a new little section: a hairline, then your question */
 .q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 14px 0 6px; padding-top: 14px; border-top: 1px solid var(--hair); }
 .q:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-.a { font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
-.a p { margin: 0 0 8px; } .a p:last-child { margin-bottom: 0; }
-.a ul, .a ol { margin: 0 0 8px; padding-left: 20px; } .a li + li { margin-top: 2px; }
-.a code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--chip); padding: 1px 4px; border-radius: 4px; }
-.a pre { background: var(--chip); padding: 8px 10px; border-radius: 8px; overflow: auto; } .a pre code { background: none; padding: 0; }
-.a strong { font-weight: 650; }
-.a .katex { font-size: 1.08em; overflow-wrap: normal; }
-.a .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; scrollbar-width: thin; }
-.a .tex-src { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* (how an answer looks is in src/md.js: the same as in the chats) */
+.a { font-size: 13.5px; line-height: 1.55; }
+${globalThis.MarginMd.css}
+.a p { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* (only a formula too long to wrap ever scrolls) */
+.a .katex { font-size: 1.05em; }
 .root.math-wait .a .tex-src { color: transparent; }
 /* while its answer arrives, a new note is at least as high as the question box it comes from, so nothing below it moves yet */
 .card.busy:not(.folded, .tight) { min-height: var(--least, 0px); }
 .card.busy .turns > .a:last-child { overflow-x: clip; }
-/* …and a breathing dot at the end of the text: there's more to come (it takes no room, so it never sends a word to the next line) */
-.card.busy .turns > .a:last-child > p:last-child::after, .card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child::after {
-  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 -11px 0 5px; vertical-align: .1em;
-  background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
-}
-@keyframes breathe { 50% { opacity: .3; } }
 /* waiting for the answer: one small circle turning, calm enough to keep reading beside it */
 .skel { display: flex; align-items: center; min-height: 20px; padding: 2px 0; }
 .spin { display: block; animation: spin-in .3s ease .15s both, spin-turn 1.1s linear infinite; }
@@ -260,8 +250,13 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 @keyframes spin-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes spin-turn { to { transform: rotate(360deg); } }
 @keyframes spin-arc { 0% { stroke-dashoffset: 33; transform: rotate(0); } 50% { stroke-dashoffset: 13; transform: rotate(140deg); } 100% { stroke-dashoffset: 33; transform: rotate(360deg); } }
-.err { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, #d6443a 10%, var(--paper)); font-size: 12.5px; }
-.err button { color: var(--focus); font-weight: 600; margin-left: 6px; }
+.err { margin-top: 6px; padding: 9px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; background: color-mix(in srgb, #d93025 7%, transparent); }
+.dark .err { background: color-mix(in srgb, #ff6b5e 11%, transparent); }
+.err-msg { display: block; }
+.err-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
+.err :is(button, a) { font-size: 12px; color: var(--muted); text-decoration: none; }
+.err [data-act="retry"] { color: var(--focus); font-weight: 600; }
+.err :is(button, a):hover { text-decoration: underline; }
 .foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 16px 14px; }
 .field { flex: 1; min-width: 0; display: flex; align-items: center; height: 34px; border-radius: 17px; background: var(--chip); padding: 0 5px 0 14px; transition: box-shadow .2s ease, background .2s ease; }
 .field:focus-within, .asking .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -319,33 +314,18 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   const SPIN = '<svg class="spin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><circle class="arc" cx="8" cy="8" r="6.25"/></svg>';
   const skeleton = () => `<div class="skel" role="status" aria-label="Waiting for the answer">${SPIN}</div>`;
 
-  // ---------- formulas: typeset with KaTeX, as in the chats ----------
-  // The same formula finder as the chat notes (src/content.js; a unit check keeps them in step):
-  // $$…$$ and \[…\] (display), \(…\) and $…$ (inline, Pandoc's rule, so "$5 and $10" stay
-  // prices), and a bare \begin{aligned}…\end{aligned}.
-  const MATH_RE = new RegExp(
-    [
-      /(?<!\\)\$\$([\s\S]+?)\$\$/.source,
-      /(?<!\\)\\\[([\s\S]+?)\\\]/.source,
-      /(?<!\\)\\\(([\s\S]+?)\\\)/.source,
-      /(?<!\\)\$(?=[^\s$])((?:\\[\s\S]|[^$\\\n]|\n(?![ \t]*\n))+?)(?<=[^\s\\])\$(?!\d)/.source,
-      /(\\begin\{((?:aligned|align|alignat|gather|gathered|equation|cases|split|multline|[pbBvV]?matrix)\*?)\}[\s\S]*?\\end\{\6\})/.source,
-    ].join("|"),
-    "g"
-  );
+  // ---------- answers (drawn by src/md.js, as in the chats) ----------
   // KaTeX isn't put on every page you visit: only once a note on this page has a formula. Margin
   // puts it into its own space (the page can't see it) and hands over its style and fonts as data,
   // so the page never loads Margin's files. Until then (or if it can't), a formula shows as its TeX.
   let mathState = ""; // "" · "loading" · "ready" · "failed"
-  function tex(t, display, src) {
-    if (window.katex) {
-      try {
-        const x = String(t).trim().replace(/\\(begin|end)\{(align|alignat|equation|gather|multline)\}/g, "\\$1{$2*}");
-        return window.katex.renderToString(x, { displayMode: display || /\\begin\{(?:align|alignat|gather|equation|multline)\*?\}/.test(x), output: "html", strict: "ignore", throwOnError: false });
-      } catch {}
-    } else if (!mathState) setTimeout(loadMath);
-    return `<span class="tex-src">${esc(src)}</span>`;
-  }
+  const { md, line, show, tex, problem } = globalThis.MarginMd;
+  const typeset = (t, display, as) => {
+    if (!window.katex && !mathState) setTimeout(loadMath);
+    return tex(t, display, as);
+  };
+  const renderMd = (src, live) => md(src, { note: true, live, tex: typeset });
+  const quoteHtml = (q) => line(q, { tex: typeset });
   function loadMath() {
     if (mathState) return;
     mathState = "loading";
@@ -371,59 +351,6 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         for (const n of notes) if (/\$/.test(n.quote || "") || n.turns.some((t) => t.a && /\$|\\[[(]|\\begin\{/.test(t.a))) render(n);
       });
   }
-  // While an answer streams in, a formula that isn't closed yet is held back, so raw TeX never flashes up.
-  function holdOpenMath(text) {
-    const done = text.replace(MATH_RE, (m) => " ".repeat(m.length));
-    let open = done.search(/(?<!\\)\$\$|(?<!\\)\\[[(]|\\begin\{/);
-    if (open < 0) {
-      const at = done.lastIndexOf("\n") + 1;
-      const i = done.slice(at).search(/(?<![\\$])\$(?=[^\s$\d])(?=[^$\n]*[\\^_{])[^$\n]*$/);
-      if (i >= 0) open = at + i;
-    }
-    return open < 0 ? text : text.slice(0, open);
-  }
-
-  // Light, safe Markdown: everything is escaped first, then a few marks become tags (formulas are
-  // typeset first and put back at the end, so their HTML is never touched).
-  function renderMd(src, live) {
-    if (live) src = holdOpenMath(String(src || ""));
-    const blocks = String(src || "").replace(/\r/g, "").replace(/\u0000/g, "").split(/\n{2,}/);
-    const inline = (t) => {
-      const math = [];
-      t = t.replace(MATH_RE, (m, dd, sq, rd, d, env) => `\u0000${math.push(tex(dd ?? sq ?? rd ?? d ?? env, dd != null || sq != null || env != null, m)) - 1}\u0000`);
-      return esc(t)
-        .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-        .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g, "$1<em>$2</em>")
-        .replace(/\n/g, "<br>")
-        .replace(/\u0000(\d+)\u0000/g, (_, i) => math[i]);
-    };
-    const out = [];
-    for (const b of blocks) {
-      if (!b.trim()) continue;
-      const fence = b.match(/^```[\w+-]*\n([\s\S]*?)\n?```$/);
-      if (fence) {
-        out.push(`<pre><code>${esc(fence[1])}</code></pre>`);
-        continue;
-      }
-      const lines = b.split("\n");
-      if (lines.every((l) => /^\s*([-*•]|\d+[.)])\s+/.test(l) || !l.trim())) {
-        const ol = /^\s*\d/.test(lines[0]);
-        out.push(`<${ol ? "ol" : "ul"}>${lines.filter((l) => l.trim()).map((l) => `<li>${inline(l.replace(/^\s*([-*•]|\d+[.)])\s+/, ""))}</li>`).join("")}</${ol ? "ol" : "ul"}>`);
-        continue;
-      }
-      out.push(`<p>${inline(b.replace(/^#{1,6}\s+(.*)$/gm, "**$1**"))}</p>`);
-    }
-    return out.join("");
-  }
-
-  // The line a note is about, as it is on the page, with its formulas typeset.
-  const quoteHtml = (q) => {
-    const math = [];
-    const t = String(q).replace(MATH_RE, (m, dd, sq, rd, d, env) => `\u0000${math.push(tex(dd ?? sq ?? rd ?? d ?? env, false, m)) - 1}\u0000`);
-    return esc(t).replace(/\u0000(\d+)\u0000/g, (_, i) => math[i]);
-  };
-
   // "Subject: …" and "Note title: …" on the answer's last lines sort and name the note (and are
   // taken off the answer). While it streams, a last line on its way to becoming one is held back.
   const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
@@ -984,6 +911,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     const turn = note.turns[note.turns.length - 1];
     note.busy = true;
     note.error = null;
+    stranded.delete(note.id);
     render(note);
     // A picture note: the picture itself goes along (usually ready by now: it's fetched while
     // you type). A follow-up in the same claude.ai chat doesn't upload it again; it's there
@@ -1002,6 +930,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
           .map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`)
           .join("\n\n")}\n\nNow: ${turn.ask || `${q}\n\n${followRule(note, q)}`}`;
     try {
+      if (offline()) throw new Error("You were offline.");
       const res = await send(
         { key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
         (t) => {
@@ -1022,10 +951,35 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
       note.engine = ({ claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" })[res.engine] || res.engine || engineName;
     } catch (e) {
       note.error = String(e.message || e);
+      if (offline()) stranded.add(note.id);
     }
     note.busy = false;
     render(note);
     save();
+  }
+  function askAgain(note) {
+    const t = note.turns.pop();
+    note.error = null;
+    run(note, t ? t.q : "Explain this.", t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined);
+  }
+  // No connection: a question waits, and goes out by itself once you're back (as in the chats)
+  const offline = () => navigator.onLine === false;
+  const stranded = new Set(); // ids of the notes waiting for it
+  addEventListener("online", () =>
+    setTimeout(() => {
+      for (const id of [...stranded]) {
+        const note = notes.find((n) => n.id === id);
+        if (note && note.error && !note.busy) askAgain(note);
+      }
+    }, 600)
+  );
+  // An answer that didn't come: why, and what you can do (not logged in: a way there)
+  const LOGIN = { Claude: ["claude.ai", "https://claude.ai/"], ChatGPT: ["ChatGPT", "https://chatgpt.com/"], Gemini: ["Gemini", "https://gemini.google.com/"] };
+  function errorHtml(note) {
+    const m = /^(Claude|ChatGPT|Gemini) wants you to log in|^Log in to claude\.ai/.exec(note.error);
+    const [name, url] = m ? LOGIN[m[1] || "Claude"] : [];
+    const says = stranded.has(note.id) ? "You're offline. Margin asks as soon as you're back." : problem(note.error);
+    return `<div class="err" role="alert"><span class="err-msg">${esc(says)}</span><span class="err-acts"><button data-act="retry">Try again</button>${url ? `<a href="${url}" target="_blank" rel="noopener">Open ${name}</a>` : ""}</span></div>`;
   }
 
   function render(note, streamingOnly) {
@@ -1046,7 +1000,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     if (streamingOnly) {
       const a = card.querySelector(".turns .a:last-child");
       grow(rec, () => {
-        if (a && last && last.a) a.innerHTML = renderMd(last.a, note.busy);
+        const text = last && last.a && renderMd(last.a, note.busy); // ("" while there's only a mark: "1." or "-")
+        if (a && text) show(a, text);
         else if (a && !a.querySelector(".skel")) a.innerHTML = skeleton();
       });
       if (rec.follow) keepPlace(rec);
@@ -1077,10 +1032,10 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${t.a ? renderMd(t.a) : note.busy && i === note.turns.length - 1 ? skeleton() : ""}</div>`;
+            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? skeleton() : "")}</div>`;
           })
           .join("")}</div>
-        ${note.error ? `<div class="err" role="alert">${esc(note.error)}<button data-act="retry">Try again</button></div>` : ""}
+        ${note.error ? errorHtml(note) : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">Margin couldn't send the picture itself, so this answer comes from its description, caption and the page around it.</div>` : ""}
       </div>`}
       <div class="foot"><div class="field"><input data-wide="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
@@ -1207,11 +1162,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         save();
         toast(note.pin ? "Pinned: it stays on screen as you scroll" : "Unpinned");
       }
-      if (act === "retry") {
-        const t = note.turns.pop();
-        note.error = null;
-        run(note, t ? t.q : "Explain this.", t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined);
-      }
+      if (act === "retry") askAgain(note);
       if (act === "copy") {
         const text = [`> ${note.quote}`, "", ...note.turns.flatMap((t, i) => [...(i ? [`**${t.q}**`] : []), t.a, ""]), `${note.pageTitle} · ${note.url}`].join("\n");
         navigator.clipboard.writeText(text).then(() => toast("Copied")).catch(() => toast("Couldn't copy here"));

@@ -52,7 +52,7 @@ const ctx = await chromium.launchPersistentContext(userDir, {
   headless: true,
   viewport: record ? { width: 1680, height: 940 } : { width: 1440, height: 860 },
   deviceScaleFactor: record ? 1 : 2,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
   ...(record ? { recordVideo: { dir: out, size: { width: 1680, height: 940 } } } : {}),
 });
 

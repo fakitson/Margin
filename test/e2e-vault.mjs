@@ -16,7 +16,7 @@ const userDir = fs.mkdtempSync(path.join(os.tmpdir(), "margin-vault-"));
 const ctx = await chromium.launchPersistentContext(userDir, {
   channel: "chromium",
   headless: true,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
 });
 let fails = 0;
 const ok = (cond, msg) => {

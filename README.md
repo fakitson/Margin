@@ -100,7 +100,7 @@ any other website
      └─ notes saved per page, re-found by their text when you come back
 ```
 
-- `src/content.js` is the UI. `src/claude-api.js` handles Claude. `src/helper.js` and `src/background.js` run the background tab. `src/notes-bar.js` is the notes list. `src/page.js` and `src/claude-proxy.js` are Margin on other websites. `src/vault.js` keeps notes safe (sync and the backup folder).
+- `src/content.js` is the UI, `src/md.js` draws the answers. `src/claude-api.js` handles Claude. `src/helper.js` and `src/background.js` run the background tab. `src/notes-bar.js` is the notes list. `src/page.js` and `src/claude-proxy.js` are Margin on other websites. `src/vault.js` keeps notes safe (sync and the backup folder).
 - `npm test` runs end-to-end tests in real Chromium against offline copies of each site. `npm run build` makes the zips.
 - `node test/demo.mjs && sh scripts/demo-video.sh` re-records the demo (`node test/demo-cards.mjs` instead changes only the words around it), and `npm run icons` redraws the logo.
 

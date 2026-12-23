@@ -1,8 +1,11 @@
-// How a note's answer is drawn, on odd and hostile input: renderMd (copied out of
-// src/content.js at run time) with the real KaTeX and Margin's real styles, in a plain page.
-//  - never throws, never takes long, never leaves broken or crossed tags
-//  - every prefix of an answer (as it streams in) renders, and an open ``` fence or $$ doesn't flash raw text
-//  - long words, URLs, tables, code and formulas stay inside a note's width
+// How an answer is drawn (src/md.js: the same in notes beside a chat and on websites, on your notes
+// page, on the study sheet and in what you share), with the real KaTeX and Margin's real styles:
+//  - each kind of text becomes what it should: lists in lists with the right numbers, tables, quotes,
+//    links (never a script), code, crossed-out words, and a * or _ that's only a character stays one
+//  - odd and hostile input never throws, never takes long, never leaves broken or crossed tags
+//  - every prefix of an answer (as it streams in) renders, and no raw mark flashes by
+//  - an answer that's still arriving only gains what's new: what's there stays in place
+//  - long words, addresses, tables, code and formulas stay inside a note's width
 // Run: node test/unit-render.mjs
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -16,18 +19,6 @@ const ok = (c, m) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
   if (!c) process.exitCode = 1;
 };
-const content = fs.readFileSync(path.join(ext, "src/content.js"), "utf8");
-const slice = (from, to) => {
-  const a = content.indexOf(from);
-  const b = content.indexOf(to, a + from.length);
-  if (a < 0 || b < 0) throw new Error(`marker not found: ${a < 0 ? from : to}`);
-  return content.slice(a, b);
-};
-const SRC = [
-  slice("  const norm = ", "  const h = "),
-  slice("  // ---------- markdown + math rendering for notes", "  // ---------- state ----------"),
-  "return { renderMd, quoteHtml };",
-].join("\n");
 
 const browser = await chromium.launch({ channel: "chromium", headless: true });
 const page = await browser.newPage({ viewport: { width: 900, height: 900 } });
@@ -35,10 +26,11 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 await page.setContent('<!doctype html><meta charset="utf-8"><body></body>');
 await page.addScriptTag({ path: path.join(ext, "vendor/katex/katex.min.js") });
+await page.addScriptTag({ path: path.join(ext, "src/md.js") });
 await page.addScriptTag({ path: path.join(ext, "src/ui-css.js") });
 await page.evaluate(
-  ({ src, katexCss }) => {
-    window.M = new Function(src)();
+  ({ katexCss }) => {
+    window.M = { renderMd: (s, live) => MarginMd.md(s, { note: true, live }) };
     // a real note: Margin's styles in a shadow root, 340px wide (the narrowest a note gets)
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -47,7 +39,7 @@ await page.evaluate(
     window.A = sh.querySelector(".a");
     window.BODY = sh.querySelector(".body");
   },
-  { src: SRC, katexCss: fs.readFileSync(path.join(ext, "vendor/katex/katex.min.css"), "utf8").replace(/@font-face\{[^}]*\}/g, "") }
+  { katexCss: fs.readFileSync(path.join(ext, "vendor/katex/katex.min.css"), "utf8").replace(/@font-face\{[^}]*\}/g, "") }
 );
 
 // Every tag renderMd makes must open and close in order (crossed tags are "fixed" by the
@@ -55,7 +47,7 @@ await page.evaluate(
 const check = (inputs, live) =>
   page.evaluate(
     ({ inputs, live }) => {
-      const OURS = ["p", "strong", "em", "ul", "ol", "li", "table", "tr", "td", "th", "pre", "code", "blockquote", "hr"];
+      const OURS = ["p", "strong", "em", "del", "a", "sub", "sup", "ul", "ol", "li", "table", "tr", "td", "th", "pre", "code", "blockquote", "hr", "br"];
       const VOID = new Set(["hr", "br"]);
       return inputs.map((src) => {
         const t0 = performance.now();
@@ -90,7 +82,11 @@ const check = (inputs, live) =>
           const built = tpl.content.querySelectorAll(tag).length;
           if (written !== built) problems.push(`<${tag}>: wrote ${written}, browser built ${built}`);
         }
-        if (tpl.content.querySelector("script, img, iframe, svg[onload], [onerror], [onload], a, style")) problems.push("unsafe element");
+        if (tpl.content.querySelector("script, img, iframe, svg[onload], [onerror], [onload], style")) problems.push("unsafe element");
+        for (const a of tpl.content.querySelectorAll("a")) {
+          const names = a.getAttributeNames().join();
+          if (!(live && !names) && (!/^https?:\/\//.test(a.getAttribute("href")) || names !== "href,target,rel" || a.rel !== "noopener noreferrer")) problems.push(`a link that isn't one: ${a.outerHTML.slice(0, 120)}`);
+        }
         return { src: src.length > 80 ? src.slice(0, 80) + "…" : src, problems, ms };
       });
     },
@@ -149,6 +145,28 @@ const NASTY = [
   "$a".repeat(2000),
   "**a".repeat(2000),
   "[link](javascript:alert(1)) <img src=x onerror=alert(1)>",
+  "[a](JaVaScRiPt:alert(1)) [b](data:text/html,<script>alert(1)</script>) [c]( vbscript:x ) [d](//evil.example)",
+  '[x](https://a.example/"onmouseover="alert(1)) https://a.example/"onclick="alert(1) <https://a.example/\'"><script>>',
+  "[**crossed](https://a.example) bold** and *[a*](https://b.example)*",
+  "![picture](https://a.example/p.png) ![](x) !![](https://a.example)",
+  "[](https://a.example) []() [a]() [a](<>) [a]( ) [[a]](https://a.example) [a][1]",
+  "[".repeat(3000),
+  "[a](".repeat(1500),
+  "[a](" + "(a".repeat(1500) + " b",
+  "[a](https://" + "(a".repeat(1500),
+  "https://a.example/" + ")".repeat(3000),
+  "https://".repeat(800),
+  "> ".repeat(2000) + "deep",
+  "- ".repeat(2000) + "deep",
+  Array.from({ length: 200 }, (_, i) => " ".repeat(i * 2) + "- deeper").join("\n"),
+  Array.from({ length: 200 }, (_, i) => " ".repeat(i * 3) + "1. deeper").join("\n"),
+  "*a ".repeat(2000) + "b* ".repeat(2000),
+  "_a **b ".repeat(1500),
+  "~~a ".repeat(2000),
+  "&lt;script&gt;alert(1)&lt;/script&gt; &#60;img src=x onerror=alert(1)&#62; &nbsp; &bogus;",
+  "<br><BR/><sub>2</sub><sup onclick=x>3</sup><sub><script></sub>",
+  "- \n-\n1.\n#\n>\n|\n```",
+  "1. a\n\n\n\n      far\n b\n- c\n> q\n1) d",
   "$\\href{javascript:alert(1)}{x}$",
   "emoji 🧮 and RTL שלום and zero​width",
 ];
@@ -198,6 +216,161 @@ const flashes = await page.evaluate((prefixes) => {
   return seen;
 }, prefixes);
 ok(!flashes.length, `while streaming, an open code fence or display formula never shows as raw text${flashes.length ? ` (${JSON.stringify(flashes.slice(0, 3))})` : ""}`);
+// ...nor does any other mark, and what's shown only ever grows: no word disappears again
+const RICH = [
+  "## What it means",
+  "It's the **sign convention** (see [Euler and Bernoulli](https://en.wikipedia.org/wiki/Euler%E2%80%93Bernoulli_beam_theory)), which is *only* a ~~rule~~ choice.",
+  "",
+  "1. **First point**",
+  "   - a `sub` point",
+  "   - another, with $E I$ in it",
+  "2. Second, from https://example.com/beams.",
+  "",
+  "| Load | Moment |",
+  "|:-----|-------:|",
+  "| tip | **-PL** |",
+  "| even | $-qL^2/2$ |",
+  "",
+  "> Mind the sign.",
+  "",
+  "---",
+  "",
+  "```js",
+  "const m = -P * L;",
+  "```",
+  "",
+  "Done.",
+].join("\n");
+const richPrefixes = Array.from({ length: RICH.length }, (_, i) => RICH.slice(0, i + 1));
+const richBad = (await check(richPrefixes, true)).filter((r) => r.err || r.problems.length);
+ok(!richBad.length, `an answer with everything in it: every one of ${richPrefixes.length} stages renders cleanly${richBad.length ? `: ${JSON.stringify(richBad[0])}` : ""}`);
+const raw = await page.evaluate((prefixes) => {
+  const seen = [];
+  let before = "";
+  for (const p of prefixes) {
+    const d = document.createElement("div");
+    d.innerHTML = window.M.renderMd(p, true);
+    d.querySelectorAll(".tex-wait, .katex, .katex-display").forEach((e) => e.replaceWith(""));
+    const code = [...d.querySelectorAll("pre")].map((e) => (e.remove(), e.textContent)).join("");
+    const text = d.textContent;
+    const mark = text.match(/\*|_|~|`|\||#|\[|\]|\$|<|>|https?|^-|\(ht/);
+    if (mark) seen.push([mark[0], p.slice(-24)]);
+    // (a letter less for a moment is fine: an address loses its "www." or its last dot)
+    const all = text + code;
+    if (all.length < before.length - 1) seen.push([`"${before.slice(-20)}" became "${all.slice(-20)}"`, p.slice(-24)]);
+    before = all;
+  }
+  return seen;
+}, richPrefixes);
+ok(!raw.length, `...and no raw mark flashes by, no word disappears again${raw.length ? ` (${raw.length}: ${JSON.stringify(raw.slice(0, 5))})` : ""}`);
+
+// ---- each kind of text, and what it becomes ----
+const A = (to, words = to.replace(/^https?:\/\/(www\.)?/, "")) => `<a href="${to}" target="_blank" rel="noopener noreferrer">${words}</a>`;
+const KINDS = [
+  // lists
+  ["points under a number", "1. First\n   - a\n   - b\n2. Second", "<ol><li>First<ul><li>a</li><li>b</li></ul></li><li>Second</li></ol>"],
+  ["...indented by two", "1. First\n  - a\n    - deep\n  - b\n2. Second", "<ol><li>First<ul><li>a<ul><li>deep</li></ul></li><li>b</li></ul></li><li>Second</li></ol>"],
+  ["...not indented at all, as models often write them", "1. **First**\n- a\n- b\n2. **Second**\n- c", "<ol><li><strong>First</strong><ul><li>a</li><li>b</li></ul></li><li><strong>Second</strong><ul><li>c</li></ul></li></ol>"],
+  ["...with blank lines between", "1. First\n\n   - a\n\n   - b\n\n2. Second", "<ol><li>First<ul><li>a</li><li>b</li></ul></li><li>Second</li></ol>"],
+  ["steps in points", "- Morning\n  1. up\n  2. out\n- Night", "<ul><li>Morning<ol><li>up</li><li>out</li></ol></li><li>Night</li></ul>"],
+  ["indented by four", "* a\n    * b\n        * c\n* d", "<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul>"],
+  ["a second paragraph in a point", "1. One\n\n   More on it.\n2. Two", "<ol><li>One<p>More on it.</p></li><li>Two</li></ol>"],
+  ["a line that belongs to its point", "1. **One**\nWhat it is.\n2. **Two**\nWhat that is.", "<ol><li><strong>One</strong><br>What it is.</li><li><strong>Two</strong><br>What that is.</li></ol>"],
+  ["code in a point", "1. Run:\n   ```sh\n   ls\n     -a\n   ```\n2. Look", "<ol><li>Run:<pre><code>ls\n  -a</code></pre></li><li>Look</li></ol>"],
+  ["...not indented", "1. Run:\n```\nls\n```\n2. Look", "<ol><li>Run:<pre><code>ls</code></pre></li><li>Look</li></ol>"],
+  ["numbers go on after something in between", "1. One\n\nA word.\n\n2. Two", '<ol><li>One</li></ol><p>A word.</p><ol start="2"><li>Two</li></ol>'],
+  ["a number left out stays left out", "3. c\n5. e\n6. f", '<ol start="3"><li>c</li><li value="5">e</li><li>f</li></ol>'],
+  ["1. 1. 1. counts up", "1. a\n1. b\n1. c", "<ol><li>a</li><li>b</li><li>c</li></ol>"],
+  ["text after a list", "- a\n- b\n\nAfter.", "<ul><li>a</li><li>b</li></ul><p>After.</p>"],
+  ["a list right under its line", "Two things:\n- a\n- b", "<p>Two things:</p><ul><li>a</li><li>b</li></ul>"],
+  ["things to tick off", "- [ ] open\n- [x] done", "<ul><li>☐ open</li><li>☑ done</li></ul>"],
+  ["a year is no list", "1999. A good year", "<p>1999. A good year</p>"],
+  // tables
+  ["a table", "| a | b |\n|---|--:|\n| 1 | 2 |", '<table><tr><th>a</th><th class="r">b</th></tr><tr><td>1</td><td class="r">2</td></tr></table>'],
+  ["...without its outer lines", "a | b\n--- | :-:\n1 | 2\n\nafter", '<table><tr><th>a</th><th class="c">b</th></tr><tr><td>1</td><td class="c">2</td></tr></table><p>after</p>'],
+  ["...with bold, code and a formula in it", "| a | b |\n|---|---|\n| **x** | `a|b` |", "<table><tr><th>a</th><th>b</th></tr><tr><td><strong>x</strong></td><td><code>a|b</code></td></tr></table>"],
+  ["...a cell with two lines, one with a |, one missing", "| a | b |\n|---|---|\n| 1<br>2 | x \\| y |\n| 3 |", "<table><tr><th>a</th><th>b</th></tr><tr><td>1<br>2</td><td>x | y</td></tr><tr><td>3</td><td></td></tr></table>"],
+  ["...right under a line of text", "So:\n| a | b |\n|---|---|\n| 1 | 2 |\nDone.", "<p>So:</p><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table><p>Done.</p>"],
+  ["|x| is no table", "|x| is never negative\n\n|x|", "<p>|x| is never negative</p><p>|x|</p>"],
+  // quotes, lines, headings, lines of text
+  ["a quote with a list in it", "> Said:\n> - a\n> - b\n\nAfter", "<blockquote><p>Said:</p><ul><li>a</li><li>b</li></ul></blockquote><p>After</p>"],
+  ["a line between parts, none at the end", "a\n\n---\n\nb\n\n---", "<p>a</p><hr><p>b</p>"],
+  ["headings are bold lines", "# One\n## **Two** ##\n**Three**\ntext", '<p class="h"><strong>One</strong></p><p class="h"><strong>Two</strong></p><p><strong>Three</strong><br>text</p>'],
+  ["lines of one paragraph", "Roses are red,\\\nviolets  \nare blue", "<p>Roses are red,<br>violets<br>are blue</p>"],
+  // marks
+  ["bold, italic, both, crossed out", "**b** *i* ***bi*** _i_ __Both of them__ ~~no~~", "<p><strong>b</strong> <em>i</em> <em><strong>bi</strong></em> <em>i</em> <strong>Both of them</strong> <del>no</del></p>"],
+  ["italic in bold, bold in italic", "**a *b*** and *a **b** c* and **a *b* c**", "<p><strong>a <em>b</em></strong> and <em>a <strong>b</strong> c</em> and <strong>a <em>b</em> c</strong></p>"],
+  ["bold right against its word", "**Note:**so. **重点：**内容", "<p><strong>Note:</strong>so. <strong>重点：</strong>内容</p>"],
+  ["a * or _ that's only a character", "2*3*4, 2 * 3, x**2 + y**2, snake_case_name, __init__, 5* hotel, a_b", "<p>2*3*4, 2 * 3, x**2 + y**2, snake_case_name, __init__, 5* hotel, a_b</p>"],
+  ["tags never cross", "**a *b** c*", "<p><strong>a *b</strong> c*</p>"],
+  ["small letters below and above", "H<sub>2</sub>O, x<sup>2</sup>, <b>x</b>", "<p>H<sub>2</sub>O, x<sup>2</sup>, &lt;b&gt;x&lt;/b&gt;</p>"],
+  ["&nbsp; and the like", "a&nbsp;b &lt;br&gt; AT&T R&D;", "<p>a&nbsp;b &lt;br&gt; AT&amp;T R&amp;D;</p>"],
+  // links
+  ["a link", "See [Beam theory](https://a.example/b_(c)?x=1&y=2 \"Title\").", `<p>See ${A("https://a.example/b_(c)?x=1&amp;y=2", "Beam theory")}.</p>`],
+  ["...in bold, with bold in it", "**[Euler](https://a.example)** [*x* `y`](https://b.example)", `<p><strong>${A("https://a.example", "Euler")}</strong> ${A("https://b.example", "<em>x</em> <code>y</code>")}</p>`],
+  ["a bare address, without the dot after it", "From https://www.a.example/some_page_here/. And (www.b.example), <https://c.example/x>", `<p>From ${A("https://www.a.example/some_page_here/", "a.example/some_page_here")}. And (${A("https://www.b.example", "b.example")}), ${A("https://c.example/x")}</p>`],
+  ["a long address is shown short", `https://a.example/${"x".repeat(80)}`, `<p>${A(`https://a.example/${"x".repeat(80)}`, `a.example/${"x".repeat(41)}…`)}</p>`],
+  ["an address reads as people write it", "https://de.wikipedia.org/wiki/Tr%C3%A4ger", `<p>${A("https://de.wikipedia.org/wiki/Tr%C3%A4ger", "de.wikipedia.org/wiki/Träger")}</p>`],
+  ["a picture is a link to it, by its description", "![A beam](https://a.example/b.png)", `<p>${A("https://a.example/b.png", "A beam")}</p>`],
+  ["what's no web page keeps only its words", "[here](#part-2), [run](javascript:alert(1)), [file](sandbox:/mnt/x.csv)", "<p>here, run, file</p>"],
+  ["f[i](x) is no link", "f[i](x) and a[0](1) and [see below] and [1, 2](3)", "<p>f[i](x) and a[0](1) and [see below] and [1, 2](3)</p>"],
+  ["an address in code stays code", "`https://a.example`", "<p><code>https://a.example</code></p>"],
+  // code
+  ["code with ticks in it, a fence right after a word", "``a`b`` and this: ```js\nx = 1\n```\nafter", "<p><code>a`b</code> and this:</p><pre><code>x = 1</code></pre><p>after</p>"],
+  ["a fence closed at the end of its last line", "```\na\nb```\n\nafter", "<pre><code>a\nb</code></pre><p>after</p>"],
+];
+const kinds = await page.evaluate((K) => K.map(([, src]) => window.M.renderMd(src)), KINDS);
+KINDS.forEach(([name, , want], i) => ok(kinds[i] === want, `${name}${kinds[i] === want ? "" : `\n      is     ${kinds[i]}\n      wanted ${want}`}`));
+const cleanKinds = (await check(KINDS.map(([, src]) => src))).filter((r) => r.err || r.problems.length);
+ok(!cleanKinds.length, `...every tag opened is closed, every link safe${cleanKinds.length ? `: ${JSON.stringify(cleanKinds[0])}` : ""}`);
+// Margin's own pages: headings are headings; into a document, formulas go as written
+ok((await page.evaluate(() => MarginMd.md("## A\n### B", { levels: true }) + MarginMd.md("## A"))) === "<h3>A</h3><h4>B</h4><h4>A</h4>", "on Margin's own pages a heading is a heading");
+ok((await page.evaluate(() => MarginMd.md("It costs $5 and $10, $x<y$ \\[z\\]", { tex: true }))) === "<p>It costs $5 and $10, $x&lt;y$ $$z$$</p>", "for a document, formulas stay as written and prices stay prices");
+// the line a note is about is no Markdown: it reads as it does on the page
+ok((await page.evaluate(() => MarginMd.line("1. a *b* `c` [d](https://a.example) <e> $5"))) === "1. a *b* `c` [d](https://a.example) &lt;e&gt; $5", "the line a note is about reads as it is on the page");
+
+// why no answer came, above a button that says "Try again": no sentence breaks off
+const said = await page.evaluate((T) => T.map((t) => MarginMd.problem(t)), [
+  "ChatGPT says you've hit a limit: \"x\". Wait until it resets, then try again.",
+  "It never started writing: open the ChatGPT tab to see, or try again.",
+  "Claude didn't write an answer. Try again.",
+  "Claude is busy right now. Try again in a moment.",
+  "ChatGPT got stuck sending your question. (editor: x)",
+]);
+ok(said.join(" | ") === "ChatGPT says you've hit a limit: \"x\". Wait until it resets. | It never started writing: open the ChatGPT tab to see. | Claude didn't write an answer. | Claude is busy right now. Try again in a moment. | ChatGPT got stuck sending your question. (editor: x)", `why no answer came reads as whole sentences (${said.join(" | ")})`);
+
+// ---- an answer still arriving: what's there already stays where it is ----
+const stays = await page.evaluate((prefixes) => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  let first = null;
+  let link = null;
+  let li = null;
+  const lost = [];
+  let same = 0;
+  for (const p of prefixes) {
+    const html = window.M.renderMd(p, true);
+    MarginMd.show(el, html);
+    const t = document.createElement("div");
+    t.innerHTML = html;
+    if (t.innerHTML === el.innerHTML) same++;
+    else if (lost.length < 3) lost.push(`differs at ${JSON.stringify(p.slice(-20))}: ${el.innerHTML.slice(-120)} / ${t.innerHTML.slice(-120)}`);
+    first = first || el.querySelector("p strong");
+    link = link || el.querySelector("a[href]");
+    li = li || el.querySelector("li");
+    // something selected in the first line, from the moment it's complete
+    if (p.endsWith("means") && first) getSelection().selectAllChildren(first);
+    if (first && !first.isConnected) lost.push("the heading was made anew"), (first = null);
+    if (link && !link.isConnected) lost.push("the link was made anew"), (link = null);
+    if (li && !li.isConnected) lost.push("the first point was made anew"), (li = null);
+  }
+  const picked = String(getSelection());
+  el.remove();
+  return { same, n: prefixes.length, lost, picked, had: !!(first && link && li) };
+}, richPrefixes);
+ok(stays.same === stays.n && stays.had && !stays.lost.length, `while an answer arrives, what's there stays in place (${stays.same} of ${stays.n} stages right${stays.lost.length ? `; ${stays.lost.slice(0, 3).join(" · ")}` : ""})`);
+ok(stays.picked === "What it means", `...and what you selected in it stays selected (${JSON.stringify(stays.picked)})`);
+
 // a finished answer with a fence that never closed still reads as code
 // slightly broken TeX from a model still comes out typeset, not as raw source
 for (const [src, what] of [
@@ -224,6 +397,8 @@ const WIDE = {
   "a long inline formula": "So $" + Array.from({ length: 30 }, (_, i) => `x_{${i}}`).join("+") + "$ in the end.",
   "a long unbreakable inline formula": "So $\\underbrace{" + "a".repeat(80) + "}_{n}$ in the end.",
   "a long display formula": "$$" + Array.from({ length: 40 }, (_, i) => `x_{${i}}`).join("+") + "$$",
+  "a long word in a point": "- Supercalifragilistic" + "expialidocious".repeat(12) + "\n  - and `" + "someVeryLongIdentifierName_".repeat(8) + "`",
+  "a wide table in a point": "1. So:\n   | " + Array.from({ length: 14 }, (_, i) => `column ${i}`).join(" | ") + " |\n   |" + "---|".repeat(14) + "\n   | " + Array.from({ length: 14 }, (_, i) => `value${i}`).join(" | ") + " |",
   "a wide matrix": "$$\\begin{pmatrix}" + Array.from({ length: 3 }, () => Array.from({ length: 20 }, (_, j) => j * 1000).join(" & ")).join(" \\\\ ") + "\\end{pmatrix}$$",
 };
 for (const [name, md] of Object.entries(WIDE)) {

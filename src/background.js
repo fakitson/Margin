@@ -1060,7 +1060,7 @@ const PAGE_SCRIPT = {
     "https://claude.ai/*", "https://*.claude.ai/*", "https://chatgpt.com/*", "https://*.chatgpt.com/*", "https://gemini.google.com/*",
     ...SENSITIVE_HOSTS.flatMap((h) => [`https://${h}/*`, `https://*.${h}/*`]),
   ],
-  js: ["src/page.js"],
+  js: ["src/md.js", "src/page.js"],
   runAt: "document_idle",
   allFrames: false,
   persistAcrossSessions: true,
@@ -1285,7 +1285,7 @@ async function pageAsk(msg, originTab, pick, ms) {
         const tabId = await claudeTab(originTab, skip);
         return await askViaProxy(msg, originTab, tabId, ms);
       } catch (e) {
-        if (e.status === 429) throw new Error("You've hit your Claude usage limit for now. Try again later.");
+        if (e.status === 429) throw new Error(/usage limit/.test(e.message) ? e.message : "You've hit your Claude usage limit for now. Try again later."); // (with when it resets: claude-api.js)
         if (e.status === 409) throw e; // every side chat is busy answering: not a broken API
         if (e.status === 413) throw new Error(msg.image ? "That picture is too big for Claude. Try a smaller one." : "That's too much text to ask about at once. Highlight a shorter part.");
         // claude.ai wouldn't take the picture: ask in the claude.ai tab instead, pasting the

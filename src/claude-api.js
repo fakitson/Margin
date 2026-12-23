@@ -26,6 +26,17 @@
     e.body = String(body || "").slice(0, 500);
     return e;
   }
+  // "You've hit your limit" (429) is said in plain words, with when it ends: claude.ai's answer has it
+  // ("resetsAt", in seconds). Always with the day when it isn't today: a note may be read later.
+  function limitText(said) {
+    const m = /resets_?at[^0-9]{0,6}(\d{4}-\d\d-\d\dT[\d:.]+Z?|\d{9,13})/i.exec(String(said || ""));
+    const at = m ? (/T/.test(m[1]) ? Date.parse(m[1]) : Number(m[1]) * (m[1].length > 11 ? 1 : 1000)) : 0;
+    const left = at - Date.now();
+    if (!(left > 0 && left < 8 * 864e5)) return "You've hit your Claude usage limit for now. Try again later.";
+    const d = new Date(at);
+    const day = d.toDateString() === new Date().toDateString() ? "" : `on ${d.toLocaleDateString("en", { weekday: "long" })} `;
+    return `You've hit your Claude usage limit for now. It resets ${day}at ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00a0")}.`;
+  }
   async function json(res) {
     if (!res.ok) {
       const body = await res.text().catch(() => "");
@@ -40,6 +51,7 @@
       } catch {
         if (isChallenge(body)) err.challenge = true;
       }
+      if (res.status === 429) err.message = limitText(body);
       // logged out, or switched account: look the organization up again next time
       if (res.status === 401 || res.status === 403) orgPromise = null;
       throw err;
@@ -243,6 +255,7 @@
       : /invalid_request/i.test(kind) ? 400
       : 500;
     e.detail = String(er.message || "").slice(0, 300);
+    if (e.status === 429) e.message = limitText(JSON.stringify(ev));
     return e;
   }
 

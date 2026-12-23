@@ -9,7 +9,8 @@ const S = globalThis.MarginSessions;
 const F = globalThis.MarginFolders;
 const SN = globalThis.MarginSessionNotes;
 const SO = globalThis.MarginSort;
-const { esc, inline, md } = globalThis.MarginMd;
+const { esc, line, md, dress } = globalThis.MarginMd;
+dress(document);
 const { said, mode } = globalThis.MarginStudy;
 const $ = (id) => document.getElementById(id);
 const AI = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
@@ -182,7 +183,7 @@ function noteHtml(it, o = {}) {
   const [first, ...rest] = said(note);
   if (!first) return "";
   const ref = refOf(it);
-  const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q">${note.quote.length > 400 ? esc(`${note.quote.slice(0, 399)}…`) : inline(note.quote)}</blockquote>` : "";
+  const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q">${note.quote.length > 400 ? esc(`${note.quote.slice(0, 399)}…`) : line(note.quote)}</blockquote>` : "";
   const turn = (t) => `<div class="ask">${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
   const firstTurn = `<div class="ask">${esc(first.q)}</div><div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
   const more = rest.length ? `<details class="more"${openedMore.has(ref) ? " open" : ""}><summary>${plural(rest.length, "more question")}</summary>${rest.map(turn).join("")}</details>` : "";

@@ -18,6 +18,14 @@
 
 **Quick questions fit.** The third one was cut off in the middle of a word. It's *Explain simply* now, as on websites.
 
+**Every answer reads well.** Tables, quotes, code and lists with points inside points now look right in every note. On websites they used to come out as raw text, with bars and arrows, and points under a number got numbers of their own. Your notes page, the study sheet and shared findings show them properly too, and a price like $5 stays a price.
+
+**Links you can press.** When an answer names a source, it's a link that opens in a new tab. So *Where's this from?* now takes you there, also on ChatGPT and Gemini, where the addresses used to get lost.
+
+**Use an answer while it's still coming.** Select words in it, press a link or scroll a wide table: what's there stays put while the rest arrives. Before, every new word drew the whole answer again. Anything wider than the note fades at its edge, so you can see there's more.
+
+**No answer? The note says why.** At your Claude limit it says when it resets. Not logged in, it has a link to get there. Without internet it says so, and asks by itself as soon as you're back. It used to say "Claude is busy" for all kinds of things, and some sentences broke off halfway.
+
 ## v1.3.0
 
 **Double-click a line, get a quick answer beside it. That's it.** Chats with an AI are one endless scroll, and the more you ask, the harder it is to find the answer you want. Margin has one job: a short answer right next to the line you're stuck on. From now on that's all you see when you install it. Everything else is optional.

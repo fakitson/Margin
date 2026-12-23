@@ -26,6 +26,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-lines-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=claude.ai"], { stdio: "ignore" });
 const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
 const LONG = Array.from({ length: 14 }, (_, i) => `- Point ${i + 1}: the pools higher up are refilled less often, so fewer species last there.`).join("\n");
+const SOURCE = "From the [tide tables](https://wiki.example/Tide_tables):\n\n| Zone | Covered |\n|---|---|\n| Low | mostly |\n\n1. **Low**\n   - always wet";
 const bodies = []; // what claude.ai was asked
 const calls = []; // everything asked of its web API
 let wait = 150; // ms before an answer starts
@@ -58,7 +59,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     const b = JSON.parse(raw);
     bodies.push(b.prompt);
     const n = bodies.length;
-    const text = /LONG/.test(b.prompt) ? LONG : /why is that\?/.test(b.prompt) ? `Because of the tide.\n\n${LONG}` : "The higher a pool sits, the longer it waits for the **next high tide**. By then its water has warmed, cooled or thinned with rain, so what lives there has to cope with all of it.\n\nLower pools are topped up twice a day.";
+    const text = /LONG/.test(b.prompt) ? LONG : /SOURCE/.test(b.prompt) ? SOURCE : /why is that\?/.test(b.prompt) ? `Because of the tide.\n\n${LONG}` : "The higher a pool sits, the longer it waits for the **next high tide**. By then its water has warmed, cooled or thinned with rain, so what lives there has to cope with all of it.\n\nLower pools are topped up twice a day.";
     await new Promise((r) => setTimeout(r, wait));
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.write(event("message_start", { message: { uuid: `a-${n}`, model: "claude-haiku-5-5" } }));
@@ -77,7 +78,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
   viewport: { width: 1440, height: 900 },
   ignoreHTTPSErrors: true,
   permissions: ["clipboard-read", "clipboard-write"],
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP claude.ai:443 ${to},MAP wiki.example:443 ${to}`],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP claude.ai:443 ${to},MAP wiki.example:443 ${to},MAP * ~NOTFOUND`],
 });
 const ok = (c, m, extra) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}${c || extra === undefined ? "" : ` (${typeof extra === "string" ? extra : JSON.stringify(extra)})`}`);
@@ -651,6 +652,26 @@ await clearAll();
   const rest = (await titles())[one.i];
   ok(rest.y > 0 && rest.bottom <= 600 && rest.high > 120, "...and once your mouse leaves it, all of it is in the window", rest);
   await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+// ---------- an answer with a link, a table and points under a number ----------
+{
+  await clearAll();
+  await dbl("#lead", "cupful");
+  await ask("SOURCE please");
+  const drawn = (await S(".card .a").innerHTML()).replace(/<\/?tbody>/g, "");
+  ok(/<table><tr><th>Zone<\/th><th>Covered<\/th><\/tr><tr><td>Low<\/td><td>mostly<\/td><\/tr><\/table><ol><li><strong>Low<\/strong><ul><li>always wet<\/li><\/ul><\/li><\/ol>/.test(drawn), "an answer with a table and points under a number is drawn as that, as in the chats", drawn);
+  const was = (await look()).notes[0];
+  const other = ctx.waitForEvent("page", { timeout: 6000 }).catch(() => null);
+  await S(".card .a a").click({ timeout: 3000 }).catch(() => {});
+  const tab = await other;
+  if (tab) await tab.waitForLoadState().catch(() => {});
+  ok(tab && tab.url() === "https://wiki.example/Tide_tables" && page.url().includes("Tide_pool"), "...a link in it opens in a new tab", tab && tab.url());
+  if (tab) await tab.close();
+  await page.bringToFront();
+  await pause(300);
+  const { notes } = await look();
+  ok(notes.length === 1 && near(notes[0].top, was.top) && near(notes[0].height, was.height) && notes[0].shown, "...and the note is still there as you left it", { was, is: notes[0] });
 }
 
 // ---------- a PDF in the browser's own viewer: Margin can't see inside it, and says so ----------

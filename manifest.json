@@ -50,6 +50,7 @@
       ],
       "js": [
         "vendor/katex/katex.min.js",
+        "src/md.js",
         "src/ui-css.js",
         "src/helper.js",
         "src/claude-api.js",
@@ -68,6 +69,7 @@
       ],
       "js": [
         "vendor/katex/katex.min.js",
+        "src/md.js",
         "src/ui-css.js",
         "src/helper.js",
         "src/notes-bar.js",
@@ -84,6 +86,7 @@
       ],
       "js": [
         "vendor/katex/katex.min.js",
+        "src/md.js",
         "src/ui-css.js",
         "src/helper.js",
         "src/notes-bar.js",

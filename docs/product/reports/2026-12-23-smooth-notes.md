@@ -1,8 +1,10 @@
-# Smooth and quick, from the first click to the end of the answer (Dec 23)
+# Smooth, quick and easy to read, from the first click to the end of the answer (Dec 23)
 
 After v1.3.0 the Product Owner asked to keep improving. The basics come first, so this looked at the one thing everyone does: double-click a line, ask, read the answer. Every painted frame of it was measured, in a chat, in a small window, on a website and on the first page after installing.
 
-## What was rough in v1.3.0, and is fixed
+## Part 1: smooth and quick
+
+What was rough in v1.3.0, and is fixed:
 
 | You | v1.3.0 | Now |
 | --- | --- | --- |
@@ -17,9 +19,29 @@ After v1.3.0 the Product Owner asked to keep improving. The basics come first, s
 | read on ChatGPT or Gemini, your mouse over an answer | Margin's tab and its tab group can show up | nothing opens until you ask |
 | try Margin on the first page | a field without an outline, no sign that it's working, a blink, and the page jumps | the same look and movement as in a chat |
 
-## How it was checked
+How it was checked: a new suite `test/e2e-smooth.mjs`: it notes where everything is after each painted frame and fails on any jump, overlap, scrollbar or lost double-click. On the released v1.3.0, more than half of its 51 checks fail. Two new checks for the first page are in `e2e.mjs`, and one each for getting ready while you type in `e2e-web-lines.mjs` and `e2e-web.mjs`, and two for the tab that opened by itself in `e2e-helper.mjs`; they fail on v1.3.0 too.
 
-New suite `test/e2e-smooth.mjs`: it notes where everything is after each painted frame and fails on any jump, overlap, scrollbar or lost double-click. On the released v1.3.0, more than half of its 51 checks fail. Two new checks for the first page are in `e2e.mjs`, and one each for getting ready while you type in `e2e-web-lines.mjs` and `e2e-web.mjs`, and two for the tab that opened by itself in `e2e-helper.mjs`; they fail on v1.3.0 too.
+## Part 2: every answer reads well
+
+A note is only as good as the answer you can read in it. Every kind of answer was photographed in a chat, on a website, in dark mode and on Margin's own pages.
+
+| You | v1.3.0 | Now |
+| --- | --- | --- |
+| get a table or a quote on a website | raw text with bars and arrows | a table, a quote |
+| get steps with points under them | the points aren't set in (chats), or are numbered along with the steps (websites) | steps, with their points under them |
+| get a link | `[words](address)`; from ChatGPT and Gemini only the words | a link that opens in a new tab |
+| select words or scroll a table while the answer still comes in | every new word lets go of it | it stays |
+| see a table, formula or code wider than the note | it just ends | it fades at the edge: there's more, scroll |
+| open your notes page, the study sheet or shared findings | tables raw, "$5 and $10" a formula | the same as in the note |
+| hit your Claude limit | "Try again later" | "It resets at 3:00 PM" |
+| ask without internet | "Claude is busy" after 4 seconds | "You're offline. Margin asks as soon as you're back.", and it does |
+| aren't logged in (websites) | a sentence that breaks off | a link to claude.ai beside *Try again* |
+
+Behind it: there were three ways of drawing an answer; now there is one, `src/md.js`. The next fix to how answers look is one fix.
+
+How it was checked: 45 kinds of text in `unit-render`; the released v1.3.0 gets 34 of them wrong in chats and 38 on websites. An answer with everything in it is drawn at each of its 424 stages: no raw mark flashes by, nothing already there is drawn again. Links, limits, no login and no internet are played through in `e2e-reliability` (chats), `e2e-web` and `e2e-web-lines` (websites). ChatGPT's and Gemini's links in `e2e-math`.
+
+Also: the test browsers can now see only the stand-in sites. The oldest suites still opened an empty connection to the real claude.ai (no page, no question). A check keeps it that way.
 
 ## Not tried
 
@@ -27,4 +49,4 @@ The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stan
 
 ## Decision needed
 
-Publish this as v1.3.1? Nothing new to learn in it, only smoother and quicker.
+Publish this as v1.3.1? Nothing new to learn in it: smoother, quicker and easier to read.

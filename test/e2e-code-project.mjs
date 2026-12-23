@@ -111,7 +111,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
   channel: "chromium",
   headless: true,
   viewport: { width: 1500, height: 900 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
 });
 await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://claude.ai" });
 await ctx.route("https://claude.ai/**", async (route) => {

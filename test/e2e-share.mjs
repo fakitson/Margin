@@ -54,7 +54,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`,
     "--ignore-certificate-errors",
   ],
 });
@@ -216,7 +216,7 @@ ok(!!sp2 && sp2.url().endsWith(`/src/share.html#${encodeURIComponent("session=s-
 await sp2.waitForSelector(".f");
 ok((await sp2.locator("#title").inputValue()) === "Beams revision" && /^From a study session across 3 chats with Claude, ChatGPT and Gemini · /.test(await sp2.locator("#sub").innerText()), "...titled as the session, from every chat and AI in it", await sp2.locator("#sub").innerText());
 ok((await sp2.locator(".f .ft").allInnerTexts()).join(" | ") === "1. Why the slope is zero ★ | 2. What EI means | 3. Why the deflection grows as L³ | 4. Cantilevers", "...its notes in the order you made them", await sp2.locator(".f .ft").allInnerTexts());
-ok((await sp2.locator(".f").nth(1).locator(".a b").innerText().catch(() => "")) === "bending stiffness" && (await sp2.locator(".f").nth(1).locator(".a .katex").count()) === 2, "...answers keep their bold and formulas");
+ok((await sp2.locator(".f").nth(1).locator(".a strong").innerText().catch(() => "")) === "bending stiffness" && (await sp2.locator(".f").nth(1).locator(".a .katex").count()) === 2, "...answers keep their bold and formulas");
 await sp2.setViewportSize({ width: 1100, height: 1300 });
 await sp2.screenshot({ path: path.join(out, "share-session.png") });
 await sp2.close();

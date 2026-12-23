@@ -39,7 +39,7 @@ async function open(mode, withExt) {
     channel: "chromium",
     headless: true,
     viewport: { width: 1440, height: 860 },
-    args: withExt ? [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] : [],
+    args: [...(withExt ? [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] : []), "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
   });
   await ctx.route("https://claude.ai/**", (route) => {
     const p = new URL(route.request().url()).pathname;
@@ -364,7 +364,7 @@ if (!only || only === "known") {
       channel: "chromium",
       headless: true,
       viewport: { width: 1440, height: 860 },
-      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
     });
     const seen = []; // [time, what]
     await ctx.route("https://claude.ai/**", async (route) => {

@@ -23,10 +23,12 @@ const creates = [];
 const completions = []; // { conv, body, closedEarly }
 const pages = [];
 let plan = []; // what the next completions do: "ok" | "503" | "overloaded" | "reset" | "hang" | "404" | "slow" | "409" | "413" | "html" | "parent404" | "model403" | "nostop" | "think"
+let limitEnds = 0; // when your usage limit ends (seconds), as claude.ai says it
 let convDelay = 0; // how long claude.ai takes to send its copy of the main chat
 const streaming = new Set(); // side chats answering right now: claude.ai says 409 to a second message
 const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
 const ANSWER = "Because the wall clamps the beam, so $C_1 = 0$.";
+const SOURCE = "It's in [any beam textbook](https://chatgpt.com/a-source), because the wall clamps the beam.";
 
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = (req.headers.host || "").split(":")[0];
@@ -56,6 +58,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         rec.what = what;
         if (what === "503") return json(503, { error: { message: "busy" } });
         if (what === "404") return json(404, { error: { message: "not found" } });
+        if (what === "limit") return json(429, { type: "error", error: { type: "rate_limit_error", message: JSON.stringify({ type: "exceeded_limit", resetsAt: limitEnds, remaining: null }) } });
+        if (what === "drop") return req.socket.destroy();
         if (what === "409") return json(409, { error: { type: "conflict", message: "Conversation is busy" } });
         if (what === "413") return json(413, { error: { type: "invalid_request_error", message: "Prompt is too long" } });
         if (what === "parent404") return json(404, { error: { type: "not_found_error", message: "Parent message not found" } });
@@ -75,7 +79,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
           return; // "hang": never finishes
         }
         let s = "";
-        for (const part of ANSWER.match(/.{1,12}/gs)) s += ev({ type: "content_block_delta", delta: { type: "text_delta", text: part } });
+        for (const part of (what === "source" ? SOURCE : ANSWER).match(/.{1,12}/gs)) s += ev({ type: "content_block_delta", delta: { type: "text_delta", text: part } });
         if (what === "slow") return setTimeout(() => res.end(s + ev({ type: "message_stop" })), 2500);
         return res.end(s + ev({ type: "message_stop" }));
       }
@@ -100,7 +104,7 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
     `--disable-extensions-except=${ext}`,
     `--load-extension=${ext}`,
     "--no-proxy-server",
-    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP chatgpt.com:443 127.0.0.1:${port},MAP api.github.com:443 127.0.0.1:${port},MAP * ~NOTFOUND`,
     "--ignore-certificate-errors",
   ],
 });
@@ -373,6 +377,75 @@ await ask("What does the minus sign mean?");
 await waitAnswer("clamps the beam");
 ok(completions.length === 1 && !completions[0].body.model, "the refused model isn't tried again on every note");
 await sw.evaluate(() => chrome.storage.local.set({ model: "" }));
+
+// 14) no answer: the note says why in plain words, with only what can help, and nothing empty below
+const errorNote = () =>
+  S(".card:has(.err)").last().evaluate((c) => {
+    const box = c.getBoundingClientRect();
+    return { says: c.querySelector(".err-msg").innerText, can: [...c.querySelectorAll(".err-acts > *")].map((b) => b.innerText), under: Math.round(box.bottom - c.querySelector(".foot .field").getBoundingClientRect().bottom) };
+  });
+for (const [name, ends] of [["today", new Date(Date.now() + 9e5)], ["another day", new Date(Date.now() + 50 * 36e5)]]) {
+  await deleteAll();
+  completions.length = 0;
+  limitEnds = Math.floor(ends / 1000);
+  plan = ["limit"];
+  await ask("Why are the constants zero?");
+  await S(".card .err").first().waitFor({ timeout: 20000 });
+  await page.waitForTimeout(500);
+  const e = await errorNote();
+  const [local, today, weekday] = await page.evaluate((t) => [new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00a0"), new Date(t).toDateString() === new Date().toDateString(), new Date(t).toLocaleDateString("en", { weekday: "long" })], limitEnds * 1000);
+  ok(e.says === `You've hit your Claude usage limit for now. It resets ${today ? "" : `on ${weekday} `}at ${local}.` && completions.length === 1, `usage limit: the note says when it resets, ${name} (${e.says})`);
+  if (name === "today") {
+    ok(e.can.join() === "Try again", `...and offers only what can help: the main chat has the same limit (${e.can.join(", ")})`);
+    ok(e.under <= 18, `...with no empty strip under it (${e.under} px)`);
+  }
+}
+await deleteAll();
+completions.length = 0;
+plan = Array(12).fill("drop"); // (the browser itself tries a lost request again)
+await ask("Why are the constants zero?");
+await S(".card .err").first().waitFor({ timeout: 20000 });
+{
+  const e = await errorNote();
+  plan = [];
+  ok(e.says === "Couldn't reach Claude. Check your internet connection." && e.can.join() === "Try again", `claude.ai can't be reached: said as that, not as "Claude is busy" (${e.says})`);
+}
+
+// ...an answer that names its source: the link opens in a new tab, and the note stays as you left it
+await deleteAll();
+plan = ["source"];
+await ask("Where's this from?");
+await waitAnswer("clamps the beam");
+await page.waitForTimeout(600);
+{
+  const at = () => S(".card:not(.composer)").last().evaluate((c) => (({ x, y, width, height }) => [x, y, width, height].map(Math.round).join())(c.getBoundingClientRect()));
+  const was = await at();
+  const other = ctx.waitForEvent("page", { timeout: 6000 }).catch(() => null);
+  await S(".card .a a").first().click({ timeout: 3000 }).catch(() => {});
+  const tab = await other;
+  if (tab) await tab.waitForLoadState().catch(() => {});
+  ok(tab && pages.at(-1) === "https://chatgpt.com/a-source" && page.url().includes("claude.ai/chat"), `a link in an answer opens in a new tab (${pages.at(-1)})`);
+  if (tab) await tab.close();
+  await page.bringToFront();
+  await page.waitForTimeout(300);
+  ok((await at()) === was, `...and the note stays as you left it (${was} -> ${await at()})`);
+}
+
+// 15) you're offline: the note says so at once, and asks by itself when you're back
+await deleteAll();
+completions.length = 0;
+plan = ["ok"];
+await ctx.setOffline(true);
+{
+  const t = Date.now();
+  await ask("Why are the constants zero?");
+  await S(".card .err").first().waitFor({ timeout: 20000 }).catch(() => {});
+  const e = await errorNote().catch(() => ({ says: "(no error)", can: [] }));
+  ok(e.says === "You're offline. Margin asks as soon as you're back." && !completions.length, `offline: the note says so (${e.says}, ${Date.now() - t} ms after opening the box)`);
+}
+await ctx.setOffline(false);
+await waitAnswer("clamps the beam", 10000).catch(() => {});
+ok(completions.length === 1 && (await S('.card .a:has-text("clamps the beam")').count()) === 1 && (await S(".card .err").count()) === 0, `...back online: it's asked and answered without a click (${completions.length} asked)`);
 
 ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(" | ")})`);
 await ctx.close();

@@ -611,174 +611,9 @@ const __marginMain = () => {
     }).filter((el) => norm(el.textContent).length > 0);
   }
 
-  // ---------- markdown + math rendering for notes ----------
-  // One formula -> KaTeX HTML. Never throws: TeX that KaTeX can't read stays as readable TeX.
-  const TEX_DISPLAY_ENV = /\\begin\{(?:align|alignat|gather|equation|multline|eqnarray|flalign)\*?\}/;
-  function texHtml(t, display, src) {
-    t = String(t).trim();
-    // numbered environments without their "(1)": a note has nothing to refer to
-    const x0 = t.replace(/\\(begin|end)\{(align|alignat|equation|gather|multline)\}/g, "\\$1{$2*}");
-    if (!t || !window.katex) return `<span class="tex-src">${esc(src)}</span>`;
-    const x1 = x0.replace(/\\label\{[^{}]*\}|\\(?:nonumber|notag)\b/g, "").replace(display ? /(?!)/ : /\\tag\*?\{[^{}]*\}/g, "");
-    // Models sometimes write slightly broken TeX. Before giving up, try the usual repairs:
-    // doubled backslashes (\\frac, from Markdown escaping), unbalanced braces, an unpaired
-    // \left or \right, and Unicode signs KaTeX can't place.
-    const balance = (x) => {
-      let open = 0;
-      let out = "";
-      for (let i = 0; i < x.length; i++) {
-        const ch = x[i];
-        if (ch === "\\") {
-          out += ch + (x[i + 1] || "");
-          i++;
-          continue;
-        }
-        if (ch === "{") open++;
-        if (ch === "}") {
-          if (!open) continue; // a closing brace with nothing to close
-          open--;
-        }
-        out += ch;
-      }
-      return out + "}".repeat(open);
-    };
-    const UNI = { "−": "-", "×": "\\times ", "·": "\\cdot ", "≤": "\\le ", "≥": "\\ge ", "≠": "\\ne ", "≈": "\\approx ", "→": "\\to ", "∞": "\\infty ", "√": "\\sqrt ", "∑": "\\sum ", "∫": "\\int ", "∂": "\\partial " };
-    const fixUni = (x) => x.replace(/[−×·≤≥≠≈→∞√∑∫∂]/g, (c) => UNI[c]);
-    const undouble = (x) => x.replace(/\\\\(?=[a-zA-Z{}])/g, "\\");
-    const tries = [x0, x1, undouble(x1), balance(undouble(x1)), fixUni(balance(undouble(x1))), fixUni(balance(undouble(x1))).replace(/\\(left|right)\b\s*/g, "")];
-    const opts = (x) => ({ displayMode: display || TEX_DISPLAY_ENV.test(x), output: "html", strict: "ignore" });
-    const tag = (html) => html.replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // the TeX, for copying and tests
-    for (const x of [...new Set(tries)]) {
-      try {
-        return tag(window.katex.renderToString(x, { ...opts(x), throwOnError: true }));
-      } catch {}
-    }
-    return `<span class="tex-src">${esc(src)}</span>`;
-  }
-  // Math in Markdown: $$…$$ and \[…\] (display), \(…\) and $…$ (inline), and a bare
-  // \begin{aligned}…\end{aligned}-style block. Found in one left-to-right pass, so one
-  // kind can't cut into another. A $…$ follows Pandoc's rule, so prices stay prices:
-  // no space just inside either $, and no digit right after the closing one ("$5 and $10").
-  // It may wrap onto the next line but not across a blank line. An unclosed one (an answer
-  // still coming in) is left as text until it closes.
-  const MATH_RE = new RegExp(
-    [
-      /(?<!\\)\$\$([\s\S]+?)\$\$/.source,
-      /(?<!\\)\\\[([\s\S]+?)\\\]/.source,
-      /(?<!\\)\\\(([\s\S]+?)\\\)/.source,
-      /(?<!\\)\$(?=[^\s$])((?:\\[\s\S]|[^$\\\n]|\n(?![ \t]*\n))+?)(?<=[^\s\\])\$(?!\d)/.source,
-      /(\\begin\{((?:aligned|align|alignat|gather|gathered|equation|cases|split|multline|[pbBvV]?matrix)\*?)\}[\s\S]*?\\end\{\6\})/.source,
-    ].join("|"),
-    "g"
-  );
-  // live: the answer is still arriving. Its half-written end (a formula, **bold** or `code`
-  // not closed yet) is held back or closed for now, so raw TeX and stray ** never flash up
-  // and then jump into place.
-  function renderMd(src, live) {
-    src = String(src || "").replace(/\u0000/g, ""); // used as a marker below
-    const stash = [];
-    const keep = (html) => `\u0000${stash.push(html) - 1}\u0000`;
-    const lastLine = (f) => {
-      const at = s.lastIndexOf("\n") + 1;
-      s = s.slice(0, at) + f(s.slice(at));
-    };
-    let s = src;
-    // A code block always gets lines of its own, so it never ends up inside a paragraph;
-    // ```short``` within a line is just code. A fence that hasn't closed (yet): the rest is code.
-    const pre = (c) => `\n${keep(`<pre><code>${esc(c.replace(/\n$/, ""))}</code></pre>`)}\n`;
-    s = s.replace(/```([\w+#.-]*)[^\S\n]*(\n?)([\s\S]*?)```/g, (m, lang, nl, c) => (nl || c.includes("\n") ? pre(c) : keep(`<code>${esc(m.slice(3, -3))}</code>`)));
-    s = s.replace(/(^|\n)[^\S\n]*```[\w+#.-]*[^\S\n]*(?:\n([\s\S]*))?$/, (_, before, c) => before + pre(c || ""));
-    if (live) lastLine((t) => ((t.match(/`/g) || []).length % 2 ? `${t}\`` : t)); // `code being typed
-    s = s.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`));
-    s = s.replace(MATH_RE, (m, dd, sq, rd, d, env) => keep(texHtml(dd ?? sq ?? rd ?? d ?? env, dd != null || sq != null || env != null, m)));
-    if (live) {
-      // a formula still being written is a quiet placeholder, not raw TeX (closed ones are stashed by now)
-      const open = s.search(/(?<!\\)\$\$|(?<!\\)\\[[(]|\\begin\{/);
-      if (open >= 0) s = s.slice(0, open) + keep('<span class="tex-wait"></span>');
-      else lastLine((t) => t.replace(/(?<![\\$])\$(?=[^\s$\d])(?=[^$\n]*[\\^_{])[^$\n]*$/, () => keep('<span class="tex-wait inline"></span>')));
-      // **bold being typed: bold already (and a lone ** at the very end waits for its word)
-      lastLine((t) => ((t.match(/\*\*/g) || []).length % 2 ? (/\*\*\s*$/.test(t) ? t.replace(/\*\*\s*$/, "") : `${t.trimEnd()}**`) : t));
-    }
-    // \$ \* \_ \| \` \# are the characters themselves
-    s = s.replace(/\\([$*_|`#\\])/g, (_, c) => keep(esc(c)));
-    s = esc(s);
-    // **bold** (it may hold *italic*), then *italic* (it may hold a whole bold, never half of one)
-    s = s.replace(/\*\*(?=[^\s*])([^\n]*?[^\s*])\*\*/g, "<strong>$1</strong>");
-    s = s.replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])/g, (m, a, b) => (/<\/?strong>/.test(b.replace(/<strong>[^<]*?<\/strong>/g, "")) ? m : `${a}<em>${b}</em>`));
-    const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
-    const out = [];
-    let list = null;
-    let table = null;
-    let quote = false;
-    const lines = s.split("\n");
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trimEnd();
-      // > quoted lines
-      const bq = line.match(/^\s*&gt;\s?(.*)$/);
-      if (quote && !bq) out.push("</blockquote>"), (quote = false);
-      if (bq) {
-        if (list) out.push(`</${list.type}>`), (list = null);
-        if (table) out.push("</table>"), (table = null);
-        if (!quote) out.push("<blockquote>"), (quote = true);
-        if (bq[1].trim()) out.push(`<p>${bq[1]}</p>`);
-        continue;
-      }
-      // | a | b | tables (a |---| row under the first one makes it the header)
-      if (/^\s*\|.*\|\s*$/.test(line)) {
-        if (list) out.push(`</${list.type}>`), (list = null);
-        if (/^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$/.test(line)) {
-          if (table && table.rows === 1) out[out.length - 1] = out[out.length - 1].replace(/<(\/?)td>/g, "<$1th>");
-          continue;
-        }
-        if (!table) out.push("<table>"), (table = { rows: 0 });
-        table.rows++;
-        out.push(`<tr>${cells(line).map((c) => `<td>${c}</td>`).join("")}</tr>`);
-        continue;
-      }
-      if (table) out.push("</table>"), (table = null);
-      // --- (or *** / ___) on its own line: a divider
-      if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
-        if (list) out.push(`</${list.type}>`), (list = null);
-        out.push("<hr>");
-        continue;
-      }
-      const ul = line.match(/^\s*[-*•]\s+(.*)$/);
-      const ol = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
-      if (ul || ol) {
-        const type = ul ? "ul" : "ol";
-        if (!list || list.type !== type) {
-          if (list) out.push(`</${list.type}>`);
-          list = { type };
-          out.push(ol && ol[1] !== "1" ? `<ol start="${+ol[1]}">` : `<${type}>`);
-        }
-        out.push(`<li>${ul ? ul[1] : ol[2]}</li>`);
-        continue;
-      }
-      if (!line.trim()) {
-        // a blank line between two items of one list keeps it one list
-        const next = lines.slice(i + 1).find((l) => l.trim());
-        if (list && next && (list.type === "ul" ? /^\s*[-*•]\s+/ : /^\s*\d+[.)]\s+/).test(next)) continue;
-      }
-      if (list) {
-        out.push(`</${list.type}>`);
-        list = null;
-      }
-      const hd = line.match(/^#{1,6}\s+(.*)$/);
-      if (hd) out.push(`<p><strong>${hd[1]}</strong></p>`);
-      else if (line.trim()) out.push(`<p>${line}</p>`);
-    }
-    if (list) out.push(`</${list.type}>`);
-    if (table) out.push("</table>");
-    if (quote) out.push("</blockquote>");
-    // a display formula (or code block) on a line of its own isn't wrapped in a paragraph
-    return out
-      .join("")
-      .replace(/<p>\s*(\u0000\d+\u0000)\s*<\/p>/g, (m, k) => (/^<(?:pre|span class="katex-display")/.test(stash[+k.slice(1, -1)]) ? k : m))
-      .replace(/\u0000(\d+)\u0000/g, (_, i) => stash[+i]);
-  }
-
-  // The line a note is about, in one line: display math is shown inline there.
-  const quoteHtml = (q) => renderMd(String(q).replace(/\$\$/g, "$").replace(/\\\[/g, "\\(").replace(/\\\]/g, "\\)").replace(/\n/g, " ")).replace(/<\/?p>/g, " ");
+  // ---------- answers (drawn by src/md.js, the same everywhere) ----------
+  const renderMd = (src, live) => window.MarginMd.md(src, { note: true, live });
+  const quoteHtml = (q) => window.MarginMd.line(q, { note: true });
 
   // ---------- state ----------
   // A note is a sticky note on one line of an answer:
@@ -3247,6 +3082,7 @@ const __marginMain = () => {
     const homeKey = convKey;
     note.busy = true;
     note.error = null;
+    stranded.delete(note.id);
     renderNote(note);
     const onText = (t) => {
       turn.a = t;
@@ -3255,6 +3091,7 @@ const __marginMain = () => {
     };
     const since = first ? null : newSince(note);
     try {
+      if (offline()) throw Object.assign(new Error("offline"), { offline: true });
       // answers you tapped (marked here, never sent): the AI hears of them with your next question
       const tapped = note.turns.filter((t) => t.local && !t.told && t !== turn);
       const told = tapped.length ? `(To your test question I picked ${tapped.map((t) => (t.skipped ? "nothing (I skipped it)" : `${t.pick}: ${t.ok ? "right" : "wrong"}`)).join(", then ")}.)\n\n` : "";
@@ -3332,6 +3169,8 @@ ${followRule(note, turn.q)}`;
         return;
       }
       note.error = explain(e);
+      note.same = sameThere(e);
+      if (e.offline || offline()) stranded.add(note.id);
     }
     takeTitle(note, turn);
     note.busy = false;
@@ -3350,7 +3189,7 @@ ${followRule(note, turn.q)}`;
   // the chat it belongs to (and show it, if you've come back to that chat).
   async function finishedElsewhere(note, key) {
     if (!key) return;
-    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, domCount: note.domCount, chatUrl: note.chatUrl, viaHelper: note.viaHelper, error: note.error, level: note.level, tests: note.tests, gotAt: note.gotAt };
+    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, domCount: note.domCount, chatUrl: note.chatUrl, viaHelper: note.viaHelper, error: note.error, same: note.same, level: note.level, tests: note.tests, gotAt: note.gotAt };
     const here = convKey === key && byId(note.id);
     if (here) {
       Object.assign(here, done);
@@ -3367,17 +3206,38 @@ ${followRule(note, turn.q)}`;
 
   const isDeadContext = (e) => /context invalidated|Extension context|Receiving end does not exist|background part isn't running/i.test(String(e && e.message));
 
+  // No connection: a question waits, and goes out by itself once you're back
+  const offline = () => navigator.onLine === false;
+  const stranded = new Set(); // ids of the notes waiting for it
+  addEventListener("online", () =>
+    setTimeout(() => {
+      for (const id of [...stranded]) {
+        const note = byId(id);
+        if (note && note.error && !note.busy) askAgain(note);
+      }
+    }, 600)
+  );
+  function askAgain(note) {
+    lastTurn(note).a = "";
+    runTurn(note);
+  }
+  const lostNetwork = (e) => !e.status && /failed to fetch|networkerror|network error|load failed/i.test(String(e.message));
+  // The main chat would run into the same trouble: a limit, no login, no connection
+  const sameThere = (e) => !!(e.offline || e.challenge || [401, 403, 429].includes(e.status) || lostNetwork(e) || (site.usesHelper && /log in|hit a limit|you're online/i.test(String(e.message))));
+
   function explain(e) {
+    if (e.offline || (lostNetwork(e) && offline())) return "You were offline.";
     if (isDeadContext(e)) return "Margin was just updated or reloaded. Reload this tab (F5) and ask again.";
     if (e.cutOff) return "The answer was cut off part way. Try again for the rest.";
     if (site.usesHelper) return e.message || `${site.label} didn't answer.`;
     if (e.challenge) return "claude.ai wants to check this browser. Reload the page, then try again.";
     if (e.tooBig || tooBig(e)) return `claude.ai wouldn't take this question even with a short excerpt of the chat${saidOf(e).trim() ? ` ("${trimTo(saidOf(e).trim(), 120)}")` : ""}. Try again, or ask in the main chat.`;
     if (e.emptyAnswer) return "Claude didn't write an answer. Try again.";
-    if (e.status === 401 || e.status === 403) return "You don't seem to be logged in to claude.ai in this tab.";
-    if (e.status === 429) return "You've hit your Claude usage limit for now. Try again later, or ask in the main chat.";
+    if (e.status === 401 || e.status === 403) return "claude.ai says you're not logged in. Reload this page, log in, then try again.";
+    if (e.status === 429) return e.message;
     if (e.status === 409) return "Claude is still answering another note. Try again in a moment.";
     if (/timeout/i.test(String(e.message))) return "Claude stopped answering. Try again in a moment.";
+    if (lostNetwork(e)) return "Couldn't reach Claude. Check your internet connection, then try again.";
     if (transient(e)) return "Claude is busy right now. Try again in a moment.";
     if (!e.status && e.message) return e.message;
     return `Couldn't reach Claude (${e.message}). claude.ai may have changed something; please open an issue.`;
@@ -3558,7 +3418,7 @@ ${followRule(note, turn.q)}`;
         }
         if (t.kind === "check" && t.pick) return `<div class="a check${t.ok === true ? " ok" : t.ok === false ? " no" : " skip"}">${renderMd(t.a)}</div>`;
         const shown = t.kind === "quiz" || (t.maybeQuiz && mcOf(t.a)) ? quizShown(t.a, last && note.busy) : t.a;
-        const a = shown ? renderMd(shown, last && note.busy) : last && note.busy ? skeleton() : "";
+        const a = (shown && renderMd(shown, last && note.busy)) || (last && note.busy ? skeleton() : "");
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
         return `<div class="q${tag}">${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
       })
@@ -3727,7 +3587,8 @@ ${followRule(note, turn.q)}`;
         const high = turnsEl.offsetHeight;
         const lt = note.turns[note.turns.length - 1];
         const t = lt.kind === "quiz" || (lt.maybeQuiz && mcOf(lt.a)) ? quizShown(lt.a, true) : lt.a; // a Test me question never shows its answer early
-        if (t) lastA.innerHTML = renderMd(t, true);
+        const text = t && renderMd(t, true); // ("" while there's only a mark: "1." or "-")
+        if (text) window.MarginMd.show(lastA, text);
         else if (!lastA.querySelector(".skel")) lastA.innerHTML = skeleton();
         if (turnsEl.offsetHeight !== high) {
           // another line: the note grows to show it, and the ones above it stay where they are
@@ -3775,7 +3636,7 @@ ${followRule(note, turn.q)}`;
       link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}" aria-label="Open this note's chat">${ICON.open}</a>` : "",
       last.a ? `<button class="icon" data-act="copy" title="Copy this note" aria-label="Copy this note">${ICON.copy}</button>` : "",
     ].join("");
-    const more = !note.busy && (asks || tail) ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${asks}<span class="tail">${tail}</span></div></div></div>` : "";
+    const more = !note.busy && !note.error && (asks || tail) ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${asks}<span class="tail">${tail}</span></div></div></div>` : "";
     card.classList.remove("tight"); // (put back below, once measured)
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
@@ -3792,7 +3653,7 @@ ${followRule(note, turn.q)}`;
       <div class="body">
         <div class="quote" data-act="goto" title="Scroll to this line">${quoteHtml(note.quote)}</div>
         <div class="turns">${turnsHtml(note)}</div>
-        ${note.error ? `<div class="err" role="alert"><span class="err-msg">${esc(note.error.replace(/\s*Try again\.?$/i, ""))}</span><span class="err-acts"><button class="link strong" data-act="retry">Try again</button>${viaHelper(note) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button>` : ""}<button class="link" data-act="main">${inCode() ? SEND_LABEL : "Ask in main chat"}</button></span></div>` : ""}
+        ${note.error ? `<div class="err" role="alert"><span class="err-msg">${esc(stranded.has(note.id) ? "You're offline. Margin asks as soon as you're back." : window.MarginMd.problem(note.error))}</span><span class="err-acts"><button class="link strong" data-act="retry">Try again</button>${viaHelper(note) && !stranded.has(note.id) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button>` : ""}${note.same ? "" : `<button class="link" data-act="main">${inCode() ? SEND_LABEL : "Ask in main chat"}</button>`}</span></div>` : ""}
         ${after}
       </div>
       <div class="foot">
@@ -4003,9 +3864,7 @@ ${followRule(note, turn.q)}`;
         });
         return;
       case "retry": {
-        if (note.busy) return;
-        note.turns[note.turns.length - 1].a = "";
-        runTurn(note);
+        if (!note.busy) askAgain(note);
         return;
       }
       case "main":

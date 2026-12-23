@@ -230,43 +230,16 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.big .foot, .card.big .more-row { padding-left: 28px; padding-right: 28px; }
 /* a follow-up starts a new little section: a hairline, then your question */
 .q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 14px 0 6px; padding-top: 14px; border-top: 1px solid var(--hair); }
-/* Long words and links wrap instead of pushing the note wider; anything that really can't
-   (a wide table, a code line, a long formula) scrolls sideways on its own. */
-.a { font-size: 13.5px; line-height: 1.55; overflow-wrap: break-word; font-feature-settings: "kern"; text-rendering: optimizeLegibility; }
-.a p { margin: 0 0 8px; } .a > :last-child, .a li > :last-child { margin-bottom: 0; }
+/* (how an answer looks is in src/md.js: the same on websites and on Margin's own pages) */
+.a { font-size: 13.5px; line-height: 1.55; }
+${window.MarginMd.css}
 .a p { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* (only a formula too long to wrap ever scrolls) */
-.a strong, .a b { font-weight: 650; }
-.a ul, .a ol { margin: 2px 0 8px; padding-left: 20px; }
-.a li { margin: 3px 0; padding-left: 2px; }
-.a li::marker { color: var(--quiet); }
-.a ol > li::marker { font-variant-numeric: tabular-nums; font-size: .92em; }
-.a code { background: color-mix(in srgb, var(--ink) 6.5%, transparent); padding: 1.5px 5px; border-radius: 5px; font: 12px/1.4 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-.a pre { margin: 6px 0 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: inset 0 0 0 .5px var(--line); padding: 10px 12px; border-radius: 10px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; tab-size: 4; }
-.a pre code { background: none; padding: 0; font-size: 12px; line-height: 1.55; white-space: pre; overflow-wrap: normal; }
-.a blockquote { margin: 4px 0 8px; padding: 0 0 0 10px; color: var(--muted); box-shadow: inset 2px 0 0 var(--line); }
-.a hr { border: 0; height: 1px; background: var(--hair); margin: 10px 0; }
-.a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; padding: 3px 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .a .katex { font-size: 1.05em; }
-/* tables: hairline rules, numbers in columns, and they scroll sideways instead of overflowing */
-.a table { border-collapse: collapse; margin: 6px 0 10px; font-size: 12.5px; line-height: 1.45; display: block; max-width: 100%; overflow-x: auto; font-variant-numeric: tabular-nums; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.a th, .a td { border-bottom: 1px solid var(--line); padding: 5px 14px 5px 0; text-align: left; vertical-align: top; overflow-wrap: normal; min-width: 2em; }
-.a th:last-child, .a td:last-child { padding-right: 2px; }
-.a th { font-weight: 600; color: var(--ink); border-bottom-color: color-mix(in srgb, var(--ink) 22%, transparent); }
-.a tr:last-child td { border-bottom: 0; }
-.turns > .a:last-child > * { animation: rise .3s var(--ease) both; }
-.card.seen .turns > .a:last-child > *, .card:not(.busy) .turns > .a:last-child > * { animation: none; }
-@keyframes rise { from { opacity: 0; } to { opacity: 1; } }
 /* while an answer arrives it keeps at least the room the "thinking" lines took, so the note
    doesn't shrink when the first words replace them and then grow again */
 .card.busy .turns > .a:last-child { min-height: 50px; overflow-x: clip; }
 /* (a new note: at least as high as the question box it comes from) */
 .card.busy:not(.folded, .tight, .sized) { min-height: var(--least, 0px); }
-/* …and a breathing dot at the end of the text (not under the "thinking" lines, not on its own line; it takes no room, so it never sends a word to the next line) */
-.card.busy .turns > .a:last-child > p:last-child::after, .card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child::after {
-  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 -11px 0 5px; vertical-align: .1em;
-  background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
-}
-@keyframes breathe { 50% { opacity: .3; } }
 /* waiting for the answer: one small circle turning, calm enough to keep reading beside it */
 .skel { display: flex; align-items: center; min-height: 20px; padding: 2px 0; }
 .spin { display: block; animation: spin-in .3s ease .15s both, spin-turn 1.1s linear infinite; }
@@ -275,12 +248,6 @@ svg.wires .mk.on .u { opacity: .56; }
 @keyframes spin-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes spin-turn { to { transform: rotate(360deg); } }
 @keyframes spin-arc { 0% { stroke-dashoffset: 33; transform: rotate(0); } 50% { stroke-dashoffset: 13; transform: rotate(140deg); } 100% { stroke-dashoffset: 33; transform: rotate(360deg); } }
-@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-/* a formula still being written: a quiet placeholder until it's complete */
-.tex-wait { display: block; height: 22px; margin: 8px auto; width: 40%; border-radius: 6px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
-.tex-wait.inline { display: inline-block; height: .9em; width: 3em; margin: 0 2px; vertical-align: -.05em; }
-.tex-src { font: 12px ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; color: var(--muted); }
-
 /* on the note you're on, after its one-click follow-ups: which model answered, copy, its chat */
 .tail { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; min-width: 0; }
 /* (the simple version: copy, the model and the chat's link show when you point at the note, like its other buttons) */
@@ -388,12 +355,12 @@ svg.wires .mk.on .u { opacity: .56; }
 .meta .model .arrow { color: var(--accent); }
 
 /* something went wrong: what happened, then what you can do */
-.err { margin-top: 6px; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; color: #b3261e; background: color-mix(in srgb, #d93025 7%, transparent); }
-.dark .err { color: #ff9b91; background: color-mix(in srgb, #ff6b5e 11%, transparent); }
+.err { margin-top: 6px; padding: 9px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; background: color-mix(in srgb, #d93025 7%, transparent); }
+.dark .err { background: color-mix(in srgb, #ff6b5e 11%, transparent); }
 .err-msg { display: block; }
 .err-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
 .err .link { font-size: 12px; color: var(--muted); }
-.err .link.strong { color: inherit; font-weight: 600; }
+.err .link.strong { color: var(--focus); font-weight: 600; }
 .err .link:hover { color: var(--ink); text-decoration: underline; }
 .dots::after { content: "…"; animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity: .2; } }
@@ -612,7 +579,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 .dark .toast-act { color: #b4532f; }
 
 @media (prefers-reduced-motion: reduce) {
-  .card, .palette, .welcome, .toast, .sel-chip, .card.settle, .turns > .a:last-child > * { animation: none !important; }
+  .card, .palette, .welcome, .toast, .sel-chip, .card.settle { animation: none !important; }
   .hover-mark, .go, .hb, .dot, .sw, .pin, .toast, svg.wires .mk rect { transition: none; }
 }
 `;

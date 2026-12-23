@@ -324,9 +324,9 @@
     // KaTeX keeps the TeX in a MathML annotation beside an aria-hidden HTML copy, Gemini
     // also in data-math. A formula with no TeX kept gives only its visible copy, never
     // both ("x2x2"); one the site couldn't typeset (.katex-error) is its TeX already.
-    // Lists keep their numbers and their formulas, tables their cells.
+    // Lists keep their numbers and their formulas, tables their cells, links their addresses.
     // Never the site's own UI: buttons, screen-reader labels ("ChatGPT said:"), thinking
-    // sections, source chips, hidden drafts.
+    // sections, hidden drafts. (A source's little button becomes a link to it: "[wikipedia.org](…)".)
     const TEX = 'annotation[encoding="application/x-tex"]';
     const SKIP = /^(BUTTON|SVG|STYLE|SCRIPT|TEMPLATE|NOSCRIPT|INPUT|SELECT|TEXTAREA|FORM|NAV|LABEL|MESSAGE-ACTIONS|SOURCES-CAROUSEL|SOURCES-CAROUSEL-INLINE|SOURCE-FOOTNOTE|MODEL-THOUGHTS)$/;
     const UI = '.sr-only, .visually-hidden, .cdk-visually-hidden, [role="toolbar"], [role="menu"], [role="tooltip"], sup[data-turn-source-index], [data-testid*="citation" i], [class*="citation" i], [class*="source-chip" i]';
@@ -355,7 +355,24 @@
       }
       return `\n\`\`\`${lang}\n${text.replace(/\n$/, "")}\n\`\`\`\n`;
     };
+    // Where a link goes, or "" (a web page only). Not by way of Google, and without the note
+    // about who sent you; written so nothing in it can end the link early.
+    const webUrl = (a) => {
+      let to = String(a.getAttribute("href") || "").trim();
+      try {
+        const u = new URL(to);
+        const past = /(^|\.)google\.[a-z.]+$/.test(u.hostname) && u.pathname === "/url" && (u.searchParams.get("q") || u.searchParams.get("url"));
+        if (past) to = past;
+        to = to.replace(/([?&])utm_source=(?:chatgpt\.com|openai|gemini)(&|$)/, (m, a, b) => (b ? a : "")).replace(/[?&]$/, "");
+      } catch {
+        return "";
+      }
+      return /^https?:\/\/[^\s/]/i.test(to) ? to.replace(/[\s<>()|"\\]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`) : "";
+    };
+    const siteName = (url) => url.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/[/?#:].*$/, "");
     const toMd = (root) => {
+      const sources = new Set(); // (a source named once isn't named again)
+      const codes = []; // code blocks inside a list item, kept as they are while its spaces are tidied
       // two formulas side by side stay two ("$a$ $b$", not "$a$$b$")
       const cat = (parts) => parts.reduce((a, b) => (a.endsWith("$") && b.startsWith("$") ? `${a} ${b}` : a + b), "");
       // c.flow: inside a list item, table cell or heading, where blocks run on in one line
@@ -369,6 +386,7 @@
         if (n.nodeType === 3) return c.cell ? n.textContent.replace(/\s+/g, " ").replace(/\|/g, "\\|") : n.textContent;
         if (n.nodeType !== 1) return "";
         const tag = n.tagName.toUpperCase();
+        if (tag === "INPUT" && n.type === "checkbox" && c.item) return n.checked ? "[x] " : "[ ] ";
         if (SKIP.test(tag)) return "";
         if (n.hasAttribute("data-math")) return math(n.getAttribute("data-math"), n.matches(".math-block, div"), c);
         if (n.matches(".katex-display, .katex")) {
@@ -377,7 +395,13 @@
           return (n.querySelector(".katex-html") || n).textContent;
         }
         if (n.matches(".katex-error")) return math(n.textContent, !!n.closest(".katex-display"), c);
-        if (n !== root && (n.matches(UI) || n.getAttribute("role") === "button" || isThoughts(n) || hiddenEl(n))) return "";
+        if (n !== root && (n.matches(UI) || n.getAttribute("role") === "button" || isThoughts(n) || hiddenEl(n))) {
+          const a = n.matches("a[href]") ? n : n.querySelector("a[href]");
+          const url = a && !isThoughts(n) && !hiddenEl(n) && webUrl(a);
+          if (!url || sources.has(url)) return "";
+          sources.add(url);
+          return ` [${siteName(url)}](${url})`;
+        }
         if (tag === "DETAILS" && THOUGHTS.test(norm(n.querySelector("summary") && n.querySelector("summary").textContent).replace(/^show /i, ""))) return "";
         const inner = (cc = c) => cat([...n.childNodes].map((k) => walk(k, cc)));
         const flow = { ...c, flow: true };
@@ -385,15 +409,29 @@
           const x = inner().match(/^(\s*)([\s\S]*?)(\s*)$/);
           return x[2] ? `${x[1]}${m}${x[2]}${m}${x[3]}` : x[0];
         };
+        const block = (pre, hint) => {
+          const t = codeBlock(pre, hint);
+          return c.item ? `\u0001${codes.push(t.trim().replace(/^/gm, c.item)) - 1}\u0001` : t;
+        };
         // Gemini's code blocks: a header with the language and a Copy button, then the <pre>
         if ((tag === "CODE-BLOCK" || n.classList.contains("code-block")) && n.querySelector("pre")) {
           const hint = norm((n.querySelector('.code-block-decoration, [class*="code-block-header" i], [class*="decoration" i]') || {}).textContent).split(" ")[0];
-          return codeBlock(n.querySelector("pre"), /^[\w+#.-]{1,20}$/.test(hint) ? hint.toLowerCase() : "");
+          return block(n.querySelector("pre"), /^[\w+#.-]{1,20}$/.test(hint) ? hint.toLowerCase() : "");
         }
         switch (tag) {
           case "P":
-          case "BLOCKQUOTE":
+            // (a point's second paragraph stays one)
+            if (c.item && n.matches("li > :not(input) ~ p") && norm(n.textContent)) return `\n\n${c.item}${inner()} `;
             return c.flow ? ` ${inner()} ` : `\n${inner()}\n`;
+          case "BLOCKQUOTE":
+            return c.flow ? ` ${inner()} ` : `\n${inner().trim().replace(/\n{3,}/g, "\n\n").replace(/^/gm, "> ")}\n`;
+          case "A": {
+            const url = webUrl(n);
+            const words = inner().replace(/\s+/g, " ").trim();
+            if (!url || !words || c.link) return words;
+            if (n.textContent.trim() === n.getAttribute("href").trim()) return url;
+            return `[${cat([...n.childNodes].map((k) => walk(k, { ...c, flow: true, link: true }))).replace(/\s+/g, " ").trim().replace(/\[/g, "(").replace(/\]/g, ")")}](${url})`;
+          }
           case "UL":
           case "OL": {
             const depth = c.depth || 0;
@@ -402,7 +440,8 @@
             const items = [...n.children]
               .filter((li) => li.tagName.toUpperCase() === "LI")
               .map((li) => {
-                const body = cat([...li.childNodes].map((k) => walk(k, { ...c, flow: true, cell: false, depth: depth + 1 })))
+                const item = "  ".repeat(depth) + (tag === "OL" ? "   " : "  "); // where the rest of the point's lines start
+                const body = cat([...li.childNodes].map((k) => walk(k, { ...c, flow: true, cell: false, depth: depth + 1, item })))
                   .replace(/(?<=\S)[^\S\n]+/g, " ")
                   .trim();
                 return `\n${"  ".repeat(depth)}${tag === "OL" ? `${num++}.` : "-"} ${body}`;
@@ -425,10 +464,19 @@
           case "EM":
           case "I":
             return wrap("*");
+          case "DEL":
+          case "S":
+          case "STRIKE":
+            return wrap("~~");
+          case "SUB":
+          case "SUP": {
+            const t = inner(flow).trim();
+            return t && t.length <= 12 && !/[<>$]/.test(t) ? `<${tag.toLowerCase()}>${t}</${tag.toLowerCase()}>` : t;
+          }
           case "CODE":
             return n.closest("pre") ? n.textContent : `\`${n.textContent}\``;
           case "PRE":
-            return codeBlock(n);
+            return block(n);
           case "H1":
           case "H2":
           case "H3":
@@ -440,9 +488,9 @@
             return c.flow ? `**${t}**` : `\n**${t}**\n`;
           }
           case "BR":
-            return c.flow ? " " : "\n";
+            return c.cell ? "<br>" : c.flow ? " " : "\n";
           case "HR":
-            return "\n";
+            return c.flow ? " " : "\n\n---\n\n";
           default:
             return inner();
         }
@@ -450,6 +498,7 @@
       return walk(root, {})
         .replace(/[^\S\n]+\n/g, "\n")
         .replace(/\n{3,}/g, "\n\n")
+        .replace(/\s*\u0001(\d+)\u0001[^\S\n]*(\n*)/g, (m, i, after) => `\n${codes[i]}\n${after.length > 1 ? "\n" : ""}`)
         .trim()
         .replace(/^(\*\*)?(chatgpt|gemini|claude) said:?(\*\*)?\s*/i, "");
     };
