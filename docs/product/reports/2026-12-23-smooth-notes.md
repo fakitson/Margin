@@ -124,9 +124,29 @@ How it was checked: `unit-sync` lives through random days on two or three comput
 
 A computer that still has v1.3.0 takes the newest copy whole, as before. So the update is needed on each of them.
 
+## Part 7: every language
+
+The Product Owner's own words were "any website". Most of them aren't in English, and neither are many chats. So this played through asking and reading in Arabic, Hebrew, Urdu, Hindi, Chinese and Japanese.
+
+| You | v1.3.0 | Now |
+| --- | --- | --- |
+| type a Japanese or Chinese question in a chat, and press Enter to choose a word | half a question goes out | the word is chosen; the next Enter asks |
+| press Esc to give a word up | the box closes, with what you'd typed | the box stays |
+| read an Arabic or Hebrew answer | it starts at the wrong side, with full stops in front and table columns swapped | it reads from right to left, like a book; formulas, code and English names stay the right way round |
+| ask on a page that reads from right to left | Margin's buttons say "?Is that true", formulas are turned around | they read as they should |
+| double-click a sentence that ends in ؟ or ۔ or । | the whole paragraph is taken | that sentence |
+| get a note with a Chinese, Japanese or Thai title | no title | the title |
+| open a Chinese article | no *Summarise* | *Summarise*, as on any article |
+
+Which way a part of a note reads is decided by its words, not by the page: one Arabic word in an English answer changes nothing, nor one English word in an Arabic one. An English answer comes out exactly as before.
+
+How it was checked: a new suite `test/e2e-languages.mjs` (38 checks) in a chat, on four websites and on Margin's own pages; it measures where the letters are on the screen. 31 of them fail on v1.3.0. 14 new checks in `unit-render` draw Arabic, Hebrew and mixed answers. Everything was also looked at in pictures.
+
+**On the way: two tab groups.** The full run of the tests for part 6 ended with one failed check, about how fast the browser closes a window while three other suites run beside it. Repeating that suite showed something real: after a restart there were sometimes two *Margin* groups in the tab bar. Two questions that go out at the same moment each made their own. Now there's one.
+
 ## Not tried
 
-The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them. The same goes for how wide their text and lists are, so from which window size on a note fits beside its line there. And whether each AI really answers a tapped question in the chat's language: Margin asks for it, the stand-ins can't show it. And Chrome's own sync between two real computers: the stand-in keeps one copy per chat and lets one of two win, which is how we understand it to work.
+The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them. The same goes for how wide their text and lists are, so from which window size on a note fits beside its line there. And whether each AI really answers a tapped question in the chat's language: Margin asks for it, the stand-ins can't show it. And Chrome's own sync between two real computers: the stand-in keeps one copy per chat and lets one of two win, which is how we understand it to work. The languages were tried with the browser's own controls for half-written words, not with a real Japanese or Chinese input method, and nobody who reads Arabic or Hebrew has looked at them yet. Margin's own buttons are in English only.
 
 ## Decision needed
 

@@ -5,7 +5,7 @@
 // generous corners, and motion that feels physical (things grow out of the line
 // they belong to, lift when you pick them up, and settle when you let go).
 window.MarginCSS = `
-:host { all: initial; }
+:host { all: initial; direction: ltr; } /* (a page that reads from right to left doesn't turn Margin's buttons around) */
 .root {
   --ink: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6;
   --bg: #ffffff; --paper: #fffefb; --chip: #f2f1ee; --line: rgba(0,0,0,.08); --hair: rgba(0,0,0,.06);
@@ -137,7 +137,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .dot.plain:hover { transform: scale(1.4); }
 .title { flex: 1; min-width: 0; padding-top: 3px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--ink); }
 .title b { font-weight: 600; }
-.star { margin-left: 6px; font-size: 11.5px; color: #d99a2b; }
+.star { margin-inline-start: 6px; font-size: 11.5px; color: #d99a2b; }
 .card:is(:not(.folded, .tight), .folding) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .turns > .q:first-child { display: none; }
 /* the buttons: they appear over the end of the title when you point at the note, so at rest the
@@ -148,10 +148,11 @@ svg.wires .mk.on .u { opacity: .56; }
 }
 .card:hover .hbs, .card:focus-within .hbs { opacity: 1; }
 .hbs .hb { pointer-events: auto; } /* (the fade itself lets clicks through to the title) */
+.title[dir="rtl"] ~ .hbs { left: 10px; right: auto; flex-direction: row-reverse; padding: 0 28px 0 0; background: linear-gradient(-90deg, transparent, var(--card-bg) 26px); } /* (its end is on the left) */
 /* a pinned note shows its lit pin at rest, and nothing else: its title always leaves room for the
    pin (so nothing reflows on hover), and at rest there's no fade over the end of the title */
-.card.pinned .title { padding-right: 24px; }
-.card.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding-left: 0; }
+.card.pinned .title { padding-inline-end: 24px; }
+.card.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding: 0; }
 .card.pinned:not(:hover):not(:focus-within) .hbs .hb:not(.on) { display: none; }
 .hb {
   flex: none; border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
@@ -175,8 +176,8 @@ svg.wires .mk.on .u { opacity: .56; }
 
 /* the line this note is about: a quiet quote with the note's colour beside it */
 .quote {
-  margin: 0 16px; padding: 0 0 0 10px; font-size: 12px; line-height: 17px; color: var(--muted);
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
+  margin: 0 16px; padding: 0; padding-inline-start: 8px; font-size: 12px; line-height: 17px; color: var(--muted);
+  border: 0 solid color-mix(in srgb, var(--accent) 50%, transparent); border-inline-start-width: 2px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer;
   transition: color .15s ease;
 }
@@ -486,7 +487,7 @@ ${window.MarginMd.css}
 .root.dark .card.tinted .title b { color: color-mix(in srgb, var(--accent) 45%, var(--ink)); }
 .root.dark .card .dot { background: color-mix(in srgb, var(--accent) 82%, #fff); }
 .card.tinted .dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent); }
-.card.tinted .quote { color: color-mix(in srgb, var(--accent) 22%, var(--muted)); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
+.card.tinted .quote { color: color-mix(in srgb, var(--accent) 22%, var(--muted)); border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
 .card.tinted .meta { color: color-mix(in srgb, var(--accent) 25%, var(--quiet)); }
 .card.tinted .q { border-top-color: color-mix(in srgb, var(--accent) 16%, transparent); }
 .card.tinted .field, .card.tinted .more-row > button { background: rgba(255,255,255,.78); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent); }

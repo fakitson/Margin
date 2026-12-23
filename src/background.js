@@ -129,6 +129,7 @@ async function freshChat(st, url, originTab, force) {
   }
   ready.delete(st.workerTabId);
   let r = null;
+  let stuck = null; // a tab that can't be used any more
   if (alive) {
     r = readyFor(st.workerTabId);
     const load = () => chrome.tabs.update(st.workerTabId, { url }).catch(() => null);
@@ -138,7 +139,7 @@ async function freshChat(st, url, originTab, force) {
       await new Promise((res) => setTimeout(res, 200));
       went = await load();
     }
-    if (!went) ready.delete(st.workerTabId), (r = null); // (closed just now: a new tab below)
+    if (!went) ready.delete(st.workerTabId), (r = null), (stuck = st.workerTabId); // (closed just now, or stuck: a new tab below)
   }
   if (!r) {
     const tab = await chrome.tabs.create({
@@ -149,7 +150,7 @@ async function freshChat(st, url, originTab, force) {
     }).catch(() => chrome.tabs.create({ url, active: false })); // (the window you asked from was closed)
     st.workerTabId = tab.id;
     r = readyFor(tab.id);
-    tuck(tab.id);
+    tuck(tab.id).then(() => stuck != null && putDown(stuck));
   }
   // Never let the browser unload a helper tab to save memory while Margin may ask in it.
   chrome.tabs.update(st.workerTabId, { autoDiscardable: false }).catch(() => {});
@@ -165,6 +166,12 @@ async function freshChat(st, url, originTab, force) {
   if (ok && ok.nobox) throw new Error(`Margin couldn't find the chat box in the ${name} tab. ${name} may have changed its page, or it's showing something else: open the tab to see, then try again.`);
   if (ok && ok.away) throw new Error(`${name} didn't open in the helper tab. Check that you're online and logged in to ${name} in this browser, then try again.`);
   throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
+}
+
+// A tab of Margin's that it can't use any more: closed, unless you're looking at it.
+async function putDown(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab && !tab.active) await chrome.tabs.remove(tabId).catch(() => {});
 }
 
 // Answers Margin asks for itself (session notes, see askForMe) are read here, not passed to a tab.
@@ -229,7 +236,11 @@ function wakeGroups(open) {
   if (open) apply();
   else foldTimer = setTimeout(apply, 1500);
 }
-async function tuck(tabId) {
+// One at a time: two questions at the same moment (both cut short by a restart, say) each open a
+// tab, and as neither saw the other's group yet, there were two "Margin" groups in your tab bar.
+let tucking = Promise.resolve();
+const tuck = (tabId) => (tucking = tucking.then(() => putAway(tabId)));
+async function putAway(tabId) {
   if (!chrome.tabs.group || !chrome.tabGroups) return;
   try {
     const tab = await chrome.tabs.get(tabId);

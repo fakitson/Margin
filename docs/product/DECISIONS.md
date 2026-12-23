@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-23 | **A note reads the way its words do,** part by part: from right to left where enough of the words are Arabic, Hebrew, Persian or Urdu, whatever the page around it does. Margin's own buttons stay English, and read from left to right everywhere. | An English word in an Arabic sentence, or the other way about, must not turn the whole line around. |
 | 2026-12-23 | **Two computers: what you did on either counts.** Synced copies of a chat are put together note by note. On the same note, every question and answer from both stays; of a title or a colour, the last change counts; a deleted note stays deleted unless you undo it or ask something on it again. How a note looks on a website (folded, moved) stays with each computer. | Losing an answer you had is worse than having one too many. Two computers with the newest version always end up with the same notes; with v1.3.0 on one of them, that one still takes the newest copy whole. |
 | 2026-12-23 | **A note stays beside its line as long as it can be 208 px wide,** in chats as on websites. Only below that does it go under the line. | "The answer has to appear beside the line. It has to, okay? That's the whole point." |
 | 2026-12-23 | **Margin's own questions are answered in the language of the chat or page;** the ones you type, in the language you type. | *Why?* is Margin's word, not yours. It says nothing about the language you read in. |

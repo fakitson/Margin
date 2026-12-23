@@ -6,6 +6,41 @@
 (() => {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+  // ---------- which way it reads, and how many words ----------
+  // Arabic, Hebrew, Persian, Urdu and a few others are written from right to left. There are often
+  // English names and terms in such a text (and Arabic words in an English one), so its words count:
+  // "rtl" if enough of them are (at), or a few less and the first one is (less). "": no words at all.
+  const RTL = /[\p{sc=Arab}\p{sc=Hebr}\p{sc=Syrc}\p{sc=Thaa}\p{sc=Nkoo}]/u;
+  function reads(t, at = 0.4, less = 0.1) {
+    const words = t.match(/\p{L}[\p{L}\p{M}\u0640'’]*/gu);
+    if (!words) return "";
+    if (!RTL.test(t)) return "ltr";
+    const share = words.filter((w) => RTL.test(w[0])).length / words.length;
+    return share >= at || (share >= at - less && RTL.test(words[0][0])) ? "rtl" : "ltr";
+  }
+  // For the tag around a title, a question or the line itself: dir="rtl" if it reads that way
+  const dir = (t) => (reads(String(t == null ? "" : t).replace(/\$[^$\n]*\$|`[^`\n]*`/g, " ")) === "rtl" ? ' dir="rtl"' : "");
+  // Writing Japanese, Chinese or Korean, a word is first put together: Enter and Esc are then about
+  // that word, not about the question (some browsers only tell by the 229).
+  const composing = (e) => e.isComposing || e.keyCode === 229;
+  // How many words: by the spaces between them, or as the browser splits them where a language
+  // writes none (Chinese, Japanese, Thai, Lao, Khmer, Burmese)
+  const NO_SPACES = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+  let splitter = null;
+  function wordsIn(t) {
+    t = String(t == null ? "" : t).trim();
+    if (!t) return 0;
+    if (!NO_SPACES.test(t) || !globalThis.Intl || !Intl.Segmenter) return t.split(/\s+/).length;
+    splitter = splitter || new Intl.Segmenter(undefined, { granularity: "word" });
+    let n = 0;
+    for (const w of splitter.segment(t)) if (w.isWordLike) n++;
+    return n;
+  }
+  // How long a text is, in letters: a Chinese, Japanese or Korean character says as much as two
+  const lengthOf = (t) => t.length + (t.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g) || []).length;
+  // A title or a subject as the AI wrote it, without quotes around it or a full stop after it
+  const bare = (t) => String(t || "").replace(/^["'“”‘’«»「『]+|["'“”‘’«»」』.。۔।]+$/g, "").replace(/\s+/g, " ").trim();
+
   // ---------- formulas ----------
   // $$…$$ and \[…\] (display), \(…\) and $…$ (inline), and a bare \begin{aligned}…\end{aligned}-
   // style block. Found in one left-to-right pass, so one kind can't cut into another. A $…$ follows
@@ -277,6 +312,18 @@
       return keep(live && at + m.length === s.length ? `<a>${esc(label(u))}</a>` : anchor(u, esc(label(u)))) + m.slice(n);
     });
 
+    // Which way it reads: what differs from what it's in says so. In an answer in Arabic a paragraph
+    // is Arabic if it starts so or a good part of it is, and lists and tables always start at the
+    // right; in an English one, a paragraph, list or table is only Arabic if most of it is.
+    const any = RTL.test(s);
+    const mostly = any && reads(s) === "rtl";
+    const wayOf = (t, around) => (!any ? around : reads(t, ...(mostly ? [0.34, 0.34] : [0.6, 0.1])) || around);
+    const boxWay = (t, around) => (mostly ? "rtl" : wayOf(t, around));
+    const way = (t, around) => {
+      const to = wayOf(t, around);
+      return to === around ? "" : ` dir="${to}"`;
+    };
+
     const lines = s.split("\n").map((l) => l.trimEnd());
     if (live) {
       const last = lines.length - 1;
@@ -298,7 +345,7 @@
     // Something other than more words: it ends the paragraph (or list item) before it
     const begins = (ls, i) => HEAD.test(ls[i]) || HR.test(ls[i]) || /^\s*>/.test(ls[i]) || tableAt(ls, i);
 
-    function table(ls, i) {
+    function table(ls, i, around) {
       const edge = /^\s*\|/.test(ls[i]);
       const rows = [];
       let align = null;
@@ -307,23 +354,27 @@
         else rows.push([cells(ls[i]), ls[i].endsWith(END)]);
       }
       const head = align || (live && rows.length === 1 && ls.slice(i).every((l) => !l.trim())); // (a table that has only begun: its first row is the header)
+      const own = boxWay(rows.map(([cs]) => cs.join(" ")).join(" "), around);
       const wide = rows[0][0].length;
       const html = rows.map(([cs, open], r) => {
         if (cs.length > wide && head && r) cs = [...cs.slice(0, wide - 1), cs.slice(wide - 1).join("|")]; // a | in the text of its last cell
         const tag = head && !r ? "th" : "td";
         const row = cs.map((c, k) => {
           const at = align && align[k];
-          return `<${tag}${at ? ` class="${at}"` : ""}>${text(c.trim() + (open && k === cs.length - 1 ? END : ""))}</${tag}>`;
+          const other = way(c, own);
+          const h = text(c.trim() + (open && k === cs.length - 1 ? END : ""));
+          return `<${tag}${at ? ` class="${at}"` : ""}>${other ? `<bdi${other}>${h}</bdi>` : h}</${tag}>`;
         });
         while (r && row.length < wide) row.push(`<${tag}></${tag}>`);
         return `<tr>${row.join("")}</tr>`;
       });
-      return [`<table>${html.join("")}</table>`, i];
+      return [`<table${own === around ? "" : ` dir="${own}"`}>${html.join("")}</table>`, i];
     }
 
     // One list from its first item on. What's indented under an item is in it, and so are bullets
     // that follow a numbered item without being indented (how models often write its sub-points).
-    function list(ls, i, depth) {
+    function list(ls, i, depth, around) {
+      const from = i;
       const [, , mark] = ls[i].match(ITEM);
       const base = indentOf(ls[i]);
       const ol = /\d/.test(mark);
@@ -348,24 +399,26 @@
         gap = false;
       }
       let n = items[0].n;
+      const own = boxWay(ls.slice(from, i).join(" "), around);
       const html = items.map((it, k) => {
-        let h = blocks(it.lines, depth + 1).replace(/^<p(?: class="h")?>([\s\S]*?)<\/p>/, "$1");
+        // (its first words stand beside the number or the dot, which stays on the list's side)
+        let h = blocks(it.lines, depth + 1, own).replace(/^<p(?: class="h")?( dir="\w+")?>([\s\S]*?)<\/p>/, (_, other, words) => (other ? `<bdi${other}>${words}</bdi>` : words));
         h = h.replace(/^\[([ xX])\]\s+/, (_, c) => (c === " " ? "☐ " : "☑ "));
         const skip = ol && k && it.n > ++n; // a number left out on purpose
         if (skip) n = it.n;
         return `<li${skip ? ` value="${n}"` : ""}>${h}</li>`;
       });
-      return [`<${ol ? `ol${items[0].n !== 1 ? ` start="${items[0].n}"` : ""}` : "ul"}>${html.join("")}</${ol ? "ol" : "ul"}>`, i];
+      return [`<${ol ? `ol${items[0].n !== 1 ? ` start="${items[0].n}"` : ""}` : "ul"}${own === around ? "" : ` dir="${own}"`}>${html.join("")}</${ol ? "ol" : "ul"}>`, i];
     }
 
     const allBold = (h) => /^<strong>(?:(?!<\/?strong>)[\s\S])*<\/strong>:?$/.test(h);
-    function blocks(ls, depth) {
+    function blocks(ls, depth, around) {
       const out = [];
       let para = [];
       const flush = () => {
         if (!para.length) return;
         const h = text(para.map((l) => l.trim().replace(/\\$/, "")).join("\n")).replace(/\n/g, "<br>");
-        if (h) out.push(`<p${o.note && allBold(h) ? ' class="h"' : ""}>${h}</p>`);
+        if (h) out.push(`<p${o.note && allBold(h) ? ' class="h"' : ""}${way(para.join(" "), around)}>${h}</p>`);
         para = [];
       };
       for (let i = 0; i < ls.length; ) {
@@ -377,18 +430,20 @@
           flush();
           const t = text(h[2].replace(/\s+#+(\u0001?)$/, "$1"));
           const tag = o.levels && h[1].length <= 2 ? "h3" : "h4";
-          out.push(o.note ? `<p class="h">${allBold(t) ? t : `<strong>${t}</strong>`}</p>` : `<${tag}>${t}</${tag}>`);
+          const at = way(h[2], around);
+          out.push(o.note ? `<p class="h"${at}>${allBold(t) ? t : `<strong>${t}</strong>`}</p>` : `<${tag}${at}>${t}</${tag}>`);
           i++;
         } else if (HR.test(l)) flush(), out.push("<hr>"), i++;
         else if (/^\s*>/.test(l) && depth < DEEP) {
           flush();
           const q = [];
           for (; i < ls.length && /^\s*>/.test(ls[i]); i++) q.push(ls[i].replace(/^\s*> ?/, ""));
-          const inner = blocks(q, depth + 1);
-          if (inner) out.push(`<blockquote>${inner}</blockquote>`);
+          const own = wayOf(q.join(" "), around);
+          const inner = blocks(q, depth + 1, own);
+          if (inner) out.push(`<blockquote${own === around ? "" : ` dir="${own}"`}>${inner}</blockquote>`);
         } else if (tableAt(ls, i) || (ITEM.test(l) && depth < DEEP)) {
           flush();
-          const [html, next] = tableAt(ls, i) ? table(ls, i) : list(ls, i, depth);
+          const [html, next] = tableAt(ls, i) ? table(ls, i, around) : list(ls, i, depth, around);
           out.push(html);
           i = next;
         } else para.push(l), i++;
@@ -397,7 +452,7 @@
       while (out[out.length - 1] === "<hr>") out.pop(); // (a line with nothing under it)
       return out.join("");
     }
-    return fill(blocks(lines, 0)).replace(/\u0001/g, "");
+    return fill(blocks(lines, 0, "ltr")).replace(/\u0001/g, "");
   }
 
   // The line a note is about, as it is on the page (it's no Markdown), its formulas typeset in the line.
@@ -411,7 +466,7 @@
   // Puts an answer's HTML into el, touching only what changed. While an answer arrives, the part
   // that's already there stays as it is: what you've selected in it, a link you're about to press,
   // a wide table you've scrolled. Only a new line of it fades in.
-  const SAME = /^(?:P|UL|OL|LI|TABLE|TBODY|TR|TD|TH|BLOCKQUOTE|PRE|CODE|STRONG|EM|DEL|A|H3|H4)$/;
+  const SAME = /^(?:P|UL|OL|LI|TABLE|TBODY|TR|TD|TH|BLOCKQUOTE|PRE|CODE|STRONG|EM|DEL|A|BDI|H3|H4)$/;
   const LINE = /^(?:P|UL|OL|LI|TABLE|TR|PRE|BLOCKQUOTE|H3|H4)$/;
   const calm = globalThis.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: true };
   function merge(el, to) {
@@ -454,8 +509,8 @@
 .a a { color: color-mix(in srgb, var(--accent, var(--focus)) 76%, var(--ink)); text-decoration: underline 1px color-mix(in srgb, currentColor 36%, transparent); text-underline-offset: 2.5px; border-radius: 3px; transition: text-decoration-color .15s ease; }
 .a a:hover { text-decoration-color: currentColor; }
 .a a:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, transparent); outline-offset: 2px; }
-.a :is(ul, ol) { margin: 2px 0 8px; padding-left: 20px; }
-.a li { margin: 3px 0; padding-left: 2px; }
+.a :is(ul, ol) { margin: 2px 0 8px; padding: 0; padding-inline-start: 20px; }
+.a li { margin: 3px 0; padding-inline-start: 2px; }
 .a li > :is(ul, ol) { margin: 3px 0 5px; }
 .a li > p { margin: 5px 0 0; }
 .a li::marker { color: var(--quiet, var(--muted)); }
@@ -463,13 +518,16 @@
 .a code { background: color-mix(in srgb, var(--ink) 6.5%, transparent); padding: 1.5px 5px; border-radius: 5px; font: .89em/1.4 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 .a pre { margin: 6px 0 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: inset 0 0 0 .5px var(--line); padding: 10px 12px; border-radius: 10px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; tab-size: 4; }
 .a pre code { background: none; padding: 0; line-height: 1.55; overflow-wrap: normal; }
-.a blockquote { margin: 4px 0 8px; padding: 0 0 0 10px; color: var(--muted); box-shadow: inset 2px 0 0 var(--line); }
+.a blockquote { margin: 4px 0 8px; padding: 0; padding-inline-start: 8px; color: var(--muted); border: 0 solid var(--line); border-inline-start-width: 2px; }
+/* (formulas and code read from left to right in every language) */
+.katex, .a :is(code, pre), .tex-src { direction: ltr; unicode-bidi: isolate; }
+.a pre { text-align: left; }
 .a hr { border: 0; height: 1px; background: var(--hair, var(--line)); margin: 12px 0; }
 .a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; padding: 3px 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 /* tables: hairline rules, numbers in columns */
 .a table { border-collapse: collapse; margin: 6px 0 10px; font-size: .925em; line-height: 1.45; display: block; max-width: 100%; overflow-x: auto; font-variant-numeric: tabular-nums; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.a :is(th, td) { border-bottom: 1px solid var(--line); padding: 5px 14px 5px 0; text-align: left; vertical-align: top; overflow-wrap: normal; min-width: 2em; }
-.a :is(th, td):last-child { padding-right: 2px; }
+.a :is(th, td) { border-bottom: 1px solid var(--line); padding: 5px 0; padding-inline-end: 14px; text-align: start; vertical-align: top; overflow-wrap: normal; min-width: 2em; }
+.a :is(th, td):last-child { padding-inline-end: 2px; }
 .a :is(th, td).r { text-align: right; }
 .a :is(th, td).c { text-align: center; }
 .a th { font-weight: 600; color: var(--ink); border-bottom-color: color-mix(in srgb, var(--ink) 22%, transparent); }
@@ -480,6 +538,7 @@
 @media screen {
   @supports (animation-timeline: scroll()) {
     .a :is(table, pre, .katex-display) { mask: linear-gradient(90deg, #000 calc(100% - 28px), transparent) 0 0 / calc(100% + 28px) 100% no-repeat; animation: goes-on linear both; animation-timeline: scroll(self inline); }
+    .a :is(table[dir="rtl"], [dir="rtl"] table) { mask-image: linear-gradient(-90deg, #000 calc(100% - 28px), transparent); mask-position: 100% 0; }
   }
 }
 @keyframes goes-on { from { mask-size: 100% 100%; } to { mask-size: calc(100% + 28px) 100%; } }
@@ -492,7 +551,7 @@
 .card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, pre, table, .katex-display):last-child))::after,
 .card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, pre, table, .katex-display):last-child))::after,
 .card.busy .turns > .a:last-child > blockquote:last-child > p:last-child::after {
-  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 -11px 0 5px; vertical-align: .1em;
+  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-inline: 5px -11px; vertical-align: .1em;
   background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
 }
 @keyframes breathe { 50% { opacity: .3; } }
@@ -510,5 +569,5 @@
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, show, css, dress, problem };
+  globalThis.MarginMd = { esc, tex, md, line, dir, wordsIn, lengthOf, bare, composing, show, css, dress, problem };
 })();

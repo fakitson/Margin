@@ -150,7 +150,7 @@
   --lift: 0 0 0 .5px rgba(0,0,0,.08), 0 4px 10px rgba(0,0,0,.06), 0 24px 56px rgba(0,0,0,.16);
   --spring: cubic-bezier(.32,1.28,.54,1); --ease: cubic-bezier(.22,.8,.24,1);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  color: var(--ink); -webkit-font-smoothing: antialiased; letter-spacing: -.003em; text-align: left;
+  color: var(--ink); -webkit-font-smoothing: antialiased; letter-spacing: -.003em; direction: ltr; text-align: start; /* (also on a page that reads from right to left) */
 }
 .root.dark {
   --ink: #f5f5f7; --muted: #a1a1a6; --faint: #6e6e73; --quiet: #8e8e93; --bg: #1c1c1e; --paper: #2a2927; --chip: #3a3936; --line: rgba(255,255,255,.10); --hair: rgba(255,255,255,.07);
@@ -222,8 +222,9 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 /* the buttons come over the end of the title when you point at the note, so at rest the title has the whole width */
 .hbs { position: absolute; top: 12px; right: 10px; display: flex; gap: 1px; padding-left: 28px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--paper) 26px); opacity: 0; transition: opacity .18s ease; }
 .card:hover .hbs, .card:focus-within .hbs, .asking .hbs { opacity: 1; }
-.pinned .head .title { padding-right: 24px; }
-.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding-left: 0; }
+.title[dir="rtl"] ~ .hbs { left: 10px; right: auto; flex-direction: row-reverse; padding: 0 28px 0 0; background: linear-gradient(-90deg, transparent, var(--paper) 26px); } /* (its end is on the left) */
+.pinned .head .title { padding-inline-end: 24px; }
+.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding: 0; }
 .pinned:not(:hover):not(:focus-within) .hbs .hb:not(.on) { display: none; }
 .hb { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); flex: none; pointer-events: auto; transition: background .15s ease, color .15s ease; }
 .hb:hover { color: var(--ink); background: var(--chip); }
@@ -238,8 +239,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .card.folding :is(.body, .foot, .more) { pointer-events: none; animation: fold-away .16s ease both; }
 @keyframes fold-away { to { opacity: 0; } }
 /* ...and while its answer is on the way, a small circle in front of it */
-.card.busy:is(.folded, .tight) .title::before { content: ""; display: inline-block; width: 12px; height: 12px; margin: 0 8px 0 0; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }
-.quote { padding-left: 10px; box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 50%, transparent); color: var(--muted); font-size: 12px; line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.card.busy:is(.folded, .tight) .title::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-inline-end: 8px; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }
+.quote { padding-inline-start: 8px; border: 0 solid color-mix(in srgb, var(--accent) 50%, transparent); border-inline-start-width: 2px; color: var(--muted); font-size: 12px; line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .quote .katex { font-size: 1em; }
 /* beside its line, joined to it: no need to repeat the line in the note (one you moved or pinned says which line it's about) */
 .body .quote { margin: 1px 0 12px; }
@@ -348,7 +349,7 @@ ${globalThis.MarginMd.css}
   // puts it into its own space (the page can't see it) and hands over its style and fonts as data,
   // so the page never loads Margin's files. Until then (or if it can't), a formula shows as its TeX.
   let mathState = ""; // "" · "loading" · "ready" · "failed"
-  const { md, line, show, tex, problem } = globalThis.MarginMd;
+  const { md, line, show, tex, problem, dir, wordsIn, lengthOf, bare, composing } = globalThis.MarginMd;
   const typeset = (t, display, as) => {
     if (!window.katex && !mathState) setTimeout(loadMath);
     return tex(t, display, as);
@@ -400,9 +401,9 @@ ${globalThis.MarginMd.css}
       if (tail && ("note title:".startsWith(tail) || "subject:".startsWith(tail))) lines.pop();
     }
     while (lines.length && /^\s*(?:[-*_]\s*)*$/.test(lines[lines.length - 1])) lines.pop();
-    title = title.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 70);
-    if (!/\s/.test(title)) title = "";
-    subject = subject.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/[\\/:*?"<>|#\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+    title = bare(title).slice(0, 70);
+    if (wordsIn(title) < 2) title = "";
+    subject = bare(subject).replace(/[\\/:*?"<>|#\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
     return { body: lines.join("\n"), title: title && title[0].toUpperCase() + title.slice(1), subject: subject && subject[0].toUpperCase() + subject.slice(1) };
   }
 
@@ -438,7 +439,7 @@ ${globalThis.MarginMd.css}
   // code. Never on something you click, move or type in, and never where there's no text.
   const NOT_A_LINE = 'a[href], button, input, textarea, select, option, label, summary, video, audio, [draggable="true"], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="textbox"], [role="combobox"], [role="gridcell"], [role="treeitem"], margin-page';
   const UNREAD = "script, style, noscript, template, margin-page"; // text in the page that nobody sees
-  const SHORT_LINE = 140; // up to this many characters, a paragraph is one line
+  const SHORT_LINE = 140; // up to this many letters, a paragraph is one line
   // Formulas on the page, as TeX: KaTeX, MathJax, MathML, and Wikipedia's (a picture whose
   // description is the TeX). "": it isn't one, or it doesn't say its TeX (then its text is read as it is).
   const FORMULA = ".katex, .mwe-math-element, mjx-container, .MathJax, .MathJax_SVG, math";
@@ -504,10 +505,10 @@ ${globalThis.MarginMd.css}
     const TITLE = /(?:^|[\s("'“‘[])(?:Dr|Mrs?|Ms|Mx|Prof|St|Ste|Mt|Ft|Gen|Col|Lt|Sgt|Capt|Maj|Rev|Hon|Gov|Sen|Rep|Pres|Hr|Fr)$/;
     const SHORT = /(?:^|[\s("'“‘[])(?:vs|etc|cf|ca|al|approx|est|inc|ltd|co|corp|bros|jr|sr|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|bzw|usw|ggf|vgl|evtl|inkl|dept|univ|eds?|trans|incl|max|min)$/i;
     const NUMBERED = /(?:^|[\s("'“‘[])(?:nos?|figs?|eqs?|vols?|pp?|ch|chap|secs?|art|nr|abs|op|refs?|tab)$/i;
-    const LETTER = /(?:^|[^\p{L}\p{N}])\p{L}$/u; // an initial, or the end of "e.g", "U.S", "c"
+    const LETTER = /(?:^|[^\p{L}\p{M}\p{N}])\p{L}$/u; // an initial, or the end of "e.g", "U.S", "c"
     const STARTS = /^(?:The|It|In|He|She|They|We|This|That|These|Those|But|However|After|When|A|An|As|At|On|For|If|Its|His|Her|Their|There|By|To|From|With|Der|Die|Das|Es|Er|Sie|Im)\s/;
     const MONTH = /^(?:Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez|Jahrh)/; // "am 3. Oktober"
-    const END = /[.!?…]+["'”’»)\]]*(?:\[[^[\]]{1,24}\])*(?:(?<=\p{Ll}{2}[.!?…])\d{1,3}(?:[,–-]\d{1,3})*)?(?=\s|$)|[。！？]+["'”’」』）)]*(?:\[[^[\]]{1,24}\])*/gu;
+    const END = /[.!?…؟۔।॥]+["'”’»)\]]*(?:\[[^[\]]{1,24}\])*(?:(?<=\p{Ll}{2}[.!?…])\d{1,3}(?:[,–-]\d{1,3})*)?(?=\s|$)|[。！？]+["'”’」』）)]*(?:\[[^[\]]{1,24}\])*/gu;
     const ends = [];
     for (const m of text.matchAll(END)) {
       const end = m.index + m[0].length;
@@ -604,7 +605,7 @@ ${globalThis.MarginMd.css}
       let a = pos ? flat.lastIndexOf("\n", pos - 1) + 1 : 0;
       let b = flat.indexOf("\n", pos);
       if (b < 0) b = flat.length;
-      if (b - a > SHORT_LINE && !block.closest("pre, h1, h2, h3, h4, h5, h6")) {
+      if (lengthOf(flat.slice(a, b)) > SHORT_LINE && !block.closest("pre, h1, h2, h3, h4, h5, h6")) {
         const ends = sentenceEnds(flat.slice(a, b));
         const i = ends.findIndex((end) => pos - a < end);
         b = a + ends[i];
@@ -908,7 +909,7 @@ ${globalThis.MarginMd.css}
   // understanding what you read, whether it holds up, and what's behind it
   // A word or short term you picked (double-click selects one): most often you just want to know
   // what it means, here, on this page
-  const isTerm = (note) => note.kind !== "summary" && note.kind !== "picture" && norm(note.quote).split(" ").length <= 4 && norm(note.quote).length <= 40;
+  const isTerm = (note) => note.kind !== "summary" && note.kind !== "picture" && wordsIn(note.quote) <= 4 && norm(note.quote).length <= 40;
   const MEANS_Q = "What does this mean here?";
   const FACT_Q = "Is that true? What's the evidence, and is anything one-sided or missing?";
   // A picture: Enter on its own already asks the useful thing (a photo: what it is and what to
@@ -1108,12 +1109,12 @@ ${globalThis.MarginMd.css}
     const keep = typed ? typed.value : "";
     const focused = typed && shadow.activeElement === typed;
     const readTo = (card.querySelector(".body") || {}).scrollTop || 0;
-    const quote = pic || note.kind === "summary" ? "" : `<div class="quote">${quoteHtml(note.quote)}</div>`;
+    const quote = pic || note.kind === "summary" ? "" : `<div class="quote"${dir(note.quote)}>${quoteHtml(note.quote)}</div>`;
     const word = asking && rec.word ? rec.word.quote : "";
     const who = note.engine || engineName; // which AI you're asking (on a website you can't tell from the page)
     const html = `
       <div class="head" title="${asking ? "Drag to move" : note.off || note.pin ? "Double-click to put it back beside its line" : "Drag to move · click the title to fold"}">
-        ${asking && quote ? quote : `<div class="title" data-act="fold">${esc(title)}</div>`}
+        ${asking && quote ? quote : `<div class="title" data-act="fold"${dir(title)}>${esc(title)}</div>`}
         <div class="hbs">
         ${asking ? "" : `<button class="hb${note.pin ? " on" : ""}" data-act="pin" title="${note.pin ? "Unpin: back beside its text" : "Pin: keep it on screen as you scroll"}" aria-label="Pin" aria-pressed="${!!note.pin}">${ICON.pin}</button>`}
         ${asking ? "" : `<button class="hb" data-act="copy" title="Copy this note" aria-label="Copy">${ICON.copy}</button>`}
@@ -1125,13 +1126,13 @@ ${globalThis.MarginMd.css}
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `${i || note.turns.length > 1 ? `<div class="q">${esc(t.q)}</div>` : ""}<div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? skeleton() : "")}</div>`;
+            return `${i || note.turns.length > 1 ? `<div class="q"${dir(t.q)}>${esc(t.q)}</div>` : ""}<div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? skeleton() : "")}</div>`;
           })
           .join("")}</div>
         ${note.error ? errorHtml(note) : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">Margin couldn't send the picture itself, so this answer comes from its description, caption and the page around it.</div>` : ""}
       </div>`}
-      <div class="foot"><div class="field"><input data-wide="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="field"><input dir="auto" data-wide="${asking ? "Ask, or just press Enter" : note.busy ? "Answering…" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : note.busy ? "Answering…" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
       ${
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
@@ -1267,8 +1268,8 @@ ${globalThis.MarginMd.css}
     card.addEventListener("pointerover", (e) => (clearTimeout(rest), (rest = e.target.closest("[data-q], [data-word]") ? setTimeout(getReady, 120, true) : 0)));
     card.addEventListener("pointerleave", () => clearTimeout(rest));
     card.addEventListener("keydown", (e) => {
-      if (!e.target.matches(".field input")) return;
-      if (e.key === "Enter" && !e.isComposing) {
+      if (!e.target.matches(".field input") || composing(e)) return;
+      if (e.key === "Enter") {
         e.preventDefault();
         ask(e.target.value);
       }
@@ -2268,7 +2269,7 @@ ${globalThis.MarginMd.css}
     },
     true
   );
-  hear(document, "keydown", (e) => e.key === "Escape" && (hidePill(), closeEmpty(), leave()), true);
+  hear(document, "keydown", (e) => e.key === "Escape" && !composing(e) && (hidePill(), closeEmpty(), leave()), true);
   // Double-click a line, as in the chats: the question box opens beside it at once. Heard last, on
   // the window: a page that uses the double-click itself keeps it.
   let clicked = 0; // a click on a noted line, waiting to see whether it's a double-click
@@ -2924,6 +2925,7 @@ ${globalThis.MarginMd.css}
     return out;
   }
   const visible = (el) => !!el && el.getClientRects().length > 0 && norm(el.innerText || "").length > 0;
+  const paragraph = (p) => lengthOf(norm(p.textContent)) > 80; // (a real one, not a line under a picture)
   // { word: "article" | "email" | …, head: the element the button sits beside (null: the page's headline) }, or null
   function pageKind() {
     const host = location.hostname;
@@ -2944,10 +2946,10 @@ ${globalThis.MarginMd.css}
     if (/^\/(search|results)\b/i.test(path) || ((/^\/?$/.test(path) || /search/i.test(path)) && /[?&](q|query|search|s)=[^&]/.test(location.search))) return null;
     const types = ldTypes();
     const has = (re) => [...types].some((t) => re.test(t));
-    const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
+    const paras = [...document.querySelectorAll("p")].filter(paragraph).length;
     // (the biggest of them: on a post with its comments open, the first <article> is a short comment)
     const body = [...document.querySelectorAll("article, main, [role=main]")].reduce((b, e) => ((e.textContent || "").length > (b ? b.textContent || "" : "").length ? e : b), null);
-    const words = norm((body || document.body).innerText || "").split(" ").length;
+    const words = wordsIn(((body || document.body).innerText || "").slice(0, 4000)); // (a few hundred are enough to know)
     if (has(/^Recipe$/)) return { word: "recipe", head: null };
     if (has(/^JobPosting$/)) return { word: "job ad", head: null };
     if (has(/ScholarlyArticle/) || /(^|\.)(arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov|doi\.org|sciencedirect\.com|nature\.com|springer\.com|jstor\.org|ssrn\.com|biorxiv\.org|medrxiv\.org)$/.test(host) && words > 150)
@@ -2986,9 +2988,9 @@ ${globalThis.MarginMd.css}
     }
     // pages that fill in late get 10 seconds to turn into an article
     if (!isArticle && Date.now() - articleSince < 10000) {
-      const paras = [...document.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length;
+      const paras = [...document.querySelectorAll("p")].filter(paragraph).length;
       const og = (document.querySelector('meta[property="og:type"]') || {}).content || "";
-      const inOne = Math.max(0, ...[...document.querySelectorAll("article")].map((a) => [...a.querySelectorAll("p")].filter((p) => norm(p.textContent).length > 80).length));
+      const inOne = Math.max(0, ...[...document.querySelectorAll("article")].map((a) => [...a.querySelectorAll("p")].filter(paragraph).length));
       isArticle = paras >= 4 && (/article/i.test(og) || saysArticle || inOne >= 4);
     }
     return isArticle;
@@ -3000,7 +3002,7 @@ ${globalThis.MarginMd.css}
     if (kind) chipKind = { url: location.href, kind };
     const h = kind && (kind.head ? rangeOf(kind.head) : headline());
     const el = h && h.commonAncestorContainer;
-    const lines = el && norm(el.innerText || el.textContent || "").length >= 6 ? h.getClientRects() : [];
+    const lines = el && lengthOf(norm(el.innerText || el.textContent || "")) >= 6 ? h.getClientRects() : [];
     if (!lines.length) return hideChip();
     const label = `Summarise this ${kind.word}`;
     if (chip && chip.dataset.word !== kind.word) hideChip(); // you opened another kind of page (one email, then another page)

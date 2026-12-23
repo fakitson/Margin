@@ -6,6 +6,8 @@
 //  - every prefix of an answer (as it streams in) renders, and no raw mark flashes by
 //  - an answer that's still arriving only gains what's new: what's there stays in place
 //  - long words, addresses, tables, code and formulas stay inside a note's width
+//  - Arabic, Hebrew and the like read from right to left, with their formulas, code and English names
+//    the right way round; words are counted in languages that write no spaces between them
 // Run: node test/unit-render.mjs
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -47,7 +49,7 @@ await page.evaluate(
 const check = (inputs, live) =>
   page.evaluate(
     ({ inputs, live }) => {
-      const OURS = ["p", "strong", "em", "del", "a", "sub", "sup", "ul", "ol", "li", "table", "tr", "td", "th", "pre", "code", "blockquote", "hr", "br"];
+      const OURS = ["p", "strong", "em", "del", "a", "sub", "sup", "ul", "ol", "li", "table", "tr", "td", "th", "pre", "code", "blockquote", "hr", "br", "bdi"];
       const VOID = new Set(["hr", "br"]);
       return inputs.map((src) => {
         const t0 = performance.now();
@@ -318,6 +320,12 @@ const KINDS = [
   // code
   ["code with ticks in it, a fence right after a word", "``a`b`` and this: ```js\nx = 1\n```\nafter", "<p><code>a`b</code> and this:</p><pre><code>x = 1</code></pre><p>after</p>"],
   ["a fence closed at the end of its last line", "```\na\nb```\n\nafter", "<pre><code>a\nb</code></pre><p>after</p>"],
+  // languages that read from right to left
+  ["an answer in Arabic", "مرحبًا **بالعالم**.\n\n## عنوان\n\n1. أولًا\n   - تفصيل\n2. ثانيًا\n\n> اقتباس", '<p dir="rtl">مرحبًا <strong>بالعالم</strong>.</p><p class="h" dir="rtl"><strong>عنوان</strong></p><ol dir="rtl"><li>أولًا<ul><li>تفصيل</li></ul></li><li>ثانيًا</li></ol><blockquote dir="rtl"><p>اقتباس</p></blockquote>'],
+  ["...in Hebrew, starting with English names", "TCP/IP (Transmission Control Protocol) הוא אוסף של פרוטוקולים שמאפשרים למחשבים לדבר זה עם זה.", '<p dir="rtl">TCP/IP (Transmission Control Protocol) הוא אוסף של פרוטוקולים שמאפשרים למחשבים לדבר זה עם זה.</p>'],
+  ["...with a point, a cell and a sentence in English", "الأوامر التالية تكفي هنا:\n\n- اضغط الزر\n- Press **Enter**.\n\n| الحمل | Load |\n|---|---|\n| ثقيل | 5 kN |\n\nPress Enter to go on.", '<p dir="rtl">الأوامر التالية تكفي هنا:</p><ul dir="rtl"><li>اضغط الزر</li><li><bdi dir="ltr">Press <strong>Enter</strong>.</bdi></li></ul><table dir="rtl"><tr><th>الحمل</th><th><bdi dir="ltr">Load</bdi></th></tr><tr><td>ثقيل</td><td><bdi dir="ltr">5 kN</bdi></td></tr></table><p>Press Enter to go on.</p>'],
+  ["an Arabic word in an English answer", "The word السواحل means *coasts*.\n\n- السواحل: coasts, plural\n- البحر: the sea", "<p>The word السواحل means <em>coasts</em>.</p><ul><li>السواحل: coasts, plural</li><li>البحر: the sea</li></ul>"],
+  ["an Arabic sentence in an English answer", "He wrote:\n\nهذه جملة كاملة بالعربية.\n\nThat is all, and the rest of this answer is in English.", '<p>He wrote:</p><p dir="rtl">هذه جملة كاملة بالعربية.</p><p>That is all, and the rest of this answer is in English.</p>'],
 ];
 const kinds = await page.evaluate((K) => K.map(([, src]) => window.M.renderMd(src)), KINDS);
 KINDS.forEach(([name, , want], i) => ok(kinds[i] === want, `${name}${kinds[i] === want ? "" : `\n      is     ${kinds[i]}\n      wanted ${want}`}`));
@@ -328,6 +336,76 @@ ok((await page.evaluate(() => MarginMd.md("## A\n### B", { levels: true }) + Mar
 ok((await page.evaluate(() => MarginMd.md("It costs $5 and $10, $x<y$ \\[z\\]", { tex: true }))) === "<p>It costs $5 and $10, $x&lt;y$ $$z$$</p>", "for a document, formulas stay as written and prices stay prices");
 // the line a note is about is no Markdown: it reads as it does on the page
 ok((await page.evaluate(() => MarginMd.line("1. a *b* `c` [d](https://a.example) <e> $5"))) === "1. a *b* `c` [d](https://a.example) &lt;e&gt; $5", "the line a note is about reads as it is on the page");
+
+// which way a title or a question reads, and how many words there are, also where nothing is between them
+const texts = await page.evaluate(() => {
+  const M = MarginMd;
+  return {
+    dir: ["لماذا العزم سالب؟", "מה זה TCP?", "كتاب (kitāb): book", "Why?", "What does “السواحل” mean?", "¿Por qué?", "$\\text{سالب}$", "負の理由", "", null].map((t) => (M.dir(t) ? "rtl" : "ltr")).join(" "),
+    words: ["Why is it negative", "  one ", "", null, "力矩", "力矩为负的原因", "モーメントが負になる理由", "คณิตศาสตร์เป็นวิชาที่ยาก", "모멘트가 음수인 이유", "عزم الانحناء", "5 kN"].map(M.wordsIn),
+    bare: ["“Why it's negative.”", "「負の理由」。", "«Le moment»", "U.S. beams", "यह क्या है।"].map(M.bare).join(" | "),
+  };
+});
+ok(texts.dir === "rtl rtl rtl ltr ltr ltr ltr ltr ltr ltr", `a title in Arabic or Hebrew reads from right to left, an English one with such a word in it doesn't (${texts.dir})`);
+const [en, one, none, nil, zh1, zh, ja, th, ko, ar, unit] = texts.words;
+ok(en === 4 && one === 1 && !none && !nil && ko === 3 && ar === 2 && unit === 2 && zh1 <= 2 && zh >= 3 && ja >= 4 && th >= 3, `words are counted in Chinese, Japanese and Thai too, which write no spaces (${texts.words.join(", ")})`);
+ok(texts.bare === "Why it's negative | 負の理由 | Le moment | U.S. beams | यह क्या है", `a title loses the quotes around it and the full stop after it, in any language (${texts.bare})`);
+
+// an Arabic answer as it's drawn: it starts at the right, its numbers and its quote's line stand
+// there, the first column too, and formulas, code and English names read from left to right
+const RTL = "لأن الحمل يثني الكمرة إلى الأسفل يكون العزم **سالبًا** ($M < 0$).\n\n1. استخدم `a - b` كما هو.\n2. ثانيًا\n\n> اقتباس قصير\n\n| الحمل | الهبوط |\n|---|---|\n| ثقيل | كبير |\n\n```\nx = 1\n```\n\n$$a + b$$";
+const drawn = await page.evaluate((src) => {
+  window.A.innerHTML = window.M.renderMd(src);
+  const box = window.A.getBoundingClientRect();
+  const at = (node, from, to) => {
+    const r = document.createRange();
+    r.setStart(node, from);
+    r.setEnd(node, to);
+    return r.getBoundingClientRect();
+  };
+  const letters = (el, ...texts) => {
+    const walk = document.createTreeWalker(el, 4);
+    const out = [];
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) for (const t of texts) if (n.data.includes(t) && !out[texts.indexOf(t)]) out[texts.indexOf(t)] = at(n, n.data.indexOf(t), n.data.indexOf(t) + t.length);
+    return out;
+  };
+  const q = (s) => window.A.querySelector(s);
+  const first = at(q("p").firstChild, 0, 2);
+  const li = at(q("li").firstChild, 0, 2);
+  const [m, less] = letters(q("p .katex-html"), "M", "<");
+  const [a, b] = letters(q("li code"), "a", "b");
+  const [th1, th2] = [...window.A.querySelectorAll("th")].map((e) => e.getBoundingClientRect());
+  const quote = q("blockquote");
+  const pre = at(q("pre code").firstChild, 0, 1);
+  return {
+    first: Math.round(box.right - first.right),
+    numbers: Math.round(box.right - li.right),
+    formula: m.left < less.left,
+    code: a.left < b.left,
+    columns: th1.left > th2.left,
+    line: getComputedStyle(quote).borderRightWidth + " " + getComputedStyle(quote).borderLeftWidth,
+    pre: Math.round(pre.left - q("pre").getBoundingClientRect().left),
+    wide: window.BODY.scrollWidth - window.BODY.clientWidth,
+  };
+}, RTL);
+ok(drawn.first <= 1, `an Arabic answer starts at the right edge of the note (${drawn.first} px from it)`);
+ok(drawn.numbers >= 18 && drawn.numbers <= 26, `...its numbers stand at the right of their points (${drawn.numbers} px for them)`);
+ok(drawn.columns && drawn.line === "2px 0px", `...the first column of a table and a quote's line are at the right (${drawn.columns}, ${drawn.line})`);
+ok(drawn.formula && drawn.code && drawn.pre < 20, `...and formulas and code still read from left to right (${drawn.formula}, ${drawn.code}, ${drawn.pre} px in)`);
+ok(drawn.wide === 0, `...without anything to scroll sideways (${drawn.wide} px)`);
+// while it arrives: it doesn't turn around again and again
+const turns = await page.evaluate((T) => T.map((src) => {
+  const seen = [];
+  for (let i = 1; i <= src.length; i++) {
+    const d = document.createElement("div");
+    d.innerHTML = window.M.renderMd(src.slice(0, i), true);
+    const p = d.querySelector("p");
+    const to = p && (p.getAttribute("dir") || "ltr");
+    if (to && seen[seen.length - 1] !== to) seen.push(to);
+  }
+  return seen.join(" ");
+}), [RTL, "TCP/IP (Transmission Control Protocol) הוא אוסף של פרוטוקולים שמאפשרים למחשבים לדבר זה עם זה.", "The word السواحل means coasts, and البحر is the sea."]);
+ok(turns.join(" | ") === "rtl | ltr rtl | ltr", `while an answer arrives, it settles on one side (${turns.join(" | ")})`);
 
 // why no answer came, above a button that says "Try again": no sentence breaks off
 const said = await page.evaluate((T) => T.map((t) => MarginMd.problem(t)), [

@@ -17,7 +17,7 @@
       .trim()
       .slice(0, n);
   const low = (s) => plain(s).toLowerCase();
-  const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : s);
+  const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S{0,40}$/, "")}…` : s);
   const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const cmp = (a, b) => String(a || "").localeCompare(String(b || ""), undefined, { sensitivity: "base" });
   const F = () => globalThis.MarginFolders;

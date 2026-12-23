@@ -488,6 +488,7 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
   };
   // (in the page: Margin's own lineText, and the answers' lines)
   const finder = `(() => {
+    if (!window.MarginMd) new Function(${JSON.stringify(read("src/md.js"))})();
     const M = new Function(${JSON.stringify(UNIT_SRC)})();
     const msgs = [...document.querySelectorAll(".font-claude-response")];
     const lines = (m) => [...m.querySelectorAll("p, .katex-display, tr")].filter((e) => !(e.parentElement && e.parentElement.closest(".katex-display")));

@@ -10,7 +10,7 @@
 
 **Answers start sooner on websites.** Your first question on a website had to wait for Claude, ChatGPT or Gemini to load in the background, and that only began when you pressed Enter. Now it gets ready while you type, as it already did in chats. A double-click alone still opens nothing.
 
-**No Margin tab while you're only reading.** On ChatGPT and Gemini, just moving your mouse over an answer could open Margin's background tab, and its tab group with it. Now that tab only opens when you double-click a line to ask.
+**No Margin tab while you're only reading.** On ChatGPT and Gemini, just moving your mouse over an answer could open Margin's background tab, and its tab group with it. Now that tab only opens when you double-click a line to ask. And there's only ever one *Margin* tab group in a window: two questions at the same moment could each open their own.
 
 **Small windows are just as smooth.** Where a note sits under its line, the text now slides aside for the question box, and closes up again when you close it. It used to jump. The same goes for deleting, hiding or bringing back a note.
 
@@ -37,6 +37,8 @@
 **A better first try.** The text you can practise on after installing now looks and moves just like a chat: the question field has its outline, a small circle turns while you wait, and the page stays still when the answer comes.
 
 **Answers in your language.** Tapped *Why?* or *Explain simply* in a chat that isn't in English? Then Margin asked for the answer in English, because its own questions are. Now those are answered in the language of the chat or the page. A question you type is answered in the language you type it in, as before.
+
+**Every language reads right.** Notes in Arabic, Hebrew, Persian or Urdu now read from right to left, with formulas, code and English names the right way round. If you type Japanese, Chinese or Korean, Enter picks the word you're writing; in a chat, it used to send half a question, and Esc closed the box. A double-click takes one sentence, wherever your language ends it. And notes in languages that write no spaces keep their titles.
 
 **Quick questions fit.** The third one was cut off in the middle of a word. Now they're *Why?*, *Explain simply* and *Where's this from?*, and a slim box shows just the first two.
 

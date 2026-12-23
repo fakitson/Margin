@@ -643,6 +643,7 @@ var __marginMain = () => {
   }
 
   // ---------- answers (drawn by src/md.js, the same everywhere) ----------
+  const { dir, wordsIn, bare, composing } = window.MarginMd;
   const renderMd = (src, live) => window.MarginMd.md(src, { note: true, live });
   const quoteHtml = (q) => window.MarginMd.line(q, { note: true });
 
@@ -1616,7 +1617,7 @@ var __marginMain = () => {
 
   // ---------- composer ----------
   // a word or two you picked out (then "what does it mean" says more than "explain")
-  const isTerm = (quote) => norm(quote).split(" ").length <= 4 && norm(quote).length <= 40;
+  const isTerm = (quote) => wordsIn(quote) <= 4 && norm(quote).length <= 40;
   function closeComposer() {
     if (composer) {
       easeRoom = true;
@@ -1665,10 +1666,10 @@ var __marginMain = () => {
           : "",
     ].join("");
     card.innerHTML = `
-      <div class="quote">${quoteHtml(quote)}</div>
+      <div class="quote"${dir(quote)}>${quoteHtml(quote)}</div>
       <button class="x" data-act="cancel" title="Close (or just click anywhere else)" aria-label="Close">${ICON.close}</button>
       <div class="compose">
-        <div class="field"><textarea rows="1" placeholder="Ask, or just press Enter" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><textarea rows="1" dir="auto" placeholder="Ask, or just press Enter" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
         <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
         ${extras ? `<div class="row">${extras}</div>` : ""}
       </div>`;
@@ -1695,6 +1696,7 @@ var __marginMain = () => {
       };
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
+      if (composing(e)) return;
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         go(ta.value);
@@ -1838,7 +1840,7 @@ var __marginMain = () => {
     for (let i = lines.length - 1; i > 0 && i >= lines.length - 6; i--) {
       const m = lines[i].match(TOPIC_LINE);
       if (m) {
-        topic = m[1].replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
+        topic = bare(m[1]).slice(0, 40);
         lines.splice(i, 1);
         break;
       }
@@ -1872,7 +1874,7 @@ var __marginMain = () => {
     while (j > 0 && !lines[j].trim()) j--;
     const sm = j > 0 && lines[j].match(SUBJECT_LINE);
     if (sm) {
-      subject = at >= 0 ? sm[1].replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/[\\/:*?"<>|#\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "";
+      subject = at >= 0 ? bare(sm[1]).replace(/[\\/:*?"<>|#\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "";
       lines.splice(j, 1);
       cut = true;
     } else if (at < 0 && streaming && lines.length > 1 && tailOf() && "subject:".startsWith(tailOf())) {
@@ -1880,8 +1882,8 @@ var __marginMain = () => {
       cut = true;
     }
     if (cut) while (lines.length && /^\s*(?:[-*_]\s*)*$/.test(lines[lines.length - 1])) lines.pop(); // blank lines and a --- rule before it
-    title = title.replace(/^["'“”‘’«»]+|["'“”‘’«».]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 70);
-    if (!/\s/.test(title)) title = ""; // one bare word says nothing: keep the note's last good title
+    title = bare(title).slice(0, 70);
+    if (wordsIn(title) < 2) title = ""; // one bare word says nothing: keep the note's last good title
     if (title) title = title[0].toUpperCase() + title.slice(1);
     if (subject) subject = subject[0].toUpperCase() + subject.slice(1);
     return { body: cut ? lines.join("\n") : String(text || ""), title, subject, importance, topic };
@@ -2833,7 +2835,7 @@ var __marginMain = () => {
     } catch {
       /* no scrolling counted */
     }
-    const words = quote ? String(quote).trim().split(/\s+/).filter(Boolean).length : 0;
+    const words = quote ? wordsIn(quote) : 0;
     chrome.runtime.sendMessage({ type: "usage-add", screens: Math.max(0, screens || 0), words }).catch(() => {});
   }
   // A study session is on (src/sessions.js): a new note goes into it. The background keeps the
@@ -3546,13 +3548,13 @@ ${followRule(note, turn.q)}`;
           const foot = pick
             ? ""
             : `<div class="mc-foot"><span class="tlv" role="group" aria-label="How hard">${TEST_LEVELS.map((l, j) => `<button data-act="tlevel" data-step="${l.step}"${j === cur ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'} title="${j === cur ? "This level" : `A new question, ${l.name.toLowerCase()} level`}">${l.name}</button>`).join("")}</span><button class="mc-skip" data-act="tskip" title="Put this question aside. Nothing is marked.">Not now</button></div>`;
-          return `<div class="q quiz">${esc(t.q)}</div><div class="a quiz">${renderMd(mc.stem)}<div class="mc">${btns}</div>${foot}</div>`;
+          return `<div class="q quiz"${dir(t.q)}>${esc(t.q)}</div><div class="a quiz">${renderMd(mc.stem)}<div class="mc">${btns}</div>${foot}</div>`;
         }
         if (t.kind === "check" && t.pick) return `<div class="a check${t.ok === true ? " ok" : t.ok === false ? " no" : " skip"}">${renderMd(t.a)}</div>`;
         const shown = t.kind === "quiz" || (t.maybeQuiz && mcOf(t.a)) ? quizShown(t.a, last && note.busy) : t.a;
         const a = (shown && renderMd(shown, last && note.busy)) || (last && note.busy ? skeleton() : "");
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-        return `<div class="q${tag}">${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
+        return `<div class="q${tag}"${dir(t.q)}>${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
       })
       .join("");
   }
@@ -3602,6 +3604,7 @@ ${followRule(note, turn.q)}`;
       const input = e.target.closest && e.target.closest(".foot input");
       if (!input) return;
       e.stopPropagation();
+      if (composing(e)) return;
       const n = byId(card.dataset.id);
       if (e.key === "Enter" && n && norm(input.value) && !n.busy) {
         const q = norm(input.value);
@@ -3773,7 +3776,7 @@ ${followRule(note, turn.q)}`;
     card.innerHTML = `
       <div class="head" title="Drag to move · click the title to fold · double-click to put it back">
         <button class="dot${level ? "" : " plain"}${level === "got" ? " got" : ""}" data-act="color" title="${level ? `${esc(levels[level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
-        <div class="title" data-act="fold"><b>${esc(noteTitle(note))}</b>${study.on && note.importance === "key" ? `<span class="star" title="Key idea: other parts build on it" aria-label="Key idea">★</span>` : ""}</div>
+        <div class="title" data-act="fold"${dir(noteTitle(note))}><b>${esc(noteTitle(note))}</b>${study.on && note.importance === "key" ? `<span class="star" title="Key idea: other parts build on it" aria-label="Key idea">★</span>` : ""}</div>
         <div class="hbs">
         ${note.mode !== "dock" ? `<button class="hb" data-act="dock" title="Back beside its line" aria-label="Back beside its line">${ICON.dock}</button>` : ""}
         <button class="hb" data-act="expand" title="${note.id === bigId ? "Back to small (Esc)" : "Read it big"}" aria-label="${note.id === bigId ? "Back to small" : "Read it big"}">${note.id === bigId || note.expanded ? ICON.shrink : ICON.expand}</button>
@@ -3783,13 +3786,13 @@ ${followRule(note, turn.q)}`;
         </div>
       </div>
       <div class="body">
-        <div class="quote" data-act="goto" title="Scroll to this line">${quoteHtml(note.quote)}</div>
+        <div class="quote" data-act="goto" title="Scroll to this line"${dir(note.quote)}>${quoteHtml(note.quote)}</div>
         <div class="turns">${turnsHtml(note)}</div>
         ${note.error ? `<div class="err" role="alert"><span class="err-msg">${esc(stranded.has(note.id) ? "You're offline. Margin asks as soon as you're back." : window.MarginMd.problem(note.error))}</span><span class="err-acts"><button class="link strong" data-act="retry">Try again</button>${viaHelper(note) && !stranded.has(note.id) ? `<button class="link" data-act="peek">Show me the ${site.label} tab</button>` : ""}${note.same ? "" : `<button class="link" data-act="main">${inCode() ? SEND_LABEL : "Ask in main chat"}</button>`}</span></div>` : ""}
         ${after}
       </div>
       <div class="foot">
-        <div class="field"><input placeholder="${note.busy ? "Answering…" : awaitingAnswer(note) ? (mcOf(lastTurn(note).a) ? "Tap an answer, or type your own…" : "Your answer…") : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Follow-up question"}" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><input dir="auto" placeholder="${note.busy ? "Answering…" : awaitingAnswer(note) ? (mcOf(lastTurn(note).a) ? "Tap an answer, or type your own…" : "Your answer…") : "Follow up…"}" aria-label="${awaitingAnswer(note) ? "Your answer" : "Follow-up question"}" ${note.busy ? "disabled" : ""}/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
       </div>
       ${more}
       <div class="grip" title="Drag to resize"></div>`;
@@ -4571,7 +4574,7 @@ ${followRule(note, turn.q)}`;
   // chat box for you to check and send; the notes remember they were asked about.
   const clip1 = (t, n) => {
     t = String(t || "").replace(/\s+/g, " ").trim();
-    return t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : t;
+    return t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S{0,40}$/, "")}…` : t;
   };
   // Where you got stuck (Margin reads it from what you did; colours not needed): red, or you said you
   // didn't get it, kept asking, or got a Test me wrong. Notes you've ticked off as Got it are done.
@@ -5086,7 +5089,7 @@ ${followRule(note, turn.q)}`;
   const shade = h("div", "big-shade");
   shade.addEventListener("click", () => closeBig());
   const bigKey = (e) => {
-    if (e.key !== "Escape" || !bigId) return;
+    if (e.key !== "Escape" || !bigId || composing(e)) return;
     e.preventDefault();
     e.stopPropagation();
     closeBig();
@@ -6007,6 +6010,7 @@ ${followRule(note, turn.q)}`;
   hear(document,
     "keydown",
     (e) => {
+      if (composing(e)) return;
       if (e.key === "Escape") {
         if (palette) closePalette();
         else if (composer) closeComposer();

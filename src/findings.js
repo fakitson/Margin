@@ -51,11 +51,11 @@
   // Formulas and code in a paragraph, where nothing may be cut: [start, end] of each
   const shut = (t) => [...t.matchAll(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$[^$\n]+?\$|`[^`]+`/g)].map((m) => [m.index, m.index + m[0].length]);
   // Where a sentence ends in a paragraph (not inside a formula or code, nor after "e.g." or an
-  // initial): the indexes just after it
+  // initial; Chinese and Japanese write no space after it): the indexes just after it
   function sentenceEnds(t) {
     const no = shut(t);
     const out = [];
-    for (const m of t.matchAll(/(?<!\b(?:e\.g|i\.e|vs|cf|approx|Dr|Mr|Mrs|Ms|Fig|Eq|[A-Za-z]))[.!?]+["'”’)\]]*(?=\s|$)/g)) if (!no.some(([a, b]) => m.index >= a && m.index < b)) out.push(m.index + m[0].length);
+    for (const m of t.matchAll(/(?<!\b(?:e\.g|i\.e|vs|cf|approx|Dr|Mr|Mrs|Ms|Fig|Eq|[A-Za-z]))[.!?؟۔।]+["'”’)\]]*(?=\s|$)|[。！？]+["'”’」』）)]*/g)) if (!no.some(([a, b]) => m.index >= a && m.index < b)) out.push(m.index + m[0].length);
     return out;
   }
   const LIST = /^\s*([-*•]|\d+[.)])\s/;
@@ -68,7 +68,7 @@
     if (end) return p.slice(0, end);
     if (!must) return "";
     const inside = shut(p).find(([a, b]) => room > a && room < b);
-    const head = inside ? p.slice(0, inside[0] < 40 ? inside[1] : inside[0]) : p.slice(0, room + 1).replace(/\s+\S*$/, "");
+    const head = inside ? p.slice(0, inside[0] < 40 ? inside[1] : inside[0]) : p.slice(0, room + 1).replace(/\s+\S{0,40}$/, "");
     return `${head.trimEnd()} …`;
   }
   function cutList(p, room, must) {
@@ -91,7 +91,7 @@
     if (!kept.length && !must) return "";
     return [lines[0], ...(kept.length ? kept : body.slice(0, 1)), "…", "```"].join("\n");
   }
-  const leadsIn = (p) => /:\s*$/.test(p) || (/^\s*#{1,6}\s/.test(p) && !p.includes("\n"));
+  const leadsIn = (p) => /[:：]\s*$/.test(p) || (/^\s*#{1,6}\s/.test(p) && !p.includes("\n"));
   // The key part of an answer: its opening part (and the next ones while it only leads in), up to
   // about 600 characters; a part too long is cut short (above). { text, cut }
   function keyAnswer(a, max = KEY_MAX) {
@@ -212,12 +212,12 @@
   }
   // As rich text, for a document (formulas as written: a document can't take typeset maths)
   function html(doc, notes = doc.notes) {
-    const { esc, md } = globalThis.MarginMd;
+    const { esc, md, dir } = globalThis.MarginMd;
     const out = [`<h1>${esc(doc.title)}</h1>`, `<p><i>${esc(`${doc.from} · ${doc.day}`)}</i></p>`];
     notes.forEach((f, i) => {
-      out.push(`<h2>${esc(`${i + 1}. ${f.title}${f.key ? " ★" : ""}`)}</h2>`);
-      if (f.quote) out.push(`<blockquote>${esc(f.quote)}</blockquote>`);
-      out.push(`<p><b>${esc(f.q)}</b></p>`, md(f.a, { tex: true }));
+      out.push(`<h2${dir(f.title)}>${esc(`${i + 1}. ${f.title}${f.key ? " ★" : ""}`)}</h2>`);
+      if (f.quote) out.push(`<blockquote${dir(f.quote)}>${esc(f.quote)}</blockquote>`);
+      out.push(`<p${dir(f.q)}><b>${esc(f.q)}</b></p>`, md(f.a, { tex: true }));
     });
     out.push(`<p><i>${esc(FOOT)}: <a href="${SITE_URL}">Margin</a></i></p>`);
     return out.join("");

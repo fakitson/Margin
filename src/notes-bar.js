@@ -6,6 +6,7 @@
 // Plain JS, no dependencies. Everything is prefixed mb- so it can't clash.
 (() => {
   if (window.MarginBar) return;
+  const { dir, composing } = window.MarginMd;
 
   const css = `
 :where(.mb-bar) button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -340,8 +341,8 @@
 .mb-item:hover, .mb-item:focus-within { --mb-bg: color-mix(in srgb, var(--chip) 60%, var(--paper)); }
 .mb-item.mb-focused { --mb-bg: var(--chip); }
 .mb-main {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: start;
-  width: 100%; text-align: left; padding: 10px 12px 11px; border-radius: 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+  width: 100%; text-align: start; padding: 10px 12px 11px; border-radius: 12px;
   background: var(--mb-bg); transition: background-color .15s ease;
 }
 .mb-bar .mb-main:active { transform: none; }
@@ -354,7 +355,7 @@
 .mb-quote::after { content: "”"; }
 .mb-quote:empty, .mb-qs:empty { display: none; }
 .mb-qs { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
-.mb-status { grid-area: 1 / 2; display: flex; align-items: center; gap: 7px; min-height: 20px; font-size: 12px; color: var(--muted); white-space: nowrap; transition: opacity .12s ease; }
+.mb-status { grid-area: 1 / 2; display: flex; margin-left: 12px; align-items: center; gap: 7px; min-height: 20px; font-size: 12px; color: var(--muted); white-space: nowrap; transition: opacity .12s ease; }
 .mb-status:empty { display: none; }
 .mb-item:hover .mb-status, .mb-item:focus-within .mb-status { opacity: 0; }
 .mb-st-busy { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
@@ -387,6 +388,8 @@
   position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 8px 0 22px; border-radius: 0 12px 12px 0;
   background: linear-gradient(to right, transparent, var(--mb-bg) 18px); opacity: 0; pointer-events: none; transition: opacity .12s ease;
 }
+.mb-rtl .mb-acts { left: 0; right: auto; padding: 0 22px 0 8px; border-radius: 12px 0 0 12px; background: linear-gradient(to left, transparent, var(--mb-bg) 18px); } /* (its title ends on the left) */
+.mb-ticks .mb-rtl .mb-acts { left: 36px; padding-left: 2px; border-radius: 0; }
 .mb-item:hover .mb-acts, .mb-item:focus-within .mb-acts { opacity: 1; pointer-events: auto; }
 .mb-act { width: 28px; height: 28px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .mb-act:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
@@ -1296,6 +1299,7 @@
       const text = el("span", "mb-text");
       const under = el("span", "mb-under");
       under.append(el("span", "mb-quote"), el("span", "mb-qs"));
+      under.lastChild.dir = "ltr"; // ("3 questions", also under a title that reads from right to left)
       text.append(el("span", "mb-q"), under);
       main.append(text, el("span", "mb-status"));
       const tick = button("mb-tick");
@@ -1324,7 +1328,10 @@
       row.classList.toggle("mb-sorted", SECS.includes(n.level));
       row.classList.toggle("mb-got", n.level === "got");
       q.textContent = titleText;
+      q.dir = dir(titleText) && "rtl";
+      row.classList.toggle("mb-rtl", !!q.dir);
       under.children[0].textContent = quoteText;
+      under.dir = dir(quoteText) && "rtl";
       under.children[1].textContent = n.questions > 1 ? `${n.questions} questions` : "";
       const asked = String(n.asked || "").replace(/\s+/g, " ").trim();
       main.title = [titleText, asked && asked !== titleText ? `You asked: ${asked}` : "", quoteText ? `On: “${quoteText}”` : ""].filter(Boolean).join("\n");
@@ -1773,6 +1780,7 @@
       searchIn.focus({ preventScroll: true });
     });
     searchIn.addEventListener("keydown", (e) => {
+      if (composing(e)) return;
       if (e.key === "Escape" && clearSearch()) {
         e.preventDefault();
         e.stopPropagation(); // first Esc clears the search, the next one closes the list
@@ -1908,6 +1916,7 @@
     // Esc closes the tray. Leave Esc alone while the user types somewhere else
     // (e.g. a bubble's question box), so it only closes what they're in.
     function onKey(e) {
+      if (composing(e)) return;
       if (e.key === "Escape" && popOpen) {
         // the first Esc closes ⋯, the next one the list
         e.preventDefault();

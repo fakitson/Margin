@@ -12,7 +12,7 @@
   const BUDGET = 22000; // characters of notes in one request at most (well within every site's limit)
   const plain = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
   const said = (n) => globalThis.MarginStudy.said(n);
-  const clip = (s, n) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, "")} […]` : s);
+  const clip = (s, n) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S{0,40}$/, "")} […]` : s);
 
   // The session's notes as they are now, in the order you made them: [{ it, at }] (it: an item of
   // MarginFolders.gather). Notes deleted since are left out.

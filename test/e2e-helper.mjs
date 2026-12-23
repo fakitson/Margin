@@ -284,6 +284,55 @@ for (const name of ["chatgpt", "gemini"]) {
   const r = await ask("Why do only odd n survive?", { during: look, wait: 12000 });
   helperPage = "chat";
   ok(looked === 1 && !r.error && /for even/.test(r.text) && r.done < 7000, `looking at Margin's tab while it loads doesn't lose the question (${r.done ? r.done + " ms" : "no answer in 12 s"}) ${r.error}`);
+
+  // The browser won't load anything in Margin's tab any more: the question goes to a new one, and
+  // the old one doesn't stay behind in your tab bar.
+  const stuck = await sw.evaluate(async () => {
+    const id = Object.values((await chrome.storage.session.get("helpers")).helpers || {}).map((x) => x.workerTabId).find((x) => x != null);
+    globalThis.__tabsUpdate = chrome.tabs.update;
+    const update = chrome.tabs.update.bind(chrome.tabs);
+    chrome.tabs.update = (i, o) => (i === id && o && o.url ? Promise.reject(new Error("Tabs cannot be edited right now (user may be dragging a tab).")) : update(i, o));
+    return id;
+  });
+  const next = await ask("Why do only odd n survive?", { wait: 12000 });
+  await page.waitForTimeout(500);
+  const left = ctx.pages().filter((p) => p !== page && SITES.chatgpt.helper(p.url())).length;
+  ok(stuck != null && !next.error && /for even/.test(next.text) && left === 1, `a tab of Margin's that can't be used any more is replaced, and closed (${next.done ? next.done + " ms" : "no answer in 12 s"}, ${left} tab${left === 1 ? "" : "s"}) ${next.error}`);
+  await sw.evaluate(() => void (chrome.tabs.update = globalThis.__tabsUpdate));
+  await page.close();
+  await closeHelpers();
+}
+
+// ---------------- two questions at the same moment ----------------
+// Two answers were on their way when the browser was closed: both are asked for again at the same
+// moment, as you look at that chat. Each gets its tab, and both tabs are in Margin's one group.
+// (Neither saw the other's group yet, so each made one. Making a group takes a moment longer here,
+// so that it happens every time instead of now and then.)
+{
+  const sw = ctx.serviceWorkers().filter((w) => w.url().includes("background.js")).at(-1);
+  const two = await sw.evaluate(async () => {
+    const group = chrome.tabs.group.bind(chrome.tabs);
+    globalThis.__tabsGroup = chrome.tabs.group;
+    chrome.tabs.group = (o) => new Promise((r) => setTimeout(r, 200)).then(() => group(o));
+    const [key, rec] = Object.entries(await chrome.storage.local.get(null)).find(([, v]) => v && Array.isArray(v.notes) && v.notes.length > 1 && v.notes.every((n) => n.turns.length === 1 && !/PAUSE|STALL|REVEAL/.test(n.turns[0].q)) && v.notes.some((n) => /SLOWLY/.test(n.turns[0].q)));
+    const ids = rec.notes.slice(-2).map((n) => n.id);
+    await chrome.storage.local.set({ [key]: { ...rec, updated: Date.now(), notes: rec.notes.map((n) => (ids.includes(n.id) ? { ...n, unfinished: Date.now(), reqId: `again-${n.id}`, turns: [{ ...n.turns[0], a: "" }] } : n)) } });
+    return ids;
+  });
+  const { page, S } = await open("chatgpt");
+  const texts = () => S(".card:not(.composer)").evaluateAll((cs, ids) => cs.filter((c) => ids.includes(c.dataset.id)).map((c) => (c.querySelector(".a:not(:has(.skel))") || { innerText: "" }).innerText.trim()), two);
+  let answers = [];
+  for (const end = Date.now() + 30000; Date.now() < end; await page.waitForTimeout(100)) {
+    answers = await texts();
+    if (answers.length === 2 && answers.every((t) => /for even|Simply/.test(t))) break;
+  }
+  const at = await sw.evaluate(async () => {
+    const groups = await chrome.tabGroups.query({ title: "Margin" });
+    return { groups: groups.length, tabs: (await Promise.all(groups.map((g) => chrome.tabs.query({ groupId: g.id })))).map((t) => t.length) };
+  });
+  ok(answers.length === 2 && answers.every((t) => /for even|Simply/.test(t)), `two questions cut short by a restart are both answered (${JSON.stringify(answers.map((t) => t.slice(0, 20)))})`);
+  ok(at.groups === 1 && at.tabs[0] === 2, `...side by side, in one "Margin" group (${JSON.stringify(at)})`);
+  await sw.evaluate(() => void (chrome.tabs.group = globalThis.__tabsGroup));
   await page.close();
   await closeHelpers();
 }

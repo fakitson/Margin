@@ -64,6 +64,7 @@ jobs:
           - e2e-two-tabs.mjs
           - e2e-vault.mjs
           - e2e-two-computers.mjs
+          - e2e-languages.mjs
           - e2e-sessions.mjs
           - e2e-folders.mjs
           - e2e-session-notes.mjs

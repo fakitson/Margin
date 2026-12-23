@@ -42,6 +42,7 @@
   const SPIN = '<div class="skel" role="status" aria-label="Waiting for the answer"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><circle class="arc" cx="8" cy="8" r="6.25"/></svg></div>';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const md = (s) => window.MarginMd.md(s, { note: true });
+  const { dir, composing } = window.MarginMd;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const night = matchMedia("(prefers-color-scheme: dark)");
 
@@ -161,8 +162,9 @@
     card.querySelector(".send").onclick = () => note(ln, ta.value);
     card.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => note(ln, b.textContent)));
     ta.onkeydown = (e) => {
+      if (composing(e)) return;
       if (e.key === "Escape") close(ln);
-      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      if (e.key !== "Enter" || e.shiftKey) return;
       e.preventDefault();
       note(ln, ta.value);
     };
@@ -199,7 +201,7 @@
       change(card, () => {
         const more = card.querySelector(".more");
         if (more) more.remove();
-        if (asked) turns.insertAdjacentHTML("beforeend", `<div class="q">${esc(asked)}</div><div class="a"></div>`);
+        if (asked) turns.insertAdjacentHTML("beforeend", `<div class="q"${dir(asked)}>${esc(asked)}</div><div class="a"></div>`);
       });
       await type(turns.lastElementChild, text);
       busy = false;
@@ -215,7 +217,7 @@
       input.value = "";
       reply(say[t] || `${HERE}${say["More detail"]}`, t);
     };
-    input.onkeydown = (e) => e.key === "Enter" && !e.isComposing && follow();
+    input.onkeydown = (e) => e.key === "Enter" && !composing(e) && follow();
     card.querySelector(".foot .go").onclick = follow;
     await reply(q && !say[q] ? HERE + answer : answer);
     document.getElementById("firstTitle").textContent = "That's all there is to it.";

@@ -9,7 +9,7 @@ const S = globalThis.MarginSessions;
 const F = globalThis.MarginFolders;
 const SN = globalThis.MarginSessionNotes;
 const SO = globalThis.MarginSort;
-const { esc, line, md, dress } = globalThis.MarginMd;
+const { esc, line, md, dir, composing, dress } = globalThis.MarginMd;
 dress(document);
 const { said, mode } = globalThis.MarginStudy;
 const $ = (id) => document.getElementById(id);
@@ -190,14 +190,14 @@ function noteHtml(it, o = {}) {
   const [first, ...rest] = said(note);
   if (!first) return "";
   const ref = refOf(it);
-  const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q">${note.quote.length > 400 ? esc(`${note.quote.slice(0, 399)}…`) : line(note.quote)}</blockquote>` : "";
-  const turn = (t) => `<div class="ask">${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
-  const firstTurn = `<div class="ask">${esc(first.q)}</div><div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
+  const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q"${dir(note.quote)}>${note.quote.length > 400 ? esc(`${note.quote.slice(0, 399)}…`) : line(note.quote)}</blockquote>` : "";
+  const turn = (t) => `<div class="ask"${dir(t.q)}>${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
+  const firstTurn = `<div class="ask"${dir(first.q)}>${esc(first.q)}</div><div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
   const more = rest.length ? `<details class="more"${openedMore.has(ref) ? " open" : ""}><summary>${plural(rest.length, "more question")}</summary>${rest.map(turn).join("")}</details>` : "";
   const from = o.from ? `<div class="from">${aiLabel(it.chat)}<span class="ct">${esc(it.chat.title)}</span>${o.folder ? `<span class="in">· ${esc(label(it.folder))}</span>` : ""}</div>` : "";
   const when = o.time ? clock(o.at || it.at) : day(it.at);
   const show = /^https?:\/\//.test(it.chat.url) ? `<button class="go" type="button" data-ref="${esc(ref)}">Show in ${it.chat.site === "web" ? "page" : "chat"}</button>` : "";
-  return `<article class="note" data-ref="${esc(ref)}"><div class="nt">${note.importance === "key" ? '<span class="star" title="Key idea">★</span>' : ""}<span>${esc(titleOf(note))}</span><time>${esc(when)}</time></div>${from}${quote}${firstTurn}${more}<div class="na">${show}<button class="mv" type="button" data-ref="${esc(ref)}" title="Put this note in another folder">Move to…</button></div></article>`;
+  return `<article class="note" data-ref="${esc(ref)}"><div class="nt"${dir(titleOf(note))}>${note.importance === "key" ? '<span class="star" title="Key idea">★</span>' : ""}<span>${esc(titleOf(note))}</span><time>${esc(when)}</time></div>${from}${quote}${firstTurn}${more}<div class="na">${show}<button class="mv" type="button" data-ref="${esc(ref)}" title="Put this note in another folder">Move to…</button></div></article>`;
 }
 // Notes shown a page at a time: [html, how many are left]
 function paged(list, render) {
@@ -655,6 +655,7 @@ function editTitle(value, name, max, save) {
     refresh();
   };
   input.onkeydown = (e) => {
+    if (composing(e)) return;
     if (e.key === "Enter") finish(true);
     if (e.key === "Escape") finish(false);
   };
@@ -727,6 +728,7 @@ function openMenu(anchor, { title, current, back, onPick }) {
   m.style.top = `${scrollY + (below ? r.bottom + 6 : r.top - 6 - m.offsetHeight)}px`;
   m.style.left = `${scrollX + Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
   m.addEventListener("keydown", (e) => {
+    if (composing(e)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       closeMenu();
@@ -822,7 +824,7 @@ $("q").addEventListener("input", () => {
   }, 80);
 });
 $("q").addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !$("q").value) return;
+  if (e.key !== "Escape" || !$("q").value || composing(e)) return;
   e.preventDefault();
   $("q").value = "";
   query = "";
