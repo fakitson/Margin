@@ -46,6 +46,7 @@ node test/e2e-markup.mjs          # ChatGPT and Gemini with all their markup ren
 node test/e2e-perf.mjs            # a 200-message chat: hover and streaming stay cheap
 node test/e2e-web.mjs             # Margin on a stand-in news site, and Settings
 node test/e2e-web-lines.mjs       # double-click a line on a stand-in Wikipedia: the right line, notes beside it, smooth
+node test/e2e-smooth.mjs          # nothing jumps from the double-click to the end of the answer: chat, narrow chat, website
 node test/e2e-bar.mjs             # the notes list: what shows, what's behind ⋯, small windows, the keyboard
 node test/e2e-vault.mjs           # sync across computers and the backup folder
 node test/e2e-sessions.mjs        # study sessions: notes from several chats together, See all, Show in chat, End, closing by itself

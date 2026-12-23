@@ -178,6 +178,11 @@
       tidy(!!m.dry).then(reply, (e) => reply({ error: String((e && e.message) || e), status: (e && e.status) || 0 }));
       return true;
     }
+    // you're writing a question on a website: have its side chat ready by the time you press Enter
+    if (m && m.type === "proxy-warm") {
+      API.getOrgId().then(() => sideChat(0, false)).catch(() => {});
+      return reply({ ok: true });
+    }
     if (!m || m.type !== "proxy-ask") return;
     run(m);
     reply({ ok: true });

@@ -27,6 +27,7 @@ execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyo
 const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
 const LONG = Array.from({ length: 14 }, (_, i) => `- Point ${i + 1}: the pools higher up are refilled less often, so fewer species last there.`).join("\n");
 const bodies = []; // what claude.ai was asked
+const calls = []; // everything asked of its web API
 let wait = 150; // ms before an answer starts
 const PDF = `%PDF-1.4
 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
@@ -50,6 +51,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
     if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
     if (!(req.headers.host || "").startsWith("claude.ai")) return res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-wiki.html")));
+    if (p.startsWith("/api/")) calls.push(`${req.method} ${p}`);
     if (p === "/api/organizations") return json([{ uuid: "org-1", capabilities: ["chat"] }]);
     if (p.endsWith("/chat_conversations")) return json(req.method === "GET" ? [] : { uuid: JSON.parse(raw).uuid, name: JSON.parse(raw).name, is_temporary: true });
     if (!p.endsWith("/completion")) return p.startsWith("/api/") ? json({}) : (res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-claude.html"))));
@@ -218,6 +220,21 @@ const near = (a, b, d = 2) => Math.abs(a - b) <= d;
   await dbl("#short", "band");
   ok(!(await look()).notes.length, "a page that uses the double-click itself keeps it");
   await page.evaluate(() => (window.__ownDbl = false));
+}
+
+// ---------- ready by the time you've typed ----------
+{
+  const tabs = () => ctx.pages().filter((p) => p.url().startsWith("https://claude.ai/")).length;
+  await dbl("#short", "band");
+  const box = await S(".asking").boundingBox();
+  await page.mouse.move(box.x + 30, box.y + 10);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height + 40, { steps: 6 });
+  await pause(500);
+  ok(!tabs() && !calls.length, "a double-click alone (it can be to copy a word), or your mouse passing over the box, opens no Claude tab", calls);
+  await page.keyboard.type("Why");
+  for (let i = 0; i < 60 && !calls.some((c) => /^POST .*chat_conversations$/.test(c)); i++) await pause(100);
+  ok(tabs() === 1 && calls.some((c) => /^POST .*chat_conversations$/.test(c)) && !bodies.length, "...but as you type, Claude gets ready, so the answer starts the moment you press Enter", { tabs: tabs(), calls });
+  await page.keyboard.press("Escape");
 }
 
 // ---------- the question box ----------

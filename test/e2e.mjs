@@ -159,7 +159,15 @@ if (welcomeTab) {
   ok((await w.locator("#firstTitle").innerText()) === "Double-click a line." && (await w.locator(".ln").count()) === 3 && !(await w.locator("main").isVisible()), "...one thing to do on it: double-click a line (no choices, no settings)");
   await w.locator(".ln").nth(1).dblclick({ position: { x: 60, y: 8 } });
   ok((await T("textarea").isVisible()) && (await T("textarea").evaluate((e) => e.getRootNode().activeElement === e)), "...a double-click opens the question box, ready to type in");
+  const demo = () =>
+    w.evaluate(() => {
+      const css = (q, p) => ((e) => (e ? getComputedStyle(e)[p] : ""))(document.querySelector("margin-try").shadowRoot.querySelector(q));
+      return { ring: css(".compose .field", "boxShadow"), send: css(".compose .send", "backgroundColor"), wait: css(".spin .arc", "stroke"), there: +css(".card", "opacity"), line: document.querySelectorAll(".ln")[1].getBoundingClientRect().top };
+    });
+  const boxed = await demo();
   await w.keyboard.press("Enter");
+  const waits = await demo();
+  ok(boxed.ring !== "none" && !/, 0\)$|transparent/.test(boxed.send) && /rgb/.test(waits.wait), "...the field, its button and the loading circle have their colour", JSON.stringify({ ...boxed, wait: waits.wait }));
   await T('.more button:has-text("More detail")').waitFor().catch(() => {});
   const near = await w.evaluate(() => {
     const ln = document.querySelectorAll(".ln")[1].getClientRects()[0];
@@ -168,6 +176,7 @@ if (welcomeTab) {
   });
   const answer = await T(".card .a").first().innerText();
   ok(near.beside && near.level < 4 && near.wire && answer.length > 40 && answer.length < 220, `...Enter answers it: a short note beside the line, with a line to it (${answer.length} characters)`, JSON.stringify(near));
+  ok(waits.there === 1 && (await demo()).line === boxed.line, "...as in a chat: the box becomes the note without a blink, and nothing on the page moves", JSON.stringify([boxed, waits, await demo()]));
   await T('.more button:has-text("More detail")').click();
   await T(".more button").first().waitFor().catch(() => {});
   ok((await T(".card .a").last().innerText()).length > answer.length * 1.5, "...More detail says more");
@@ -289,11 +298,11 @@ await page.waitForTimeout(500);
 await glide(S('.chips button:has-text("Why?")'));
 await page.waitForTimeout(300);
 {
-  // every quick question fits inside the box (none cut off at the edge, out of reach)
+  // every quick question can be read whole (none cut off at the end of their row)
   const fit = await page.evaluate(() => {
-    const sr = document.querySelector("margin-notes").shadowRoot;
-    const card = sr.querySelector(".chips").closest(".card").getBoundingClientRect();
-    return [...sr.querySelectorAll(".chips button")].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent, in: r.left >= card.left - 1 && r.right <= card.right + 1 && r.width > 0 }; });
+    const row = document.querySelector("margin-notes").shadowRoot.querySelector(".chips");
+    const at = row.getBoundingClientRect();
+    return [...row.children].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent, in: r.left >= at.left - 1 && r.right <= at.right + 1 && r.bottom <= at.bottom + 1 && r.width > 0, over: Math.round(r.right - at.right) }; });
   });
   ok(fit.length >= 3 && fit.every((f) => f.in) && !fit.some((f) => /Examples/.test(f.t)), "the question box's quick questions all fit, none cut off (no Examples)", fit);
 }

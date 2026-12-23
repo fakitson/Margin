@@ -100,6 +100,7 @@ svg.wires .mk.on .u { opacity: .56; }
   --quiet: #8a8a8f; /* captions: quieter than body text, still readable */
   position: absolute; pointer-events: auto; overflow: hidden; display: flex; flex-direction: column; z-index: 1;
   max-height: var(--room, 92vh); /* never taller than what you see of the chat */
+  container-type: inline-size; --pad: 16px;
   --card-bg: var(--paper);
   background: var(--card-bg);
   border-radius: 18px; box-shadow: var(--shadow); border: 0;
@@ -137,7 +138,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .title { flex: 1; min-width: 0; padding-top: 3px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; color: var(--ink); }
 .title b { font-weight: 600; }
 .star { margin-left: 6px; font-size: 11.5px; color: #d99a2b; }
-.card:not(.folded, .tight) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.card:is(:not(.folded, .tight), .folding) .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .turns > .q:first-child { display: none; }
 /* the buttons: they appear over the end of the title when you point at the note, so at rest the
    question gets the whole width and nothing reflows when they show up */
@@ -166,7 +167,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .hb.on, .card:hover .hb.on { color: var(--accent); }
 .hb.on:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 /* reading it big is offered when there's more than the note can show */
-.card:not(.long):not(.big):not(.expanded) .hb[data-act="expand"], .card:not(.long) .read-big, .card.big .read-big { display: none; }
+.card:is(:not(.long), .folded):not(.big):not(.expanded) .hb[data-act="expand"], .card:not(.long) .read-big, .card.big .read-big { display: none; }
 .hb .fill { fill: none; transition: fill .15s ease; }
 .hb.on .fill { fill: currentColor; }
 .card.inline .quote { display: none; }
@@ -188,9 +189,12 @@ svg.wires .mk.on .u { opacity: .56; }
   background: radial-gradient(circle at 70% 70%, var(--faint) 1.2px, transparent 1.6px) 0 0 / 6px 6px;
 }
 .card:hover .grip { opacity: .8; }
-/* only its title: folded, or (tight) no room for more near the top of the chat until you click it */
-.card:is(.folded, .tight) .body, .card:is(.folded, .tight) .foot, .card:is(.folded, .tight) .grip { display: none; }
-.card:is(.folded, .tight) .head { padding-bottom: 12px; }
+/* only its title: folded, or (tight) no room for more near the top of the chat until you click it
+   (folding: on its way there. What's in it stays to be seen, until the note has closed over it) */
+.card:is(.folded, .tight):not(.folding) :is(.body, .foot, .more, .lv-row), .card:is(.folded, .tight) .grip { display: none; }
+.card:is(.folded, .tight):not(.folding) .head { padding-bottom: 12px; }
+.card.folding :is(.body, .foot, .more) { pointer-events: none; animation: fold-away .16s ease both; }
+@keyframes fold-away { to { opacity: 0; } }
 .card.tight.sized { height: auto !important; }
 /* ...and while its answer is on the way, a small circle in front of it */
 .card.busy:is(.folded, .tight) .dot { display: none; }
@@ -198,7 +202,9 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.composer { display: block; }
 
 /* the answer */
-.body { padding: 0 16px 14px; max-height: 340px; overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.body { padding: 0 0 14px var(--pad); max-height: 340px; overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+/* a scrollbar stands in the margin: the text is as wide with it as without, so it never wraps anew */
+.body > * { box-sizing: border-box; width: calc(100cqw - 2 * var(--pad)); }
 .card.inline .body { padding-top: 2px; }
 .card.expanded .body { max-height: min(70vh, 720px); }
 .card.sized .body { max-height: none; }
@@ -212,7 +218,8 @@ svg.wires .mk.on .u { opacity: .56; }
   transform: translateX(-50%) !important; z-index: 2147482991 !important; box-shadow: var(--shadow-lift); outline: none; animation: bigin .26s var(--ease);
 }
 @keyframes bigin { from { opacity: 0; transform: translateX(-50%) scale(.97); } }
-.card.big .body { max-height: none; padding: 4px 28px 20px; }
+.card.big { --pad: 28px; }
+.card.big .body { max-height: none; padding-top: 4px; padding-bottom: 20px; }
 .card.big .head { padding-left: 28px; }
 .card.big .title { font-size: 16px; line-height: 22px; -webkit-line-clamp: 3; }
 .card.big .a { font-size: 16.5px; line-height: 1.62; }
@@ -251,10 +258,12 @@ svg.wires .mk.on .u { opacity: .56; }
 @keyframes rise { from { opacity: 0; } to { opacity: 1; } }
 /* while an answer arrives it keeps at least the room the "thinking" lines took, so the note
    doesn't shrink when the first words replace them and then grow again */
-.card.busy .turns > .a:last-child { min-height: 50px; }
-/* …and a breathing dot at the end of the text (not under the "thinking" lines, not on its own line) */
+.card.busy .turns > .a:last-child { min-height: 50px; overflow-x: clip; }
+/* (a new note: at least as high as the question box it comes from) */
+.card.busy:not(.folded, .tight, .sized) { min-height: var(--least, 0px); }
+/* …and a breathing dot at the end of the text (not under the "thinking" lines, not on its own line; it takes no room, so it never sends a word to the next line) */
 .card.busy .turns > .a:last-child > p:last-child::after, .card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child::after {
-  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-left: 5px; vertical-align: .1em;
+  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 -11px 0 5px; vertical-align: .1em;
   background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
 }
 @keyframes breathe { 50% { opacity: .3; } }
@@ -310,7 +319,6 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.ticked .lv button.on { animation: tickpop .5s var(--spring); }
 .card.ticked .dot { animation: tickpop .5s var(--spring); }
 @keyframes tickpop { 0% { transform: scale(.8); } 45% { transform: scale(1.18); } 100% { transform: scale(1); } }
-.card:is(.folded, .tight) .lv-row { display: none; }
 /* a got-it note's dot is a little tick */
 .dot.got { width: 13px; height: 13px; margin: 5.5px 8px 0 -1px; }
 .dot.got::before { content: ""; position: absolute; left: 4.4px; top: 2.2px; width: 3px; height: 6px; border: solid #fff; border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); }
@@ -322,7 +330,6 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.focus .more { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows .26s var(--ease), opacity .2s ease .05s, visibility 0s; }
 .card.focus .more.fresh { animation: grow .3s var(--ease) both; }
 @keyframes grow { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
-.card:is(.folded, .tight) .more { display: none; }
 .more-row > button, .chips button {
   border: 0; background: var(--chip); color: var(--muted); border-radius: 999px; height: 28px; line-height: 28px; white-space: nowrap;
   font: inherit; font-size: 12.5px; font-weight: 500; padding: 0 12px; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease, transform .15s var(--spring);
@@ -473,12 +480,12 @@ svg.wires .mk.on .u { opacity: .56; }
 .compose textarea { box-sizing: border-box; min-height: 42px; max-height: 140px; padding: 11px 44px 11px 14px; font-size: 14px; line-height: 20px; }
 .compose .go { width: 28px; height: 28px; right: 7px; bottom: 7px; }
 .compose .go svg { width: 15px; height: 15px; }
-/* quick questions: quiet outlines; they step aside once you start typing your own */
-.chips { display: flex; flex-wrap: nowrap; gap: 8px; overflow: hidden; }
+/* quick questions: quiet outlines; they fade back once you start typing your own (and keep their place, so nothing moves) */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; height: 28px; overflow: hidden; transition: opacity .2s ease; } /* (one row: a question there's no room for isn't there, rather than cut in half) */
 .chips button { flex: none; }
 .chips button { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .chips button:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
-.compose:has(.field.has-text) .chips { display: none; }
+.compose:has(.field.has-text) .chips:not(:hover, :focus-within) { opacity: .4; }
 .compose .row { min-height: 20px; padding: 0 4px; }
 .compose .row .len-name { color: var(--quiet, var(--faint)); }
 .card.composer { --quiet: #8a8a8f; }

@@ -174,7 +174,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 /* a note */
 .card {
   position: absolute; display: flex; flex-direction: column; width: 320px; max-height: max(260px, calc(100vh - 24px)); overflow: hidden; background: var(--paper); border-radius: 18px; box-shadow: var(--shadow);
-  animation: card-in .32s var(--ease) backwards; transform-origin: 0 0; transition: box-shadow .25s var(--ease), opacity .16s ease, transform .16s var(--ease), visibility 0s; contain: layout paint style; will-change: transform;
+  animation: card-in .32s var(--ease) backwards; transform-origin: 0 0; transition: box-shadow .25s var(--ease), opacity .16s ease, transform .16s var(--ease), visibility 0s; contain: layout paint style; container-type: inline-size; will-change: transform;
 }
 .card.away { opacity: 0; transform: translateY(-3px) scale(.98); visibility: hidden; transition: opacity .12s ease, transform .12s ease, visibility 0s .12s; }
 .card.on { z-index: 1; }
@@ -189,7 +189,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .card.pinned .body { max-height: min(360px, calc(100vh - 190px)); }
 .head { position: relative; flex: none; display: flex; align-items: flex-start; padding: 12px 16px 7px; cursor: grab; user-select: none; touch-action: none; }
 .head .title { flex: 1; min-width: 0; padding-top: 3px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; cursor: pointer; }
-.folded .head .title, .tight .head .title { display: block; white-space: nowrap; }
+.card:is(.folded, .tight):not(.folding) .title { display: block; white-space: nowrap; }
 /* the buttons come over the end of the title when you point at the note, so at rest the title has the whole width */
 .hbs { position: absolute; top: 12px; right: 10px; display: flex; gap: 1px; padding-left: 28px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--paper) 26px); opacity: 0; transition: opacity .18s ease; }
 .card:hover .hbs, .card:focus-within .hbs, .asking .hbs { opacity: 1; }
@@ -199,10 +199,15 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .hb { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); flex: none; pointer-events: auto; transition: background .15s ease, color .15s ease; }
 .hb:hover { color: var(--ink); background: var(--chip); }
 .hb.on { color: var(--focus); }
-.body { flex: 1 1 auto; min-height: 0; padding: 0 16px 14px; max-height: 360px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-/* folded: only its title (tight: folded by itself, because there's no room for it above the note you're on) */
-.folded .body, .folded .foot, .folded .more, .tight .body, .tight .foot, .tight .more, .card:not(.on) .more { display: none; }
-.folded .head, .tight .head { padding-bottom: 12px; }
+.body { flex: 1 1 auto; min-height: 0; padding: 0 0 14px 16px; max-height: 360px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+/* a scrollbar stands in the margin: the text is as wide with it as without, so it never wraps anew */
+.body > * { box-sizing: border-box; width: calc(100cqw - 32px); }
+/* folded: only its title (tight: folded by itself, because there's no room for it above the note you're on;
+   folding: on its way there. What's in it stays to be seen, until the note has closed over it) */
+.card:is(.folded, .tight):not(.folding) :is(.body, .foot, .more), .card:not(.on) .more { display: none; }
+.card:is(.folded, .tight):not(.folding) .head { padding-bottom: 12px; }
+.card.folding :is(.body, .foot, .more) { pointer-events: none; animation: fold-away .16s ease both; }
+@keyframes fold-away { to { opacity: 0; } }
 /* ...and while its answer is on the way, a small circle in front of it */
 .card.busy:is(.folded, .tight) .title::before { content: ""; display: inline-block; width: 12px; height: 12px; margin: 0 8px 0 0; vertical-align: -1.5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); animation: spin-turn 1.1s linear infinite; }
 .quote { padding-left: 10px; box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 50%, transparent); color: var(--muted); font-size: 12px; line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -220,7 +225,9 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .asking .field { height: 42px; border-radius: 13px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); padding-right: 6px; }
 .asking .field input { font-size: 14px; }
 .asking .go { width: 28px; height: 28px; }
-.asking .more { padding: 12px 14px 14px; }
+.asking .more { padding: 12px 14px 14px; transition: opacity .2s ease; }
+/* (once you type your own question they fade back, and keep their place) */
+.asking:has(.field input:not(:placeholder-shown)) .more:not(:hover, :focus-within) { opacity: .4; }
 .asking .more button { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .asking .more button:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
 /* a follow-up starts a new little section: a hairline, then your question */
@@ -236,6 +243,15 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .a .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; scrollbar-width: thin; }
 .a .tex-src { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .root.math-wait .a .tex-src { color: transparent; }
+/* while its answer arrives, a new note is at least as high as the question box it comes from, so nothing below it moves yet */
+.card.busy:not(.folded, .tight) { min-height: var(--least, 0px); }
+.card.busy .turns > .a:last-child { overflow-x: clip; }
+/* …and a breathing dot at the end of the text: there's more to come (it takes no room, so it never sends a word to the next line) */
+.card.busy .turns > .a:last-child > p:last-child::after, .card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child::after {
+  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 -11px 0 5px; vertical-align: .1em;
+  background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
+}
+@keyframes breathe { 50% { opacity: .3; } }
 /* waiting for the answer: one small circle turning, calm enough to keep reading beside it */
 .skel { display: flex; align-items: center; min-height: 20px; padding: 2px 0; }
 .spin { display: block; animation: spin-in .3s ease .15s both, spin-turn 1.1s linear infinite; }
@@ -259,7 +275,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .more button { max-width: 100%; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
 .more button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 /* a picture you asked about: its thumbnail sits at the top of the note */
-.pic { position: relative; width: fit-content; max-width: 100%; margin: 2px 0 10px; border-radius: 10px; background: var(--chip); overflow: hidden; }
+.body > .pic { position: relative; width: fit-content; max-width: calc(100cqw - 32px); margin: 2px 0 10px; border-radius: 10px; background: var(--chip); overflow: hidden; }
 .pic::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 .5px var(--line); pointer-events: none; }
 .pic canvas { display: block; max-width: 100%; opacity: 0; transition: opacity .22s var(--ease); }
 .pic canvas.on { opacity: 1; }
@@ -280,7 +296,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 .toast button { color: var(--focus); font-weight: 650; }
-@media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .spin { animation: spin-turn 2.4s linear infinite; } .card.busy .title::before { animation-duration: 2.4s; } .spin .arc { animation: none; } .ring { display: none; } .card, .pic canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .spin { animation: spin-turn 2.4s linear infinite; } .card.busy .title::before { animation-duration: 2.4s; } .spin .arc, .card.busy .turns > .a:last-child *::after { animation: none !important; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
 
   // ---------- small helpers ----------
@@ -914,6 +930,14 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     });
   }
 
+  // The question box is open, or (sure) you're writing in it: the AI gets ready meanwhile (pageWarm in background.js)
+  const readied = {};
+  const getReady = (sure) => {
+    if (Date.now() - (readied[sure] || 0) < 20000) return;
+    readied[sure] = Date.now();
+    chrome.runtime.sendMessage({ type: "page-warm", sure }).catch(() => {});
+  };
+
   // ---------- notes ----------
   let notes = [];
   const cards = new Map(); // id -> { card, range }
@@ -1067,6 +1091,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
             ? `<div class="more">${[["Simpler", "Simpler"], note.turns.some((t) => WANTS_MORE.test(norm(t.q))) || lenNow() === 2 ? [BACKGROUND_Q, "Background"] : ["More detail", "More detail"], pic ? [READ_Q, "Read the text"] : [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
             : ""
       }`;
+    if (!asking && card.classList.contains("asking")) card.style.setProperty("--least", `${card.offsetHeight}px`); // (the question box becomes the note, and keeps its room for the answer)
     grow(rec, () => {
       card.classList.toggle("folded", !!note.folded);
       card.classList.toggle("pinned", !!note.pin);
@@ -1093,6 +1118,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     change();
     if (rec.growing) rec.growing.cancel();
     rec.growing = null;
+    card.classList.remove("folding");
     if (rec.tight) {
       // how high it would be open, to know when there's room for it again
       card.classList.remove("tight");
@@ -1101,7 +1127,21 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     }
     if (from) {
       const to = (rec.goal = card.offsetHeight);
-      if (Math.abs(to - from) > 2 && !calm.matches) rec.growing = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: EASE });
+      if (Math.abs(to - from) > 2 && !calm.matches) {
+        // closing to its title: the note closes over what's in it (it's as high as its title when that's gone)
+        const folds = to < from && card.matches(".folded, .tight");
+        const glide = (rec.growing = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: EASE, fill: folds ? "forwards" : "none" }));
+        const body = card.querySelector(".body");
+        if (body) body.animate({ scrollbarWidth: ["none", "none"] }, 240); // (what doesn't fit yet will in a moment: no scrollbar for that)
+        if (folds) {
+          card.classList.add("folding");
+          glide.onfinish = () => {
+            if (rec.growing !== glide) return;
+            card.classList.remove("folding");
+            glide.cancel();
+          };
+        }
+      }
       heights.set(card, rec.growing ? from : to);
     } else sizes.observe(card); // (a new note: layout measures it once it knows its width)
     layoutSoon();
@@ -1177,6 +1217,11 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
         navigator.clipboard.writeText(text).then(() => toast("Copied")).catch(() => toast("Couldn't copy here"));
       }
     });
+    // you're writing, or resting on a quick question (not just passing over it): you're about to ask
+    let rest = 0;
+    card.addEventListener("input", () => getReady(true));
+    card.addEventListener("pointerover", (e) => (clearTimeout(rest), (rest = e.target.closest("[data-q], [data-word]") ? setTimeout(getReady, 120, true) : 0)));
+    card.addEventListener("pointerleave", () => clearTimeout(rest));
     card.addEventListener("keydown", (e) => {
       if (!e.target.matches(".field input")) return;
       if (e.key === "Enter" && !e.isComposing) {
@@ -1866,7 +1911,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   function moreOf({ n, rec, card, h, open }) {
     if (n.id !== focusedId) return rec.closing ? Math.max(0, h - open) : 0;
     const more = n.turns.length && card.querySelector(".more"); // (the question box's own buttons are always there)
-    return more ? Math.max(0, h - open + (rec.more = more.offsetHeight)) : 0;
+    return more ? Math.max(0, h - open + (rec.more = card.classList.contains("folding") ? 0 : more.offsetHeight)) : 0;
   }
   // The line to a note you moved or pinned: from whichever side of the text faces it; down (or up)
   // the side of the text when it's below (or above); none when the note lies on its own line.
@@ -2093,6 +2138,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
     render(note);
     focusOn(note, true);
     layout(); // (in place from its first frame)
+    getReady(false);
   }
   const rangeOf = (el) => {
     const r = document.createRange();

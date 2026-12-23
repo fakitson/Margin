@@ -8,14 +8,14 @@
     const s = Object.assign(document.createElement("script"), { src: "ui-css.js", onload: ok, onerror: ok });
     document.head.append(s);
   });
-  const QUICK = ["Why?", "Where's this from?", "Explain more simply"];
+  const QUICK = ["Why?", "Where's this from?", "Explain simply"];
   // One for each line: [title, answer] for just Enter and the quick questions, and the two follow-ups
   const SAY = [
     {
       "": ["White light is a mix", "White is what all the colours look like together. A prism or a rainbow spreads them out again."],
       "Why?": ["Why a mix looks white", "Your eyes have three kinds of colour sensors. Sunlight sets off all three at once, and your brain reads that as **white**."],
       "Where's this from?": ["Newton's prism", "Isaac Newton showed it in the 1660s. He split sunlight into colours with a prism, then joined them back into white with a second one."],
-      "Explain more simply": ["All the colours at once", "Mix light of every colour and you see white. Sunlight is that mix."],
+      "Explain simply": ["All the colours at once", "Mix light of every colour and you see white. Sunlight is that mix."],
       Simpler: "Every colour of light, all at once, looks white.",
       "More detail": "Sunlight holds every colour from red to violet, and each has its own wavelength: long for red, short for violet. All of them together set off every colour sensor in your eye, which you see as white.\n\nYou can take it apart again. Glass and water bend each colour by a slightly different amount, so a prism or a raindrop fans them out into a rainbow.",
     },
@@ -23,7 +23,7 @@
       "": ["Why blue scatters most", "Air molecules are tiny, and they bounce **short** waves around much more than long ones. Blue light has short waves, so it ends up coming from everywhere."],
       "Why?": ["Why blue and not red", "Blue light has shorter waves than red, and tiny air molecules scatter short waves much more: blue about **four times** as much as red."],
       "Where's this from?": ["Rayleigh scattering", "It's called **Rayleigh scattering**, after the physicist Lord Rayleigh, who worked it out in 1871."],
-      "Explain more simply": ["Blue bounces, red doesn't", "Blue light bounces around in the air. Red mostly goes straight through. So wherever you look, you see blue."],
+      "Explain simply": ["Blue bounces, red doesn't", "Blue light bounces around in the air. Red mostly goes straight through. So wherever you look, you see blue."],
       Simpler: "Blue bounces around the sky. Red goes straight.",
       "More detail": "Light travels as waves, and blue waves are shorter than red ones. Air molecules are much smaller than either, and things that small scatter short waves far more: blue about four times as much as red.\n\nSo red comes mostly straight from the sun, while blue reaches you from every direction. Violet scatters even more, but sunlight has less of it and your eyes see it less well, so the sky looks blue.",
     },
@@ -31,7 +31,7 @@
       "": ["Why sunsets are red", "The sun is low, so its light takes a long, slanted way through the air. The blue is scattered out on the way, and the red gets through."],
       "Why?": ["The long way through the air", "At sunset the light comes in at a slant and crosses almost **40 times** as much air as at noon. Nearly all the blue is gone before it reaches you."],
       "Where's this from?": ["Same effect, longer path", "It follows from the line above: the same scattering, over a longer path. The longer the path, the less blue is left."],
-      "Explain more simply": ["The blue gets lost", "The light has a long way to go through the air. The blue gets lost on the way, and the red makes it."],
+      "Explain simply": ["The blue gets lost", "The light has a long way to go through the air. The blue gets lost on the way, and the red makes it."],
       Simpler: "Long way through the air, so only red is left.",
       "More detail": "At noon, sunlight comes almost straight down through the air. At sunset it comes in at a slant and crosses almost 40 times as much of it.\n\nAll along the way, blue is scattered off to the side, so other places see a blue sky with it. What's left for you is orange and red. Dust and smoke scatter light too, which is why sunsets after a fire or a volcano can be so strong.",
     },
@@ -51,7 +51,7 @@
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = `<style>${window.MarginCSS || ""}
     :host { position: absolute; inset: 0; pointer-events: none; }
-    .root { position: absolute; contain: none; z-index: 1; }
+    .root { position: absolute; contain: none; z-index: 1; --accent: var(--focus); }
     .card { pointer-events: auto; }
     circle { fill: var(--focus); }
   </style><div class="root nocolors noquiz nocards"><svg class="wires" aria-hidden="true"></svg></div>`;
@@ -106,6 +106,13 @@
     page.style.minHeight = wide && notes.size ? `${Math.round(b.top - page.getBoundingClientRect().top + free + 20)}px` : "";
     wires.innerHTML = svg;
   }
+  // A note glides to its new height, as in a chat
+  function change(card, act, from = card.offsetHeight) {
+    if (card.glide) card.glide.cancel();
+    act();
+    const to = card.offsetHeight;
+    card.glide = calm.matches || Math.abs(to - from) < 3 ? null : card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)" });
+  }
   const sizes = new ResizeObserver(layout);
   addEventListener("resize", layout);
 
@@ -119,11 +126,13 @@
     layout();
   }
   function show(ln, cls, html) {
+    const was = notes.has(ln) && notes.get(ln).offsetHeight; // (the question box becomes the note: it's there already, and grows)
     close(ln);
     const card = document.createElement("div");
-    card.className = `card ${cls}`;
+    card.className = `card ${cls}${was ? " seen" : ""}`;
     card.innerHTML = html;
     root.append(card);
+    if (was) change(card, () => {}, was);
     notes.set(ln, card);
     ln.classList.add("noted");
     // the note you're on: its follow-ups show, the others stay quiet
@@ -162,15 +171,17 @@
   }
   // The answer, arriving the way it does in a chat
   async function type(el, text) {
-    el.innerHTML = SPIN;
+    const card = el.closest(".card");
+    const put = (html) => change(card, () => (el.innerHTML = html));
+    put(SPIN);
     await new Promise((r) => setTimeout(r, 650));
     const words = text.split(/(?<= )/);
     if (!calm.matches)
       for (let i = 3; i < words.length && el.isConnected; i += 3) {
-        el.innerHTML = md(words.slice(0, i).join(""));
+        put(md(words.slice(0, i).join("")));
         await new Promise((r) => setTimeout(r, 45));
       }
-    el.innerHTML = md(text);
+    put(md(text));
   }
   async function note(ln, asked) {
     const say = SAY[lines.indexOf(ln)];
@@ -187,14 +198,16 @@
     const reply = async (text, asked) => {
       if (busy) return;
       busy = true;
-      const more = card.querySelector(".more");
-      if (more) more.remove();
-      if (asked) turns.insertAdjacentHTML("beforeend", `<div class="q">${esc(asked)}</div><div class="a"></div>`);
+      change(card, () => {
+        const more = card.querySelector(".more");
+        if (more) more.remove();
+        if (asked) turns.insertAdjacentHTML("beforeend", `<div class="q">${esc(asked)}</div><div class="a"></div>`);
+      });
       await type(turns.lastElementChild, text);
       busy = false;
       const left = ["Simpler", "More detail"].filter((f) => ![...turns.querySelectorAll(".q")].some((x) => x.textContent === f));
       if (left.length) {
-        card.insertAdjacentHTML("beforeend", `<div class="more"><div class="more-in"><div class="more-row">${left.map((f) => `<button>${f}</button>`).join("")}</div></div></div>`);
+        change(card, () => card.insertAdjacentHTML("beforeend", `<div class="more"><div class="more-in"><div class="more-row">${left.map((f) => `<button>${f}</button>`).join("")}</div></div></div>`));
         card.querySelectorAll(".more button").forEach((b) => (b.onclick = () => reply(say[b.textContent], b.textContent)));
       }
     };
@@ -208,7 +221,7 @@
     card.querySelector(".foot .go").onclick = follow;
     await reply(q && !say[q] ? HERE + answer : answer);
     document.getElementById("firstTitle").textContent = "That's all there is to it.";
-    document.getElementById("firstSays").textContent = "Your question and its answer stay beside the line, so you never scroll up and down to find them again.";
+    document.getElementById("firstSays").textContent = "The answer stays beside its line. No more scrolling back.";
   }
 
   for (const ln of lines) {

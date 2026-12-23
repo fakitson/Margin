@@ -843,7 +843,7 @@ await chat.mouse.dblclick(lb.x + 60, lb.y + lb.height / 2);
 await C(".compose textarea").waitFor();
 {
   const box = await C(".compose").evaluate((c) => [...c.querySelectorAll("button, input, select, a")].filter((e) => e.checkVisibility()).map((e) => e.textContent.trim() || e.getAttribute("aria-label") || e.title));
-  ok(box.length === 4 && box.slice(-3).join("|") === "Why?|Where's this from?|Explain more simply" && (await C(".compose .row").count()) === 0, `the question box: a field, and three questions to tap (${box.join(", ")})`);
+  ok(box.length === 4 && box.slice(-3).join("|") === "Why?|Where's this from?|Explain simply" && (await C(".compose .row").count()) === 0, `the question box: a field, and three questions to tap (${box.join(", ")})`);
 }
 const before = bodies.length;
 await chat.keyboard.type("what does this mean");
@@ -916,6 +916,22 @@ ok((await gCard.locator(".a").innerText().catch(() => "")).includes("square wave
 const gptHelpers = ctx.pages().filter((p) => p !== gpt && /^https:\/\/chatgpt\.com\/.*temporary-chat/.test(p.url()));
 ok(gptHelpers.length === 2, `...each in its own background tab, side by side (${gptHelpers.length} ChatGPT helper tabs)`);
 await gpt.close();
+{
+  // it gets ready while you type, so you don't wait for its page after Enter
+  for (const p of gptHelpers) await p.close();
+  const helpers = () => ctx.pages().filter((p) => /^https:\/\/chatgpt\.com\/.*temporary-chat/.test(p.url())).length;
+  await page.goto("https://news.example/2026/12/rates");
+  await page.waitForTimeout(700);
+  await dragSelect("Mortgage rates", "article p:nth-of-type(4)");
+  await M(".pill .ask").click();
+  await M(".card.asking .field input").waitFor();
+  await page.waitForTimeout(700);
+  const opened = helpers();
+  await page.keyboard.type("why");
+  for (let i = 0; i < 50 && !helpers(); i++) await page.waitForTimeout(100);
+  ok(opened === 0 && helpers() === 1, "ChatGPT's tab opens as you start typing (not for a question box you only open)", `${opened} before typing, ${helpers()} after`);
+  await page.keyboard.press("Escape");
+}
 await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
 
 // The study sheet works out where you struggled from how you asked, with nothing to tick

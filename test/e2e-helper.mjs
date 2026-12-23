@@ -173,6 +173,16 @@ for (const name of ["chatgpt", "gemini"]) {
   const b = await ask("Why do only odd n survive, again?", { typeMs: 1500 });
   console.log(`      ${name}: first question: text after ${a.first} ms, done after ${a.done} ms; next question: ${b.first} / ${b.done} ms`);
   ok(!a.error && !b.error && /for even/.test(a.text) && /for even/.test(b.text), `${name}: both answers arrive`);
+  // you're only reading, your mouse over the answer: Margin's tab (and its tab group) doesn't show up
+  await closeHelpers();
+  await page.reload();
+  await page.waitForSelector(`${SITES[name].answer} .katex-display`);
+  await page.waitForTimeout(1000);
+  const line = await page.locator(`${SITES[name].answer} p`).first().boundingBox();
+  for (let i = 0; i < 6; i++) await page.mouse.move(line.x + 60 + i * 12, line.y + line.height / 2, { steps: 2 }), await page.waitForTimeout(250);
+  const marked = await page.locator("margin-notes").locator(".hover-mark.on").count();
+  const shown = ctx.pages().filter((p) => p !== page && SITES[name].helper(p.url())).length;
+  ok(marked === 1 && !shown, `${name}: pointing at a line, without asking, opens no Margin tab (${shown})`);
   await page.close();
 }
 // ---------------- Gemini reveals the end of an answer with an animation ----------------

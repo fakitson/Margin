@@ -1,5 +1,23 @@
 # Changelog
 
+## Next release
+
+**Nothing jumps any more.** The question box turns into the note right where it is. The note grows line by line as the answer comes in, and the notes below it move only when the answer needs the room. No scrollbar flashes by, and words you're reading don't hop to the next line. While you type, the quick questions stay where they are and just fade back.
+
+**Notes close as calmly as they open.** When you press a note's title, its text used to vanish at once, leaving an empty box that shrank. Now the note closes over its text.
+
+**Answers start sooner on websites.** Your first question on a website had to wait for Claude, ChatGPT or Gemini to load in the background, and that only began when you pressed Enter. Now it gets ready while you type, as it already did in chats. A double-click alone still opens nothing.
+
+**No Margin tab while you're only reading.** On ChatGPT and Gemini, just moving your mouse over an answer could open Margin's background tab, and its tab group with it. Now that tab only opens when you double-click a line to ask.
+
+**Small windows are just as smooth.** Where a note sits under its line, the text now slides aside for the question box, and closes up again when you close it. It used to jump. The same goes for deleting, hiding or bringing back a note.
+
+**Every double-click counts.** In a small window, double-clicking another line did nothing while an empty question box was open: the text moved between your two clicks. In a chat, the same happened right after a follow-up you'd typed. Now the new line's box opens at once, and the line stays under your mouse.
+
+**A better first try.** The text you can practise on after installing now looks and moves just like a chat: the question field has its outline, a small circle turns while you wait, and the page stays still when the answer comes.
+
+**Quick questions fit.** The third one was cut off in the middle of a word. It's *Explain simply* now, as on websites.
+
 ## v1.3.0
 
 **Double-click a line, get a quick answer beside it. That's it.** Chats with an AI are one endless scroll, and the more you ask, the harder it is to find the answer you want. Margin has one job: a short answer right next to the line you're stuck on. From now on that's all you see when you install it. Everything else is optional.

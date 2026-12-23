@@ -431,7 +431,9 @@ async function warm(msg, originTab, site) {
   const url = await helperUrl(site, project);
   const alive = await tabAlive(st.workerTabId);
   if (st.warm && st.url === url && alive) return; // already waiting for you
-  if (msg.soft && st.heldKey != null && alive) return;
+  // You're only pointing at a line: a tab that's there gets ready (not one that holds a note's
+  // chat). None there? Then none opens, or a Margin tab shows up while you're just reading.
+  if (msg.soft && (!alive || st.heldKey != null)) return;
   const job = freshChat(st, url, originTab)
     .then(() => {
       st.warm = true;
@@ -1260,6 +1262,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 let pageApiBrokenUntil = 0;
+// On a website the question box is open (sure: you're typing, or about to tap a quick question):
+// get what the answer needs ready meanwhile, so it doesn't start loading only when you press
+// Enter. A double-click alone may just be a word you're selecting: it never opens a tab.
+async function pageWarm(sure, originTab) {
+  const engine = await pageEngine();
+  await loadState;
+  if (engine !== "claude" || Date.now() < pageApiBrokenUntil) return warm({ soft: !sure }, originTab, engine);
+  const there = (await tabAlive((state.claude || {}).workerTabId)) || (await chrome.tabs.query({ url: "https://claude.ai/*" }).catch(() => [])).some((t) => !t.discarded && t.status === "complete");
+  if (!sure && !there) return;
+  chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
+  await toClaudeTab(await claudeTab(originTab), { type: "proxy-warm" });
+}
 // pick: the assistant to ask (else the one for websites); ms: how long Claude's web API may take
 async function pageAsk(msg, originTab, pick, ms) {
   const engine = URLS[pick] ? pick : await pageEngine();
@@ -1393,6 +1407,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     reply({ queued: true, engine: null });
     return;
   }
+  if (msg.type === "page-warm") return void pageWarm(!!msg.sure, sender.tab).catch(() => {}); // (if it can't, the question itself will say why)
   if (msg.type === "page-engine") {
     pageEngine().then((engine) => reply({ engine, name: NAMES[engine] }));
     return true;
