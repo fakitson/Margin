@@ -16,6 +16,10 @@
 
 **Every double-click counts.** In a small window, double-clicking another line did nothing while an empty question box was open: the text moved between your two clicks. In a chat, the same happened right after a follow-up you'd typed. Now the new line's box opens at once, and the line stays under your mouse.
 
+**One line of code, not the whole script.** In a chat, double-clicking a line of code asked about all of the code. The note sat at its top, out of sight if you were far down a long script, and quoted its beginning. Now only the line you point at lights up, its note is right beside it, and your AI knows which line of which code you mean. Select a few lines to ask about just those.
+
+**The highlight keeps up with you.** In a very long chat full of formulas, the light under your mouse could lag behind. Not any more.
+
 **Nothing to reload.** Install or update Margin, and it works right away in the chats and pages you have open. Before, every open tab had to be loaded again first.
 
 **An answer always finishes.** Reload the page, close it, or update Margin while an answer is on its way: when you're back, so is the answer. It used to stop halfway, and on websites the question was gone too. A question that couldn't be answered is kept as well, with *Try again*.

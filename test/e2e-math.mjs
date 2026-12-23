@@ -182,6 +182,7 @@ const UNIT_SRC = [
     ["a quote and a divider", "<blockquote><p>One.</p><p>Two.</p></blockquote><p>So.</p><hr><p>Then.</p>", "> One.\n>\n> Two.\n\nSo.\n\n---\n\nThen."],
     ["crossed out, below and above", "<p><del>zone 1</del> H<sub>2</sub>O x<sup>2</sup></p>", "~~zone 1~~ H<sub>2</sub>O x<sup>2</sup>"],
     ["points under a number", "<ol><li><p>First</p><ul><li>a</li><li>b</li></ul></li><li><p>Second</p><p>More on it.</p></li></ol>", "1. First\n  - a\n  - b\n2. Second\n\n   More on it.", "<ol><li>First<ul><li>a</li><li>b</li></ul></li><li>Second<p>More on it.</p></li></ol>"],
+    ["code whose lines end in a <br>", '<pre><div>python</div><div><button>Copy code</button></div><div><code class="language-python"><span>a = 1</span><br><br><span>if a:</span><br><span>    b = 2</span></code></div></pre>', "```python\na = 1\n\nif a:\n    b = 2\n```", "<pre><code>a = 1\n\nif a:\n    b = 2</code></pre>"],
     ["code in a point keeps its columns", '<ol><li><p>Run:</p><pre><code class="language-sh">a    1\nbb   2\n</code></pre><p>Then look.</p></li><li>Done</li></ol>', "1. Run:\n   ```sh\n   a    1\n   bb   2\n   ```\n\n   Then look.\n2. Done", "<ol><li>Run:<pre><code>a    1\nbb   2</code></pre><p>Then look.</p></li><li>Done</li></ol>"],
     ["a cell with two lines", "<table><tr><th>a</th></tr><tr><td>1<br>2</td></tr></table>", "| a |\n| --- |\n| 1<br>2 |"],
     ["things to tick off", '<ul><li><input type="checkbox" checked disabled> done</li><li><input type="checkbox" disabled> open</li></ul>', "- [x] done\n- [ ] open"],

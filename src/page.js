@@ -349,7 +349,7 @@ ${globalThis.MarginMd.css}
   // puts it into its own space (the page can't see it) and hands over its style and fonts as data,
   // so the page never loads Margin's files. Until then (or if it can't), a formula shows as its TeX.
   let mathState = ""; // "" · "loading" · "ready" · "failed"
-  const { md, line, show, tex, problem, dir, wordsIn, lengthOf, bare, composing, copying, copyNote } = globalThis.MarginMd;
+  const { md, line, show, tex, problem, dir, wordsIn, lengthOf, bare, composing, copying, copyNote, asCode, codeIn } = globalThis.MarginMd;
   copying(shadow, hear); // (what you copy out of a note pastes the way it reads)
   const typeset = (t, display, as) => {
     if (!window.katex && !mathState) setTimeout(loadMath);
@@ -428,7 +428,7 @@ ${globalThis.MarginMd.css}
       text = [prev, text, next].filter(Boolean).join("\n\n");
     }
     if (text.length > 1800) {
-      const at = Math.max(0, text.indexOf(norm(quote).slice(0, 60)));
+      const at = Math.max(0, text.indexOf(norm(codeIn(quote) ?? quote).slice(0, 60)));
       const from = Math.max(0, at - 800);
       text = (from ? "… " : "") + text.slice(from, from + 1800) + " …";
     }
@@ -499,7 +499,13 @@ ${globalThis.MarginMd.css}
     visit(range.commonAncestorContainer);
     return norm(out.join(""));
   }
-  const textOf = (el) => (el !== document.body && el.querySelector(FORMULA) ? read(rangeOf(el)) : norm(el.innerText));
+  const textOf = (el) => (el !== document.body && el.querySelector(FORMULA) ? read(rangeOf(el)) : el.matches("pre") ? el.innerText.replace(/^\s*\n|\s+$/g, "") : norm(el.innerText));
+  // Code: in a <pre> or <code>, or set as code is (one width for every letter, its line breaks kept)
+  function isCode(el) {
+    if (el.closest("pre, code")) return true;
+    const cs = getComputedStyle(el);
+    return /^(pre|break)/.test(cs.whiteSpaceCollapse || cs.whiteSpace) && /mono|menlo|consolas|courier/i.test(cs.fontFamily);
+  }
   // Where each sentence ends. (The browser's own splitter stops after "Dr." and "c. 1931", and
   // gives a footnote's [1] to the sentence after it.)
   function sentenceEnds(text) {
@@ -615,10 +621,11 @@ ${globalThis.MarginMd.css}
       range = stretch(bits, flat, a, b);
     }
     if (!range || !onText(range, e)) return null;
-    const quote = read(range);
-    if (!quote) return null;
+    const said = read(range);
+    if (!said) return null;
+    const quote = !f && isCode(block) ? asCode(said.slice(0, 1400)) : said;
     const word = picked.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-    return { range, quote, picked, word: !f && askable(word) && word !== quote ? { range: r.cloneRange(), quote: word } : null };
+    return { range, quote, picked, word: !f && askable(word) && word !== said ? { range: r.cloneRange(), quote: word } : null };
   }
 
   const pageTitle = () => {
@@ -658,7 +665,8 @@ ${globalThis.MarginMd.css}
     const pick = [...document.querySelectorAll("article, main, [role=main]")].sort((a, b) => (b.innerText || "").length - (a.innerText || "").length)[0];
     let el = pick && (pick.innerText || "").trim().length > 400 ? pick : document.body;
     if (mark && !el.contains(mark)) el = document.body;
-    const text = String(el.innerText || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
+    // (the space a line of code starts with stays: in Python it says what belongs together)
+    const text = String(el.innerText || "").replace(/(\S)[ \t]+/g, "$1 ").replace(/\n\s*\n/g, "\n\n").trim();
     try {
       return withPictures(el, text, mark);
     } catch {
@@ -687,10 +695,11 @@ ${globalThis.MarginMd.css}
       // where your paragraph is, then your words inside it (the same words can appear more than once)
       const para = norm(note.context || "").replace(/^… /, "").slice(0, 80);
       const re = seek(q, "\\s+", "[\\s\\S]{0,400}?");
+      const code = codeIn(q) != null;
       if (re) re.lastIndex = Math.max(0, para ? t.indexOf(para) : 0);
       const m = re && (re.exec(t) || re.exec(t)); // (from there; else, the second time, from the top)
       at = m ? m.index : -1;
-      if (m) t = `${t.slice(0, at)}⟦${q}⟧${t.slice(at + m[0].length)}`;
+      if (m) t = `${t.slice(0, at)}⟦${code ? m[0] : q}⟧${t.slice(at + m[0].length)}`;
     }
     if (t.length <= PAGE_CAP) return t;
     if (at < 0 || at < PAGE_CAP * 0.6) return `${t.slice(0, PAGE_CAP)}\n[… the rest of the page is left out …]`;
@@ -1541,7 +1550,7 @@ ${globalThis.MarginMd.css}
     if (n.unfinished) return false;
     if (n.kind === "summary") return sameTitle(n);
     if (n.kind === "picture") return !!(n.pic && (n.pic.key || n.pic.file) && findPicture({ ...n.pic, alt: "", idx: -1 }));
-    const start = norm(n.quote).replace(/\s/g, "").slice(0, 20);
+    const start = norm(codeIn(n.quote) ?? n.quote).replace(/\s/g, "").slice(0, 20);
     if (!/[$|]/.test(start) && !textIndex().text.includes(start)) return false; // (quick: most aren't)
     const r = rangeFor(n.quote, n.before);
     return !!r && (norm(n.quote).length > 24 || (norm(n.before).length > 11 && beforeOf(r) === n.before)); // (a word: in the same sentence)
@@ -1551,7 +1560,8 @@ ${globalThis.MarginMd.css}
   // The words of a quoted line in order, however they're spaced, with room wherever the quote has a
   // formula (as TeX) or the "|" between two cells. null: it's nothing but a formula.
   function seek(quote, space, room) {
-    const parts = quote.split(/\s*(?:\$[^$]+\$|\s\|\s)\s*/).filter((p) => /\S/.test(p));
+    const code = codeIn(quote); // (a $ or a | in code is just that)
+    const parts = (code != null ? [code] : quote.split(/\s*(?:\$[^$]+\$|\s\|\s)\s*/)).filter((p) => /\S/.test(p));
     return parts.length ? new RegExp(parts.map((p) => p.trim().split(/\s+/).map(escRe).join(space)).join(room), "g") : null;
   }
   // All the page's text without its spaces, and the text node each stretch of it is in. (Kept for
@@ -1603,7 +1613,7 @@ ${globalThis.MarginMd.css}
     let hit = look(re);
     if (!hit && q.length > 60) {
       // a number in it has changed, or something hidden sits in the middle: its start and its end
-      const s = q.replace(/\s/g, "");
+      const s = (codeIn(q) ?? q).replace(/\s/g, "");
       hit = look(new RegExp(`${escRe(s.slice(0, 24))}[\\s\\S]{0,${s.length * 2}}?${escRe(s.slice(-24))}`, "g"));
     }
     if (!hit) return null;
@@ -2167,6 +2177,14 @@ ${globalThis.MarginMd.css}
     if (pill) pill.remove();
     pill = null;
   };
+  // Lines of code you selected, as they are, but no further in than they need to be
+  function linesIn(s) {
+    const lines = s.split(/\r?\n/);
+    while (!lines[0].trim()) lines.shift();
+    while (!lines[lines.length - 1].trim()) lines.pop();
+    const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.search(/\S/)));
+    return lines.map((l) => l.slice(indent).trimEnd()).join("\n");
+  }
   function selectionInfo() {
     const sel = getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
@@ -2181,6 +2199,7 @@ ${globalThis.MarginMd.css}
     if (f1) range.setStartBefore(f1);
     if (f2) range.setEndAfter(f2);
     if (f1 || f2 || el.querySelector(FORMULA)) quote = read(range) || quote;
+    else if (isCode(el)) quote = asCode(linesIn(sel.toString()).slice(0, 1400));
     return { range, quote };
   }
   function showPill(info) {

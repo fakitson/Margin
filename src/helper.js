@@ -345,12 +345,12 @@
       const code = pre.querySelector("code");
       const lang = ((code && code.className.match(/language-([\w+#-]+)/)) || [])[1] || langHint || "";
       let text;
-      if (code) text = code.textContent;
-      else if (pre.querySelector(".cm-line")) text = [...pre.querySelectorAll(".cm-line")].map((l) => l.textContent).join("\n");
+      if (pre.querySelector(".cm-line")) text = [...pre.querySelectorAll(".cm-line")].map((l) => l.textContent).join("\n");
       else {
-        // the site's label and Copy button live inside <pre> too: leave them out
-        const c = pre.cloneNode(true);
+        // the site's label and Copy button live inside <pre> too: leave them out; a line may end with a <br>
+        const c = (code || pre).cloneNode(true);
         c.querySelectorAll("button, [role='button']").forEach((b) => b.remove());
+        c.querySelectorAll("br").forEach((b) => b.replaceWith("\n"));
         text = c.textContent;
       }
       return `\n\`\`\`${lang}\n${text.replace(/\n$/, "")}\n\`\`\`\n`;

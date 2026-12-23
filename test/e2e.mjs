@@ -928,6 +928,11 @@ if (!record) {
     const qText = await newCard.locator(".a.quiz").innerText();
     ok(/Test me on this part/.test(qp) && /multiple-choice/.test(qp) && !/fresh "Note title:"/.test(qp) && qText.includes("half"), "Test me: the note asks you one multiple-choice question about this part");
     ok((await newCard.locator(".mc-opt").count()) === 4 && !/Answer:|Why:|propto/.test(qText), "...with four answers to tap, and the right one isn't given away", qText);
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://claude.ai" });
+    await newCard.hover();
+    await newCard.locator('[data-act="copy"]').click();
+    const pasted = await page.waitForTimeout(200).then(() => page.evaluate(() => navigator.clipboard.readText()));
+    ok(/half/.test(pasted) && /eighth/.test(pasted) && !/Answer:|Why:|propto/.test(pasted), "...nor by copying the note", pasted.slice(-300));
     const field = newCard.locator(".foot input");
     ok((await field.getAttribute("placeholder")) === "Tap an answer, or type your own…" && (await newCard.locator('[data-act="quiz"]').count()) === 0, "...and the box under it takes a typed answer too");
     const sent = bodies.length;

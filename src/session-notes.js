@@ -49,7 +49,8 @@
     const why = hard.stuck && hard.why.length ? ` [STUCK: ${hard.why.join(", ").replace(/\byou\b/g, "I")}]` : hard.stuck ? " [STUCK]" : "";
     const from = it.chat.site === "web" ? `a web page, ${plain(it.chat.title)}` : `${plain(it.chat.title)} (${NAMES[it.chat.site]})`;
     const out = [`### Note ${i + 1}: ${plain(n.title) || "Untitled"}${why}`, `From: ${from}${plain(n.topic) ? ` · Topic: ${plain(n.topic)}` : ""}`];
-    if (plain(n.quote) && n.kind !== "summary") out.push(`Highlighted: "${clip(plain(n.quote), 600)}"`);
+    const code = /^`[^]*\n[^]*`$/.test(n.quote); // (lines of code: as they are)
+    if (plain(n.quote) && n.kind !== "summary") out.push(code ? `Highlighted:\n${n.quote.slice(0, 1600)}` : `Highlighted: "${clip(plain(n.quote), 600)}"`);
     for (const t of said(n)) out.push(`Q: ${clip(plain(t.q), 500)}`, `A: ${clip(String(t.a).trim(), cap)}`);
     return out.join("\n");
   }

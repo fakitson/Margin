@@ -53,7 +53,7 @@ const MARK_SRC = (content.match(/const MARK = ("[^"]*");/) || [])[1];
 const MARK = MARK_SRC && JSON.parse(MARK_SRC);
 ok(!!MARK, "content.js still has its answer MARK");
 const cs = vm.createContext({ URLSearchParams });
-vm.runInContext(`${read("src/md.js")}\nconst { dir, wordsIn, bare, composing } = MarginMd;`, cs);
+vm.runInContext(`${read("src/md.js")}\nconst { dir, wordsIn, bare, composing, codeIn, asCode } = MarginMd;`, cs);
 vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("quoteAt")}\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
 ${cut("quizStep")}
 ${cut("subjectStep")}
@@ -78,6 +78,10 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const long = `Intro line.\n${"filler words here. ".repeat(1500)}\nTHE LINE YOU ASKED ABOUT is here.\n${"more after. ".repeat(50)}`;
   const kept = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: long }], 1, 8000, "THE LINE YOU ASKED ABOUT is here.");
   ok(kept.includes("Intro line.") && kept.includes("THE LINE YOU ASKED ABOUT") && kept.length <= 8200, "transcriptMd: a huge answer keeps its start and the part around your line", kept.length);
+  // (a line of code, too: it's kept as `code`, and the answer has it in a block)
+  const script = `Here it is:\n\n\`\`\`python\n${"x = step(x)\n".repeat(1500)}    v = np.cumsum(theta) * (L / n)\n${"y = step(y)\n".repeat(300)}\`\`\``;
+  const near = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: script }], 1, 8000, "`v = np.cumsum(theta) * (L / n)`");
+  ok(near.includes("\n    v = np.cumsum(theta) * (L / n)\n") && near.length <= 8200, "transcriptMd: ...and so does one with a long script, around your line of code", near.length);
   const big = transcriptMd([{ role: "assistant", text: "y".repeat(20000) }], 0, 4000);
   ok(big.length <= 4000 && big.includes("[…]"), "transcriptMd: one huge answer is cut too", big.length);
   const files = transcriptMd([{ role: "user", text: "see file", files: [{ name: "hw.pdf", text: "Problem 3" }] }], -1, 1e6);
@@ -818,6 +822,17 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
     ok(/\n\*\*Short answer\*\*\n/.test(m) && /\n# not a heading\n/.test(m) && !/\n## Short/.test(m), "findings: Markdown: an answer's own headings become bold lines (code left alone)", m);
     const t = FI.text(marked);
     ok(/A: Short answer\nAir is a poor conductor, see the notes \(https:\/\/example\.com\/n\)\./.test(t) && /# not a heading/.test(t) && !/\*\*/.test(t), "findings: plain text: no heading or bold marks, links spelled out (code left alone)", t);
+  }
+
+  {
+    // lines of code you asked about
+    const FENCE = "`".repeat(3);
+    const lines = `${FENCE}\nif x < $a:\n    y = $b\n${FENCE}`;
+    const coded = FI.fromChat({ chatTitle: "Code", notes: [{ id: "c1", quote: "`const $a = $('#b');`", createdAt: T, turns: [{ q: "Why $?", a: "It's jQuery." }] }, { id: "c2", quote: lines, createdAt: T, turns: [{ q: "And this?", a: "A check." }] }] }, "margin:claude:code");
+    const [t, h, m] = [FI.text(coded), FI.html(coded), FI.markdown(coded)];
+    ok(t.includes("\nconst $a = $('#b');\nQ: Why $?") && t.includes("\nif x < $a:\n    y = $b\nQ: And this?"), "findings: as plain text, code you asked about is as it was written", t);
+    ok(h.includes("<blockquote><code>const $a = $(&#39;#b&#39;);</code></blockquote>") && h.includes("<code>if x &lt; $a:<br>&nbsp; &nbsp; y = $b</code>"), "findings: ...in a document too, line by line", h);
+    ok(m.includes("> `const $a = $('#b');`\n") && m.includes(`> ${FENCE}\n> if x < $a:\n>     y = $b\n> ${FENCE}\n`), "findings: ...and as a Markdown file", m);
   }
 
   // a session's findings, across chats and AIs

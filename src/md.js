@@ -455,10 +455,27 @@
       .split(/(```[^]*?(?:```|$)|`[^`\n]*`)/)
       .map((part, i) => (i % 2 ? part : eachMath(part, (t, _, as) => said(t, as))))
       .join("");
+  // Code you ask about is kept as code: one line as `x = 1`, several as a block between ```s, so
+  // it's shown as code everywhere, and no $ or \ in it is taken for a formula.
+  function asCode(s) {
+    const ticks = "`".repeat(Math.max(0, ...(s.match(/`+/g) || []).map((t) => t.length)) + 1);
+    if (s.includes("\n")) return `${ticks.padEnd(3, "`")}\n${s}\n${ticks.padEnd(3, "`")}`;
+    return /^`|`$/.test(s) ? `${ticks} ${s} ${ticks}` : ticks + s + ticks;
+  }
+  // …and what's in there (null: it isn't code, or not only)
+  function codeIn(q) {
+    q = String(q == null ? "" : q).trim();
+    const ticks = (q.match(/^`+/) || [""])[0];
+    if (!ticks || q.length <= 2 * ticks.length || !q.endsWith(ticks)) return null;
+    const s = q.slice(ticks.length, -ticks.length);
+    if ((s.match(/`+/g) || []).some((t) => t.length === ticks.length)) return null; // (`a` and `b`)
+    return ticks.length > 2 && s.includes("\n") ? s.replace(/^[^\n]*\n/, "").replace(/\n$/, "") : /^ .*[^ ].* $/.test(s) ? s.slice(1, -1) : s;
+  }
   // A line in one line of a list: its formulas as you'd type them, as far as that goes
   function plain(s) {
-    s = String(s == null ? "" : s);
-    if (/[$\\]/.test(s)) {
+    const code = codeIn(s);
+    s = code ?? String(s == null ? "" : s);
+    if (code == null && /[$\\]/.test(s)) {
       const done = [];
       const put = (t) => `\u0000${done.push(typed(t, "; ").s) - 1}\u0000`;
       s = eachMath(s.replace(/\u0000/g, ""), put)
@@ -810,8 +827,13 @@
     return fill(blocks(lines, 0, "ltr")).replace(/\u0001/g, "");
   }
 
-  // The line a note is about, as it is on the page (it's no Markdown), its formulas typeset in the line.
+  // The line a note is about, as it is on the page (it's no Markdown), its formulas typeset in the
+  // line, or as code if it is code. o.max: a longer one is cut there, and plain.
   function line(q, o = {}) {
+    const code = codeIn(q);
+    const cut = (s) => (s.length > o.max ? `${s.slice(0, o.max - 1)}…` : s);
+    if (code != null) return `<code dir="ltr">${esc(cut(code))}</code>`;
+    if (o.max && String(q || "").length > o.max) return esc(cut(q));
     const math = [];
     const draw = typeof o.tex === "function" ? o.tex : (t, display, as) => tex(t, display, as, !o.note);
     const t = eachMath(String(q == null ? "" : q).replace(/\u0000/g, ""), (t, _, as) => `\u0000${math.push(draw(t, false, as)) - 1}\u0000`);
@@ -1098,6 +1120,8 @@
 .a > :first-child { margin-top: 0; }
 .a > :last-child, .a :is(li, blockquote) > :last-child { margin-bottom: 0; }
 .tex-src { font: .89em ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); }
+/* (a line of code you asked about) */
+:is(.quote, .q) > code { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; font-size: .93em; font-style: normal; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 /* On a page Margin's notes are beside its text, not in it: "select all" and printing leave them out.
    A note's own text can be selected from the moment you press in it (see copying). */
 :host .root, .body button { user-select: none; }
@@ -1139,5 +1163,5 @@
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, problem };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, problem };
 })();

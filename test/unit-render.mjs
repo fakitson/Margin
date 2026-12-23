@@ -445,6 +445,22 @@ ok((await page.evaluate(() => MarginMd.md("It costs $5 and $10, $x<y$ \\[z\\]", 
 // the line a note is about is no Markdown: it reads as it does on the page
 ok((await page.evaluate(() => MarginMd.line("1. a *b* `c` [d](https://a.example) <e> $5"))) === "1. a *b* `c` [d](https://a.example) &lt;e&gt; $5", "the line a note is about reads as it is on the page");
 
+// ...and code you asked about is kept, and shown, as code: whatever is in it
+{
+  const codes = ["x = 1", "const $a = $('#b'), c = $d;", "`a ${b}`", "say ``x``", "`", " indented", "def f(x):\n    return x", "```\nx\n```", "a\n"];
+  const back = await page.evaluate((l) => l.map((s) => [s, MarginMd.codeIn(MarginMd.asCode(s))]), codes);
+  ok(back.every(([s, t]) => s === t), "a line of code comes back as it was, ticks, spaces and all", back.filter(([s, t]) => s !== t));
+  const not = await page.evaluate(() => ["`a` and `b`", "a `b`", "``", "```", "", null, "`x`y", "plain", "`a``"].map((q) => MarginMd.codeIn(q)));
+  ok(not.every((t) => t === null), "...and words with some code in them aren't taken for code", not);
+  const said = await page.evaluate(() => {
+    const { asCode, line, plain } = MarginMd;
+    const js = asCode("const $a = $('#b'), c = $d;");
+    return { line: line(js), plain: plain(js), lines: plain(asCode("a = 1\n  b = $c$")), cut: line(asCode("x".repeat(50)), { max: 10 }), text: line("a <b> cdefghij", { max: 10 }), short: line("a <b>", { max: 10 }) };
+  });
+  ok(said.line === `<code dir="ltr">const $a = $(&#39;#b&#39;), c = $d;</code>` && said.plain === "const $a = $('#b'), c = $d;" && said.lines === "a = 1 b = $c$", "...it's shown as code, and its $ are no formula", said);
+  ok(said.cut === `<code dir="ltr">${"x".repeat(9)}…</code>` && said.text === "a &lt;b&gt; cde…" && said.short === "a &lt;b&gt;", "...a long one is cut where the page asks for it", said);
+}
+
 // which way a title or a question reads, and how many words there are, also where nothing is between them
 const texts = await page.evaluate(() => {
   const M = MarginMd;

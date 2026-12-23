@@ -21,7 +21,7 @@ function noteHtml(n, color, brief, why) {
   const shown = brief ? turns.slice(0, 1) : turns;
   const long = shown.reduce((sum, t) => sum + String(t.q || "").length + String(t.a || "").length, 0) > LONG;
   const body = shown.map((t, i) => `${i ? `<div class="fu"${dir(t.q)}>${esc(t.q)}</div>` : ""}<div class="a">${md(t.a)}</div>`).join("");
-  const quote = n.quote ? `<div class="q"${dir(n.quote)} style="--c:${color}">${n.quote.length > 260 ? `${esc(n.quote.slice(0, 259))}…` : line(n.quote)}</div>` : "";
+  const quote = n.quote ? `<div class="q"${dir(n.quote)} style="--c:${color}">${line(n.quote, { max: 260 })}</div>` : "";
   const origin = n.origin ? `<div class="src">${esc(n.origin)}</div>` : "";
   return `<div class="note${brief ? " brief" : ""}${long ? " long" : ""}"><div class="t"${dir(titleOf(n))}>${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${origin}${why && why.length ? `<div class="why">Margin noticed: ${esc(why.join(", "))}</div>` : ""}${quote}${body}</div>`;
 }

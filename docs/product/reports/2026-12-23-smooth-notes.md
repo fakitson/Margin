@@ -163,6 +163,28 @@ A formula is read piece by piece, so what belongs together stays together: a fra
 
 How it was checked: 197 formulas from calculus, statistics, physics, chemistry, finance and logic, each with the text it should give (`test/formulas.mjs`); 8,465 cut-off or nonsensical ones, none of which may fail or take long; 11 kinds of copied text with their formatting in `unit-render`; and real copying with a real mouse in a chat and on a website, read back from the clipboard (`e2e-math`, `e2e-web-lines`, `e2e-canvas`). The real ones fail on v1.3.0.
 
+## Part 9: a line of code is a line
+
+Plenty of answers are code, and that's where you want to ask about one line. On websites that worked. In chats, a whole script counted as one line.
+
+| You | v1.3.0 | Now |
+| --- | --- | --- |
+| point at a line of code | the whole block lights up | that line |
+| double-click it | the question box opens at the top of the block; far down a long script, that's out of sight | beside the line you pressed |
+| read the note | it quotes the first lines run together, on ChatGPT starting with "pythonCopy code" | it quotes your line, as code |
+| look for your place later | the mark is on the whole block | on your line, also after a reload |
+| ask about two lines of one block | both notes hang on the block; a click on it opens either | each has its own |
+| select five lines | they arrive in one run | as lines, with their indentation |
+| ask about `$box = $("#total")` | dollar signs can turn into a formula | code stays code |
+
+The AI is told which line it is ("It's line 8 of this code"), with up to a dozen lines before and after it, and gets the code of the chat with its line breaks. Before, it had to guess both.
+
+It stays quick: in a script of 300 lines, finding the line under the mouse takes about 1 ms.
+
+**On the way: the highlight in very long chats.** In a stand-in chat of 200 long messages full of formulas, a new line took 84 ms to light up, because Margin asked the browser six times what's at a point of the page. Now it's about 30 ms, half of which is one such question.
+
+How it was checked: a new suite `test/e2e-code-lines.mjs` (66 checks) in the markup of Claude, ChatGPT, Gemini and a code editor, in a small window, in a script of 160 lines and on a website, also with code that changes while you read it. On the code just before this change, 49 of its first 63 fail. New checks in `e2e-perf`, `unit-render`, `unit-pure` and `e2e-math`.
+
 ## Not tried
 
 The real Claude, ChatGPT, Gemini and Wikipedia: everything here ran against stand-in copies. That temporary chats and ChatGPT without a login have no address of their own is what we know about those sites; it wasn't checked on them. The same goes for how wide their text and lists are, so from which window size on a note fits beside its line there. And whether each AI really answers a tapped question in the chat's language: Margin asks for it, the stand-ins can't show it. And Chrome's own sync between two real computers: the stand-in keeps one copy per chat and lets one of two win, which is how we understand it to work. The languages were tried with the browser's own controls for half-written words, not with a real Japanese or Chinese input method, and nobody who reads Arabic or Hebrew has looked at them yet. Margin's own buttons are in English only. What's on the clipboard was read back and checked, but not pasted into Word, Google Docs or Excel itself.

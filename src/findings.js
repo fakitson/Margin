@@ -122,7 +122,7 @@
     const [first] = said(n);
     if (!first) return null;
     const k = keyAnswer(first.a);
-    return { ref, title: titleOf(n), quote: n.kind === "summary" ? "" : plain(n.quote), q: plain(first.q), a: k.text, cut: k.cut, full: String(first.a).trim(), key: n.importance === "key" };
+    return { ref, title: titleOf(n), quote: n.kind === "summary" ? "" : /^`[^]*\n[^]*`$/.test(n.quote) ? n.quote : plain(n.quote), q: plain(first.q), a: k.text, cut: k.cut, full: String(first.a).trim(), key: n.importance === "key" };
   }
   // A chat's findings, in the order you made its notes: { title, from, day, notes }
   function fromChat(chat, key) {
@@ -201,11 +201,12 @@
   }
   // As plain text, for a group chat: no marks that would show as they are, formulas as you'd type them
   function text(doc, notes = doc.notes) {
-    const { inWords } = globalThis.MarginMd;
+    const { inWords, codeIn } = globalThis.MarginMd;
     const out = [`${doc.title}`, `${doc.from}, ${doc.day}`, ""];
     notes.forEach((f, i) => {
       out.push(`${i + 1}. ${inWords(f.title)}${f.key ? " ★" : ""}`);
-      if (f.quote) out.push(`“${inWords(f.quote)}”`);
+      const code = codeIn(f.quote);
+      if (f.quote) out.push(code == null ? `“${inWords(f.quote)}”` : code);
       out.push(`Q: ${inWords(f.q)}`, `A: ${unmark(inWords(f.a)).replace(/\n{2,}/g, "\n")}`, "");
     });
     out.push(`${FOOT}: ${SITE_URL}`);
@@ -213,12 +214,13 @@
   }
   // As rich text, for a document (which can't take typeset maths: formulas as you'd type them)
   function html(doc, notes = doc.notes) {
-    const { esc, md, dir, inWords } = globalThis.MarginMd;
+    const { esc, md, dir, inWords, codeIn } = globalThis.MarginMd;
     const say = (s) => esc(inWords(s));
     const out = [`<h1>${esc(doc.title)}</h1>`, `<p><i>${esc(`${doc.from} · ${doc.day}`)}</i></p>`];
     notes.forEach((f, i) => {
       out.push(`<h2${dir(f.title)}>${i + 1}. ${say(f.title)}${f.key ? " ★" : ""}</h2>`);
-      if (f.quote) out.push(`<blockquote${dir(f.quote)}>${say(f.quote)}</blockquote>`);
+      const code = codeIn(f.quote);
+      if (f.quote) out.push(`<blockquote${dir(f.quote)}>${code == null ? say(f.quote) : `<code>${esc(code).replace(/\n/g, "<br>").replace(/ {2}/g, "&nbsp; ")}</code>`}</blockquote>`);
       out.push(`<p${dir(f.q)}><b>${say(f.q)}</b></p>`, md(f.a, { tex: (t, _, as) => say(as) }));
     });
     out.push(`<p><i>${esc(FOOT)}: <a href="${SITE_URL}">Margin</a></i></p>`);

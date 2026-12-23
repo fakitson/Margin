@@ -190,7 +190,7 @@ function noteHtml(it, o = {}) {
   const [first, ...rest] = said(note);
   if (!first) return "";
   const ref = refOf(it);
-  const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q"${dir(note.quote)}>${note.quote.length > 400 ? esc(`${note.quote.slice(0, 399)}…`) : line(note.quote)}</blockquote>` : "";
+  const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q"${dir(note.quote)}>${line(note.quote, { max: 400 })}</blockquote>` : "";
   const turn = (t) => `<div class="ask"${dir(t.q)}>${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
   const firstTurn = `<div class="ask"${dir(first.q)}>${esc(first.q)}</div><div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
   const more = rest.length ? `<details class="more"${openedMore.has(ref) ? " open" : ""}><summary>${plural(rest.length, "more question")}</summary>${rest.map(turn).join("")}</details>` : "";

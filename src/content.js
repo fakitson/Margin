@@ -535,6 +535,131 @@ var __marginMain = () => {
     // a table row reads "cell | cell", not the cells run together
     return row ? [...clone.children].map((c) => norm(c.textContent)).join(" | ") : norm(clone.textContent);
   }
+  // ---------- code ----------
+  // On the page a code block is one element. What you read, and double-click, is one line of it.
+  // What the site puts around the code (its language, Copy) isn't part of it.
+  const NOT_CODE = "button, [role=button], svg, style, script, [data-margin-spacer]";
+  const codeSeen = new Map(); // a code block -> { bits, text, rows, box, views }, until something in it changes (see pageWatch)
+  function codeOf(pre) {
+    const was = codeSeen.get(pre);
+    if (was) return was;
+    const bits = []; // { n: a piece of text, len, at: where it starts in the code, raw: …and in all the block says }
+    let text = "";
+    let raw = 0;
+    // (each word is an element, thousands in a long script: how one is shown is asked once per tag, class and style)
+    const kinds = new Map();
+    const under = (map, k) => map.get(k) || (map.set(k, new Map()), map.get(k));
+    const kindOf = (el) => {
+      const same = under(under(kinds, el.tagName), el.className);
+      const style = el.getAttribute("style");
+      if (!same.has(style)) same.set(style, getComputedStyle(el).display);
+      return same.get(style);
+    };
+    const newLine = () => void (text && !text.endsWith("\n") && (text += "\n"));
+    const named = !!pre.querySelector("code");
+    const read = (el, on) => {
+      for (let c = el.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          if (on && c.length) bits.push({ n: c, len: c.length, at: text.length, raw }), (text += c.data);
+          else if (c.data.includes("\n")) newLine(); // (between two <code>s, each a line)
+          raw += c.length;
+        } else if (c.nodeType !== 1) continue;
+        else if (c.tagName === "BR") on && (text += "\n");
+        else {
+          const inside = on || c.tagName === "CODE";
+          const kind = c.matches(NOT_CODE) ? "none" : inside ? kindOf(c) : "";
+          if (kind === "none") {
+            raw += c.textContent.length;
+            continue;
+          }
+          const own = inside && !/^(inline|contents|ruby)/.test(kind); // a line of its own
+          if (own) newLine();
+          read(c, inside);
+          if (own) newLine();
+        }
+      }
+    };
+    read(pre, !named);
+    const rows = []; // the lines that say something: { no: 1, 2, …, from, to: the whole line, a, b: without the space around it }
+    let from = 0;
+    text.split("\n").forEach((l, i) => {
+      const a = l.search(/[^\s\u200b]/);
+      if (a >= 0) rows.push({ no: i + 1, from, to: from + l.length, a: from + a, b: from + l.trimEnd().length });
+      from += l.length + 1;
+    });
+    // what holds all of it, and the boxes it scrolls in (what sticks out of them isn't on the screen)
+    let box = bits.length ? bits[0].n.parentElement : pre;
+    while (box !== pre && !box.contains(bits.at(-1).n)) box = box.parentElement;
+    const views = [pre];
+    for (let el = box; el && el !== pre && el !== document.body; el = el.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowX)) views.push(el);
+    const outer = pre.parentElement;
+    if (outer && /auto|scroll|hidden|clip/.test(getComputedStyle(outer).overflowX)) views.push(outer);
+    const code = { bits, text, rows, box, views };
+    if (codeSeen.size > 60) codeSeen.clear(); // (each is quick to read again)
+    codeSeen.set(pre, code);
+    return code;
+  }
+  // The first piece of its text that ends after character a, and the last one that starts before b
+  function ends(code, a, b) {
+    const seek = (past) => {
+      let lo = 0;
+      let hi = code.bits.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (past(code.bits[mid])) hi = mid;
+        else lo = mid + 1;
+      }
+      return lo;
+    };
+    return [code.bits[seek((x) => x.at + x.len > a)], code.bits[seek((x) => x.at >= b) - 1]];
+  }
+  // Characters a to b of the code, as a stretch of the page
+  function stretch(code, a, b, r = document.createRange()) {
+    const [first, last] = ends(code, a, b);
+    r.setStart(first.n, Math.max(0, a - first.at));
+    r.setEnd(last.n, Math.min(last.len, b - last.at));
+    return r;
+  }
+  // …and where they are in all the block says
+  const rawOf = (code, a, b) => {
+    const [first, last] = ends(code, a, b);
+    return { s: first.raw + Math.max(0, a - first.at), e: last.raw + Math.min(last.len, b - last.at) };
+  };
+  // What you see of a code block: a long line goes on under its edge
+  function viewOf(pre) {
+    let { left, right, top, bottom } = pre.getBoundingClientRect();
+    for (const v of codeOf(pre).views) {
+      const r = v.getBoundingClientRect();
+      (left = Math.max(left, r.left)), (right = Math.min(right, r.right)), (top = Math.max(top, r.top)), (bottom = Math.min(bottom, r.bottom));
+    }
+    return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
+  }
+  const ruler = document.createRange(); // (one for all measuring: the page keeps every range it's given up to date)
+  const rowRect = (code, row) => stretch(code, row.a, row.b, ruler).getBoundingClientRect();
+  // The line of code at this height, or null: an empty one, or above or below the code
+  function rowAt(pre, y) {
+    const code = codeOf(pre);
+    const first = code.rows[0];
+    if (!first) return null;
+    const near = Math.min(6, rowRect(code, first).height * 0.3); // (half the space between two lines)
+    let lo = 0;
+    let hi = code.rows.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (rowRect(code, code.rows[mid]).top - near <= y) lo = mid;
+      else hi = mid - 1;
+    }
+    const r = rowRect(code, code.rows[lo]);
+    return r.height && y >= r.top - near && y <= r.bottom + near ? code.rows[lo] : null;
+  }
+  // A code block for the AI, with its lines as they are
+  function codeText(pre) {
+    const box = pre.querySelector("code") || pre;
+    const lang = (/(?:^|\s)lang(?:uage)?-([\w+#.-]+)/.exec(box.getAttribute("class") || "") || [])[1] || "";
+    const s = asCode(`${codeOf(pre).text.replace(/^\n+|\s+$/g, "")}\n`).replace(/\n\n(`+)$/, "\n$1");
+    return lang ? s.replace(/^`+/, (t) => t + lang) : s;
+  }
+
   // loose form of a line, to find a note's line again when lineText's format changed
   const looseLine = (t) => String(t || "").replace(/[\s|$]/g, "");
 
@@ -579,6 +704,31 @@ var __marginMain = () => {
     return norm(sel.toString());
   }
 
+  // What you selected of an answer. Code stays code: its lines as they are, but no further in than they need to be.
+  function pickedText(sel, hit) {
+    const r = sel.getRangeAt(0);
+    if (isCode(hit) && hit.el.contains(r.endContainer)) {
+      const code = codeOf(hit.el);
+      const at = (n, i) => {
+        ruler.setStart(hit.el, 0);
+        ruler.setEnd(n, i);
+        const raw = ruler.toString().length;
+        const bit = code.bits.findLast((b) => b.raw <= raw) || code.bits[0];
+        return bit ? bit.at + Math.max(0, Math.min(bit.len, raw - bit.raw)) : 0;
+      };
+      let a = at(r.startContainer, r.startOffset);
+      const b = at(r.endContainer, r.endOffset);
+      const line = code.text.lastIndexOf("\n", a - 1) + 1;
+      if (!code.text.slice(line, a).trim()) a = line; // (from the first word of a line: that line's own indent counts)
+      const lines = code.text.slice(a, b).split("\n");
+      while (lines.length && !lines[0].trim()) lines.shift();
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.search(/\S/)));
+      const said = lines.map((l) => l.slice(indent).trimEnd()).join("\n");
+      if (said) return asCode(said.length > 1500 ? `${said.slice(0, 1500)}…` : said);
+    }
+    return selectionText(sel).slice(0, 600);
+  }
   // The exact part of a line you selected, as character offsets in the line (kept with the
   // note), so the note marks those words and not the whole line. null = the whole line.
   function partOf(lineEl, range) {
@@ -595,27 +745,52 @@ var __marginMain = () => {
       return null;
     }
   }
+  // Where those words are in the line now, as a range. The line may have changed a little (a code
+  // block's "Copy" says "Copied!" for a moment): then they're looked for again. null: it says
+  // something else now, and all of it is marked instead.
+  const partSeen = new WeakMap(); // a part -> { el, r }
   function partRange(lineEl, part) {
     if (!part || !lineEl) return null;
+    const same = (r) => r.startContainer.isConnected && r.toString().slice(0, 600) === part.raw;
+    const was = partSeen.get(part);
+    if (was && was.el === lineEl && same(was.r)) return was.r;
+    partSeen.delete(part);
     try {
-      const w = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
-      const r = document.createRange();
-      let at = 0;
-      let started = false;
-      for (let n = w.nextNode(); n; n = w.nextNode()) {
-        const len = n.data.length;
-        if (!started && part.s <= at + len) {
-          r.setStart(n, part.s - at);
-          started = true;
+      const all = lineEl.textContent;
+      let s = part.s;
+      if (!all.startsWith(part.raw, s)) {
+        s = -1;
+        for (let i = all.indexOf(part.raw); i >= 0; i = all.indexOf(part.raw, i + 1)) if (s < 0 || Math.abs(i - part.s) < Math.abs(s - part.s)) s = i;
+      }
+      const e = s + part.e - part.s;
+      if (s >= 0 && e <= all.length) {
+        const r = document.createRange();
+        const w = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+        let from = 0;
+        let started = false;
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          const len = n.data.length;
+          if (!started && s < from + len) r.setStart(n, s - from), (started = true);
+          if (started && e <= from + len) {
+            r.setEnd(n, e - from);
+            if (!same(r)) return null;
+            partSeen.set(part, { el: lineEl, r });
+            return r;
+          }
+          from += len;
         }
-        if (started && part.e <= at + len) {
-          r.setEnd(n, part.e - at);
-          return r.toString() === part.raw ? r : null; // the line changed: mark the whole line instead
-        }
-        at += len;
       }
     } catch {}
     return null;
+  }
+  // Where a note's line is on the screen: of a long paragraph or a code block, the words it's about
+  function boxOf(el, part) {
+    const r = el.getBoundingClientRect();
+    const range = partRange(el, part);
+    const q = range && range.getBoundingClientRect();
+    if (!q || !q.height) return r;
+    const top = Math.min(Math.max(r.top, q.top), r.bottom);
+    return new DOMRect(r.left, top, r.width, Math.max(0, Math.min(r.bottom, q.bottom) - top));
   }
 
   function linesOf(msg) {
@@ -643,7 +818,7 @@ var __marginMain = () => {
   }
 
   // ---------- answers (drawn by src/md.js, the same everywhere) ----------
-  const { dir, wordsIn, bare, composing, copying, copyNote } = window.MarginMd;
+  const { dir, wordsIn, bare, composing, copying, copyNote, asCode, codeIn } = window.MarginMd;
   const renderMd = (src, live) => window.MarginMd.md(src, { note: true, live });
   const quoteHtml = (q) => window.MarginMd.line(q, { note: true });
 
@@ -988,7 +1163,7 @@ var __marginMain = () => {
   function closeLine(note, msgs) {
     const key = texKey(note.lineText);
     const pairs = bigrams(key);
-    const q = String(note.quote || "");
+    const q = String(codeIn(note.quote) ?? (note.quote || ""));
     const qKey = q && !q.startsWith("“") && q !== note.lineText ? texKey(q) : "";
     let best = null;
     let score = 0;
@@ -1141,11 +1316,44 @@ var __marginMain = () => {
     const a = shadow.activeElement;
     return !!(a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && a.closest(".card:not(.composer)") && norm(a.value)); // (an empty field, as after a follow-up you sent, is no reason to: the next line is a double-click away)
   };
+  // What you'd ask about at the mouse: { el, msg }, and in a code block { row } too, the line of it
+  // you're on (null on an empty one, or on what the site puts around the code)
+  const isCode = (hit) => !!hit && hit.el.matches("pre");
+  const withRow = (hit, e) => {
+    if (!isCode(hit) || !codeOf(hit.el).rows.length) return hit;
+    const { box } = codeOf(hit.el);
+    const on = e.target;
+    if (hit.el.contains(on) && (on.closest(NOT_CODE) || !(box.contains(on) || on.contains(box)))) return null;
+    const row = rowAt(hit.el, e.clientY);
+    return row && { ...hit, row };
+  };
+  const sameLine = (a, b) => !!a && !!b && a.el === b.el && (a.row || {}).from === (b.row || {}).from;
+  const hitBox = (hit) => {
+    if (!hit.row) return hit.el.getBoundingClientRect();
+    // (a line of code lights up from one side of its block to the other, as in an editor)
+    const v = viewOf(hit.el);
+    const r = rowRect(codeOf(hit.el), hit.row);
+    return new DOMRect(v.left + 8, r.top, Math.max(0, v.width - 16), r.height);
+  };
+  // …its words, as a note keeps them
+  function asked({ el, row }) {
+    if (!row) return { quote: lineText(el) };
+    const code = codeOf(el);
+    const said = code.text.slice(row.a, row.b).slice(0, 600);
+    return { quote: asCode(said), part: { ...rawOf(code, row.a, row.b), raw: said } };
+  }
+  // The notes on a line. (In code: on that line of it, not one about all of the code.)
+  const onRow = (el, row, part) => {
+    const r = partRange(el, part);
+    const own = r && stretch(codeOf(el), row.a, row.b, ruler);
+    return !!r && r.compareBoundaryPoints(Range.START_TO_END, own) > 0 && r.compareBoundaryPoints(Range.END_TO_START, own) < 0;
+  };
+  const notesOn = ({ el, row }) => store.notes.filter((n) => anchorCache.get(n.id) === el && (!row || onRow(el, row, n.part)));
   const composerTyped = () => !!(composer && norm(composer.card.querySelector("textarea").value));
   let downFromTyping = false; // the press that started this click/drag came while you were writing
   let quietUntil = 0; // ...so the double-click it may be part of doesn't start a new note
   // a line that already has a note is tinted already: no highlight on top of that
-  const noted = (el) => store.notes.some((n) => n.state !== "min" && anchorCache.get(n.id) === el);
+  const noted = (hit) => notesOn(hit).some((n) => n.state !== "min");
   const hasSelection = () => {
     const s = getSelection();
     return !!(s && s.rangeCount && !s.isCollapsed);
@@ -1209,11 +1417,16 @@ var __marginMain = () => {
       if (sr.bottom <= r.top || sr.top >= r.bottom) return; // not over this line
       covers.push(sr);
     };
+    // Each look takes the browser a while in a long chat full of formulas (15 ms and more), so a
+    // line gets two, at opposite corners: a chat box or a bar comes in over its whole width. Only
+    // something tall is looked at all over.
     const x1 = Math.round(r.left + 3), x2 = Math.round(r.right - 3);
-    const mid = Math.round(r.top + r.height / 2);
-    probe(x1, r.top + 2); probe(x2, r.top + 2);
-    probe(x1, mid); probe(x2, mid);
-    probe(x1, r.bottom - 2); probe(x2, r.bottom - 2);
+    const top = Math.max(r.top, 0) + 2, bottom = Math.min(r.bottom, innerHeight) - 2;
+    probe(x1, top); probe(x2, bottom);
+    if (bottom - top > 160) {
+      const mid = Math.round((top + bottom) / 2);
+      probe(x2, top); probe(x1, mid); probe(x2, mid); probe(x1, bottom);
+    }
     if (!covers.length) return null;
     // cut the line into bands at the edges of the covers, keep the one under the pointer
     const edges = [r.top, r.bottom];
@@ -1240,10 +1453,10 @@ var __marginMain = () => {
   function showHover(hit, e) {
     clearTimeout(hideTimer);
     hideTimer = 0;
-    const same = hoverLine && hoverLine.el === hit.el;
+    const same = sameLine(hoverLine, hit);
     const was = !!hoverLine;
     hoverLine = hit;
-    const r = hit.el.getBoundingClientRect();
+    const r = hitBox(hit);
     // the highlight stops where the site's own UI covers the line
     if (hoverBandEl !== hit.el || !hoverBandRect || hoverBandRect.top !== r.top || hoverBandRect.height !== r.height) {
       hoverBand = visibleBand(hit.el, r, e ? e.clientY : null);
@@ -1323,7 +1536,7 @@ var __marginMain = () => {
         break;
       }
     }
-    return hit;
+    return hit && withRow(hit, e);
   };
   let pressAt = null; // where a press on the lit line went down (the highlight stays for it)
   let lastMove = null; // previous mousemove: x, y, time
@@ -1348,14 +1561,14 @@ var __marginMain = () => {
       const hit = hitAt(e);
       underPointer = hit;
       // a line with a note: its mark brightens a little while the mouse is on it
-      setMarkHover(hit && noted(hit.el) ? hit.el : null);
+      setMarkHover(hit && noted(hit) ? hit : null);
       if (!hit) {
         if (!hoverLine) return pendingHit && dropHover();
         // still inside the answer (the gap between two lines)? a moment's grace; left the text? gone now
         return e.target instanceof Element && hoverLine.msg.contains(e.target) ? hideHoverSoon() : dropHover();
       }
-      if (noted(hit.el)) return dropHover();
-      if (hoverLine && hoverLine.el === hit.el) {
+      if (noted(hit)) return dropHover();
+      if (sameLine(hoverLine, hit)) {
         clearTimeout(hideTimer);
         clearTimeout(dwellTimer);
         hideTimer = dwellTimer = 0;
@@ -1371,14 +1584,14 @@ var __marginMain = () => {
         return showHover(hit, e);
       }
       // a fast one: wait a moment for it to settle (a quick pass over the page lights nothing up)
-      if (pendingHit && pendingHit.el === hit.el) return;
+      if (sameLine(pendingHit, hit)) return;
       pendingHit = hit;
       clearTimeout(dwellTimer);
       dwellTimer = setTimeout(() => {
         dwellTimer = 0;
         const p = pendingHit;
         pendingHit = null;
-        if (!p || !p.el.isConnected || hoverOff(lastButtons) || noted(p.el)) return;
+        if (!p || !p.el.isConnected || hoverOff(lastButtons) || noted(p)) return;
         showHover(p, lastMove ? { clientY: lastMove.y } : null);
       }, DWELL);
     },
@@ -1404,7 +1617,7 @@ var __marginMain = () => {
       // A press on the lit line may be the first half of a double-click: the highlight stays
       // until the question box takes over from it (no blink in between). A drag puts it away.
       pressAt = null;
-      if (e.button === 0 && hoverLine && underPointer && underPointer.el === hoverLine.el) pressAt = { x: e.clientX, y: e.clientY };
+      if (e.button === 0 && sameLine(hoverLine, underPointer)) pressAt = { x: e.clientX, y: e.clientY };
       else if (hoverLine || pendingHit) dropHover(); // a click or a drag: the highlight has done its job
     },
     true
@@ -1414,7 +1627,8 @@ var __marginMain = () => {
     if (!composer) return;
     const c = composer.card;
     const r = c.getBoundingClientRect();
-    if (r.bottom < 0 || r.top > innerHeight) composer.lineEl.scrollIntoView({ block: "center", behavior: "smooth" });
+    const at = partRange(composer.lineEl, composer.part);
+    if (r.bottom < 0 || r.top > innerHeight) (at ? at.startContainer.parentElement : composer.lineEl).scrollIntoView({ block: "center", behavior: "smooth" });
     c.classList.remove("flash");
     void c.offsetWidth;
     c.classList.add("flash");
@@ -1437,7 +1651,8 @@ var __marginMain = () => {
   function openFromDbl(hit) {
     getSelection().removeAllRanges(); // a double-click selects a word; we don't want that here
     hideChip();
-    if (openComposer(hit.el, hit.msg, lineText(hit.el)) === false) return;
+    const { quote, part } = asked(hit);
+    if (openComposer(hit.el, hit.msg, quote, part) === false) return;
     hintUses++;
     chrome.storage.local.set({ dblUses: hintUses }).catch(() => {});
   }
@@ -1476,7 +1691,10 @@ var __marginMain = () => {
       if (downFromTyping) return; // that click just closed the note you were writing in
       const hit = lineAt(e.target);
       if (!hit) return;
-      const mine = store.notes.filter((n) => anchorCache.get(n.id) === hit.el);
+      // (in code: the notes on the line you pressed, or else the ones about all of it)
+      const on = withRow(hit, e);
+      let mine = on ? notesOn(on) : [];
+      if (!mine.length && isCode(hit)) mine = notesOn(hit).filter((n) => !partRange(hit.el, n.part));
       if (!mine.length) return;
       // wait a moment: if this click is the start of a double-click, you're asking a new question instead
       clearTimeout(lineClickTimer);
@@ -1560,7 +1778,7 @@ var __marginMain = () => {
     const start = range.startContainer;
     const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
     if (!hit) return hideChip();
-    if (first) selHit = { ...hit, quote: selectionText(sel).slice(0, 600), part: partOf(hit.el, range) };
+    if (first) selHit = { ...hit, quote: pickedText(sel, hit), part: partOf(hit.el, range) };
     if (first) softWarm();
     const all = range.getBoundingClientRect();
     const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
@@ -1723,7 +1941,7 @@ var __marginMain = () => {
   }
 
   function askInMainChat(quote, question) {
-    return putInComposer(`> ${quote}\n\n${question || ""}`);
+    return putInComposer(`> ${String(quote).replace(/\n/g, "\n> ")}\n\n${question || ""}`);
   }
   // Text into the site's own chat box, after anything you'd already typed. Never sent: you check it and press Enter.
   function putInComposer(body) {
@@ -2350,7 +2568,7 @@ var __marginMain = () => {
       role,
       el,
       get text() {
-        if (this._t == null) this._t = role === "assistant" ? linesOf(el).map((l) => (l.matches("li") ? "- " : "") + lineText(l)).join("\n\n") : (el.innerText || el.textContent || "").trim();
+        if (this._t == null) this._t = role === "assistant" ? linesOf(el).map((l) => (l.matches("pre") ? codeText(l) : (l.matches("li") ? "- " : "") + lineText(l))).join("\n\n") : (el.innerText || el.textContent || "").trim();
         return this._t;
       },
       // pictures you put in your message: the AI is told they were there (it can't see them
@@ -2369,7 +2587,7 @@ var __marginMain = () => {
   // from the middle of your line is tried.
   function quoteAt(text, quote) {
     const t = String(text || "");
-    const q = String(quote || "");
+    const q = String(codeIn(quote) ?? (quote || ""));
     if (!t || q.length < 4) return -1;
     const exact = t.indexOf(q.slice(0, 60));
     if (exact >= 0) return exact;
@@ -2558,7 +2776,20 @@ var __marginMain = () => {
   // Where the line sits in its answer: the heading or step it's under and the lines just
   // around it, so a short line ("so $C_1 = 0$") means what it meant there.
   const trimTo = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
-  function whereOf(lineEl, msg, quote) {
+  const sayLine = (l) => (l.matches("pre") ? norm(codeOf(l).text) : lineText(l));
+  // Which line of its code it is, with the ones around it
+  function whereInCode(pre, part) {
+    const code = codeOf(pre);
+    const on = code.rows.filter((row) => onRow(pre, row, part));
+    if (!on.length || code.rows.length < 2) return "";
+    const all = code.text.replace(/\s+$/, "").split("\n");
+    const [first, last] = [on[0].no, on[on.length - 1].no];
+    const from = Math.max(0, first - 13);
+    const to = Math.min(all.length, last + 8);
+    const lines = [...(from ? ["[…]"] : []), ...all.slice(from, to).map((l) => trimTo(l, 200)), ...(to < all.length ? ["[…]"] : [])];
+    return `${first === last ? `It's line ${first}` : `They're lines ${first} to ${last}`} of this code:\n${asCode(`${lines.join("\n")}\n`).replace(/\n\n(`+)$/, "\n$1")}`;
+  }
+  function whereOf(lineEl, msg, quote, part) {
     if (!lineEl || !msg || lineEl === msg || !msg.contains(lineEl)) return [];
     const lines = linesOf(msg);
     let i = lines.indexOf(lineEl);
@@ -2567,16 +2798,19 @@ var __marginMain = () => {
     const isHead = (el) => /^H[1-6]$/.test(el.tagName) || (el.tagName === "P" && el.childElementCount === 1 && /^(STRONG|B)$/.test(el.firstElementChild.tagName) && norm(el.firstElementChild.textContent) === norm(el.textContent));
     const out = [];
     const own = lineText(lines[i]);
-    if (quote && own !== quote && own.length > quote.length) out.push(`The whole line it's in: ${trimTo(own, 400)}`);
+    const inside = lines[i].matches("pre") && whereInCode(lines[i], part);
+    if (inside) out.push(inside);
+    else if (quote && own !== quote && own.length > quote.length && codeIn(quote) == null) out.push(`The whole line it's in: ${trimTo(own, 400)}`);
     let head = null;
     for (let j = i - 1; j >= 0 && !head; j--) if (isHead(lines[j])) head = lines[j];
     if (head && !isHead(lines[i])) out.push(`Under the heading: ${trimTo(lineText(head), 120)}`);
     const li = lines[i].closest("ol > li");
     if (li && msg.contains(li)) out.push(`It's step ${li.value || [...li.parentElement.children].indexOf(li) + 1} of a numbered list.`);
-    const before = lines.slice(Math.max(0, i - 2), i).filter((l) => l !== head).map((l) => trimTo(lineText(l), 240));
-    const after = lines.slice(i + 1, i + 2).map((l) => trimTo(lineText(l), 240));
-    if (before.length) out.push(`Just before it:\n${before.join("\n")}`);
-    if (after.length) out.push(`Just after it:\n${after.join("\n")}`);
+    const before = lines.slice(Math.max(0, i - 2), i).filter((l) => l !== head).map((l) => trimTo(sayLine(l), 240));
+    const after = lines.slice(i + 1, i + 2).map((l) => trimTo(sayLine(l), 240));
+    const it = inside ? "the code" : "it";
+    if (before.length) out.push(`Just before ${it}:\n${before.join("\n")}`);
+    if (after.length) out.push(`Just after ${it}:\n${after.join("\n")}`);
     return out;
   }
   // Memory: what you've found hard, read from what you did (the same reading as the study
@@ -2630,7 +2864,7 @@ var __marginMain = () => {
     return done.slice(-6).map((n) => {
       const s = STUDY ? STUDY.struggle(n) : null;
       const hard = s && s.stuck && n.level !== "got" ? `; I found this hard: ${firstPerson(s.why)}` : "";
-      return `- ${noteTitle(n)} (on "${trimTo(n.lineText || n.quote || "", 80)}"; I asked: ${trimTo(n.turns.map((t) => t.q).join(" / "), 160)}${hard})`;
+      return `- ${noteTitle(n)} (on "${trimTo(norm(codeIn(n.quote) ?? (n.lineText || n.quote || "")), 80)}"; I asked: ${trimTo(n.turns.map((t) => t.q).join(" / "), 160)}${hard})`;
     });
   }
 
@@ -2643,7 +2877,7 @@ var __marginMain = () => {
     const extra = [
       `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
       // a few words or symbols you selected: those, plus the line they're in for context
-      ...(note.lineText && norm(note.quote) !== norm(note.lineText) ? [`<the_line_it_is_in>\n${note.lineText}\n</the_line_it_is_in>`] : []),
+      ...(note.lineText && codeIn(note.quote) == null && norm(note.quote) !== norm(note.lineText) ? [`<the_line_it_is_in>\n${note.lineText}\n</the_line_it_is_in>`] : []),
       ...(about.length ? [`<where_it_is>\n${about.join("\n")}\n</where_it_is>`] : []),
       ...(earlier.length ? [`<my_earlier_notes>\nNotes I already made on this conversation (build on them, don't repeat them):\n${earlier.join("\n")}\n</my_earlier_notes>`] : []),
       ...(hard.lines.length ? [`<what_i_have_found_hard>\nFrom my notes in other chats${hard.subject ? ` on ${hard.subject}` : ""}, things I've found hard:\n${hard.lines.join("\n")}\nIf my question connects to one of these, go carefully at that point and make the link; otherwise ignore this list and don't mention it.\n</what_i_have_found_hard>`] : []),
@@ -2680,7 +2914,7 @@ var __marginMain = () => {
       // last step: just the part of the answer around your line, so the note still answers
       const marked = (c.conv && c.conv.msgs && c.conv.msgs[c.conv.mark]) || null;
       const text = String((marked && marked.text) || "");
-      const at = Math.max(0, text.indexOf(String(c.extraQuote || "").slice(0, 40)));
+      const at = Math.max(0, text.indexOf(String((codeIn(c.extraQuote) ?? c.extraQuote) || "").slice(0, 40)));
       const from = Math.max(0, at - 1500);
       const bit = text ? `${from ? "[…]\n" : ""}${text.slice(from, at + 1500)}${at + 1500 < text.length ? "\n[…]" : ""}` : "";
       c.minimal = true;
@@ -2696,7 +2930,7 @@ var __marginMain = () => {
     if (contexts.has(note.id)) return contexts.get(note.id);
     const a = findAnchor(note);
     const msg = a && msgOf(a);
-    if (msg && msg !== a) return makeContext(note, await conversationFor(msg), whereOf(a, msg, note.quote));
+    if (msg && msg !== a) return makeContext(note, await conversationFor(msg), whereOf(a, msg, note.quote, note.part));
     return makeContext(note, { doc: `## You${MARK}\n\n${note.quote}`, msgs: [{ role: "assistant", text: note.quote }], mark: 0 });
   }
   // What happened in the main chat since this note last looked. Counted as seen only once
@@ -2869,7 +3103,7 @@ var __marginMain = () => {
       createdAt: Date.now(),
     };
     const earlier = earlierNotes(note); // the notes before this one
-    const where = whereOf(at.lineEl, at.msg, at.quote);
+    const where = whereOf(at.lineEl, at.msg, at.quote, at.part);
     anchorCache.set(note.id, at.lineEl);
     countUse(at.lineEl, at.quote);
     store.notes.push(note);
@@ -4457,8 +4691,8 @@ ${followRule(note, turn.q)}`;
       a.scrollIntoView({ block: "start", behavior: "instant" });
       const sc = scrollerOf(a);
       const vr = sc ? sc.getBoundingClientRect() : { top: 0, height: innerHeight };
-      (sc || window).scrollBy({ top: a.getBoundingClientRect().top - (Math.max(0, vr.top) + Math.min(innerHeight, vr.height) * 0.28) });
-      flashLine(a, colorOf(note));
+      (sc || window).scrollBy({ top: boxOf(a, note.part).top - (Math.max(0, vr.top) + Math.min(innerHeight, vr.height) * 0.28) });
+      flashLine(a, note.part, colorOf(note));
       if (bar && bar.isOpen() && note.state === "open")
         requestAnimationFrame(() => {
           const cr = rec && rec.card.getBoundingClientRect();
@@ -4487,7 +4721,7 @@ ${followRule(note, turn.q)}`;
     }
   }
   let flashEl = null;
-  function flashLine(el, color) {
+  function flashLine(el, part, color) {
     if (!flashEl) {
       flashEl = h("div", "line-flash");
       clip.appendChild(flashEl);
@@ -4495,6 +4729,7 @@ ${followRule(note, turn.q)}`;
     flashEl.style.setProperty("--accent", color);
     flashEl.classList.remove("on");
     flashEl._el = el;
+    flashEl._part = part;
     void flashEl.offsetWidth;
     flashEl.classList.add("on");
     clearTimeout(flashEl._t);
@@ -4795,7 +5030,9 @@ ${followRule(note, turn.q)}`;
       for (const n of c.notes) {
         const said = n.turns.filter((t) => t.a && t.kind !== "quiz" && t.kind !== "check");
         if (!said.length) continue;
-        const front = `<b>${cardHtml(noteTitle(n))}</b>${n.quote ? `<br><br><i>${cardHtml(clip1(n.quote, 300))}</i>` : ""}`;
+        const code = codeIn(n.quote);
+        const line = code == null ? `<i>${cardHtml(clip1(n.quote, 300))}</i>` : `<code style="white-space:pre-wrap">${esc(code.slice(0, 300)).replace(/\t/g, "  ").replace(/\r?\n/g, "<br>")}</code>`;
+        const front = `<b>${cardHtml(noteTitle(n))}</b>${n.quote ? `<br><br>${line}` : ""}`;
         const back = said.map((t, i) => (i ? `<b>${cardHtml(t.q)}</b><br>` : "") + cardHtml(t.a)).join("<hr>");
         const tags = ["Margin", tagOf(n.subject), levelOf(n) ? tagOf(levels[n.level].name) : "", tagOf(c.title).slice(0, 40)].filter(Boolean).join(" ");
         const sub = String(n.subject || "").replace(/[\t\r\n]|::/g, " ").replace(/\s+/g, " ").trim();
@@ -4882,7 +5119,10 @@ ${followRule(note, turn.q)}`;
   // the note's colour, and wires from the line to its note. Wires stay in the
   // margins where they can, so they don't cross text.
   const R = (v) => Math.round(v * 10) / 10;
-  const wash = (r) => ({ x: r.left - 8, y: r.top - 3, w: r.width + 16, h: r.height + 6 });
+  const wash = (r, el) => {
+    const out = el && el.matches("pre") ? 0 : 8; // (a line of code stays inside its block)
+    return { x: r.left - out, y: r.top - 3, w: r.width + 2 * out, h: r.height + 6 };
+  };
   // A line with a note is marked the way Apple Books or Notes mark a passage: an airy
   // tint behind exactly the noted text (the words you drag-selected, or the whole line
   // on a double-click) that deepens softly towards a fine hairline at its foot, in
@@ -4907,12 +5147,14 @@ ${followRule(note, turn.q)}`;
   const markGrad = (c) => `<linearGradient id="mk${c.slice(1)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".42"/><stop offset=".72" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
   const BAND_PAD = 2; // how much higher a band is than its words
   function textBands(el, range) {
-    const box = el.getBoundingClientRect();
+    const code = el.matches("pre");
+    const box = code ? viewOf(el) : el.getBoundingClientRect();
     const bands = [];
     // the boxes of the text itself (an element's box can be far wider than its words:
     // a centred formula sits in a full-width block)
     const rects = [];
-    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    if (code) for (const { left, right, top, bottom } of range.getClientRects()) rects.push(new DOMRect(Math.max(left, box.left), top, Math.max(0, Math.min(right, box.right) - Math.max(left, box.left)), bottom - top));
+    const w = document.createTreeWalker(code ? document.createTextNode("") : el, NodeFilter.SHOW_TEXT);
     const sub = document.createRange();
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       if (!n.data.trim() || !range.intersectsNode(n) || (n.parentElement && n.parentElement.closest(".katex-mathml"))) continue;
@@ -4935,15 +5177,16 @@ ${followRule(note, turn.q)}`;
     return bands;
   }
   const markLeft = new WeakMap(); // where each line's mark starts, so a wire leaves from it
-  let markEls = []; // the line of each mark drawn (in order), so hovering one can brighten it
+  let markEls = []; // { el, part }: what each mark drawn is on (in order), so hovering it can brighten it
   let markHover = null; // the noted line under the mouse
+  const lit = ({ el, part }) => !!markHover && markHover.el === el && (!markHover.row || onRow(el, markHover.row, part));
   const markGrads = new Set(); // colours drawn this frame (each needs its gradient)
   function markFor(el, part, color, strong, dark) {
     markLeft.delete(el);
     if (color === UNSORTED) color = dark ? MARK_ORANGE.dark : MARK_ORANGE.light;
     else if (dark) color = lift(color);
-    const cls = `mk${strong ? " on" : ""}${el === markHover ? " hv" : ""}`;
-    markEls.push(el);
+    const cls = `mk${strong ? " on" : ""}${lit({ el, part }) ? " hv" : ""}`;
+    markEls.push({ el, part });
     // a code block, table row or quote is a block: mark the block, not every row inside it
     if (!part && el.matches(ATOMIC_SEL) && !el.matches(".katex-display")) return markSvg(el.getBoundingClientRect(), color, cls);
     let range = part && partRange(el, part);
@@ -4957,6 +5200,7 @@ ${followRule(note, turn.q)}`;
     } catch {
       bands = [];
     }
+    if (!bands.length && el.matches("pre")) return `<g class="${cls}"></g>`; // (that line of the code is scrolled out of its box)
     if (!bands.length) return markSvg(el.getBoundingClientRect(), color, cls);
     markGrads.add(color);
     markLeft.set(el, Math.min(...bands.map((b) => b.left)) - 2);
@@ -4982,11 +5226,11 @@ ${followRule(note, turn.q)}`;
     );
   }
   // the mouse moved onto (or off) a noted line: brighten its mark, without redrawing anything
-  function setMarkHover(el) {
-    if (el === markHover) return;
-    markHover = el;
+  function setMarkHover(hit) {
+    if (hit === markHover || sameLine(hit, markHover)) return;
+    markHover = hit;
     const gs = wires.querySelectorAll("g.mk");
-    for (let i = 0; i < gs.length; i++) gs[i].classList.toggle("hv", !!el && markEls[i] === el);
+    for (let i = 0; i < gs.length; i++) gs[i].classList.toggle("hv", !!markEls[i] && lit(markEls[i]));
   }
   const wire = (d, x1, y1, color, strong) => `<path class="w${strong ? " on" : ""}" d="${d}" stroke="${color}"/><circle cx="${R(x1)}" cy="${R(y1)}" r="2.5" fill="${color}"${strong ? "" : ' opacity=".6"'}/>`;
   // an S-curve sideways, from the edge of a line to a note beside it
@@ -5242,7 +5486,7 @@ ${followRule(note, turn.q)}`;
       }
       const it = { note, rec, el };
       if (el) {
-        it.r = el.getBoundingClientRect();
+        it.r = boxOf(el, note.part);
         it.mr = colRect(el);
         it.onScreen = it.r.bottom > vpTop && it.r.top < vpBottom;
         rec.lineSeen = it.r.top >= vpTop && it.r.top < foot;
@@ -5261,7 +5505,7 @@ ${followRule(note, turn.q)}`;
       if (!composer.lineEl.isConnected || hidden) closeComposer();
       else {
         const el = composer.lineEl;
-        const r = el.getBoundingClientRect();
+        const r = boxOf(el, composer.part);
         mark(el, composer.part, composer.accent, true);
         docked.push({ composer: true, rec: { card: composer.card }, el, r, mr: colRect(el), note: { color: composer.accent, state: "open" } });
       }
@@ -5539,7 +5783,11 @@ ${followRule(note, turn.q)}`;
           setS(it.rec.card, "top", `${Math.round(top)}px`);
         }
         total += hs[i] + 10;
-        svg += elbow((markLeft.get(it.el) ?? it.r.left - 8) + 1, it.r.bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), it.composer || it.note.id === focusedId, false);
+        // (from under the line; from a line of code, down the side of its block)
+        const strong = it.composer || it.note.id === focusedId;
+        const inside = it.el.matches("pre") && partRange(it.el, it.composer ? composer.part : it.note.part);
+        if (inside) svg += elbow(it.r.left - 7, it.r.top + midOf(it.r), mr.left + 20, top + HEAD_Y, colorOf(it.note), strong);
+        else svg += elbow((markLeft.get(it.el) ?? it.r.left - 8) + 1, it.el.getBoundingClientRect().bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
       });
     }
     if (shown && !closes) scrollAlong(...shown, scroller, vpTop, vpBottom); // (first the text closes up, then the chat scrolls to show it: one thing at a time)
@@ -5615,7 +5863,7 @@ ${followRule(note, turn.q)}`;
     for (const it of placed) show(it.rec.pin, false);
 
     if (flashEl && flashEl._el && flashEl._el.isConnected) {
-      const { x, y, w, h: hh } = wash(flashEl._el.getBoundingClientRect());
+      const { x, y, w, h: hh } = wash(boxOf(flashEl._el, flashEl._part), flashEl._el);
       Object.assign(flashEl.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${hh}px` });
     }
     if (markGrads.size) svg = `<defs>${[...markGrads].map(markGrad).join("")}</defs>${svg}`;
@@ -5658,6 +5906,9 @@ ${followRule(note, turn.q)}`;
   const pageWatch = new MutationObserver((records) => {
     domGen++;
     domGenAt = performance.now();
+    // code that changed is read again (code it was put back with, too)
+    if (records.length > 200) codeSeen.clear();
+    else for (const pre of codeSeen.keys()) if (!pre.isConnected || records.some((r) => pre.contains(r.target) || [...r.addedNodes].some((n) => n.contains(pre)))) codeSeen.delete(pre);
     // a change outside the answers found so far may add or remove an answer
     if (!site._dirty) for (const r of records) if (!site.inAnswer(r.target)) {
       site._dirty = true;
@@ -6025,13 +6276,14 @@ ${followRule(note, turn.q)}`;
           if (hit) {
             e.preventDefault();
             hideChip();
-            return openComposer(hit.el, hit.msg, selectionText(sel).slice(0, 600), partOf(hit.el, sel.getRangeAt(0)));
+            return openComposer(hit.el, hit.msg, pickedText(sel, hit), partOf(hit.el, sel.getRangeAt(0)));
           }
         }
         const at = hoverLine || underPointer; // (the line under the mouse, lit up or not yet)
         if (at && at.el.isConnected) {
           e.preventDefault();
-          openComposer(at.el, at.msg, lineText(at.el));
+          const { quote, part } = asked(at);
+          openComposer(at.el, at.msg, quote, part);
         }
       }
     },
