@@ -1289,7 +1289,7 @@ function look(range) {
   const [padX, padY] = [3 / s.w, 3 / s.h]; // (3 points)
   const box = [at("left", Math.min) - padX, at("top", Math.min) - padY, at("right", Math.max) + padX, at("bottom", Math.max) + padY].map((v) => clamp(v, 0, 1));
   const c = cut(s, box);
-  return c && { src: c.toDataURL("image/png"), width: (box[2] - box[0]) * s.w };
+  return c ? { src: c.toDataURL("image/png"), width: (box[2] - box[0]) * s.w } : false; // (false: its page isn't drawn yet)
 }
 // Typesetting for formulas in answers, loaded once there is one.
 const load = (src) => new Promise((ok, no) => document.head.append(Object.assign(document.createElement("script"), { src, onload: ok, onerror: no })));
@@ -1430,6 +1430,7 @@ function startMargin() {
     },
     read: readFor,
     whereIs,
+    titleOf: (n) => bookNow().titles[n - 1] || "",
     readAround,
     jump,
     pageText: (n) => (slots[n - 1] && slots[n - 1].text) || "",
@@ -1454,7 +1455,7 @@ function startMargin() {
     seenFigure,
   };
   // (one after the other, as on a website)
-  for (const src of ["md.js", "layer.js", "place.js", "page.js"]) document.body.append(Object.assign(document.createElement("script"), { src, async: false }));
+  for (const src of ["md.js", "layer.js", "place.js", "notes-bar.js", "page.js"]) document.body.append(Object.assign(document.createElement("script"), { src, async: false }));
 }
 
 // ---------- a quiet first-time line in the room for notes ----------

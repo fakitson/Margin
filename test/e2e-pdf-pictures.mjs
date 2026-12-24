@@ -294,7 +294,7 @@ await page.mouse.dblclick(chart.x + 10, chart.top + 0.3 * chart.height);
 const q2 = await box_();
 ok(q2.title === "Ask about this graph" && q2.typing, "double-click a graph: ask about it, at once", q2);
 await esc();
-ok(!(await asking()) && (await figs(3))[0].seen < 0.1, "Esc: gone, frame too", await figs(3));
+ok(await waitFor(async () => !(await asking()) && (await figs(3))[0].seen < 0.02, 1500), "Esc: gone, frame too (it fades)", await figs(3));
 {
   const w = await words(3, "2022");
   await page.mouse.dblclick(w.x, w.y);

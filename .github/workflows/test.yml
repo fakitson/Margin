@@ -63,6 +63,7 @@ jobs:
           - e2e-pdf.mjs
           - e2e-pdf-zoom.mjs
           - e2e-pdf-pictures.mjs
+          - e2e-pdf-notes.mjs
           - e2e-smooth.mjs
           - e2e-open-tabs.mjs
           - e2e-no-address.mjs

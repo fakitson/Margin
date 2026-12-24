@@ -19,6 +19,10 @@
   /* the coloured dot is a border, not a background, so it prints even with background graphics off */
   h2::before { content: ""; width: 0; height: 0; border: 4.5px solid var(--c, var(--muted)); border-radius: 50%; }
   h2 small { color: var(--muted); font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 12px; }
+  h2.pg { text-transform: none; letter-spacing: -.005em; font-size: 15px; gap: 0; margin-top: 30px; }
+  h2.pg::before { content: none; }
+  h2.pg small { flex: none; margin-inline-end: 10px; font-variant-numeric: tabular-nums; }
+  .pic { display: block; max-width: 260px; border-radius: 6px; box-shadow: 0 0 0 .5px var(--line); margin: 4px 0 8px; }
   .note { break-inside: avoid; padding: 10px 0 12px; border-bottom: .5px solid var(--line); }
   .note:last-child { border-bottom: 0; }
   .t { font-weight: 700; font-size: 15px; }

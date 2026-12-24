@@ -443,6 +443,16 @@ const maths = await dbl(page, 3, "ΔS");
 maths.picture = maths.picture || (await waitFor(async () => (await M(".card.asking img").count()) > 0, 4000)); // (its page may still be being drawn)
 ok(maths.picture && maths.card.left > maths.at.right, "double-click a formula: the question box shows it as it looks on the page", { ...maths, wire: undefined });
 ok(maths.bands.length === 1, "...with one band over all of it", maths.bands);
+{
+  // the same on a page that's still being drawn (a busy computer)
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => { const P = window.__marginPdf; const { look } = P; const from = performance.now(); P.look = (r) => (performance.now() - from < 1200 ? false : look(r)); }); // prettier-ignore
+  const early = await dbl(page, 3, "ΔS");
+  await page.keyboard.type("What");
+  const came = await waitFor(async () => (await M(".card.asking img").count()) > 0, 4000);
+  ok(!early.picture && came && (await M(".card.asking input").inputValue()) === "What", "its page isn't drawn yet? The picture comes a moment later, and what you're typing stays", [early.picture, came, await M(".card.asking input").inputValue()]);
+  await M(".card.asking input").fill("");
+}
 await enter(page, "What does this formula say?");
 await M('.card .a:has-text("never goes down")').waitFor({ timeout: 30000 });
 const mathAsk = bodies.at(-1);

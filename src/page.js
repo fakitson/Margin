@@ -370,6 +370,8 @@ ${globalThis.MarginMd.css}
 .a.check.no { border-left: 2.5px solid #d6443a; padding-left: 9px; }
 
 /* (centred by its margins: the animation moves it, which would undo a centring by transform) */
+/* on a PDF: your notes, in the corner (notes-bar.js) */
+.bar-mount { position: fixed; inset: 0; z-index: 1000; pointer-events: none; --glass-strong: color-mix(in srgb, var(--paper) 94%, transparent); --shadow-lift: var(--lift); }
 .toast {
   position: fixed; z-index: 2147482995; left: 0; right: 0; bottom: 24px; margin: 0 auto; width: fit-content; max-width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px;
   padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: toast-in .3s var(--spring) both;
@@ -1394,6 +1396,7 @@ ${globalThis.MarginMd.css}
       hintFor(card);
     });
     if (pic) paintThumb(note, card);
+    barSoon();
     if (asking) card.querySelector(".field input").focus({ preventScroll: true });
     keepPlace(card, rec.follow, readTo);
     if (note.id === big.id) big.ready();
@@ -1685,9 +1688,18 @@ ${globalThis.MarginMd.css}
     layoutSoon();
     picData.delete(note.id); // (the picture's bytes: fetched again if you undo and ask)
     liveEls.delete(note.id);
+    barSoon();
   }
   let undoTimer = 0;
-  function remove(note) {
+  const remove = (note) => removeAll([note]);
+  function removeAll(list) {
+    const back = list.map(takeAway).filter(Boolean);
+    if (!back.length) return;
+    clearTimeout(undoTimer);
+    toast(back.length > 1 ? `${back.length} notes deleted` : "Note deleted", 5000, "Undo", () => back.reverse().forEach((undo) => undo()));
+  }
+  // (→ what brings it back)
+  function takeAway(note) {
     const i = notes.indexOf(note);
     if (i < 0) return;
     takeOff(note);
@@ -1697,8 +1709,7 @@ ${globalThis.MarginMd.css}
     else saveApart(note, "gone");
     const key = keyOf(note);
     if (note.session) chrome.runtime.sendMessage({ type: "session-unnote", key, id: note.id }).catch(() => {}); // (out of its session too)
-    clearTimeout(undoTimer);
-    toast("Note deleted", 5000, "Undo", () => {
+    return () => {
       dropped.delete(note);
       note.busy = running.has(note.id);
       if (!ownPage(note)) saveApart(note, "back"); // (you've gone on to another page)
@@ -1710,7 +1721,7 @@ ${globalThis.MarginMd.css}
         goOn(note);
       }
       if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
-    });
+    };
   }
 
   function toast(text, ms = 1800, action, onAction) {
@@ -1737,6 +1748,106 @@ ${globalThis.MarginMd.css}
     if (big.id) big.close();
     const was = PDF.jump(n);
     if (was) toast(`Page ${n}`, 9000, `Back to page ${was.here}`, () => PDF.jump(was.page, was.down));
+  }
+
+  // ---------- your notes on this PDF: the list from the chats, in the corner (notes-bar.js) ----------
+  // There once you've asked something. ↑ ↓ go from note to note, in the order of the pages.
+  let bar = null;
+  let barTimer = 0;
+  function barSoon() {
+    if (!PDF || barTimer) return;
+    barTimer = setTimeout(() => {
+      barTimer = 0;
+      if (retired) return;
+      const any = notes.some((n) => n.turns.length);
+      if (!bar && any) bar = notesBar();
+      if (bar) bar.update(), bar.setVisible(any), bar.setAllFolded(any && inOrder().every((n) => n.folded));
+    }, 60);
+  }
+  const lineTop = (n) => {
+    const { range } = cards.get(n.id) || {};
+    const at = range && range.startContainer.isConnected && range.getClientRects().length ? range : PDF.pageEl(n.page);
+    return at ? at.getBoundingClientRect().top : 0;
+  };
+  const inOrder = () => notes.filter((n) => n.turns.length).map((n) => [n, lineTop(n)]).sort((a, b) => a[1] - b[1]).map(([n]) => n);
+  const noteName = (n) => n.title || n.turns[0].q;
+  function goNote(note) {
+    if (!note) return;
+    if (big.id) big.close({ quick: true });
+    const top = lineTop(note);
+    const { range } = cards.get(note.id) || {};
+    const { left = 0 } = range ? range.getBoundingClientRect() : {};
+    scrollBy({ top: top - BAR - (innerHeight - BAR) * 0.25, left: left < 0 || left > innerWidth - 80 ? left - 40 : 0, behavior: "instant" });
+    openNote(note);
+  }
+  function stepNote(by) {
+    const all = inOrder();
+    const seen = (n) => ((y) => y > BAR - 4 && y < innerHeight)(lineTop(n));
+    const on = all.findIndex((n) => n.id === focusedId && seen(n));
+    const line = BAR + (innerHeight - BAR) * 0.25;
+    // (from the note you're on; else from where you're reading. After the last comes the first)
+    const to = on >= 0 ? on + by : by > 0 ? all.findIndex((n) => lineTop(n) > line - 4) : all.findLastIndex((n) => lineTop(n) < line - 4);
+    goNote(all.at(to >= all.length || (by > 0 && to < 0) ? 0 : to));
+  }
+  function notesBar() {
+    const mountAt = document.createElement("div");
+    mountAt.className = "bar-mount";
+    root.append(mountAt);
+    const css = new CSSStyleSheet();
+    css.replaceSync(window.MarginBar.css);
+    shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, css];
+    const byId = (id) => notes.find((n) => n.id === id);
+    const foldAll = (v) => {
+      for (const n of inOrder()) (n.folded = v), render(n);
+      save();
+    };
+    return window.MarginBar.create({
+      mount: mountAt,
+      label: "PDF",
+      study: { on: false, colors: false, quiz: false, cards: false },
+      words: { list: "Your notes", pill: "Show your notes on this PDF", all: "All notes on this PDF", copy: "Your notes as text, to paste anywhere", del: "Delete this note", some: "Pick the ones you don't need, or all of them" },
+      getNotes: () =>
+        inOrder().map((n) => ({
+          id: n.id,
+          asked: n.turns[0].q,
+          title: noteName(n),
+          questions: n.turns.length,
+          answered: n.turns.some((t) => t.a),
+          get text() {
+            return n.turns.map((t) => `${t.q}\n${t.a || ""}`).join("\n");
+          },
+          quote: n.kind === "picture" ? "" : n.quote,
+          place: n.page ? `p. ${n.page}` : "",
+          busy: !!n.busy,
+          error: !!n.error,
+          pinned: !!n.pin,
+          focused: n.id === focusedId,
+        })),
+      actions: {
+        jump: (id) => (bar.close(), goNote(byId(id))),
+        step: stepNote,
+        make: makeNotes,
+        remove: (id) => byId(id) && remove(byId(id)),
+        removeMany: (ids) => removeAll(ids.map(byId).filter(Boolean)),
+        foldAll: () => foldAll(true),
+        unfoldAll: () => foldAll(false),
+        exportMarkdown: () =>
+          [`# ${pageTitle()}`, ...inOrder().filter((n) => n.turns.some((t) => t.a)).map((n) => [`## ${noteName(n)}${n.page ? ` (p. ${n.page})` : ""}`, `> ${norm(n.quote)}`, ...n.turns.filter((t) => t.a).flatMap((t, i) => (i ? [`**${norm(t.q)}**`, t.a] : [t.a]))].join("\n\n"))].join("\n\n") + "\n",
+      },
+    });
+  }
+  // "Create your notes": all you asked here on one page, slide by slide (sheet.html), also what you
+  // didn't Keep. It's in the browser's memory, not saved: gone when you close the browser.
+  async function makeNotes() {
+    const list = inOrder().filter((n) => n.turns.some((t) => t.a)).map((n) => ({ ...kept(n), title: noteName(n), asked: OWN_Q.has(norm(n.turns[0].q)) ? "" : n.turns[0].q, pageName: n.page ? PDF.titleOf(n.page) : "" }));
+    const key = `made:${shownFor}`;
+    try {
+      await chrome.storage.session.set({ [key]: { title: pageTitle(), url: PDF.from || "", pages: PDF.pages, slides: PDF.slides, notes: list } });
+      const tab = await chrome.tabs.getCurrent();
+      await chrome.tabs.create({ url: chrome.runtime.getURL(`src/sheet.html#${encodeURIComponent(key)}`), ...(tab ? { index: tab.index + 1, openerTabId: tab.id } : {}) });
+    } catch {
+      toast("Couldn't create your notes. Reload this page and try again.", 5000);
+    }
   }
 
   // ---------- saving ----------
@@ -2002,6 +2113,7 @@ ${globalThis.MarginMd.css}
       }
       // its suggestions open, the last one's close
       for (const rec of [old, now]) if (rec && rec.card && rec.card.isConnected) grow(rec, () => rec.card.classList.toggle("on", rec === now)), (rec.closing = rec === old);
+      barSoon();
     }
     layoutSoon();
   }
@@ -2910,6 +3022,15 @@ ${globalThis.MarginMd.css}
     layout(); // (in place from its first frame)
     getReady(false);
     if (PDF) setTimeout(() => !note.turns.length && notes.includes(note) && linePicture(note), 400); // (once the box is there: it's work)
+    // a formula on a page that's still being drawn: its picture comes as soon as it's there
+    const again = (tries) => {
+      const rec = cards.get(note.id);
+      if (!rec || rec.look !== false || note.turns.length || !tries) return;
+      rec.look = PDF.look(info.range);
+      if (rec.look) render(note);
+      else setTimeout(again, 120, tries - 1);
+    };
+    if ((cards.get(note.id) || {}).look === false) setTimeout(again, 120, 60);
   }
   const rangeOf = (el) => {
     const r = document.createRange();

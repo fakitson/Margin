@@ -20,7 +20,7 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | `pdf-text.js` | What the AI gets to read of a PDF: page titles, the whole text, or what matters of a book |
 | `md.js` | How every answer looks: text, tables, code, formulas |
 | `layer.js` | What of the site lies over its text (header, menu, dialog): notes go under it |
-| `notes-bar.js` | The notes list and its ⋯ |
+| `notes-bar.js` | The notes list and its ⋯ (chats, PDFs) |
 | `claude-api.js`, `claude-proxy.js` | Asks Claude, through claude.ai's own web API |
 | `helper.js` | Asks ChatGPT and Gemini, by typing in a background tab |
 | `background.js` | Opens those tabs; right-click menu; update check |

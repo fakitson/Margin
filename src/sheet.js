@@ -23,7 +23,8 @@ function noteHtml(n, color, brief, why) {
   const body = shown.map((t, i) => `${i ? `<div class="fu"${dir(t.q)}>${esc(t.q)}</div>` : ""}<div class="a">${md(t.a)}</div>`).join("");
   const quote = n.quote ? `<div class="q"${dir(n.quote)} style="--c:${color}">${line(n.quote, { max: 260 })}</div>` : "";
   const origin = n.origin ? `<div class="src">${esc(n.origin)}</div>` : "";
-  return `<div class="note${brief ? " brief" : ""}${long ? " long" : ""}"><div class="t"${dir(titleOf(n))}>${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${origin}${why && why.length ? `<div class="why">Margin noticed: ${esc(why.join(", "))}</div>` : ""}${quote}${body}</div>`;
+  const pic = n.pic && /^data:image\//.test(n.pic.thumb || "") ? `<img class="pic" src="${esc(n.pic.thumb)}" alt="">` : "";
+  return `<div class="note${brief ? " brief" : ""}${long ? " long" : ""}"><div class="t"${dir(titleOf(n))}>${n.importance === "key" ? '<span class="star">★</span> ' : ""}${esc(titleOf(n))}</div>${origin}${why && why.length ? `<div class="why">Margin noticed: ${esc(why.join(", "))}</div>` : ""}${pic || quote}${n.asked && n.asked !== titleOf(n) ? `<div class="fu"${dir(n.asked)}>${esc(n.asked)}</div>` : ""}${body}</div>`;
 }
 
 // What the sheet is of, from its address: { title, notes, from, url, subject, levels }. A
@@ -35,6 +36,13 @@ async function load() {
     h = decodeURIComponent(location.hash.slice(1));
   } catch {}
   const [, what, name] = h.match(/^(session|folder)=(.+)$/) || [];
+  if (h.startsWith("made:")) {
+    // "Create your notes" on a PDF (page.js): handed over in the browser's memory. Restarted since? What you kept.
+    const [made, saved] = await Promise.all([chrome.storage.session.get(h), chrome.storage.local.get(`margin-web:${h.slice(5)}`)]);
+    const pdf = made[h] || Object.values(saved)[0] || {};
+    const url = /^https?:\/\//.test(pdf.url || "") ? pdf.url : "";
+    return { name: "Your notes", byPage: pdf.slides ? "Slide" : "Page", title: pdf.title || "a PDF", notes: pdf.notes || [], from: pdf.pages ? `${pdf.pages} ${pdf.slides ? "slides" : "pages"}` : "PDF", url };
+  }
   if (!what) {
     // (a website that tells its pages apart by "?…": only this one's notes. "?" alone: the one without)
     const [, page, rest] = h.match(/^(margin-web:[^?#]*)([?#].*)$/) || [];
@@ -85,8 +93,8 @@ async function load() {
   const lastTest = (n) => (Array.isArray(n.tests) && n.tests.length ? n.tests[n.tests.length - 1] : null);
   const notes = got.notes.filter((n) => n && said(n).length).map((n) => (n.level || !lastTest(n) ? n : { ...n, level: lastTest(n).ok ? "got" : "focus" }));
   const chatTitle = got.title;
-  document.title = `Study sheet · ${chatTitle}`;
-  document.getElementById("title").textContent = `Study sheet · ${chatTitle}`;
+  const name = got.name || "Study sheet";
+  document.title = document.getElementById("title").textContent = `${name} · ${chatTitle}`;
   // Under the title: the subject (the one most notes have), where the notes come from, how many,
   // and the date; then the chat's or page's address, so a printed sheet leads back to it.
   const count = {};
@@ -106,7 +114,7 @@ async function load() {
   const head = document.createElement("style");
   head.textContent = `@page {
   @top-left { content: ${cssText(chatTitle)}; ${small} vertical-align: bottom; padding-bottom: 3mm; }
-  @top-right { content: ${cssText(["Study sheet", subject].filter(Boolean).join(" · "))}; ${small} vertical-align: bottom; padding-bottom: 3mm; }
+  @top-right { content: ${cssText([name, subject].filter(Boolean).join(" · "))}; ${small} vertical-align: bottom; padding-bottom: 3mm; }
   @bottom-right { content: "Page " counter(page) " of " counter(pages); ${small} }
 }
 @page :first { @top-left { content: none; } @top-right { content: none; } }`;
@@ -122,11 +130,17 @@ async function load() {
     list.forEach((n) => taken.add(n));
     return `<h2 style="--c:${color}">${esc(name)} <small>${list.length}${hint ? ` · ${esc(hint)}` : ""}</small></h2>${list.map((n) => noteHtml(n, colorOf(n), brief, why && struggle(n).why)).join("")}`;
   };
+  // A PDF's: page by page, as in the lecture
+  const paged = () =>
+    [...new Set(notes.map((n) => n.page || 0))].sort((a, b) => a - b).map((p) => {
+      const its = notes.filter((n) => (n.page || 0) === p);
+      return `<h2 class="pg"><small>${p ? `${got.byPage} ${p}` : ""}</small> ${esc((its.find((n) => n.pageName) || {}).pageName || "")}</h2>${its.map((n) => noteHtml(n, "#c96442")).join("")}`;
+    });
   // Where you got stuck: worst first. Then key ideas; then what you haven't sorted (all of it, if
   // you don't use the colours); what you've got and the details last, kept short.
   const stuck = notes.filter((n) => n.level !== "got" && struggle(n).stuck).sort((a, b) => struggle(b).score - struggle(a).score);
   const sorted = notes.some((n) => L[n.level]);
-  out.innerHTML = [
+  out.innerHTML = (got.byPage ? paged() : [
     section("Summary", "#c96442", "", notes.filter((n) => n.kind === "summary")),
     section("Where you got stuck", L.focus.color, "Margin noticed these from how you asked", stuck, false, true),
     section("Key ideas", "#b7791f", "the foundations: other parts build on these", notes.filter((n) => n.importance === "key")),
@@ -134,7 +148,7 @@ async function load() {
     section(sorted ? "Not sorted yet" : "Your notes", "#8a857e", "", notes.filter((n) => !L[n.level] && n.importance !== "detail")),
     section(L.got.name, L.got.color, "in short", notes.filter((n) => n.level === "got"), true),
     section("Details", "#8a857e", "notation and one-off facts", notes, true),
-  ].join("");
+  ]).join("");
   // A formula wider than the paper would make Chrome shrink the whole sheet to fit it, so each one
   // that wide is shrunk on its own instead (on paper only: on screen it scrolls).
   await document.fonts.ready.catch(() => {});
