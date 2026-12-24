@@ -889,10 +889,11 @@ var __marginMain = () => {
     queue.tidy(n);
     const odd = Object.keys({ ...was, ...n }).filter((k) => was[k] !== n[k]);
     if (odd.length) oddIn.set(n, Object.fromEntries(odd.map((k) => [k, [was[k], stable(n[k])]])));
-    if (!n.turns[n.turns.length - 1].a) n.error = "This answer was interrupted. Try again.";
-    else if (n.unfinished) n.error = CUT_OFF;
+    const says = missing(n);
+    if (says) n.error = says;
     return n;
   }
+  const missing = (n) => (!n.turns[n.turns.length - 1].a ? "This answer was interrupted. Try again." : n.unfinished ? CUT_OFF : null);
   const forStore = (note) => {
     const { busy, error, firstPrompt, ...n } = note;
     const odd = oddIn.get(note) || {};
@@ -3526,12 +3527,7 @@ ${followRule(note, turn.q)}`;
       for (const t of note.turns) if (t.local) t.told = true;
     } catch (e) {
       takeTitle(note, turn);
-      if (e && e.cancelled) {
-        note.busy = false; // the note was deleted (Undo brings it back ready for Try again)
-        delete note.unfinished;
-        if (!turn.a) note.error = "Stopped.";
-        return;
-      }
+      if (e && e.cancelled) return; // the note was deleted (Undo asks again: restoreNote)
       note.error = explain(e);
       const had = arrived.get(turn) || "";
       if (had.length > turn.a.length) turn.a = had; // no luck: what had arrived is better than nothing
@@ -4320,7 +4316,8 @@ ${followRule(note, turn.q)}`;
     if (idx < 0) return;
     takeOff(note);
     if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id);
-    store.trash = [{ ...note, deletedAt: Date.now(), at: idx }, ...(store.trash || []).filter((t) => t.id !== note.id)].slice(0, TRASH_MAX);
+    // (the note itself: an answer from ChatGPT or Gemini that's still on its way ends in it)
+    store.trash = [Object.assign(note, { deletedAt: Date.now(), at: idx }), ...(store.trash || []).filter((t) => t.id !== note.id)].slice(0, TRASH_MAX);
     if (note.session && convKey) chrome.runtime.sendMessage({ type: "session-unnote", key: storageKey(convKey), id: note.id }).catch(() => {}); // (out of its session too)
     saveSoon();
     schedule();
@@ -4356,7 +4353,13 @@ ${followRule(note, turn.q)}`;
   function restoreNote(id) {
     const i = (store.trash || []).findIndex((t) => t.id === id);
     if (i < 0 || byId(id)) return;
-    const [{ deletedAt, at, ...note }] = store.trash.splice(i, 1);
+    const [note] = store.trash.splice(i, 1);
+    const { at } = note;
+    delete note.at;
+    delete note.deletedAt;
+    // its answer was on the way: it still comes, or the note says it isn't (all) here
+    if (Date.now() - (note.unfinished || 0) < STILL_WANTED) Object.assign(note, { busy: true, error: null });
+    else note.error = note.error || missing(note);
     store.notes.splice(Math.min(Number.isInteger(at) ? at : store.notes.length, store.notes.length), 0, note);
     if (note.session && convKey) {
       // back into its own session (if it's still kept)
@@ -4367,10 +4370,11 @@ ${followRule(note, turn.q)}`;
         .then((ok) => !ok && note.session === sid && (delete note.session, saveSoon()));
     }
     easeRoom = true;
+    if (note.busy) save(), resume(note, convKey); // (it looks at what's stored)
+    else saveSoon();
     renderNote(note);
     schedule();
     barSoon();
-    saveSoon();
   }
 
   // ---------- colour palette ----------

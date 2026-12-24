@@ -427,6 +427,51 @@ const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" &&
   await p.close();
 }
 
+// ---- you delete a note while its answer is on the way, then Undo ----
+for (const [n, q, when] of [[41, "Q19", "before its question went out"], [42, "Q20", "in the middle of its answer"]]) {
+  copyMs = n === 41 ? 2200 : 0;
+  hold = () => (n === 41 ? 0 : 1500);
+  asked = [];
+  const p = await open(url(n));
+  await ask(p, 9, `Why ${q}?`);
+  if (n === 42) await until(p, (l) => l.notes.some((x) => x.a.startsWith(`The answer to ${q}`)));
+  await pause(200);
+  await press(p, '.card:has(.turns) [data-act="del"]');
+  await until(p, (l) => !l.notes.length, 1500);
+  await pause(300);
+  await press(p, ".toast-act");
+  const l = await until(p, (l) => answered(l, q));
+  const v = await stored(n, (v) => has(v, q), 2000);
+  ok(answered(l, q) && has(v, q) && asked.length === (n === 41 ? 1 : 2), `you delete a note ${when}, then Undo: its answer still comes, and is saved`, { l, asked });
+  await p.close();
+}
+copyMs = 0;
+hold = () => 0;
+{
+  // (as if it was deleted long ago, or the page went away since)
+  await put(43, { ...two(), trash: [{ ...note("half", 7, { turns: [{ q: "Why half?", a: "Because of" }], unfinished: Date.now() - 36e5 }), deletedAt: Date.now() - 1000 }] });
+  const p = await open(url(43));
+  await press(p, ".mb-pill");
+  await press(p, ".mb-trash-t");
+  await press(p, ".mb-restore");
+  const n = (await until(p, (l) => l.notes.length === 3, 2000)).notes.find((n) => n.id === "half");
+  ok(n && n.a === "Because of" && /cut off/.test(n.err), "...brought back later: it has what was there, and says that the rest is missing", n);
+  await p.close();
+}
+{
+  const odd = note("newer", 9, { near: null, turns: [{ q: "Why newer?", a: "Because." }, { q: "And?", a: { text: "It is." } }] });
+  await put(44, { ...two(), notes: [odd] });
+  const p = await open(url(44));
+  await until(p, (l) => l.notes.length === 1);
+  await p.locator("margin-notes").locator('.card[data-id="newer"] [data-act="del"]').evaluate((b) => b.click());
+  const gone = await stored(44, (v) => (v.trash || []).length === 2, 2000);
+  await press(p, ".toast-act");
+  const v = await stored(44, (v) => (v.notes || []).length === 1, 2000);
+  const { deletedAt, at, ...there } = (gone.trash || [])[0] || {};
+  ok(stable(there) === stable(odd) && stable(v.notes[0]) === stable(odd), "you delete an odd note, then Undo: it's stored exactly as it was, all along", { there, back: v.notes });
+  await p.close();
+}
+
 ok(!errors.length, "no errors on any page", errors.slice(0, 4));
 await ctx.close();
 server.close();
