@@ -32,6 +32,7 @@
     live.edit(i, q, a)       your question i anew: everything after it goes, the answer streams in
     live.again(i, a)         "try again": another version of answer i, with < 2 / 2 > under it
     live.show(i, k)          version k (0…) of it (its text into the same elements; ?anew=1: new ones)
+    live.other(url, chat)    another chat ([{ q, a }]), without loading the page: first the address changes, then what's on it
     (?anew=1 also draws an answer anew once it's all there, as React does when its key changes)
 -->
 <style>
@@ -406,6 +407,16 @@ window.live = {
   async edit(i, q, a, o) { const [x] = [chat[i]]; for (const r of rows) if (r.i >= i) { const el = els.get(r.id); if (el) { eye.unobserve(el); el.remove(); els.delete(r.id); } } chat.splice(i, 1e9, { ...x, q, a: null, v: null, id: `t${++made}` }); to = Math.min(to, chat.length); changed(); await write(chat[i], a, o); },
   async again(i, a, o) { const x = chat[i]; x.v = x.v || [x.a]; x.v.push(a); x.at = x.v.length - 1; await write(x, a, o); anew(i); },
   show(i, k) { const x = chat[i]; x.at = k; x.a = x.v[k]; const a = answerEl(i); const t = a && (a.matches('.txt') ? a : a.querySelector('.txt')); if (num('anew', 0) || !t || x.did) anew(i); else patch(t, md(x.a)); },
+  async other(url, list) {
+    history.pushState({}, '', url);
+    await pause(80);
+    for (const el of els.values()) { eye.unobserve(el); el.remove(); }
+    els.clear();
+    chat.splice(0, 1e9, ...list.map(({ q, a, did }) => ({ q, a, ...(did ? { did } : {}), id: `t${++made}` })));
+    from = Math.max(0, chat.length - FIRST); to = chat.length;
+    for (let k = 0; k < 4; k++) { changed(); toEnd(); await frames(1); }
+    await still();
+  },
 };
 lay(); toEnd(); lay();
 (async () => { for (let k = 0; k < 6; k++) { await frames(1); if (opt.at === undefined) toEnd(); } if (opt.at !== undefined) await live.go(+opt.at); window.live.ready = true; })();

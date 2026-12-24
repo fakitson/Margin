@@ -1239,15 +1239,58 @@ var __marginMain = () => {
         const k = texKey(lineTextNow(l));
         let s = likeness(key, pairs, k);
         if (s < 0.5 && qKey.length >= 12 && k.includes(qKey)) s = 0.5; // the words you selected are on this line
-        if (s < 0.5) continue;
+        if (s < 0.5 || (note.near && agrees(note.near, l, m) <= 0)) continue;
         if (mi === note.msgIndex) s += 0.01; // the same answer as before wins a tie
         if (s > score) (best = l), (score = s);
       }
     });
     return best;
   }
+  // Many answers hold the same words: they end alike, or all have a "Step 1". So a line is also known by what's
+  // around it: its answer's first line, the one before it and the one after, each as a short print. ("^", "$":
+  // there's none; "": not known, because the answer is still being written)
+  const printOf = (l) => {
+    let x = 5381;
+    for (const c of texKey(l.matches(CODE_SEL) ? sayLine(l) : lineTextNow(l))) x = (x * 33) ^ c.charCodeAt(0); // (code without its "Copied!")
+    return (x >>> 0).toString(36);
+  };
+  function aroundOf(line, msg) {
+    const lines = linesOf(msg);
+    const i = lines.indexOf(line);
+    if (i < 0) return null;
+    const end = lines.length - 1;
+    const writing = site.isStreaming(msg) || (msg === site.assistantMessages().at(-1) && performance.now() - domGenAt < 1500);
+    return [i > 1 ? printOf(lines[0]) : "", i ? printOf(lines[i - 1]) : "^", i < end - writing ? printOf(lines[i + 1]) : writing ? "" : "$"];
+  }
+  // 2 … -2: is that around this line too? Below 0: it's another one with the same words.
+  function agrees(near, line, msg) {
+    const now = aroundOf(line, msg);
+    if (!near || !now) return 0;
+    const [first, before, after] = near.map((p, i) => (!p || !now[i] || (p === now[i] && p.length < 2) ? 0 : p === now[i] ? 1 : -1));
+    return before + after || first / 2;
+  }
+  // The note's line, of all that say the same: the one with the same lines around it
+  function ownLine(note, msgs, probe) {
+    const loose = looseLine(note.lineText);
+    let best = null;
+    let most = -1;
+    for (const m of msgs) {
+      if (probe.length >= 8 && !looseText(m).includes(probe)) continue;
+      for (const l of linesOf(m)) {
+        const t = lineTextNow(l);
+        const how = t === note.lineText ? 3 : looseLine(t) === loose ? 2 : t.startsWith(note.lineText.slice(0, 60)) ? 1 : 0;
+        if (!how) continue;
+        const a = agrees(note.near, l, m);
+        if (a < (how > 1 || note.lineText.length >= 60 ? 0 : 0.5)) continue; // (a few words more lines may start with)
+        const s = a * 10 + how + (l.getClientRects().length ? 0.5 : 0); // (a copy the site keeps hidden is a last resort)
+        if (s > most) (best = l), (most = s);
+      }
+    }
+    return best;
+  }
   function exactAnywhere(note, msgs) {
     const probe = looseLine(note.lineText.split("$")[0]).slice(0, 20);
+    if (note.near) return ownLine(note, msgs, probe);
     let el = msgs[note.msgIndex] && exactLine(note, msgs[note.msgIndex], probe);
     if (!el) for (const m of msgs) if ((el = exactLine(note, m, probe))) break;
     return el || null;
@@ -1626,7 +1669,9 @@ var __marginMain = () => {
     const c = composer.card;
     const r = c.getBoundingClientRect();
     const at = partRange(composer.lineEl, composer.part);
-    if (r.bottom < 0 || r.top > innerHeight) (at ? at.startContainer.parentElement : composer.lineEl).scrollIntoView({ block: "center", behavior: "smooth" });
+    const off = r.bottom < 0 || r.top > innerHeight;
+    if (off && boxLine(composer)) (at ? at.startContainer.parentElement : composer.lineEl).scrollIntoView({ block: "center", behavior: "smooth" });
+    else if (off) (scrolls ? chatEl : document.scrollingElement).scrollBy({ top: awayAt(composer).r.top - innerHeight / 2, behavior: "smooth" }); // (its answer comes back into the page on the way)
     c.classList.remove("flash");
     void c.offsetWidth;
     c.classList.add("flash");
@@ -1863,6 +1908,45 @@ var __marginMain = () => {
     composer = null;
     schedule();
   }
+  // What the box's line says, what's around it and where that is in the answer: read while it's in the page, because
+  // the site may draw it anew, or take it out while you scroll.
+  const readLine = (c) => Object.assign(c, { gone: 0, said: c.msg.textContent, lineText: lineText(c.lineEl), near: aroundOf(c.lineEl, c.msg), where: whereOf(c.lineEl, c.msg, c.quote, c.part) });
+  // Is it there? (Drawn anew it's another element, found by its words.) If not, the box waits with what you typed.
+  function boxLine(c) {
+    if (c.gen === domGen) return !c.gone;
+    c.gen = domGen;
+    const still = () => c.lineEl.isConnected && (c.said === c.msg.textContent || lineText(c.lineEl).startsWith(c.lineText) || agrees(c.near, c.lineEl, c.msg) > 0); // (one that's being written goes on)
+    if (!still()) {
+      const el = exactAnywhere(c, site.assistantMessages());
+      if (!el) return (c.gone = c.gone || performance.now()), false;
+      Object.assign(c, { lineEl: el, msg: msgOf(el) });
+    }
+    if (c.gone || c.said !== c.msg.textContent) readLine(c);
+    return true;
+  }
+  // …and where it waits: where its line went when you scrolled; after a look at another chat, at the foot (`lost`)
+  function awayAt({ was }, col, bottom) {
+    const known = was && (!was.in || was.in.isConnected);
+    const mr = col || (was ? was.mr : new DOMRect(innerWidth / 4, 0, innerWidth / 4, 0));
+    const top = known ? was.r.top + was.y - (was.in ? was.in.scrollTop : scrollY) : bottom + 1;
+    return { lost: !known, mr, r: new DOMRect(mr.left, top, mr.width, known ? was.r.height : 26) };
+  }
+  // Another chat, or Margin off: what you're typing waits, here in memory, until you're back.
+  const waiting = new Map(); // chat -> its question box
+  function putAway() {
+    if (composerTyped()) waiting.set(convKey, composer);
+    closeComposer();
+  }
+  function bringBack(typing) {
+    const c = !hidden && waiting.get(convKey);
+    if (!c || composerTyped()) return;
+    waiting.delete(convKey);
+    closeComposer();
+    composer = Object.assign(c, { gen: -1, was: null });
+    clip.append(c.card);
+    ro.observe(c.card);
+    if (typing && document.activeElement === document.body) c.card.querySelector("textarea").focus({ preventScroll: true });
+  }
   // New notes start unsorted, in Margin's own colour, until you say how well you get them.
   const nextColor = () => UNSORTED; // every note starts unsorted
   // Work that can wait until the frame that shows what you did is on screen.
@@ -1917,7 +2001,12 @@ var __marginMain = () => {
     // (typing: the cursor goes along into the note, for your next question)
     const go = (q, typing) => {
       q = norm(q) || (isTerm(quote) ? MEANS_Q : JUST_ENTER);
-      const at = { lineEl, msg, quote, part, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
+      boxLine(composer); // (it may be another element by now)
+      const { lineEl, msg, lineText, where } = composer;
+      // (the note keeps what's around its line only if another answer says the same: else its words are enough, whatever changes around them)
+      const probe = looseLine(lineText.split("$")[0]).slice(0, 20);
+      const near = site.assistantMessages().some((m) => m !== msg && exactLine(composer, m, probe)) ? composer.near : null;
+      const at = { lineEl, msg, lineText, near, where, quote, part, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
       closeComposer();
       ask(at, q, accent, len);
     };
@@ -1950,7 +2039,7 @@ var __marginMain = () => {
     card.style.zIndex = String(++zTop + 1000);
     clip.appendChild(card);
     ro.observe(card);
-    composer = { lineEl, msg, quote, part, card, accent };
+    composer = readLine({ lineEl, msg, quote, part, card, accent, gen: domGen });
     along = { id: null };
     ta.focus({ preventScroll: true }); // type at once (focused first: the page is laid out once for both)
     // placed, sized and its line marked right now, so the very next frame shows it all
@@ -2912,7 +3001,8 @@ var __marginMain = () => {
       len: Number.isInteger(len) ? len : defaultLen,
       id: uid(),
       msgIndex: site.assistantMessages().indexOf(at.msg),
-      lineText: lineText(at.lineEl),
+      lineText: at.lineText,
+      ...(at.near ? { near: at.near } : {}), // (what's around it: see aroundOf)
       quote: at.quote,
       ...(at.part ? { part: at.part } : {}),
       color: accent,
@@ -2924,7 +3014,6 @@ var __marginMain = () => {
       createdAt: Date.now(),
     };
     const earlier = earlierNotes(note); // the notes before this one
-    const where = whereOf(at.lineEl, at.msg, at.quote, at.part);
     anchorCache.set(note.id, at.lineEl);
     countUse(at.lineEl, at.quote);
     store.notes.push(note);
@@ -2948,7 +3037,7 @@ var __marginMain = () => {
     if (site.name === "claude" && API && !viaHelper(note)) ensureSideConversation().catch(() => {});
     const conv = await chat.gather(at.msg);
     note.heard = conv.heard;
-    makeContext(note, conv, where, earlier);
+    makeContext(note, conv, at.where, earlier);
     saveSoon();
     await runTurn(note);
   }
@@ -3725,10 +3814,13 @@ ${followRule(note, turn.q)}`;
     return rec;
   }
 
+  const halfTyped = new Map(); // note id -> what you were typing in it when it went (you looked at another chat, deleted it): there again when it's back
   function destroyRec(id) {
     const rec = live.get(id);
     if (!rec) return;
     if (id === big.id) big.close({ quick: true });
+    const { value } = rec.card.querySelector(".foot input") || {};
+    if (norm(value)) halfTyped.set(id, value);
     ro.unobserve(rec.card);
     rec.card.remove();
     rec.pin.remove();
@@ -3921,7 +4013,10 @@ ${followRule(note, turn.q)}`;
       ${more}
       <div class="grip" title="Drag to resize"></div>`);
     card.querySelector(".head").setAttribute("aria-label", title);
-    if (input !== oldInput) liveField(input);
+    if (input !== oldInput) {
+      if (halfTyped.has(note.id)) (input.value = halfTyped.get(note.id)), halfTyped.delete(note.id);
+      liveField(input);
+    }
     bindLen(card.querySelector(".meta .len"), (v) => {
       note.len = v; // (the slider already shows the new length; the next answer uses it)
       saveSoon();
@@ -5580,13 +5675,18 @@ ${followRule(note, turn.q)}`;
       } else placed.push(it);
     });
     if (composer) {
-      if (!composer.lineEl.isConnected || hidden) closeComposer();
-      else {
-        const el = composer.lineEl;
-        const r = boxOf(el, composer.part);
+      let el = boxLine(composer) ? composer.lineEl : null;
+      const r = el && boxOf(el, composer.part);
+      if (el && !composer.was && (r.bottom < vpTop || r.top > vpBottom)) el = null; // (you're back from another chat, but not at its line yet)
+      const it = { composer: true, rec: { card: composer.card }, el, r, note: { color: composer.accent, state: "open" } };
+      if (el) {
+        it.mr = colRect(el);
+        composer.was = { r, mr: it.mr, in: scroller, y: scroller ? scroller.scrollTop : scrollY };
         mark(el, composer.part, composer.accent, true);
-        docked.push({ composer: true, rec: { card: composer.card }, el, r, mr: colRect(el), note: { color: composer.accent, state: "open" } });
-      }
+      } else Object.assign(it, awayAt(composer, firstMsg ? colOf(firstMsg).getBoundingClientRect() : null, vpBottom));
+      if (composer.gone && !composerTyped() && performance.now() - composer.gone > 1500) closeComposer(); // (an empty box doesn't wait long)
+      else if (firstMsg || composer.was) docked.push(it);
+      else show(composer.card, false); // (the chat you're back in is still coming in)
     }
     for (const [el, ms] of marked) for (const m of ms.values()) svg += markFor(el, m.part, m.color, m.strong, dark);
     docked.sort((a, b) => a.r.top - b.r.top);
@@ -5786,7 +5886,7 @@ ${followRule(note, turn.q)}`;
         }
         const way = dragging ? 0 : wayOf(rec);
         if (way) moving = true;
-        if (r.bottom > vpTop && r.top < vpBottom) {
+        if (it.el && r.bottom > vpTop && r.top < vpBottom) {
           const y = r.top + midOf(r);
           svg += curve(Math.min(mr.right, r.right) + 8, y, gutterX, Math.max(top + way + HEAD_Y, Math.min(y, top + way + hgt - HEAD_Y)), colorOf(note), it.composer || note.id === focusedId);
         }
@@ -5794,6 +5894,16 @@ ${followRule(note, turn.q)}`;
         // narrow: notes sit in a gap under their line (a folded one keeps its title bar there)
         if (rec.pin) show(rec.pin, false);
         show(card, true);
+        if (!it.el) {
+          // (the question box while its line isn't in the page: there's no gap for it in the text)
+          card.classList.remove("inline");
+          card.classList.add("over");
+          const w = Math.min(mr.width, 620) - 20;
+          setS(card, "width", `${Math.round(w)}px`);
+          setS(card, "left", `${Math.round(mr.left + 20)}px`);
+          setS(card, "top", `${Math.round(it.lost ? footOf(mr.left + 20, mr.left + 20 + w, vpTop, vpBottom) - heightOf(card) : r.bottom + 6)}px`);
+          continue;
+        }
         card.classList.add("inline"); // right under its line: no need to repeat the line in the note
         if (!groups.has(it.el)) groups.set(it.el, []);
         groups.get(it.el).push(it);
@@ -6052,11 +6162,11 @@ ${followRule(note, turn.q)}`;
     hidden = v;
     if (bar) bar.setOff(hidden);
     if (hidden) {
-      closeComposer();
+      putAway();
       closePalette();
       hideChip();
       dropHover();
-    }
+    } else bringBack(true);
     schedule();
   }
   const readEnabled = (enabled) => ({ claude: true, chatgpt: true, gemini: true, ...(enabled || {}) })[site.name];
@@ -6399,8 +6509,9 @@ ${followRule(note, turn.q)}`;
     if (convKey === HERE && (store.notes.length || composer) && !moveOn(k)) return;
     leftHere = 0;
     if (saveTimer) save(); // finish saving the chat you're leaving
+    putAway();
+    waiting.delete(HERE); // (a chat without an address is gone once you leave it)
     convKey = k;
-    closeComposer();
     closePalette();
     root.querySelectorAll(".toast").forEach((t) => t.remove()); // its Undo belongs to the chat you left
     for (const id of [...live.keys()]) destroyRec(id);
@@ -6443,6 +6554,7 @@ ${followRule(note, turn.q)}`;
     loading = null;
     take(rec);
     easeRoom = false; // (they have their room at once)
+    bringBack();
     reviseIfAsked(k);
     jumpIfAsked(k);
     if (!document.hidden && site.name === "claude" && API && isChatId(k) && !viaHelper({})) setTimeout(() => !retired && API.getOrgId().catch(() => {}), 800); // (your first question doesn't wait for it)
@@ -6455,7 +6567,7 @@ ${followRule(note, turn.q)}`;
   function moveOn(k) {
     const lines = [...store.notes.map((n) => anchorCache.get(n.id)), composer && composer.lineEl];
     const msgs = site.assistantMessages();
-    const still = lines.some((l) => l && l.isConnected && msgs.some((m) => m.contains(l))) || store.notes.some((n) => exactAnywhere(n, msgs));
+    const still = lines.some((l) => l && l.isConnected && msgs.some((m) => m.contains(l))) || store.notes.some((n) => exactAnywhere(n, msgs)) || (!!composer && boxLine(composer));
     if (still && !k) return void (leftHere = 0); // (the same chat: only its answers are marked in another way now)
     const t = performance.now() - (leftHere = leftHere || performance.now());
     clearTimeout(lookAgain);
