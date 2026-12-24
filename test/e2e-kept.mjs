@@ -260,6 +260,23 @@ const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" &&
   await p.close();
 }
 
+{
+  await put(18, two());
+  const p = await open(url(18));
+  const end = Date.now() + 5000;
+  hold = () => Math.max(0, end - Date.now());
+  for (const [q, i] of [["Q9", 9], ["Q10", 11]]) {
+    await ask(p, i, `Why ${q}?`);
+    await until(p, (l) => l.notes.some((n) => n.a.startsWith(`The answer to ${q}`)));
+  }
+  await pause(300);
+  await go(p, 17);
+  const v = await stored(18, (v) => has(v, "Q9") && has(v, "Q10"), end - Date.now() + 1500);
+  ok(kept(v) && has(v, "Q9") && has(v, "Q10"), "two answers end at the same moment after you've moved on: both are saved", (v.notes || []).slice(-2).map((n) => [n.turns, n.unfinished]));
+  hold = () => 0;
+  await p.close();
+}
+
 // ---- odd notes among the others (a newer Margin's, or something went wrong with them) ----
 {
   const odd = [

@@ -968,10 +968,11 @@ var __marginMain = () => {
     const data = { sideConvId: s.sideOutside ? null : s.sideConvId, sideProject: s.sideProject || null, ...(s.sideSlot ? { sideSlot: s.sideSlot } : {}), notes: [...s.notes.map(forStore), ...(s.odd || [])] };
     if (s.trash && s.trash.length) data.trash = s.trash.map(forStore);
     // what the chat is called and where it is, for Export (kept from earlier saves when saving another chat)
-    if (key === convKey) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
+    const shown = s === store; // (else you may be back in it, but this isn't what's on the page: it's told of it like any other tab)
+    if (shown) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
     if (s.chatTitle) Object.assign(data, { chatTitle: s.chatTitle, url: s.url || null, updated: s.updated || 0 });
     try {
-      if (key === convKey) {
+      if (shown) {
         data.by = sign();
         nowFiled(s.notes, s.trash, s.updated);
       }
@@ -984,6 +985,22 @@ var __marginMain = () => {
       /* extension reloaded; ignore */
     }
   }
+  // A chat that isn't on this page: what's stored of it is changed as it is by then, one change after
+  // another (two answers can end at the same moment). It's read again until that works.
+  // fn: changes its notes; false: nothing to save.
+  const change = (key, fn) =>
+    navigator.locks.request(`margin-change-${storageKey(key)}`, async () => {
+      for (let wait = 1000; alive(); wait = Math.min(wait * 2, 30e3)) {
+        try {
+          let s, was;
+          do (was = filed), (s = await load(key));
+          while (was !== filed); // (you're back in it, and it was saved just then)
+          return !!fn(s) && (await persist(key, s), true);
+        } catch {
+          await sleep(wait);
+        }
+      }
+    });
   function save() {
     clearTimeout(saveTimer);
     saveTimer = 0;
@@ -2933,10 +2950,7 @@ var __marginMain = () => {
     st.sideSlot = project ? undefined : "_i";
     if (st.sideOutside) return id;
     if (st === store) saveSoon();
-    else if (key && key !== HERE) chrome.storage.local.get(storageKey(key)).then((r) => {
-      const d = r[storageKey(key)] || { notes: [] };
-      chrome.storage.local.set({ [storageKey(key)]: { ...d, sideConvId: id, sideProject: project, sideSlot: project ? undefined : "_i" } });
-    }).catch(() => {});
+    else if (key && key !== HERE) change(key, (s) => Object.assign(s, { sideConvId: id, sideProject: project, sideSlot: project ? undefined : "_i" })).catch(() => {});
     return id;
   }
   // Side chats an answer is arriving in (from this tab), and the ones claude.ai said were busy.
@@ -3531,22 +3545,22 @@ ${followRule(note, turn.q)}`;
   async function finishedElsewhere(note, key) {
     if (!key) return;
     const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, heard: note.heard, chatUrl: note.chatUrl, viaHelper: note.viaHelper, unfinished: note.unfinished, reqId: note.reqId, busy: false, error: note.error, same: note.same, level: note.level, tests: note.tests, gotAt: note.gotAt };
-    const here = convKey === key && byId(note.id);
-    if (here) {
-      Object.assign(here, done);
-      const next = upNext(here);
-      if (next) Object.assign(here, { busy: true, unfinished: Date.now() });
-      renderNote(here);
-      await save();
-      return void (next && resume(here, key));
-    }
-    const s = await load(key);
-    const n = s.notes.find((x) => x.id === note.id);
-    if (!n) return; // deleted meanwhile
-    if (convKey === key && byId(note.id)) return finishedElsewhere(note, key); // came back while loading
-    Object.assign(n, done);
-    if (upNext(n)) n.unfinished = Date.now();
-    return persist(key, s);
+    const back = () => convKey === key && byId(note.id);
+    const saved = !back() && (await change(key, (s) => {
+      const n = !back() && s.notes.find((x) => x.id === note.id);
+      if (!n) return false; // deleted meanwhile, or you came back
+      Object.assign(n, done, { turns: [...done.turns] });
+      if (upNext(n)) n.unfinished = Date.now();
+      return true;
+    }));
+    const here = !saved && back();
+    if (!here) return;
+    Object.assign(here, done);
+    const next = upNext(here);
+    if (next) Object.assign(here, { busy: true, unfinished: Date.now() });
+    renderNote(here);
+    await save();
+    if (next) resume(here, key);
   }
 
   const isDeadContext = (e) => /context invalidated|Extension context|Receiving end does not exist|background part isn't running/i.test(String(e && e.message));
