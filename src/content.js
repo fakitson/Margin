@@ -4918,7 +4918,11 @@ ${followRule(note, turn.q)}`;
         easeRoom = true;
         return void fresh.push(t);
       }
-      if (answering.has(n.id) || (n.busy && t.busy && t.turns.length <= n.turns.length) || said(n) === filed.get(n.id)) return;
+      if (answering.has(n.id) || (n.busy && t.busy && t.turns.length <= n.turns.length)) {
+        if (queue.join(n, t)) (again = true), renderNote(n);
+        return;
+      }
+      if (said(n) === filed.get(n.id)) return;
       // changed here just now, or finished here before the other tab knew: this tab's stays
       if (!n.busy && ((had.has(n.id) && said(n) !== had.get(n.id)) || (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length))) return void (again = true);
       follow(n, t);

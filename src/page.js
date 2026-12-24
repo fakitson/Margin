@@ -1567,7 +1567,11 @@ ${globalThis.MarginMd.css}
         else takeOff(n);
       } else if (!t && !had && worth(n)) again = true; // (made before they could be read)
       const on = n.busy && elsewhere.has(n.id) && t && t.turns.length > n.turns.length; // (the other tab is at its next question)
-      if (!t || (n.busy && !on)) continue;
+      if (!t) continue;
+      if (n.busy && !on) {
+        if (queue.join(n, t)) (again = true), render(n);
+        continue;
+      }
       if (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length) again = true; // (this tab has the answer)
       else {
         const same = words(t) === words(n);

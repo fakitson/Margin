@@ -2309,15 +2309,18 @@ ${swirlPath()}
   // ---------- your next question ----------
   // You can ask on while an answer is still coming: the question waits above the field (note.queue)
   // and goes out by itself once the answer is here. Press it to change it. In chats and on websites.
-  const typedHere = new WeakSet(); // (another tab with the same note may have others)
+  const typedHere = new WeakMap(); // → how many turns the note had then (another tab with the same note may have others)
+  const tookHere = new WeakMap(); // note → those that had their turn, or that you took back
+  const askedSince = (note, q, n) => note.turns.slice(n).some((t) => t.q === q);
   const queue = {
     add(note, q) {
       const x = { q };
-      typedHere.add(x);
+      typedHere.set(x, note.turns.length);
       note.queue = [...(note.queue || []), x];
     },
     take(note, i = 0) {
       const { q } = note.queue[i];
+      tookHere.set(note, (tookHere.get(note) || new Set()).add(q));
       note.queue = note.queue.filter((x, k) => k !== i);
       if (!note.queue.length) delete note.queue;
       return q;
@@ -2331,8 +2334,15 @@ ${swirlPath()}
     },
     // the note as another tab has it now (was: the queue it had here): what you typed here still waits
     keep(note, was) {
-      const mine = (was || []).filter((x) => typedHere.has(x) && !(note.queue || []).some((y) => y.q === x.q));
+      const mine = (was || []).filter((x) => typedHere.has(x) && !(note.queue || []).some((y) => y.q === x.q) && !askedSince(note, x.q, typedHere.get(x)));
       if (mine.length) note.queue = [...(note.queue || []), ...mine];
+    },
+    // this tab is getting the note's answer, and you typed your next question in another (its note: other): it waits here now
+    join(note, other) {
+      const took = tookHere.get(note);
+      const news = (other.queue || []).filter((x) => !(note.queue || []).some((y) => y.q === x.q) && !askedSince(note, x.q, other.turns.length) && !(took && took.has(x.q)));
+      if (news.length) note.queue = [...(note.queue || []), ...news];
+      return news.length > 0;
     },
     html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
   };
