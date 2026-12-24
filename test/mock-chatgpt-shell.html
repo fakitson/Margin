@@ -220,11 +220,16 @@ function makeBox(where) {
 function refresh() {
   const send = form.querySelector('.send');
   send.style.display = !stopBtn && boxText() ? '' : 'none';
+  send.disabled = tooLong(boxText()) && REFUSE === 'off';
 }
+// data-max on <html>: the longest question it takes. data-refuse="off": Send stays off for a longer
+// one, without a word; without it, the question is sent and a notice says it was too long.
+const REFUSE = document.documentElement.dataset.refuse;
+const tooLong = (q) => q.length > (+document.documentElement.dataset.max || Infinity);
 setInterval(refresh, 150);
 function sendIt(how) {
   const q = boxText();
-  if (!q || stopBtn) return;
+  if (!q || stopBtn || (tooLong(q) && REFUSE === 'off')) return;
   if (how === 'enter') window.__realEnter = true;
   else window.__realClick = true;
   window.__sends = (window.__sends || 0) + 1;
@@ -233,6 +238,7 @@ function sendIt(how) {
   if (LIST) box().value = '';
   else box().textContent = '';
   refresh();
+  if (tooLong(q)) return addTurn(q), void main.append(h('div', { role: 'alert' }, 'The message you submitted was too long, please reload the conversation and submit something shorter.'));
   // a new saved chat gets its own address, and stands in the sidebar by its first words
   if (!/\/c\//.test(location.pathname) && !P.has('temporary-chat')) {
     history.replaceState(null, '', `${(location.pathname.match(/^\/g\/g-p-[^/]+/) || [''])[0]}/c/${crypto.randomUUID()}`);

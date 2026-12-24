@@ -302,7 +302,7 @@ function runJob(d, pickedUp) {
     let lastHeard = Date.now();
     let reloading = false;
     const stopBeat = pickedUp ? heartbeat(d.origin.id, d.reqId) : () => {};
-    const finish = (error) => {
+    const finish = (error, tooLong) => {
       if (ended) return;
       ended = true;
       if (awake.delete(d.workerTabId)) wakeGroups(false);
@@ -315,7 +315,7 @@ function runJob(d, pickedUp) {
       if (error) {
         if (st.workerTabId === d.workerTabId) st.heldKey = null;
         saveState();
-        relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, error });
+        relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, error, tooLong });
       }
       resolve();
     };
@@ -359,7 +359,7 @@ function runJob(d, pickedUp) {
         lastHeard = Date.now();
         if (m.error) {
           if (m.transient && !d.gotText && !d.retried) return void retry(m.error);
-          return finish(m.error);
+          return finish(m.error, m.tooLong);
         }
         if (m.sent && !d.sent) {
           d.sent = true;

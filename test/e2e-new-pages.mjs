@@ -20,7 +20,7 @@ const ext = process.env.MARGIN_EXT || path.resolve(here, "..");
 const only = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
 // All of them: a few at a time, each in a browser of its own.
 if (!only) {
-  const kinds = ["shell", "response", "twice", "list", "gemini", "claude"];
+  const kinds = ["shell", "response", "twice", "list", "gemini", "claude", "long"];
   const one = (kind) =>
     new Promise((done) => {
       const p = spawn(process.execPath, [fileURLToPath(import.meta.url), `--only=${kind}`], { stdio: ["ignore", "pipe", "inherit"] });
@@ -45,7 +45,7 @@ const rename = (html) => RENAMED.reduce((s, name, i) => s.replaceAll(name, /^'/.
 // what a fresh chat's page is, for each site
 let page2 = { layout: "shell", renamed: false };
 const shell = () => {
-  const html = read("mock-chatgpt-shell.html").replace('<html class="light">', `<html class="light" data-layout="${page2.layout}">`);
+  const html = read("mock-chatgpt-shell.html").replace('<html class="light">', `<html class="light" data-layout="${page2.layout}"${page2.max ? ` data-max="${page2.max}" data-refuse="${page2.refuse}"` : ""}>`);
   return page2.renamed ? rename(html) : html;
 };
 // Gemini and claude.ai: an empty chat on the shared stand-in, with answers of our own
@@ -61,6 +61,7 @@ const live = (site) =>
         live.say = async (q) => {
           Object.assign(window, { __lastQ: q, __finishedAt: 0 });
           const mine = q.split("My question about that part:").pop();
+          if (q.length > ${page2.max || Infinity}) return void document.body.append(Object.assign(document.createElement("div"), { textContent: "Your message is too long. Shorten it and try again." }));
           if (!/[0-9a-f-]{16}$/.test(location.pathname)) history.replaceState(null, "", "${site === "gemini" ? "/app/9f8e7d6c5b4a3f2e" : "/chat/99999999-2222-4333-8444-555555555555"}");
           if (/LONG/.test(mine)) longs++;
           const a = /LONG/.test(mine) ? Array.from({ length: 60 }, (_, i) => "Line " + (i + 1) + " of long answer " + longs + ".").join("\\n\\n") + "\\n\\nEnd of long answer " + longs + "."
@@ -70,6 +71,16 @@ const live = (site) =>
         };
       }</script></body>`
     );
+
+// the chat you're reading, with a dozen long answers before its last one (for the questions that are too long)
+const longer = (html) => {
+  if (!page2.max) return html;
+  const each = (body) => `for (let i = 1; i <= 12; i++) { const words = '<p>' + ('Step ' + i + ' of the derivation, written out in full. ').repeat(90) + '</p>'; ${body} }\n  `;
+  return html
+    .replace("  const { body } = addTurn();", `  ${each("addUser('And step ' + i + '?'); const t = addTurn(); t.body.innerHTML = words; t.turn.setAttribute('data-final-response', '');")}const { body } = addTurn();`)
+    .replace("document.querySelector('div[data-chatgpt-assistant-response]').setAttribute", "[...document.querySelectorAll('div[data-chatgpt-assistant-response]')].at(-1).setAttribute")
+    .replace("  const c = turn('What is", `  ${each("answer(turn('And step ' + i + '?'), words);")}const c = turn('What is`);
+};
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-new-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=margin-test"], { stdio: "ignore" });
@@ -88,8 +99,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   if (u.pathname.endsWith("/completion")) return json(400, { error: { message: "unknown field" } });
   if (u.pathname.startsWith("/api/")) return json(200, { uuid: "side-1" });
   res.writeHead(200, { "content-type": "text/html" });
-  if (host === "chatgpt.com") return res.end(u.pathname === "/" ? shell() : read("mock-chatgpt.html"));
-  if (host === "gemini.google.com") return res.end(u.pathname === "/app" ? live("gemini") : read("mock-gemini.html"));
+  if (host === "chatgpt.com") return res.end(u.pathname === "/" ? shell() : longer(read("mock-chatgpt.html")));
+  if (host === "gemini.google.com") return res.end(u.pathname === "/app" ? live("gemini") : longer(read("mock-gemini.html")));
   res.end(u.pathname === "/new" ? live("claude") : read("mock-claude.html"));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -145,7 +156,7 @@ async function open(name) {
   }
   async function ask(q) {
     const had = await S(".card[data-id]").evaluateAll((cs) => cs.map((c) => c.dataset.id));
-    const line = page.locator(`${site.answer} p`).nth(1);
+    const line = page2.max ? page.locator(`${site.answer} p`, { hasText: "cosine coefficient" }).first() : page.locator(`${site.answer} p`).nth(1);
     await line.dblclick({ position: { x: 60, y: 12 } });
     await S(".compose textarea").waitFor();
     await page.keyboard.type(q);
@@ -227,6 +238,32 @@ for (const kind of KINDS) {
   // (the last question, a new note's, had a fresh page)
   const after = await T.sent();
   if (kind.site === "chatgpt") ok(before === 3 && after === 1, `...and each question was sent once (${before} + ${after})`);
+  await T.close();
+}
+
+// ---------------- a long chat: more than the site takes ----------------
+// Margin asks again by itself, with less of the chat.
+if (only === "long") {
+  for (const [name, site, kind] of [
+    ["ChatGPT says it was too long", "chatgpt", { layout: "shell", max: 15000 }],
+    ["ChatGPT's Send stays off, without a word", "chatgpt", { layout: "response", max: 15000, refuse: "off" }],
+    ["...and with a plain text field", "chatgpt", { layout: "list", max: 15000, refuse: "off" }],
+    ["Gemini says it was too long", "gemini", { layout: "gemini", max: 15000 }],
+  ]) {
+    page2 = kind;
+    const T = await open(site);
+    const t0 = Date.now();
+    const r = await T.ask("Why do only odd n survive?");
+    const q = (await Promise.all(T.helpers().map((p) => p.evaluate(() => window.__lastQ || "").catch(() => "")))).sort((a, b) => b.length - a.length)[0];
+    ok(!r.err && /That gives/.test(r.text), `${name}: asked again with less of the chat, and answered (${Date.now() - t0} ms, ${short(r)})`);
+    ok(q.length > 6000 && q.length <= 15000 && /every cosine coefficient vanishes/.test(q) && /My question about that part: Why do only odd n survive\?/.test(q), `...with your line and your question in it (${q.length} characters)`);
+    await T.close();
+  }
+  // nothing gets through, however little of the chat goes along
+  page2 = { layout: "shell", max: 300, refuse: "off" };
+  const T = await open("chatgpt");
+  const r = await T.ask("Why do only odd n survive?");
+  ok(/too long/.test(r.err) && r.err.split("\n")[0].length < 90, `never short enough: one line says so (${JSON.stringify(r.err)})`);
   await T.close();
 }
 await ctx.close();
