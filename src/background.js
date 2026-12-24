@@ -1300,6 +1300,8 @@ async function claudeTab(originTab, skip) {
   return st.workerTabId;
 }
 
+// (ms: how long that tab may stay silent. It gives a sign of life every 20 s; how long an answer may
+// take is up to claude-api.js.)
 function askViaProxy(msg, originTab, tabId, ms = 180000) {
   return new Promise((resolve, reject) => {
     let done = false;
@@ -1313,13 +1315,17 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
     };
     const listener = (m, sender) => {
       if (!m || m.type !== "proxy-progress" || m.reqId !== msg.reqId || !sender.tab || sender.tab.id !== tabId) return;
+      wait();
+      if (m.alive) return;
       if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0, noUpload: !!m.noUpload, partial: m.partial || "" }));
       if (m.step) return relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: m.step });
       relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, engine: "claude" } : {}) });
       if (m.done) end(resolve);
     };
     const gone = (id) => id === tabId && end(reject, Object.assign(new Error("tab closed"), { status: 0 }));
-    const timer = setTimeout(() => end(reject, Object.assign(new Error("timeout"), { status: 0 })), ms);
+    let timer = 0;
+    const wait = () => (clearTimeout(timer), (timer = setTimeout(() => end(reject, Object.assign(new Error("timeout"), { status: 0 })), ms)));
+    wait();
     chrome.runtime.onMessage.addListener(listener);
     chrome.tabs.onRemoved.addListener(gone);
     toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
@@ -1362,7 +1368,7 @@ async function pageWarm(sure, originTab) {
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
   await toClaudeTab(await claudeTab(originTab), { type: "proxy-warm" });
 }
-// pick: the assistant to ask (else the one for websites); ms: how long Claude's web API may take
+// pick: the assistant to ask (else the one for websites); ms: how long Claude's tab may stay silent
 async function pageAsk(msg, originTab, pick, ms) {
   const engine = URLS[pick] ? pick : await pageEngine();
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });

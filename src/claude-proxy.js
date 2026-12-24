@@ -55,9 +55,10 @@
       sending.set(convId, sending.get(convId) - 1);
     }
   }
-  // A new question: the first side chat that isn't busy; if all are, wait a little for one.
+  // A new question: the first side chat that isn't busy; if all are, it waits for one.
+  const PATIENCE = 3 * 60e3;
   async function askFresh(opts) {
-    for (let round = 0; round < 6; round++) {
+    for (let round = 0, till = Date.now() + PATIENCE; Date.now() < till; round++) {
       for (let n = 0; n <= SPARES; n++) {
         let id = await sideChat(n, false);
         if (isBusy(id)) continue;
@@ -73,7 +74,7 @@
         }
       }
       opts.onStep("line");
-      await sleep(1500 * (round + 1));
+      await sleep(Math.min(1500 * (round + 1), 6000));
       opts.onStep("ask");
     }
     throw Object.assign(new Error("Claude is still answering other notes. Try again in a moment."), { status: 409 });
@@ -101,6 +102,7 @@
         post({ text: t });
       }
     };
+    const alive = setInterval(() => post({ alive: true }), 20000);
     const onStep = (step) => post({ step }); // what's being done for it, before its first words
     // (uploaded once per side chat tried: the upload may belong to that chat, so another chat
     // can't point to it)
@@ -143,6 +145,8 @@
       post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null });
     } catch (e) {
       post({ error: String((e && e.message) || e), status: (e && e.status) || 0, ...(e && e.noUpload ? { noUpload: true } : {}), ...(e && e.partial ? { partial: e.partial } : {}) });
+    } finally {
+      clearInterval(alive);
     }
   }
 

@@ -846,3 +846,46 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   ok(FI.fromFolder("Empty", []).notes.length === 0 && FI.fromFolder("Empty", []).from === "From your notes", "findings: an empty folder: nothing to share");
 }
 
+
+// Asking Claude from a website: background.js asks claude-proxy.js, in a claude.ai tab. (On a clock of
+// its own: an answer here takes minutes.)
+{
+  const askOnce = async ({ send, dead = false }, minutes) => {
+    let now = 0;
+    let n = 0;
+    const due = new Map();
+    const later = (f, ms, again) => (due.set(++n, { f, at: now + (ms || 0), again }), n);
+    const clock = { setTimeout: (f, ms) => later(f, ms), clearTimeout: (id) => due.delete(id), setInterval: (f, ms) => later(f, ms, ms), clearInterval: (id) => due.delete(id), Date: { now: () => now } };
+    const settle = () => new Promise((r) => setImmediate(r));
+    const heard = new Set();
+    let inTab = null;
+    const event = () => ({ addListener: () => {}, removeListener: () => {} });
+    const tab = vm.createContext({ ...clock, console, chrome: { storage: { local: { get: async () => ({ sideChats: { _i: "a", "_i~1": "b", "_i~2": "c" } }), set: async () => {} } }, runtime: { sendMessage: async (m) => void heard.forEach((f) => f(m, { tab: { id: 7 } })), onMessage: { addListener: (f) => (inTab = f) } } } });
+    vm.runInContext("var window = globalThis; window.top = window;", tab);
+    tab.MarginClaude = { send: (o) => send(o, { now: () => now, wait: (ms) => new Promise((r) => clock.setTimeout(r, ms)) }) };
+    vm.runInContext(read("src/claude-proxy.js"), tab);
+    const relayed = [];
+    const back = vm.createContext({
+      ...clock, relay: (_, m) => relayed.push(m), toClaudeTab: async (_, m) => (dead || inTab(m, {}, () => {}), { ok: true }),
+      chrome: { runtime: { onMessage: { addListener: (f) => heard.add(f), removeListener: (f) => heard.delete(f) } }, tabs: { onRemoved: event() } },
+    });
+    vm.runInContext(cut("askViaProxy", read("src/background.js")), back);
+    let end = null;
+    back.askViaProxy({ reqId: "r", fullPrompt: "why?" }, { id: 1 }, 7).then(() => (end = `answered: ${relayed.at(-1).text}`), (e) => (end = `no: ${e.message}`));
+    for (await settle(); !end && now < minutes * 60e3; await settle()) {
+      const [id, t] = [...due].sort((a, b) => a[1].at - b[1].at)[0] || [];
+      if (!t) break;
+      now = Math.max(now, t.at);
+      if (t.again) t.at += t.again;
+      else due.delete(id);
+      t.f();
+    }
+    return end;
+  };
+  const long = await askOnce({ send: async (o, { wait }) => (await wait(5 * 60e3), { text: "a long one", convId: o.convId }) }, 8);
+  ok(long === "answered: a long one", "websites: an answer Claude writes for five minutes comes too", long);
+  const busy = await askOnce({ send: async (o, { now }) => { if (now() < 90e3) throw Object.assign(new Error("busy"), { status: 409 }); return { text: "at last" }; } }, 8);
+  ok(busy === "answered: at last", "websites: all of Claude's side chats are busy for a while: your question waits", busy);
+  const dead = await askOnce({ dead: true }, 8);
+  ok(dead === "no: timeout", "websites: a claude.ai tab that gives no sign of life isn't waited for", dead);
+}
