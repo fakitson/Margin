@@ -862,26 +862,46 @@ var __marginMain = () => {
   let zTop = 10;
 
   const storageKey = (k) => `margin:${site.name}:${k}`;
-  function migrate(n) {
+  // A note as it's stored → as it is here. Each is read by itself: an odd one (a newer Margin's, or
+  // something went wrong with it) is shown as well as it can be, and never keeps the others off the
+  // page. What was odd about it stays stored as it was, until you change it here (forStore).
+  const oddIn = new WeakMap(); // note → { field: [what's stored, what it was read as] }
+  const things = (list) => (Array.isArray(list) ? list.filter((x) => x && typeof x === "object") : []);
+  function readNote(raw) {
+    const n = { ...raw };
     if (!n.state) n.state = n.collapsed ? "folded" : "open";
+    if (!n.level && OLD_COLOR_LEVEL[n.color]) n.level = OLD_COLOR_LEVEL[n.color];
+    for (const k of ["color", "collapsed", "kept", ...PASSING]) delete n[k];
+    const was = { ...n };
     if (!["open", "folded", "min"].includes(n.state)) n.state = "open";
     if (!["dock", "free", "pin"].includes(n.mode)) n.mode = "dock";
-    if (!n.level && OLD_COLOR_LEVEL[n.color]) n.level = OLD_COLOR_LEVEL[n.color];
-    if (!LEVEL_IDS.includes(n.level)) delete n.level;
-    delete n.color;
+    if (n.level && !LEVEL_IDS.includes(n.level)) delete n.level;
     if (n.mode === "free" && !n.off) n.mode = "dock";
     if (n.mode === "pin" && !n.scr) n.mode = "dock";
-    delete n.collapsed;
-    delete n.kept;
-    // (one odd note must never keep all the others off the page)
     if (typeof n.quote !== "string") n.quote = String(n.lineText || "");
     if (typeof n.lineText !== "string") n.lineText = codeIn(n.quote) ?? n.quote;
-    if (!Array.isArray(n.turns) || !n.turns.length) n.turns = [{ q: "?", a: "" }];
+    const plain = (t) => typeof t.q === "string" && typeof t.a === "string";
+    if (!Array.isArray(n.turns) || !n.turns.length || !n.turns.every((t) => t && plain(t)))
+      n.turns = things(n.turns).map((t) => (plain(t) ? t : { ...t, q: typeof t.q === "string" ? t.q : "?", a: typeof t.a === "string" ? t.a : "" }));
+    if (!n.turns.length) n.turns = [{ q: "?", a: "" }];
+    if (n.tests && things(n.tests).length !== n.tests.length) n.tests = things(n.tests);
     queue.tidy(n);
+    const odd = Object.keys({ ...was, ...n }).filter((k) => was[k] !== n[k]);
+    if (odd.length) oddIn.set(n, Object.fromEntries(odd.map((k) => [k, [was[k], stable(n[k])]])));
     if (!n.turns[n.turns.length - 1].a) n.error = "This answer was interrupted. Try again.";
     else if (n.unfinished) n.error = CUT_OFF;
     return n;
   }
+  const forStore = (note) => {
+    const { busy, error, firstPrompt, ...n } = note;
+    const odd = oddIn.get(note) || {};
+    for (const [k, [raw, read]] of Object.entries(odd)) {
+      if (stable(n[k]) !== read) delete odd[k]; // (you changed it)
+      else if (raw === undefined) delete n[k];
+      else n[k] = raw;
+    }
+    return n;
+  };
   const CUT_OFF = "The answer was cut off part way. Try again for the rest.";
   // An answer that was on its way when the page went away still comes when you're back (resume),
   // for this long. After that it's up to you, as when it failed and the note told you so.
@@ -891,12 +911,14 @@ var __marginMain = () => {
   // once must fit: Undo brings every one of them back.)
   const TRASH_DAYS = 30;
   const TRASH_MAX = 300;
-  const keepTrash = (t) =>
-    (Array.isArray(t) ? t : []).filter((n) => n && n.id && Array.isArray(n.turns) && Date.now() - (n.deletedAt || 0) < TRASH_DAYS * 864e5).slice(0, TRASH_MAX).map(migrate);
+  const keepTrash = (t) => t.filter((n) => Date.now() - (n.deletedAt || 0) < TRASH_DAYS * 864e5).slice(0, TRASH_MAX);
+  // A chat as it's stored → its notes, Recently deleted, and what can't be shown (odd: it stays as it is)
   const fromStore = (rec) => {
-    const notes = ((rec && rec.notes) || []).filter((n) => n && n.id).map(migrate);
-    for (const n of notes) if (Date.now() - (n.unfinished || 0) < STILL_WANTED) Object.assign(n, { busy: true, error: null });
-    return notes;
+    const notes = new Map();
+    const odd = [];
+    for (const raw of Object.values((rec && rec.notes) || [])) raw && raw.id && !notes.has(raw.id) ? notes.set(raw.id, readNote(raw)) : odd.push(raw);
+    for (const n of notes.values()) if (Date.now() - (n.unfinished || 0) < STILL_WANTED) Object.assign(n, { busy: true, error: null });
+    return { notes: [...notes.values()], odd, trash: keepTrash(things(rec && rec.trash).filter((n) => n.id)).map(readNote) };
   };
   // What's stored of a chat (undefined: nothing). Reading can fail for a moment, so it's tried a few
   // times. Then whoever asked has to know (it throws): it must never look like a chat without notes.
@@ -911,10 +933,8 @@ var __marginMain = () => {
     }
   }
   async function load(k) {
-    const s = (await read(k)) || { sideConvId: null, notes: [] };
-    s.notes = fromStore(s);
-    s.trash = keepTrash(s.trash);
-    return s;
+    const rec = await read(k);
+    return { sideConvId: null, ...rec, ...fromStore(rec) };
   }
   // Every note is saved (shortly after it changes), so your notebook is still
   // there next time you open this chat.
@@ -944,8 +964,8 @@ var __marginMain = () => {
   const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
   function persist(key, s) {
     if (key === HERE) return Promise.resolve();
-    const data = { sideConvId: s.sideOutside ? null : s.sideConvId, sideProject: s.sideProject || null, ...(s.sideSlot ? { sideSlot: s.sideSlot } : {}), notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
-    if (s.trash && s.trash.length) data.trash = s.trash.map(({ busy, error, firstPrompt, ...n }) => n);
+    const data = { sideConvId: s.sideOutside ? null : s.sideConvId, sideProject: s.sideProject || null, ...(s.sideSlot ? { sideSlot: s.sideSlot } : {}), notes: [...s.notes.map(forStore), ...(s.odd || [])] };
+    if (s.trash && s.trash.length) data.trash = s.trash.map(forStore);
     // what the chat is called and where it is, for Export (kept from earlier saves when saving another chat)
     if (key === convKey) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
     if (s.chatTitle) Object.assign(data, { chatTitle: s.chatTitle, url: s.url || null, updated: s.updated || 0 });
@@ -2633,7 +2653,7 @@ var __marginMain = () => {
         const out = [];
         for (const [key, v] of Object.entries(all || {})) {
           if (!/^margin:(claude|chatgpt|gemini):/.test(key) || !v || !Array.isArray(v.notes)) continue;
-          for (const n of v.notes) if (n && Array.isArray(n.turns) && n.turns.length && !n.error) out.push({ key, n, updated: v.updated || 0 });
+          for (const n of v.notes) if (n && n.id && !n.error) out.push({ key, n: readNote(n), updated: v.updated || 0 });
         }
         otherNotes = out;
       })
@@ -4841,7 +4861,7 @@ ${followRule(note, turn.q)}`;
         title: here ? site.title() : v.chatTitle || "Untitled chat",
         url: here ? location.href.split("#")[0] : v.url || "",
         updated: here ? Date.now() : v.updated || 0,
-        notes: (here ? store.notes : v.notes).filter((n) => n && Array.isArray(n.turns) && n.turns.length),
+        notes: here ? store.notes : fromStore(v).notes,
       });
     }
     chats.sort((a, b) => b.updated - a.updated);
@@ -6501,12 +6521,13 @@ ${followRule(note, turn.q)}`;
     const waits = n.queue;
     for (const k of Object.keys(n)) if (!(k in t) && !LOOKS.includes(k)) delete n[k];
     for (const k of Object.keys(t)) if (!LOOKS.includes(k)) n[k] = t[k];
+    oddIn.set(n, oddIn.get(t) || {});
     queue.keep(n, waits);
   }
   function take(rec) {
     const had = filed;
-    const notes = fromStore(rec);
-    const trash = keepTrash(rec && rec.trash);
+    const { notes, trash, odd } = fromStore(rec);
+    store.odd = odd;
     const cut = (store.trash || []).filter((n) => !filedTrash.has(n.id)); // deleted here just now, not saved yet
     nowFiled(notes, trash);
     let again = cut.length > 0;

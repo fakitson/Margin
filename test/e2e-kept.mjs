@@ -154,7 +154,7 @@ const ask = async (page, n, q) => {
 const go = (page, n) => page.evaluate((id) => history.pushState(null, "", `/chat/${id}`), chat(n));
 const press = (page, sel) => page.locator("margin-notes").locator(sel).first().click({ timeout: 2000 }).catch(() => {});
 const answered = (l, q) => l.notes.some((n) => n.q.includes(q) && n.a.includes(`The answer to ${q} is in the wall.`) && !n.busy && !n.err);
-const has = (v, q) => (v.notes || []).some((n) => n && n.turns.some((t) => t.q.includes(q) && t.a === `The answer to ${q} is in the wall.`) && !n.unfinished);
+const has = (v, q) => (v.notes || []).some((n) => n && n.turns && n.turns.some((t) => t && t.a === `The answer to ${q} is in the wall.`) && !n.unfinished);
 
 // a chat with two notes, and one in Recently deleted
 const first = await open(url(1));
@@ -163,7 +163,8 @@ await first.close();
 const note = (id, i, more = {}) => ({ id, quote: T[i], lineText: T[i], title: `About ${id}`, turns: [{ q: `Why ${id}?`, a: `Because of ${id}.` }], state: "open", mode: "dock", createdAt: 1e12 + i, ...more });
 const two = () => ({ sideConvId: null, chatTitle: "Beams", updated: Date.now() - 5000, notes: [note("a", 1), note("b", 5)], trash: [{ ...note("gone", 7), deletedAt: Date.now() - 1000 }] });
 const kept = (v) => ["a", "b"].every((id) => (v.notes || []).some((n) => n && n.id === id)) && (v.trash || []).some((n) => n && n.id === "gone");
-const names = (v) =>({ notes: (v.notes || []).map((n) => n && n.id), trash: (v.trash || []).map((n) => n && n.id) });
+const names = (v) => ({ notes: (v.notes || []).map((n) => n && n.id), trash: (v.trash || []).map((n) => n && n.id) });
+const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x)); // (storage sorts the keys)
 
 // ---- reading what's stored fails ----
 {
@@ -243,6 +244,45 @@ const names = (v) =>({ notes: (v.notes || []).map((n) => n && n.id), trash: (v.t
   ok(kept(v) && has(v, "Q5"), "an answer ends after you've moved on, and that chat's notes can't be read at the first try: it's saved there all the same", (v.notes || []).at(-1));
   hold = () => 0;
   await p.close();
+}
+
+// ---- odd notes among the others (a newer Margin's, or something went wrong with them) ----
+{
+  const odd = [
+    note("null-turn", 2, { turns: [null] }),
+    note("good-and-null", 3, { turns: [{ q: "Why odd?", a: "Because it is." }, null] }),
+    note("null-and-good", 4, { turns: [null, { q: "Why odd?", a: "Because it is." }] }),
+    note("word-turn", 6, { turns: ["Why?"] }),
+    note("tests", 8, { tests: { a: 1 } }),
+    note("null-test", 10, { tests: [null] }),
+    note("newer", 11, { state: "floating", mode: "rail", level: "purple", turns: [{ q: "Why newer?", a: { text: "Because it is." } }] }),
+    note("a", 12, { title: "Another with the same id" }),
+    null,
+    "a note?",
+    { quote: "a note without its id" },
+  ];
+  const ids = ["a", "b", ...odd.slice(0, 7).map((n) => n.id)];
+  const same = (v, list) => list.every((n) => (v.notes || []).some((x) => stable(x) === stable(n)));
+  const was = { ...two(), notes: [note("a", 1), ...odd, note("b", 5)] };
+  was.trash.unshift({ ...note("odd-gone", 3, { turns: [null] }), deletedAt: Date.now() - 1000 });
+  await put(21, was);
+  const p = await open(url(22));
+  await ask(p, 9, "Why Q7?");
+  ok(answered(await until(p, (l) => answered(l, "Q7"), 5000), "Q7"), "odd notes in one chat don't keep you from asking in another", await look(p));
+  await go(p, 21);
+  const l = await until(p, (l) => l.notes.length === ids.length, 4000);
+  ok(["a", "b"].every((id) => l.notes.some((n) => n.id === id && n.a === `Because of ${id}.`)), "...in their own chat the good ones are there", l.notes.map((n) => n.id));
+  ok(l.notes.length === ids.length && ids.every((id) => l.notes.some((n) => n.id === id)) && l.notes.filter((n) => /odd/.test(n.q)).every((n) => n.a === "Because it is."), "...and so is what can be read of the odd ones", l.notes);
+  await ask(p, 9, "Why Q6?");
+  const mine = await until(p, (l) => answered(l, "Q6"), 5000);
+  const v = await stored(21, (v) => has(v, "Q6"), 2000);
+  ok(answered(mine, "Q6") && has(v, "Q6"), "...you can ask, and it's saved", mine.notes.filter((n) => /Q6/.test(n.q)));
+  ok(kept(v) && v.notes.length === was.notes.length + 1 && same(v, was.notes) && stable(v.trash) === stable(was.trash), "...with everything that was there, the odd ones exactly as they were", { changed: was.notes.filter((n) => !same(v, [n])), trash: names(v).trash });
+  await press(p, '.card[data-id="tests"] [data-act="fold"]');
+  const w = await stored(21, (v) => (v.notes || []).some((n) => n && n.id === "tests" && n.state === "folded"), 2000);
+  ok(same(w, [{ ...odd[4], state: "folded" }]), "...one you fold is folded, and else as it was", (w.notes || []).find((n) => n && n.id === "tests"));
+  await p.close();
+  await sw.evaluate((k) => chrome.storage.local.remove(k), key(21));
 }
 
 ok(!errors.length, "no errors on any page", errors.slice(0, 4));
