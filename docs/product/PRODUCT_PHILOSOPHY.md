@@ -20,6 +20,8 @@ Everything Margin does has to serve that. In the Product Owner's words (Dec 22):
 
 ## What Margin is
 
+**Not an AI: an orchestrator.** It makes the AIs you already use better.
+
 A browser extension that puts short answers in the margin, right beside the thing you're asking about:
 
 - **In AI chats** (Claude, ChatGPT, Gemini): double-click a line of an answer, or select a few words, and ask about just that.
