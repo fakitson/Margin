@@ -530,6 +530,7 @@ ${globalThis.MarginMd.css}
     const LETTER = /(?:^|[^\p{L}\p{M}\p{N}])\p{L}$/u; // an initial, or the end of "e.g", "U.S", "c"
     const STARTS = /^(?:The|It|In|He|She|They|We|This|That|These|Those|But|However|After|When|A|An|As|At|On|For|If|Its|His|Her|Their|There|By|To|From|With|Der|Die|Das|Es|Er|Sie|Im)\s/;
     const MONTH = /^(?:Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez|Jahrh)/; // "am 3. Oktober"
+    const LABEL = /^\s*(?:\d[\d.]*\)?\s+)?\p{L}[\p{L}\p{M}'’-]*\.?(?:(?:\s+\p{L}[\p{L}\p{M}'’-]*)?\s+(?:\d[\d.]*\p{L}?|[IVX]+|\p{Lu}))?(?:\s+\([^()]{1,60}\))?$/u; // "Theorem 3.2", "Step 1", "Proof"
     const END = /[.!?…؟۔।॥]+["'”’»)\]]*(?:\[[^[\]]{1,24}\])*(?:(?<=\p{Ll}{2}[.!?…])\d{1,3}(?:[,–-]\d{1,3})*)?(?=\s|$)|[。！？]+["'”’」』）)]*(?:\[[^[\]]{1,24}\])*/gu;
     const ends = [];
     for (const m of text.matchAll(END)) {
@@ -539,6 +540,7 @@ ${globalThis.MarginMd.css}
       if (rest) {
         if (/^\p{Ll}/u.test(rest)) continue; // it goes on in small letters
         if (/^\.(?!\.)/.test(m[0])) {
+          if (!ends.length && m.index < 90 && LABEL.test(text.slice(0, m.index))) continue; // it goes with the sentence after it
           if (TITLE.test(before) || (NUMBERED.test(before) && /^[\d(]/.test(rest))) continue;
           if ((SHORT.test(before) || LETTER.test(before)) && !STARTS.test(rest)) continue;
           if (/(?:^|\s)\d{1,2}$/.test(before) && (MONTH.test(rest) || !/\S/.test(text.slice(ends[ends.length - 1] || 0, m.index).replace(/\d+$/, "")))) continue; // "3." that starts a line
