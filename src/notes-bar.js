@@ -1377,7 +1377,7 @@
       under.children[1].textContent = n.questions > 1 ? `${n.questions} questions` : "";
       const asked = String(n.asked || "").replace(/\s+/g, " ").trim();
       main.title = [titleText, asked && asked !== titleText ? `You asked: ${asked}` : "", quoteText ? `On: “${quoteText}”` : ""].filter(Boolean).join("\n");
-      main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.key ? ", key idea" : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}${n.lost ? ", its line isn't on the page" : ""}`);
+      main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.key ? ", key idea" : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}${n.lost === "which" ? ", which line?" : n.lost ? ", line not found" : ""}`);
       if (n.focused) main.setAttribute("aria-current", "true");
       else main.removeAttribute("aria-current");
 
@@ -1392,7 +1392,7 @@
       if (n.error) mark("mb-st-err", "!", String(n.error));
       if (n.hidden) mark("mb-st-hidden", "hidden", "Hidden on the page. Click to bring it back");
       if (n.lost === "which") mark("mb-st-lost", "which line?", "Several lines say the same. Click to see the note.");
-      else if (n.lost) mark("mb-st-lost", "line not found", "Its line isn't on the page right now. Click to see the note anyway.");
+      else if (n.lost) mark("mb-st-lost", "line not found", "Its line is gone. Click to see the note.");
       if (n.pinned) mark("mb-st-pin", "📌", "Pinned to the screen");
       if (n.key && study.on) mark("mb-key", "★", "Key idea: other parts build on it");
 

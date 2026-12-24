@@ -672,6 +672,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await wait(150);
   await page.keyboard.press("Escape");
   await page.evaluate(() => (document.querySelector(".composer").style.display = ""));
+  await card(id.L).locator(".title").hover(); // (a pinned note shows its buttons under the mouse)
   await card(id.L).locator('[data-act="dock"]').click();
   await wait(300);
 
@@ -689,7 +690,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     ok((await S('.mb-item[data-id="ghost1"]').count()) === 1, "adv. ...but is still listed in the bar");
     await S('.mb-item[data-id="ghost1"] .mb-main').click();
     await wait(300);
-    ok(/isn't on the page/.test(await S(".toast").innerText().catch(() => "")), "adv. jumping to it explains the line isn't on the page");
+    ok(/Its line is gone/.test(await S(".toast").innerText().catch(() => "")), "adv. jumping to it says in one short line that its line is gone");
     await page.keyboard.press("Escape");
     const s2 = await stored();
     s2.notes = s2.notes.filter((n) => n.id !== "ghost1");
