@@ -25,6 +25,8 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | `layer.js` | What of the site lies over its text (header, menu, dialog): notes go under it |
 | `notes-bar.js` | The notes list and its ⋯ |
 | `claude-api.js`, `claude-proxy.js` | Asks Claude, through claude.ai's own web API |
+| `side-chats.js` | Which of Margin's chats on Claude a question goes to |
+| `trouble.js` | When no answer came: why, and what the note says |
 | `helper.js` | Asks ChatGPT and Gemini, by typing in a background tab |
 | `chatgpt-api.js` | Reads a long chat from ChatGPT itself |
 | `background.js` | Opens those tabs; right-click menu; update check |

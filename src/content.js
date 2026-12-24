@@ -1734,146 +1734,6 @@ var __marginMain = () => {
     return { heard, text: msgs.length ? `(Our main conversation has continued since I first asked. The new messages:)\n<new_messages>\n${C.transcript(msgs, -1, 30000)}\n</new_messages>\n\n` : "" };
   }
 
-  // One side chat per main chat, even when two questions are asked at once.
-  // (st, key: the chat that asked, even if you switch chats while this runs)
-  function ensureSideConversation(st = store, key = convKey) {
-    // (outside a Project, only an incognito one: a chat's own "✎ Margin notes" from before it
-    // stays with that chat's older notes, and the next note goes to the incognito one)
-    if (st.sideConvId && (st.sideProject || st.sideSlot === "_i" || API.isIncognito(st.sideConvId))) return Promise.resolve(st.sideConvId);
-    if (!st.sidePromise) st.sidePromise = createSideConversation(st, key).finally(() => (st.sidePromise = null));
-    return st.sidePromise;
-  }
-  // Side chats don't pile up in your history: every note in the same Claude Project (or
-  // every note outside any project) shares ONE side chat, "✎ Margin notes", each note
-  // its own branch of it. Notes made before keep the side chat they had. Outside a Project
-  // it's an incognito chat, which claude.ai keeps out of your chat list altogether (slot "_i";
-  // "_" was the normal one Margin used before).
-  // claude.ai writes one answer at a time per chat, so while that chat is busy with another
-  // note's answer, a new note goes to a spare one ("✎ Margin notes 2"), made once and reused.
-  const SHARED = "sideChats"; // storage: { [projectUuid, or "_i" outside a Project, plus "~n" for spares]: conversation uuid }
-  const sharedSlot = (project, n) => `${(project && project.uuid) || "_i"}${n ? `~${n}` : ""}`;
-  async function sharedSide(project, n) {
-    try {
-      const r = await chrome.storage.local.get(SHARED);
-      return (r[SHARED] || {})[sharedSlot(project, n)] || null;
-    } catch {
-      return null;
-    }
-  }
-  // Is any side chat saved at all (for any Project)?
-  async function hasSharedSide() {
-    try {
-      const r = await chrome.storage.local.get(SHARED);
-      return Object.keys(r[SHARED] || {}).length > 0;
-    } catch {
-      return true; // can't tell: don't look early
-    }
-  }
-  async function setSharedSide(project, id, n) {
-    try {
-      const r = await chrome.storage.local.get(SHARED);
-      const all = r[SHARED] || {};
-      if (id) all[sharedSlot(project, n)] = id;
-      else delete all[sharedSlot(project, n)];
-      await chrome.storage.local.set({ [SHARED]: all });
-    } catch {}
-  }
-  // The side chat was deleted in claude.ai: forget it everywhere, so the next note makes a new one.
-  async function dropSide(id, st) {
-    if (!id) return;
-    if (st.sideConvId === id) st.sideConvId = null;
-    try {
-      const r = await chrome.storage.local.get(SHARED);
-      const all = r[SHARED] || {};
-      for (const k of Object.keys(all)) if (all[k] === id) delete all[k];
-      await chrome.storage.local.set({ [SHARED]: all });
-    } catch {}
-  }
-  async function createSideConversation(st, key) {
-    // the side chat goes into the same Project as the chat you're studying [margin:projects]
-    const projectP = isChatId(key) ? API.projectOf(key).catch(() => null) : Promise.resolve(null);
-    // No side chat saved on this computer yet (Margin's first note here): look for a
-    // "✎ Margin notes" chat you already have while the project is looked up, not after.
-    if (API.recentConversations && !(await hasSharedSide())) API.recentConversations().catch(() => {});
-    const project = await projectP;
-    let id = await sharedSide(project);
-    st.sideOutside = false;
-    if (!id) {
-      const made = await API.createConversation("✎ Margin notes", { projectUuid: project && project.uuid, reuse: true, detail: true, incognito: !project });
-      id = made.id;
-      // claude.ai wouldn't make it in your Project: these notes are answered outside it (and say
-      // so). That chat isn't kept for the Project, so the chat's next visit tries the Project again.
-      if (project && !made.inProject) st.sideOutside = true;
-      else await setSharedSide(project, id);
-    }
-    // claude.ai didn't say which Project the chat is in, if any: this one will do for now, and the
-    // next note looks again (kept, every later note would miss the Project's files)
-    if (project === undefined) return id;
-    st.sideConvId = id;
-    st.sideProject = project;
-    st.sideSlot = project ? undefined : "_i";
-    if (st.sideOutside) return id;
-    if (st === store) saveSoon();
-    else if (key && key !== HERE) change(key, (s) => Object.assign(s, { sideConvId: id, sideProject: project, sideSlot: project ? undefined : "_i" })).catch(() => {});
-    return id;
-  }
-  // Side chats an answer is arriving in (from this tab), and the ones claude.ai said were busy.
-  const taken = new Set(); // conv ids
-  const busyUntil = new Map(); // conv id -> time
-  const isBusy = (id) => taken.has(id) || (busyUntil.get(id) || 0) > Date.now();
-  const SPARES = 2;
-  const spareMaking = new Map(); // slot -> promise
-  const noSpare = new Map(); // slot -> time: claude.ai didn't make it, so it isn't asked to again before
-  function spareSide(n, st) {
-    const project = st.sideProject || null;
-    const slot = sharedSlot(project, n);
-    if ((noSpare.get(slot) || 0) > Date.now()) return Promise.resolve(null);
-    if (!spareMaking.has(slot))
-      spareMaking.set(slot, (async () => {
-        let id = await sharedSide(project, n);
-        if (!id) {
-          const made = await API.createConversation(`✎ Margin notes ${n + 1}`, { projectUuid: project && project.uuid, reuse: true, detail: true, incognito: !project });
-          if (project && !made.inProject) return null; // no spare outside your Project: wait for the main one
-          id = made.id;
-          await setSharedSide(project, id, n);
-        }
-        return id;
-      })()
-        .catch(() => null)
-        .then((id) => (spareMaking.delete(slot), id || (noSpare.set(slot, Date.now() + 5 * 60e3), null))));
-    return spareMaking.get(slot);
-  }
-  // A question has a side chat to itself until its answer is there. When all are busy, it waits for
-  // its turn, first come, first served: nothing goes wrong and there's nothing to press.
-  const PATIENCE = 10 * 60e3; // (someone else keeps them all busy: said only after that)
-  const line = []; // the questions that wait: { main } (each Project has side chats of its own)
-  const bells = []; // who's woken when one may be free
-  const ring = () => bells.splice(0).forEach((go) => go());
-  async function takeSide(st, key, turn, signal, till, first) {
-    const me = { main: await ensureSideConversation(st, key) };
-    const since = Date.now();
-    let told = false;
-    line[first ? "unshift" : "push"](me);
-    signal.addEventListener("abort", ring, { once: true });
-    try {
-      for (;;) {
-        goesOn(signal);
-        if (line.find((w) => w.main === me.main) === me)
-          for (let n = 0; n <= SPARES; n++) {
-            const id = n ? await spareSide(n, st) : me.main;
-            if (id && !isBusy(id)) return taken.add(id), id;
-          }
-        if (Date.now() > till) throw Object.assign(new Error("every side chat is busy"), { status: 409, waited: true });
-        if (Date.now() - since > 400) (told = true), meanwhile.now(turn, "line");
-        await new Promise((go) => (bells.push(go), setTimeout(go, 500)));
-      }
-    } finally {
-      if (told) meanwhile.now(turn, "ask");
-      line.splice(line.indexOf(me), 1);
-      ring();
-    }
-  }
-
   // Your usage (src/usage.js, this device only): one question answered beside the line, how far
   // below it the chat ended (the scrolling asking in the main chat would have meant) and the words
   // of the line Margin quoted for you.
@@ -2068,29 +1928,11 @@ var __marginMain = () => {
   // through a claude.ai tab for a few minutes; then the API is tried again.
   let apiBrokenUntil = 0;
   const viaHelper = (note) => site.usesHelper || Date.now() < apiBrokenUntil || note.viaHelper;
-  // Worth another try: claude.ai busy (5xx, 529 overloaded), the chat busy with another
-  // answer (409), an answer that stopped part way, or the network blinked or went silent.
-  // Never a cancel, a login or a limit.
-  const transient = (e) => !!e && !e.cancelled && !e.challenge && (e.retry || e.status >= 500 || e.status === 409 || (!e.status && /failed to fetch|network|timeout|aborted|overloaded|load failed/i.test(String(e.message))));
-  const saidOf = (e) => `${(e && e.detail) || ""} ${(e && e.body) || ""} ${(e && e.message) || ""}`;
-  // The message (with the conversation) is more than claude.ai takes.
-  // (Never a usage or rate limit that happens to say "exceeded … limit".)
-  const tooBig = (e) =>
-    !!e &&
-    (e.status === 413 ||
-      (e.status >= 400 && e.status < 500 && e.status !== 429 && !/usage|rate.?limit|message limit|quota/i.test(saidOf(e)) && /too long|too large|too many tokens|exceeds?.{0,40}(context|maximum|token)|context (window|length)/i.test(saidOf(e))));
-  // The answer a follow-up continues from isn't there any more.
-  const parentGone = (e) => !!e && e.status >= 400 && e.status < 500 && /parent/i.test(saidOf(e));
-  // Any other 4xx: something in the request claude.ai didn't take.
-  const refused = (e) => !!e && e.status >= 400 && e.status < 500 && ![401, 403, 404, 409, 413, 429].includes(e.status) && !e.challenge;
-  // You're logged out. (Any other 403: claude.ai won't let Margin do something its own page may do.)
-  const loggedOut = (e) => !!e && (e.status === 401 || (e.status === 403 && /session|invalid auth|not logged|log ?in|sign ?in|authenticat/i.test(saidOf(e))));
-  // Would claude.ai's own page answer, asked in Margin's tab? Not when it's busy writing, or you're offline,
-  // logged out or at your limit; yes when only Margin's way of asking doesn't work.
-  const pageCould = (e) => !(loggedOut(e) || e.status === 429 || e.challenge || e.tooBig || tooBig(e) || e.emptyAnswer || isDeadContext(e)) && (!transient(e) || (e.status >= 500 && (e.page || !e.sent)));
-  // Waits between tries: about 1 s, then 3 s (a little random, so two notes don't retry in step).
-  const RETRY_WAITS = [1000, 3000];
-  const backoff = (i) => RETRY_WAITS[i] * (0.8 + Math.random() * 0.4);
+  // What went wrong, and what helps (src/trouble.js)
+  const {
+    isDeadContext, transient, saidOf, tooBig, parentGone, refused, pageCould, RETRY_WAITS, backoff,
+    sameThere, explain,
+  } = window.MarginTrouble.create({ site, offline, CUT_OFF });
   // An answer you wait for, per note, so deleting the note stops it: also before its question went out.
   const inflight = new Map(); // note id -> AbortController
   const goesOn = (signal) => {
@@ -2166,22 +2008,6 @@ var __marginMain = () => {
       refusedModels.add(model);
       toast(`claude.ai didn't take ${modelName(model) || model}; notes use your usual model.`, 5000, null, "model-refused");
       return res;
-    }
-  }
-  // Sends into one side chat, which is this question's alone until its answer is there.
-  async function sendIn(id, opts, note) {
-    taken.add(id);
-    try {
-      const res = await apiSend({ ...opts, convId: id }, note);
-      busyUntil.delete(id);
-      return res;
-    } catch (e) {
-      e.sent = true; // (it came as far as your question)
-      if (e.status === 409) busyUntil.set(id, Date.now() + (busyUntil.has(id) ? 6000 : 3000)); // busy, maybe from another tab
-      throw e;
-    } finally {
-      taken.delete(id);
-      ring();
     }
   }
   // (st, key: the chat that asked, even if you switch chats while this runs)
@@ -2414,8 +2240,6 @@ ${followRule(note, turn.q)}`;
     if (next) resume(here, key);
   }
 
-  const isDeadContext = (e) => /context invalidated|Extension context|Receiving end does not exist|background part isn't running/i.test(String(e && e.message));
-
   // No connection: a question waits, and goes out by itself once you're back
   hear(window, "online", () =>
     setTimeout(() => {
@@ -2434,27 +2258,6 @@ ${followRule(note, turn.q)}`;
     startOver(lastTurn(note));
     return runTurn(note);
   }
-  const lostNetwork = (e) => !e.status && /failed to fetch|networkerror|network error|load failed/i.test(String(e.message));
-  // The main chat would run into the same trouble: a limit, no login, no connection
-  const sameThere = (e) => !!(e.offline || e.challenge || loggedOut(e) || e.status === 429 || lostNetwork(e) || (site.usesHelper && /log in|hit a limit|you're online/i.test(String(e.message))));
-
-  function explain(e) {
-    if (e.offline || (lostNetwork(e) && offline())) return "You were offline.";
-    if (isDeadContext(e)) return "Margin was just updated or reloaded. Reload this tab (F5) and ask again.";
-    if (e.cutOff) return CUT_OFF;
-    if (site.usesHelper) return e.message || `${site.label} didn't answer.`;
-    if (e.challenge) return "claude.ai wants to check this browser. Reload the page, then try again.";
-    if (e.tooBig || tooBig(e)) return "That's too long for Claude. Ask it in the main chat.";
-    if (e.emptyAnswer) return "Claude didn't write an answer. Try again.";
-    if (loggedOut(e)) return "You're logged out of Claude. Reload this page, log in, then try again.";
-    if (e.status === 429) return e.message;
-    if (e.status === 409) return "Claude is still answering another note. Try again in a moment.";
-    if (/timeout/i.test(String(e.message))) return "Claude stopped answering. Try again in a moment.";
-    if (lostNetwork(e)) return "Couldn't reach Claude. Check your internet connection, then try again.";
-    if (transient(e)) return "Claude is busy right now. Try again in a moment.";
-    if (!e.status && e.message) return e.message;
-    return "Claude didn't answer. Try again.";
-  }
 
   // ---------- notes: one sticky note per question ----------
   const byId = (id) => store.notes.find((n) => n.id === id);
@@ -2464,6 +2267,8 @@ ${followRule(note, turn.q)}`;
   // While an answer is on its way: the dots where it will be, and what's really being done (see md.js)
   const { swirl } = window.MarginMd;
   const meanwhile = window.MarginMd.waits(() => root.getRootNode());
+  // The chats a question is asked in on claude.ai (src/side-chats.js)
+  const { ensureSideConversation, isBusy, sendIn, PATIENCE, takeSide, dropSide } = window.MarginSideChats.create({ API, HERE, now: () => ({ st: store, key: convKey }), isChatId, saveSoon, change, goesOn, meanwhile, apiSend });
   // One set of line icons for every button on a note: same size, same stroke, no emoji.
   const svg = (d) => `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {

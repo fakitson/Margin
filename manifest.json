@@ -74,6 +74,8 @@
         "src/context.js",
         "src/quiz.js",
         "src/cards.js",
+        "src/trouble.js",
+        "src/side-chats.js",
         "src/chat.js",
         "src/content.js"
       ],
@@ -102,6 +104,8 @@
         "src/context.js",
         "src/quiz.js",
         "src/cards.js",
+        "src/trouble.js",
+        "src/side-chats.js",
         "src/chatgpt-api.js",
         "src/chat.js",
         "src/content.js"
@@ -131,6 +135,8 @@
         "src/context.js",
         "src/quiz.js",
         "src/cards.js",
+        "src/trouble.js",
+        "src/side-chats.js",
         "src/chat.js",
         "src/content.js"
       ],
