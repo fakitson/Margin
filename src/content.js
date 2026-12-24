@@ -961,6 +961,18 @@ var __marginMain = () => {
     filed = new Map(notes.map((n) => [n.id, said(n)]));
     filedTrash = new Set((trash || []).map((n) => n.id));
     if (savedAt) for (const [id, n] of filed) if (had.get(id) !== n) wrote.set(id, savedAt);
+    if (!savedAt) sure = [filed, filedTrash];
+  }
+  let sure = [filed, filedTrash]; // (the same, but without a save that's still on its way: it may fail)
+  // Saves fail: each is tried again by itself. After a few seconds a line says so, until it works.
+  let failed = 0; // how many in a row
+  const CANT_SAVE = { text: "Couldn't save your notes.", badge: "!", action: { label: "Try again", run: () => save() } };
+  function couldSave(yes) {
+    if (yes && !failed) return;
+    failed = yes ? 0 : failed + 1;
+    if (failed === 3) toast(`${CANT_SAVE.text} To keep a copy: ⋯ in your notes list, then Copy.`, 8000);
+    if (yes) root.querySelectorAll(".toast").forEach((t) => t.textContent.startsWith(CANT_SAVE.text) && t.remove());
+    schedule();
   }
   // JSON with sorted keys: chrome.storage hands objects back with their keys sorted
   const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
@@ -977,17 +989,29 @@ var __marginMain = () => {
         data.by = sign();
         nowFiled(s.notes, s.trash, s.updated);
       }
-      if (data.notes.length || data.sideConvId || data.trash)
-        return chrome.storage.local.set({ [storageKey(key)]: data }).catch((e) => {
-          if (!isDeadContext(e)) toast("Couldn't save your notes. To keep a copy: ⋯ in your notes list, then Copy.", 8000);
-        });
-      return chrome.storage.local.remove(storageKey(key)).catch(() => {});
+      const now = [filed, filedTrash];
+      const before = sure;
+      const { local } = chrome.storage;
+      return (data.notes.length || data.sideConvId || data.trash ? local.set({ [storageKey(key)]: data }) : local.remove(storageKey(key))).then(
+        () => {
+          if (shown && s === store) sure = now;
+          couldSave(true);
+        },
+        (e) => {
+          if (isDeadContext(e)) return;
+          couldSave(false);
+          if (!shown) throw e; // (tried again: change)
+          if (s !== store) return saveLeft(key, s, ...before); // (you've gone on to another chat)
+          if (filed === now[0]) [filed, filedTrash] = sure;
+          if (!saveTimer) saveTimer = setTimeout(save, [500, 2000][failed - 1] || 5000);
+        }
+      );
     } catch {
       /* extension reloaded; ignore */
     }
   }
   // A chat that isn't on this page: what's stored of it is changed as it is by then, one change after
-  // another (two answers can end at the same moment). It's read again until that works.
+  // another (two answers can end at the same moment). It's tried again until that works.
   // fn: changes its notes; false: nothing to save.
   const change = (key, fn) =>
     navigator.locks.request(`margin-change-${storageKey(key)}`, async () => {
@@ -1002,8 +1026,8 @@ var __marginMain = () => {
         }
       }
     });
-  // You leave a chat with things in it that aren't saved (its notes couldn't be read yet): they go
-  // into what's stored of it. had, hadTrash: what was known to be stored.
+  // You leave a chat with things in it that aren't saved (its notes couldn't be read yet, or saving
+  // failed): they go into what's stored of it. had, hadTrash: what was known to be stored.
   function saveLeft(key, s, had, hadTrash) {
     const cut = (s.trash || []).filter((n) => !hadTrash.has(n.id));
     const mine = s.notes.filter((n) => said(n) !== had.get(n.id));
@@ -6446,6 +6470,7 @@ ${followRule(note, turn.q)}`;
     if (hidden) notice = null; // the round ✎ button shows it's off
     else if (!convKey) notice = { text: `Open a chat${site.name === "claude" && /^\/project\//.test(location.pathname) ? " in this project" : ""} (or start one) and double-click any line of an answer.` };
     else if (loading && loading.failed) notice = CANT_OPEN;
+    else if (failed > 2) notice = CANT_SAVE;
     else if (!store.notes.length && !found && cantRead())
       notice = {
         text: `Can't find ${site.label}'s answers on this page`,

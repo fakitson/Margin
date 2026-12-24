@@ -472,6 +472,60 @@ hold = () => 0;
   await p.close();
 }
 
+// ---- saving fails for a while ----
+const failsAtEnd = async (p, q) => {
+  hold = () => 900;
+  await ask(p, 9, `Why ${q}?`);
+  await until(p, (l) => l.notes.some((n) => n.a.startsWith(`The answer to ${q}`)));
+  await pause(350);
+  await fault(p, { set: "all" });
+  await until(p, (l) => answered(l, q));
+  hold = () => 0;
+};
+{
+  await put(61, two());
+  const p = await open(url(61));
+  await failsAtEnd(p, "Q23");
+  const l = await until(p, (l) => l.says, 6000);
+  const list = () => p.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".mb-notice:not([hidden])")].map((e) => e.textContent).join(" "));
+  await pause(300);
+  ok(/^Couldn't save your notes\./.test(l.says) && /^Couldn't save your notes\.Try again/.test(await list()), "your notes can't be saved: a line says so, and your notes list too", { l: l.says, list: await list() });
+  await fault(p);
+  const v = await stored(61, (v) => has(v, "Q23"), 7000);
+  const m = await until(p, (l) => !l.says, 1000);
+  await pause(300);
+  ok(kept(v) && has(v, "Q23") && !m.says && !(await list()), "...once it works again they're saved by themselves, and the line is gone", { v: names(v), says: m.says, list: await list() });
+  await p.close();
+}
+{
+  await put(62, two());
+  const p = await open(url(62));
+  await failsAtEnd(p, "Q24");
+  await go(p, 17);
+  await pause(1200);
+  await fault(p);
+  const v = await stored(62, (v) => has(v, "Q24"), 7000);
+  ok(kept(v) && has(v, "Q24"), "...also when you've gone on to another chat", names(v));
+  await p.close();
+}
+{
+  await put(63, two());
+  const [p, q] = [await open(url(63)), await open(url(63))];
+  await fault(p, { set: "all" });
+  await ask(p, 9, "Why Q25?");
+  await until(p, (l) => answered(l, "Q25"));
+  await pause(2000);
+  await ask(q, 11, "Why Q26?");
+  await until(q, (l) => answered(l, "Q26"));
+  await pause(500);
+  await fault(p);
+  const v = await stored(63, (v) => has(v, "Q25") && has(v, "Q26"), 7000);
+  const l = await look(p);
+  ok(kept(v) && has(v, "Q25") && has(v, "Q26") && answered(l, "Q25") && answered(l, "Q26"), "...and when another tab saves meanwhile: what's in both is kept", { v: names(v), l: l.notes });
+  await p.close();
+  await q.close();
+}
+
 // ---- the browser crashes right after you asked ----
 for (const [n, q, ms] of [[51, "Q21", 0], [52, "Q22", 120]]) {
   hold = () => 1500;
