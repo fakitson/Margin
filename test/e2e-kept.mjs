@@ -36,7 +36,10 @@ fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-kept-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=margin-test"], { stdio: "ignore" });
 let hold = () => 0; // how long claude.ai takes in the middle of an answer (to Q1, …)
+let copyMs = 0; // ...and for its copy of the chat (a question goes out once that's here)
+let busy = 0; // so many questions it's too busy for first
 let asked = []; // the name of every question claude.ai got
+let chats = []; // ...and the conversation that came with it
 const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
 const say = (text) => ev({ type: "content_block_delta", delta: { type: "text_delta", text } });
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
@@ -59,11 +62,13 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       if (p.endsWith("/completion")) {
         const q = (String(data.prompt).match(/Q\d+/g) || ["?"]).at(-1);
         asked.push(q);
+        chats.push(((data.attachments || [])[0] || {}).extracted_content || "");
+        if (busy) return busy--, json(529, { error: { type: "overloaded_error", message: "Overloaded" } });
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(ev({ type: "message_start", message: { uuid: `a-${Date.now()}-${q}` } }) + say(`The answer to ${q} `));
         return void setTimeout(() => res.end(say("is in the wall.") + ev({ type: "message_stop" })), hold(q));
       }
-      return json(200, {});
+      setTimeout(() => json(200, {}), /render_all_tools/.test(req.url) ? copyMs : 0);
     });
     return;
   }
@@ -105,10 +110,12 @@ const open = async (address, f) => {
   p.on("pageerror", (e) => errors.push(e.message));
   if (f) await p.addInitScript((x) => new MutationObserver((_, o) => document.documentElement && ((document.documentElement.dataset.fault = x), o.disconnect())).observe(document, { childList: true }), JSON.stringify(f));
   await p.goto(address);
-  await (await ctx.newCDPSession(p)).send("Emulation.setFocusEmulationEnabled", { enabled: false }); // (a real browser tells only the tab in front that it's the one you're in)
+  p.cdp = await ctx.newCDPSession(p);
+  await inFront(p, false); // (a real browser tells only the tab in front that it's the one you're in)
   await p.waitForTimeout(500);
   return p;
 };
+const inFront = (p, yes) => p.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: yes });
 // what's on a page: the question box, Margin's message, and each note
 const look = (page) =>
   page.evaluate(() => {
@@ -283,6 +290,84 @@ const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" &&
   ok(same(w, [{ ...odd[4], state: "folded" }]), "...one you fold is folded, and else as it was", (w.notes || []).find((n) => n && n.id === "tests"));
   await p.close();
   await sw.evaluate((k) => chrome.storage.local.remove(k), key(21));
+}
+
+// ---- what you do between Enter and the moment the question goes out (claude.ai's copy of a long chat takes a while) ----
+{
+  copyMs = 2200;
+  asked = [];
+  const p = await open(url(31));
+  await ask(p, 9, "Why Q11?");
+  await pause(200);
+  await press(p, '.card:has(.turns) [data-act="del"]');
+  await pause(2800);
+  ok(!asked.length && !(await look(p)).notes.length, "you ask, and delete the note at once: the question isn't asked any more", asked);
+  await p.close();
+}
+{
+  await put(32, { ...two(), notes: [note("a", 1, { heard: { q: "something else", a: "something else", size: 9 } })] }); // (what's new in the chat since: that's looked up first)
+  asked = [];
+  const p = await open(url(32));
+  const field = p.locator("margin-notes").locator('.card[data-id="a"] .foot input');
+  await field.fill("And Q12?");
+  await field.press("Enter");
+  await pause(200);
+  await press(p, '.card[data-id="a"] [data-act="del"]');
+  await pause(2200);
+  ok(!asked.length && !(await look(p)).notes.length, "...nor is what you ask on in a note", asked);
+  await p.close();
+}
+{
+  asked = [];
+  const p = await open(url(33));
+  await ask(p, 9, "Why Q13?");
+  await pause(200);
+  await go(p, 34);
+  const v = await stored(33, (v) => has(v, "Q13"));
+  ok(has(v, "Q13") && !(await look(p)).notes.length, "you ask, and go on to another chat at once: the answer is kept with its own chat", { stored: v.notes, here: await look(p) });
+  await go(p, 33);
+  const l = await until(p, (l) => answered(l, "Q13"));
+  await pause(600);
+  ok(answered(l, "Q13") && asked.join() === "Q13", "...it's there when you come back, and was asked once", { l, asked });
+  await p.close();
+}
+{
+  asked = [];
+  const p = await open(url(36));
+  await ask(p, 9, "Why Q14?");
+  await pause(350);
+  await go(p, 34);
+  await pause(300);
+  await go(p, 36);
+  const l = await until(p, (l) => answered(l, "Q14") && l.notes.length === 1);
+  await pause(1500);
+  ok(answered(l, "Q14") && l.notes.length === 1 && asked.join() === "Q14", "...also when you're back before it went out", { l, asked });
+  await p.close();
+}
+{
+  asked = [];
+  const [p, q] = [await open(url(35)), await open(url(35))];
+  for (const x of [p, q]) await inFront(x, true); // (two windows, side by side)
+  await ask(p, 9, "Why Q15?");
+  const l = await until(p, (l) => answered(l, "Q15"));
+  const m = await until(q, (l) => answered(l, "Q15"));
+  await pause(600);
+  ok(answered(l, "Q15") && answered(m, "Q15") && asked.join() === "Q15", "the chat is open in a second window too: you ask once, it's asked once, and the answer is in both", { l, m, asked });
+  copyMs = 0;
+  await p.close();
+  await q.close();
+}
+{
+  busy = 1;
+  chats = [];
+  const p = await open(url(37));
+  await ask(p, 9, "Why Q16?");
+  for (let i = 0; i < 60 && !chats.length; i++) await pause(50);
+  await go(p, 38);
+  await p.evaluate(() => document.getElementById("col").replaceChildren());
+  const v = await stored(37, (v) => has(v, "Q16"));
+  ok(has(v, "Q16") && chats.length === 2 && chats.every((t) => /So the tip moves down by/.test(t)), "claude.ai is busy at first, and you go on to another chat: it's asked again with its own chat, and the answer is kept there", { stored: v.notes, chats: chats.map((t) => t.slice(0, 120)) });
+  await p.close();
 }
 
 ok(!errors.length, "no errors on any page", errors.slice(0, 4));

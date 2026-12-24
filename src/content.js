@@ -2785,7 +2785,7 @@ var __marginMain = () => {
   }
 
   // Context lives in memory only (it can be big); after a reload it's rebuilt from the page.
-  const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, on, extra }
+  const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, on, extra } (or the promise of it)
   function makeContext(note, conv, where = [], earlier = earlierNotes(note)) {
     const hard = foundHard(note);
     const asked = conv.msgs && conv.mark > 0 ? conv.msgs.slice(0, conv.mark).reverse().find((m) => m.role === "user") : null;
@@ -2979,7 +2979,7 @@ var __marginMain = () => {
     signal.addEventListener("abort", ring, { once: true });
     try {
       for (;;) {
-        if (signal.aborted) throw Object.assign(new Error("cancelled"), { status: 0, cancelled: true });
+        goesOn(signal);
         if (line.find((w) => w.main === me.main) === me)
           for (let n = 0; n <= SPARES; n++) {
             const id = n ? await spareSide(n, st) : me.main;
@@ -3045,7 +3045,6 @@ var __marginMain = () => {
     countUse(at.lineEl, at.quote);
     store.notes.push(note);
     joinSession(note);
-    saveSoon(); // (your question, whatever happens to this page before the answer is here)
     anchorOn(note);
     note.busy = true;
     renderNote(note);
@@ -3062,10 +3061,15 @@ var __marginMain = () => {
     if (at.typing) typeIn(note);
     // the side chat is set up at the same time as the conversation is gathered
     if (site.name === "claude" && API && !viaHelper(note)) ensureSideConversation().catch(() => {});
-    const conv = await chat.gather(at.msg);
-    note.heard = conv.heard;
-    makeContext(note, conv, at.where, earlier);
-    saveSoon();
+    const ctx = chat.gather(at.msg).then((conv) => {
+      note.heard = conv.heard;
+      if (byId(note.id) === note) saveSoon(); // (you're still here)
+      return makeContext(note, conv, at.where, earlier);
+    });
+    contexts.set(note.id, ctx);
+    ctx.catch(() => contexts.delete(note.id));
+    // It's being answered from now on, and goes out once that's here (contextOf): no other tab asks it
+    // too, it stays with this chat when you go on to another, and it doesn't go out if you delete it
     await runTurn(note);
   }
 
@@ -3204,13 +3208,16 @@ var __marginMain = () => {
   // Waits between tries: about 1 s, then 3 s (a little random, so two notes don't retry in step).
   const RETRY_WAITS = [1000, 3000];
   const backoff = (i) => RETRY_WAITS[i] * (0.8 + Math.random() * 0.4);
-  // An answer still arriving, per note, so deleting the note stops it.
+  // An answer you wait for, per note, so deleting the note stops it: also before its question went out.
   const inflight = new Map(); // note id -> AbortController
+  const goesOn = (signal) => {
+    if (signal.aborted) throw Object.assign(new Error("cancelled"), { status: 0, cancelled: true });
+  };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ChatGPT: the "g-p-…" project in the address; claude.ai: the main chat's project; Gemini: none
-  const helperProject = () =>
-    (site.name === "chatgpt" ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : site.name === "claude" ? store.sideProject && store.sideProject.uuid : null) || null;
+  const helperProject = (st = store) =>
+    (site.name === "chatgpt" ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : site.name === "claude" ? st.sideProject && st.sideProject.uuid : null) || null;
   // the first time, say why a tab of the site appears
   let helperExplained = true;
   chrome.storage.local.get("helperExplained").then((r) => (helperExplained = !!r.helperExplained)).catch(() => {});
@@ -3240,9 +3247,11 @@ var __marginMain = () => {
     chrome.storage.local.set({ helperExplained: true }).catch(() => {});
     toast(`Margin asks ${site.label} in a background tab. Leave it open; it closes by itself.`, 6000, null, "helper-tab");
   }
-  async function askHelper(note, follow, onText) {
+  async function askHelper(note, follow, onText, signal, st) {
     explainHelper();
+    const project = helperProject(st);
     const ctx = await contextOf(note);
+    goesOn(signal);
     // If the helper tab no longer holds this note's chat, it starts over with everything.
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
     const inline = withRules(ctx.inline, note);
@@ -3251,7 +3260,7 @@ var __marginMain = () => {
     saveSoon();
     const turn = note.turns[note.turns.length - 1];
     const onStep = (what) => meanwhile.now(turn, what);
-    const res = await window.MarginHelper.send({ reqId: note.reqId, key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, onStep, project: helperProject() });
+    const res = await window.MarginHelper.send({ reqId: note.reqId, key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, onStep, project });
     if (res && res.chatUrl) note.chatUrl = res.chatUrl;
     return res;
   }
@@ -3291,9 +3300,8 @@ var __marginMain = () => {
       ring();
     }
   }
-  async function askApi(note, follow, onText, signal) {
-    const st = store; // the chat that asked, even if you switch chats while this runs
-    const key = convKey;
+  // (st, key: the chat that asked, even if you switch chats while this runs)
+  async function askApi(note, follow, onText, signal, st, key) {
     // a follow-up continues the note's own branch: the side chat already has everything
     if (follow != null && note.lastUuid) {
       const convId = note.convId || (await ensureSideConversation(st, key));
@@ -3401,8 +3409,10 @@ var __marginMain = () => {
   async function answerTurn(note) {
     const turn = note.turns[note.turns.length - 1];
     const first = note.turns.length === 1;
-    const home = store;
+    const home = store; // the chat that asks, also once you've gone on to another
     const homeKey = convKey;
+    const ctl = new AbortController();
+    inflight.set(note.id, ctl);
     note.busy = true;
     note.error = null;
     stranded.delete(note.id);
@@ -3414,6 +3424,7 @@ var __marginMain = () => {
     };
     const since = first ? null : await newSince(note);
     try {
+      goesOn(ctl.signal);
       if (offline()) throw Object.assign(new Error("offline"), { offline: true });
       // answers you tapped (marked here, never sent): the AI hears of them with your next question
       const tapped = note.turns.filter((t) => t.local && !t.told && t !== turn);
@@ -3429,19 +3440,17 @@ var __marginMain = () => {
 
 ${followRule(note, turn.q)}`;
       if (viaHelper(note)) {
-        const res = await askHelper(note, follow, onText);
+        const res = await askHelper(note, follow, onText, ctl.signal, home);
         turn.a = res.text || turn.a;
       } else {
-        const ctl = new AbortController();
-        inflight.set(note.id, ctl);
         let best = ""; // the longest answer any try got, kept if every try fails half-way
         const viaApi = async () => {
           try {
-            const res = await askApi(note, follow, onText, ctl.signal);
+            const res = await askApi(note, follow, onText, ctl.signal, home, homeKey);
             turn.a = res.text || turn.a;
             note.lastUuid = res.assistantUuid || note.lastUuid;
             if (res.model) note.model = res.model;
-            if (res.assistantUuid) note.convId = res.convId || note.convId || store.sideConvId;
+            if (res.assistantUuid) note.convId = res.convId || note.convId || home.sideConvId;
             if (!turn.a) throw Object.assign(new Error("empty answer"), { status: 502, emptyAnswer: true });
             // the stream closed without claude.ai saying the answer was done: it was cut off
             if (res.cutOff) throw Object.assign(new Error("cut off"), { status: 0, retry: true, partial: turn.a });
@@ -3462,7 +3471,7 @@ ${followRule(note, turn.q)}`;
               renderNote(note, true);
               await sleep(backoff(i));
               meanwhile.now(turn, "again");
-              if (ctl.signal.aborted) throw Object.assign(new Error("cancelled"), { status: 0, cancelled: true });
+              goesOn(ctl.signal);
             }
           }
         } catch (e) {
@@ -3477,10 +3486,8 @@ ${followRule(note, turn.q)}`;
           apiBrokenUntil = Date.now() + 5 * 60e3;
           note.viaHelper = true;
           turn.a = "";
-          const res = await askHelper(note, follow, onText);
+          const res = await askHelper(note, follow, onText, ctl.signal, home);
           turn.a = res.text || turn.a;
-        } finally {
-          if (inflight.get(note.id) === ctl) inflight.delete(note.id);
         }
       }
       if (since && since.heard) note.heard = since.heard; // the new main-chat messages reached the note
@@ -3498,6 +3505,8 @@ ${followRule(note, turn.q)}`;
       if (had.length > turn.a.length) turn.a = had; // no luck: what had arrived is better than nothing
       note.same = sameThere(e);
       if (e.offline || offline()) stranded.add(note.id);
+    } finally {
+      if (inflight.get(note.id) === ctl) inflight.delete(note.id);
     }
     takeTitle(note, turn);
     note.busy = false;
@@ -6550,7 +6559,7 @@ ${followRule(note, turn.q)}`;
     lostIds.clear();
     openedAt = performance.now();
     settleUntil = openedAt + 25000;
-    contexts.clear();
+    for (const id of [...contexts.keys()]) if (!answering.has(id)) contexts.delete(id); // (what's on its way is still asked with its own chat)
     spacers.forEach((sp) => sp.remove());
     spacers.clear();
     store = { sideConvId: null, notes: [] };
