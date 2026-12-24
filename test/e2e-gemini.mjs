@@ -96,7 +96,7 @@ const sentQ = helper ? await helper.evaluate(() => window.__lastQ || "") : "";
 ok(/What is the Fourier series/.test(sentQ) && /THE ANSWER MY QUESTION IS ABOUT/.test(sentQ) && /cosine coefficient/.test(sentQ), "Gemini gets the whole conversation, with the answer marked");
 ok(/\$\$b_n = \\frac/.test(sentQ), "math goes along as TeX, not as rendered symbols");
 ok((await page.locator(R("user-query")).count()) === 1, "main chat untouched");
-await page.waitForFunction(() => !document.querySelector("margin-notes").shadowRoot.querySelector(".card .foot input").disabled, null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
+await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy):has(.turns)"), null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
 const link = await S(".card a.icon").getAttribute("href").catch(() => null);
 ok(/^https:\/\/gemini\.google\.com\/app\/[0-9a-f]{8,}$/.test(link || ""), `↗ opens the saved Gemini side chat (${link})`);
 await S(".card .foot input").click();
@@ -235,7 +235,7 @@ for (const [on, q] of asks) {
   await page.waitForTimeout(200);
 }
 const notes = () =>
-  S(".card:not(.composer)").evaluateAll((cs) => cs.map((c) => ({ err: ((c.querySelector(".err") || {}).innerText || "").split("\n")[0], text: ((c.querySelector(".a:not(.wait)") || {}).innerText || "").trim(), done: !!c.querySelector(".foot input:not(:disabled)") })));
+  S(".card:not(.composer)").evaluateAll((cs) => cs.map((c) => ({ err: ((c.querySelector(".err") || {}).innerText || "").split("\n")[0], text: ((c.querySelector(".a:not(.wait)") || {}).innerText || "").trim(), done: c.matches(":not(.busy):has(.turns)") })));
 const settled = (n) => n.err || (n.done && n.text);
 let two = 0;
 let all = [];

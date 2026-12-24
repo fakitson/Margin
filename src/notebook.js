@@ -9,7 +9,7 @@ const S = globalThis.MarginSessions;
 const F = globalThis.MarginFolders;
 const SN = globalThis.MarginSessionNotes;
 const SO = globalThis.MarginSort;
-const { esc, line, md, dir, composing, dress } = globalThis.MarginMd;
+const { esc, line, md, dir, composing, dress, signed } = globalThis.MarginMd;
 dress(document);
 const { said, mode } = globalThis.MarginStudy;
 const $ = (id) => document.getElementById(id);
@@ -772,7 +772,7 @@ function noteMd(out, it, h) {
   const note = it.note;
   out.push(`${h} ${titleOf(note)}`, "", `_${it.chat.site === "web" ? hostOf(it.chat.url) : AI[it.chat.site]} · ${it.chat.title}_`, "");
   if (note.quote && note.kind !== "summary") out.push(`> ${String(note.quote).replace(/\n/g, "\n> ")}`, "");
-  for (const t of said(note)) out.push(`**${t.q}**`, "", String(t.a).trim(), "");
+  for (const t of said(note)) out.push(`**${t.q}**`, "", signed(t.a).trim(), "");
 }
 const tidy = (out) => out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 // A folder: its name, then its notes by topic
@@ -805,7 +805,7 @@ function sessionMarkdown(s, groups) {
       const note = it.note;
       out.push(`### ${titleOf(note)}`, "");
       if (note.quote && note.kind !== "summary") out.push(`> ${String(note.quote).replace(/\n/g, "\n> ")}`, "");
-      for (const t of said(note)) out.push(`**${t.q}**`, "", String(t.a).trim(), "");
+      for (const t of said(note)) out.push(`**${t.q}**`, "", signed(t.a).trim(), "");
     }
   }
   return tidy(out);

@@ -143,13 +143,11 @@ async function run({ width, height, dark, name }) {
     busy.classList.add("busy");
     busy.querySelector(".turns .a").innerHTML = '<div class="skel" aria-label="Thinking"><i></i><i></i><i></i></div>';
     busy.querySelectorAll(".more,.meta").forEach((e) => e.remove());
-    busy.querySelector(".foot input").disabled = true;
     const st = sh.querySelector('.card[data-id="stream"]');
     st.classList.add("busy");
     st.querySelectorAll(".more,.meta").forEach((e) => e.remove());
     const ps = st.querySelectorAll(".turns .a p");
     ps[ps.length - 1].remove();
-    st.querySelector(".foot input").disabled = true;
   });
   await wait(300);
   await page.mouse.move(5, 890);

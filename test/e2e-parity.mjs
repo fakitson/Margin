@@ -136,6 +136,29 @@ async function suite(name) {
     await S('[data-act="cancel"]').click();
     return (await S(".compose").count()) === 0;
   });
+  await step("Ctrl+C right after a double-click copies the word you double-clicked, and closes the box", async () => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(site.url).origin });
+    // (a word of the line, and where it is; its last letter's far side counts as that word too)
+    const at = await line.evaluate((p) => {
+      const node = document.createTreeWalker(p, NodeFilter.SHOW_TEXT).nextNode();
+      const m = /[A-Za-z]{4,}/.exec(node.data);
+      const r = document.createRange();
+      r.setStart(node, m.index);
+      r.setEnd(node, m.index + m[0].length);
+      const b = r.getBoundingClientRect();
+      return { word: m[0], y: b.top + b.height / 2, xs: [b.left + b.width / 2, b.right - 1] };
+    });
+    const got = [];
+    for (const wx of at.xs) {
+      await page.evaluate(() => navigator.clipboard.writeText("(nothing)"));
+      await page.mouse.dblclick(wx, at.y);
+      await S(".compose textarea").waitFor({ timeout: 3000 });
+      await page.keyboard.press("Control+KeyC");
+      await page.waitForTimeout(150);
+      got.push(await page.evaluate(() => navigator.clipboard.readText()), await S(".compose").count());
+    }
+    return want(JSON.stringify(got) === JSON.stringify([at.word, 0, at.word, 0]), [at.word, got]);
+  });
   await step("Alt+Q asks about the line under the mouse", async () => {
     await page.mouse.move(x + 2, y, { steps: 2 });
     await page.waitForTimeout(250);

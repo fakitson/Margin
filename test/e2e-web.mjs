@@ -177,7 +177,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         }
         const mine = b.prompt.match(/My answer: (.*)/);
         const text = /My question about that part: FORMULA/.test(b.prompt)
-          ? "A mortgage's monthly payment is\n\n$$M = P\\,\\frac{r(1+r)^n}{(1+r)^n - 1}$$\n\nso a lower rate $r$ makes $M$ smaller. A deposit of $5 and $10 stays money.\n\nSubject: Economics\nNote title: The mortgage payment formula"
+          ? "A mortgage's monthly payment is\n\n$$M = P\\,\\frac{r(1+r)^n}{(1+r)^n - 1}$$\n\nso a lower rate $r$ makes $M$ smaller. A deposit of $5 and $10 stays money. Per month it's (\\alpha=\\frac{r}{12}).\n\nSubject: Economics\nNote title: The mortgage payment formula"
           : (b.files || []).length
           ? "I can see the picture: fishing boats in a harbour at dusk, with the sun low over the water.\n\nSubject: History\nNote title: The old harbour at dusk"
           : /Test me on this part/.test(b.prompt)
@@ -209,11 +209,21 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       const gpt = fs.readFileSync(path.join(here, "mock-chatgpt.html"), "utf8");
       return res.end(pasteMode === "slow" ? gpt.replace("<head>", "<head><script>window.__slowPaste = true</script>") : gpt);
     }
+    if (p.startsWith("/own/")) {
+      const f = path.join(src, "vendor/katex/fonts", path.basename(p));
+      res.writeHead(fs.existsSync(f) ? 200 : 404, { "content-type": "font/woff2" });
+      return res.end(fs.existsSync(f) ? fs.readFileSync(f) : "");
+    }
     res.writeHead(200, { "content-type": "text/html" });
     if (p.startsWith("/courses/")) {
       // a course page; on Canvas's own host, even one whose text sits in an <article>
       const course = fs.readFileSync(path.join(here, "mock-course.html"), "utf8");
       return res.end(host.startsWith("school.instructure.com") ? course.replace('<div class="user_content">', '<article class="user_content">').replace("</div>\n</div>\n</body>", "</article>\n</div>\n</body>") : course);
+    }
+    if (p.endsWith("/own-formulas")) {
+      // a page with formulas of its own: it has one of their fonts, and another one that can't be had
+      const css = "@font-face { font-family: KaTeX_Main; src: url(/own/KaTeX_Main-Regular.woff2); } @font-face { font-family: KaTeX_Math; font-style: italic; src: url(/own/gone.woff2); } h1 { font-family: KaTeX_Main; } h1::after { content: 'x'; font: italic 16px KaTeX_Math; }";
+      return res.end(fs.readFileSync(path.join(here, "mock-article.html"), "utf8").replace("</head>", `<style>${css}</style></head>`));
     }
     res.end(fs.readFileSync(path.join(here, p.startsWith("/posts/") ? "mock-post.html" : p.startsWith("/jobs/") ? "mock-job.html" : p.includes("harbour") ? "mock-pictures.html" : "mock-article.html")));
   });
@@ -264,6 +274,7 @@ page.on("console", (m) => /error/i.test(m.type()) && console.log("CONSOLE", m.te
 page.on("pageerror", (e) => console.log("PAGEERR", e.message));
 await page.goto("https://news.example/2026/12/rates?utm_source=secret#comments");
 const M = (sel) => page.locator("margin-page").locator(sel);
+const done = (card) => card.and(M(".card:not(.busy)")).locator(".turns").waitFor({ timeout: 10000 }).catch(() => {}); // (its answer is all there)
 await page.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 }).catch(() => {});
 ok((await page.locator("margin-page").count()) === 1, "Margin is on the news site (every website is on)");
 
@@ -415,11 +426,13 @@ ok(/Write in the language of the page, even though these instructions are in Eng
     display: c.querySelectorAll(".a .katex-display").length,
     inline: c.querySelectorAll(".a .katex").length,
     raw: [...c.querySelectorAll(".a .tex-src")].map((e) => e.textContent),
+    lost: !!c.querySelector('.a .katex[data-tex="\\\\alpha=\\\\frac{r}{12}"]'),
     text: c.querySelector(".a").innerText,
     font: getComputedStyle(c.querySelector(".a .katex")).fontFamily,
   }));
   ok(m.display === 1 && m.inline >= 3 && !m.raw.length, `maths: the formula is typeset, display and inline (${JSON.stringify({ ...m, text: undefined })})`);
   ok(m.text.includes("$5 and $10"), "maths: prices stay prices");
+  ok(m.lost && !/\\/.test(m.text), "maths: a formula whose signs got lost is typeset too");
   ok(await page.evaluate(() => document.fonts.check("16px KaTeX_Main") && document.fonts.check("italic 16px KaTeX_Math") && [...document.fonts].some((f) => f.family.replace(/"/g, "") === "KaTeX_Main" && f.status === "loaded")), "maths: KaTeX's own fonts are in use");
   ok(!extReqs.length && (await page.evaluate(() => typeof window.katex)) === "undefined", `maths: the page itself never loads Margin's files or sees KaTeX (${extReqs.slice(0, 2)})`);
   ok((await katexIn()) === "object", "maths: ...it's loaded once a note needs it");
@@ -428,6 +441,27 @@ ok(/Write in the language of the page, even though these instructions are in Eng
   await shot(page, "4b-maths");
   await mcard.locator('[data-act="del"]').click();
   await page.waitForTimeout(300);
+  // A page with formulas of its own keeps its fonts (with every new one the browser works out the whole page again,
+  // half a second on a long one); only what it hasn't got, or can't get, is Margin's
+  const own = await ctx.newPage();
+  await own.goto("https://news.example/2026/12/own-formulas");
+  await own.waitForFunction(() => [...document.fonts].map((f) => f.status).join() === "loaded,error");
+  const O = (s) => own.locator("margin-page").locator(s);
+  const para = await own.locator("article p").nth(2).boundingBox();
+  await own.mouse.dblclick(para.x + 90, para.y + 12);
+  await O(".card .field input").waitFor();
+  await own.keyboard.type("FORMULA for this?");
+  await own.keyboard.press("Enter");
+  await O(".card .a .katex-display").waitFor({ timeout: 30000 }).catch(() => {});
+  await own.waitForTimeout(600);
+  const has = await own.evaluate(() => {
+    const l = [...document.fonts].map((f) => [f.family.replace(/"/g, ""), f.style, f.weight, f.status].join(" "));
+    return { main: l.filter((f) => /^KaTeX_Main normal (400|normal) /.test(f)), math: l.filter((f) => /^KaTeX_Math italic (400|normal) /.test(f)), n: l.length };
+  });
+  ok(has.main.length === 1 && has.math.length === 2 && has.math.some((f) => f.endsWith("loaded")) && has.n === 21, `maths: a page with formulas of its own keeps its fonts, and Margin adds what's missing (${JSON.stringify(has)})`);
+  await O('.card [data-act="del"]').first().click();
+  await own.close();
+  await page.bringToFront();
 }
 
 // A word you don't know: double-click it. Its line's question box opens at once, as in the chats
@@ -436,7 +470,7 @@ ok(/Write in the language of the page, even though these instructions are in Eng
   const asked = async (n) => {
     for (let i = 0; i < 40 && (bodies.length <= n || !/My question about that part: What does this mean here\?/.test(bodies[bodies.length - 1].prompt)); i++) await page.waitForTimeout(250);
     const { prompt } = bodies[bodies.length - 1];
-    await M(".card .field input:not([disabled])").last().waitFor({ timeout: 10000 }).catch(() => {});
+    await M(".card:not(.busy) .turns").last().waitFor({ timeout: 10000 }).catch(() => {});
     return (prompt.match(/<the_part_i_mean>\n([\s\S]*?)\n<\/the_part_i_mean>/) || [])[1] + (/My question about that part: What does this mean here\?/.test(prompt) ? "?" : "");
   };
   const pt = await page.evaluate(() => {
@@ -661,7 +695,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   const sent = bodies.length;
   await card.hover();
   await card.locator('.more button:has-text("Background")').click();
-  await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(() => {});
+  await done(card);
   ok(bodies.length === sent + 1 && /what led up to it/.test(bodies[bodies.length - 1].prompt), "Background: one tap asks what's behind it");
   ok((await page.locator("margin-page").locator('[data-act="examples"], [data-act="quiz"]').count()) === 0, "no Examples or Test me on website notes");
   // Study mode: the popup on this page offers its study sheet; the sheet sorts the notes, tested ones by their last result
@@ -1317,7 +1351,7 @@ async function pictureTests() {
   for (let i = 0; i < 40 && bodies.length === sent; i++) await page.waitForTimeout(250);
   const tb = bodies[sent] || { prompt: "" };
   ok(tb.prompt.includes("[Picture: Fishing boats in the old harbour at dusk — The old harbour at dusk, 1932.]") && tb.prompt.includes("⟦fish stocks collapsed⟧") && !(tb.files || []).length, "highlighted text: the page's pictures are named where they sit, and no picture is sent");
-  await M(".card").last().locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(() => {});
+  await done(M(".card").last());
 
   // a reload: the picture's note is back beside its picture
   await page.waitForTimeout(500);
@@ -1381,7 +1415,7 @@ async function pictureTests() {
     const { card } = await openPicture("#photo");
     await card.locator(".field input").press("Enter");
     await card.locator('.a:has-text("Via the helper tab")').waitFor({ timeout: 60000 }).catch(diag(card));
-    await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(diag(card));
+    await done(card);
     ok((await card.locator(".nopic").count()) === 1 && (await card.locator(".err").count()) === 0, "no upload works: the answer still arrives, and the note says it couldn't send the picture itself");
     await card.locator('[data-act="del"]').click();
   }
@@ -1395,7 +1429,7 @@ async function pictureTests() {
     const { card } = await openPicture("#photo");
     await card.locator(".field input").press("Enter");
     await card.locator('.a:has-text("I can see the picture you pasted")').waitFor({ timeout: 60000 }).catch(diag(card));
-    await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(diag(card));
+    await done(card);
     const t =await card.locator(".a").innerText().catch(() => "");
     ok(/I can see the picture you pasted \(image\/(png|jpeg)\)/.test(t) && (await card.locator(".nopic").count()) === 0, `ChatGPT: the picture is pasted into its chat box and goes with the question once it's ready (${t.slice(0, 80)})`);
   }
@@ -1413,7 +1447,7 @@ async function pictureTests() {
     const { card } = await openPicture("#photo");
     await card.locator(".field input").press("Enter");
     await card.locator('.a:has-text("I can see the picture you pasted")').waitFor({ timeout: 60000 }).catch(diag(card));
-    await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(diag(card));
+    await done(card);
     const t = await card.locator(".a").innerText().catch(() => "");
     await page.waitForTimeout(2500); // (a second copy, put in late, would show up by now)
     const left = await Promise.all(ctx.pages().filter((p) => p.url().includes("chatgpt.com")).map((p) => p.evaluate(() => (window.__slowPaste ? window.__attached.length : -1)).catch(() => -1)));

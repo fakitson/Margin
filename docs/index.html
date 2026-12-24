@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Margin: less prompting, more focus in Claude, ChatGPT and Gemini</title>
-<meta name="description" content="AI chats are one endless scroll. Double-click any line of a Claude, ChatGPT or Gemini answer and get a quick answer right beside it, so you never lose your place. Free, uses your own login.">
+<meta name="description" content="Double-click a line in Claude, ChatGPT or Gemini. Get a quick answer right beside it. Free.">
 <meta property="og:title" content="Margin: Less prompting. More focus.">
-<meta property="og:description" content="Double-click a line in Claude, ChatGPT or Gemini and get a quick answer right beside it. Free, no API key, uses your own login.">
-<meta property="og:image" content="https://fakitson.github.io/margin/social.png">
+<meta property="og:description" content="Double-click a line in Claude, ChatGPT or Gemini. Get a quick answer right beside it. Free.">
+<meta property="og:image" content="https://fakitson.github.io/Margin/social.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.png">
 <style>
@@ -40,11 +40,10 @@
   .card h3 { margin: 0 0 6px; font-size: 17px; }
   .card p { margin: 0; color: var(--muted); font-size: 15px; }
   .steps3 { counter-reset: n; }
-  .steps3 .card { background: none; border: 0; padding: 0 6px; }
-  .steps3 .card::before { counter-increment: n; content: counter(n); display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--chip); color: var(--accent); font: 600 16px/1 Georgia, serif; margin-bottom: 12px; }
+  .steps3 .card { background: none; border: 0; padding: 0 6px; text-align: center; }
+  .steps3 .card::before { counter-increment: n; content: counter(n); display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--chip); color: var(--accent); font: 600 16px/1 Georgia, serif; margin: 0 auto 12px; }
   .problem { max-width: 680px; margin: 64px auto 0; text-align: center; }
-  .problem p { color: var(--muted); font-size: 18px; margin: 0; text-wrap: pretty; }
-  .more .small { margin: -8px 0 20px; font-size: 16px; }
+  .problem p { color: var(--muted); font-size: 18px; margin: 0; text-wrap: balance; }
   .more .grid { margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
   h2 { font: 600 30px/1.2 Georgia, serif; margin: 0 0 18px; }
   ol.steps { padding-left: 22px; }
@@ -70,60 +69,56 @@
 
   <div class="hero">
     <h1><span>Less prompting.</span> <span><em>More focus.</em></span></h1>
-    <p class="sub">Chats with Claude, ChatGPT and Gemini are one endless scroll. Double-click the line you're stuck on and get a quick answer right beside it, so you never lose your place.</p>
+    <p class="sub">Double-click a line in Claude, ChatGPT or Gemini. Get a quick answer right beside it.</p>
     <div class="cta">
       <a class="btn main" href="https://github.com/fakitson/margin/releases/latest/download/margin.zip">⬇ Download for Chrome / Edge</a>
       <a class="btn" href="https://github.com/fakitson/margin">★ Star on GitHub</a>
     </div>
-    <p class="small">Free and open source · No API key · Works with your own Claude, ChatGPT or Gemini login</p>
+    <p class="small">Free · No account · No API key</p>
     <div class="demo"><video src="demo.mp4" autoplay muted loop playsinline aria-label="Margin demo: asking about one line in the chat itself means endless scrolling; with Margin you double-click the line, press Enter, and a short answer appears right beside it. The same on another line, and on Wikipedia."></video></div>
   </div>
 
   <div class="problem">
     <h2>You know the scroll</h2>
-    <p>Line 6 makes no sense, so you ask. Forty new lines land at the bottom. You scroll down to read them, then back up to line 6. A few questions later, the answer you want is somewhere in a mile of chat, and you've forgotten what you were reading.</p>
+    <p>You ask about line 6. The answer lands 40 lines down. A few questions later, you're lost.</p>
   </div>
 
   <div class="grid steps3">
-    <div class="card"><h3>Double-click the line</h3><p>A sentence, an equation, a bit of code. Margin knows the rest of the chat, so you never explain which bit you mean.</p></div>
-    <div class="card"><h3>Press Enter</h3><p>Or type your question first. Either way, your chat doesn't get a single line longer.</p></div>
-    <div class="card"><h3>Read it right there</h3><p>A sentence or two, right beside the line. It stays there, so you always find it again.</p></div>
+    <div class="card"><h3>Double-click the line</h3><p>The one you're stuck on.</p></div>
+    <div class="card"><h3>Press Enter</h3><p>Or type your question.</p></div>
+    <div class="card"><h3>Read it right there</h3><p>Your chat stays short.</p></div>
   </div>
 
   <section class="more">
     <h2>More, if you want it</h2>
-    <p class="small">You never have to touch any of this.</p>
     <div class="grid">
-      <div class="card"><h3>On any website</h3><p>The same double-click on Wikipedia, the news or a job ad, on a line or on a picture. One switch in Settings.</p></div>
-      <div class="card"><h3>All your notes in one place</h3><p>A list in every chat, and one page with every note from every AI, in folders by subject, with search.</p></div>
-      <div class="card"><h3>Study mode</h3><p>One switch for exam season: mark notes red to green, get tested on them, make flashcards, and print a study sheet that starts with where you got stuck.</p></div>
-      <div class="card"><h3>Yours to keep</h3><p>No account, no key, no server. Your notes follow your browser login to your other computers, and into a backup folder if you like.</p></div>
+      <div class="card"><h3>Any website</h3><p>Same double-click on Wikipedia, the news, anywhere.</p></div>
+      <div class="card"><h3>All your notes</h3><p>On one page, in folders, with search.</p></div>
+      <div class="card"><h3>Study mode</h3><p>Red to green, quick tests, flashcards, a study sheet.</p></div>
+      <div class="card"><h3>Yours</h3><p>No Margin server. Your notes stay yours.</p></div>
     </div>
   </section>
 
   <section id="install">
-    <h2>Install in under a minute</h2>
+    <h2>Install in 30 seconds</h2>
     <ol class="steps">
       <li><a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip">Download <code>margin.zip</code></a> and unzip it.</li>
-      <li>Open <code>chrome://extensions</code> (or <code>edge://extensions</code>) and turn on <b>Developer mode</b>.</li>
-      <li>Click <b>Load unpacked</b> and pick the unzipped folder.</li>
-      <li>Open a chat on <a href="https://claude.ai">claude.ai</a>, <a href="https://chatgpt.com">chatgpt.com</a> or <a href="https://gemini.google.com">gemini.google.com</a> and double-click a line.</li>
+      <li>Open <code>chrome://extensions</code>, turn on <b>Developer mode</b>, click <b>Load unpacked</b>, pick the folder.</li>
+      <li>Open a chat. Double-click a line.</li>
     </ol>
-    <p class="small">Firefox: download <a href="https://github.com/fakitson/margin/releases/latest/download/margin-firefox.zip"><code>margin-firefox.zip</code></a> and load it from <code>about:debugging</code> (experimental). Store listings are coming.</p>
+    <p class="small">Edge: <code>edge://extensions</code>. Firefox (experimental): <a href="https://github.com/fakitson/margin/releases/latest/download/margin-firefox.zip"><code>margin-firefox.zip</code></a>, loaded from <code>about:debugging</code>.</p>
   </section>
 
   <section id="faq">
     <h2>Questions</h2>
-    <details><summary>Is it really free? Do I need an API key?</summary><p>Free and open source. No API key: questions go through your normal claude.ai, chatgpt.com or gemini.google.com login, like typing them yourself, so they count toward your normal usage.</p></details>
-    <details><summary>Where do the answers go?</summary><p>Beside your line. Behind the scenes Margin asks in a side chat: on Claude an incognito one, which stays out of your chat list (or, inside a Project, one chat there called "✎ Margin notes", so it can use the Project's files). On ChatGPT, into a temporary chat that isn't saved (or a saved one, if your chat is in a project or you switch that on). On Gemini, into a new Gemini chat, which is saved in your Gemini activity. Your main chat is never changed.</p></details>
-    <details><summary>Does my data go anywhere else?</summary><p>There's no Margin server. Your notes are saved in your browser and, with sync on, in your own browser account (Chrome or Edge sync, like your bookmarks) so they reach your other computers; you can turn that off in Settings. The only other request Margin makes is checking GitHub for a newer version twice a day.</p></details>
-    <details><summary>What does it see on other websites?</summary><p>Nothing until you say yes: the browser asks first. Then, only when you ask, Margin sends the line you double-clicked or the text you highlighted, the page's text (so the answer fits the page), the page's title and address (without anything after <code>?</code>), and, if you asked about a picture, that picture, to your own Claude, ChatGPT or Gemini. It never offers itself on banking, payment or sign-in pages. Say no and right-click → Ask Margin still works, one page at a time.</p></details>
-    <details><summary>Why a zip instead of the Chrome Web Store?</summary><p>Store listings take a while. Until then the zip install takes about a minute, and Margin tells you when a new version is out.</p></details>
-    <details><summary>Something doesn't work.</summary><p><a href="https://github.com/fakitson/margin/issues/new/choose">Open an issue</a>. Margin's toolbar button has a "Report a problem" link that fills in your version for you.</p></details>
+    <details><summary>Is it really free?</summary><p>Yes. Margin asks with your own Claude, ChatGPT or Gemini login, so questions count toward your normal usage.</p></details>
+    <details><summary>What does it send?</summary><p>Nothing until you ask. Then your question, with the chat or page it's about, goes to your own AI. <a href="https://github.com/fakitson/margin/blob/main/docs/PRIVACY.md">The details</a>.</p></details>
+    <details><summary>Why not in the Chrome Web Store?</summary><p>Not yet. Until then Margin tells you when there's a new version.</p></details>
+    <details><summary>Something doesn't work.</summary><p><a href="https://github.com/fakitson/margin/issues/new/choose">Tell us</a>, or click <i>Report a problem</i> in Margin's settings.</p></details>
   </section>
 
   <footer>
-    <span>Margin is MIT licensed and not affiliated with Anthropic, OpenAI or Google.</span>
+    <span>MIT license. Not affiliated with Anthropic, OpenAI or Google.</span>
     <a href="https://github.com/fakitson/margin">Source on GitHub</a>
   </footer>
 </div>

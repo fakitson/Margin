@@ -55,3 +55,4 @@ UI and UX come first:
 - **Intuitive:** nothing to guess. A button's name says what it does.
 - **Refined:** light, airy, Apple-like design that looks right in light and dark mode on every site.
 - **Plain words:** no jargon. If something needs explaining (like Anki), Margin explains it in one line.
+- **Short and punchy,** "kind of like caveman": in Margin, on GitHub, on the website, in version texts. The big things only.

@@ -214,7 +214,7 @@ ok(pages.includes(projHome), "ChatGPT helper tab opened the project's page");
 ok(!pages.some((u) => u.includes("temporary-chat")), "no temporary chat for a project chat");
 const gptLink = await S(".card a.icon").first().getAttribute("href");
 ok(/^https:\/\/chatgpt\.com\/g\/g-p-test-physics\/c\/[0-9a-f-]{36}$/.test(gptLink || ""), `bubble links to the side chat in the project (${gptLink})`);
-await page.waitForFunction(() => !document.querySelector("margin-notes").shadowRoot.querySelector(".card .foot input").disabled, null, { timeout: 60000 });
+await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy):has(.turns)"), null, { timeout: 60000 });
 await S(".card .foot input").click();
 await page.keyboard.type("Explain more simply");
 await page.keyboard.press("Enter");

@@ -7,7 +7,7 @@
 (() => {
   if (globalThis.MarginFindings) return;
   const SITES = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
-  const SITE_URL = "https://fakitson.github.io/margin/";
+  const SITE_URL = "https://fakitson.github.io/Margin/";
   const KEY_MAX = 600; // characters of an answer at most
   const ENOUGH = 160; // an answer's opening shorter than this only leads in: the next part comes too
   const plain = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
@@ -194,7 +194,7 @@
     notes.forEach((f, i) => {
       out.push(`## ${i + 1}. ${f.title}${f.key ? " ★" : ""}`, "");
       if (f.quote) out.push(quoteMd(f.quote), "");
-      out.push(`**${f.q}**`, "", demote(f.a), "");
+      out.push(`**${f.q}**`, "", demote(globalThis.MarginMd.signed(f.a)), "");
     });
     out.push("---", `_${FOOT}: [Margin](${SITE_URL})_`);
     return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;

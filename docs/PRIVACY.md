@@ -1,0 +1,27 @@
+# What Margin sees and sends
+
+**Nothing until you ask. Then only to your own AI.** There's no Margin server.
+
+| You… | Margin sends | To |
+| --- | --- | --- |
+| ask in a chat | your question, the line, the chat so far | the same AI, in a side chat |
+| ask on a website | your question, the line or picture, the page's text, title and address (nothing after `?`) | the AI you picked |
+| ask on a bank, payment or sign-in page (only by right-click) | your question, that paragraph, the page's title and address. Never its text, never a picture | the AI you picked |
+| do nothing | "Is there a new version?", twice a day | GitHub |
+
+## Where the side chats go
+
+- **Claude:** an incognito chat, so it stays out of your list. In a Project: one chat there, "✎ Margin notes".
+- **ChatGPT:** a temporary chat. In a project, or if you switch it on: a saved one.
+- **Gemini:** a new chat, saved in your Gemini activity.
+
+ChatGPT and Gemini answer in a background tab next to yours.
+
+## Where your notes go
+
+They're saved in your browser. With sync on, they follow your browser login (Chrome or Edge) to your other computers, newest first: browsers give extensions only 100 KB for that. Settings can also keep a copy in a folder, as plain text files.
+
+## What the browser asks
+
+- **"Read and change data on websites":** to see which line you double-click. Only if you switch on *Any website*.
+- **"Debugger":** ChatGPT only takes real key presses, so Margin presses Enter for real, in its own tab. Chrome shows *"Margin started debugging this browser"* for a second. It's used for nothing else.

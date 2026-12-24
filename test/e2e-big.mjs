@@ -361,29 +361,27 @@ await chat(four());
 }
 
 // A menu over it: Esc is for the menu first
-await sw.evaluate(() => chrome.storage.local.set({ study: true }));
+await sw.evaluate(() => chrome.storage.local.set({ studyMode: true }));
 await chat(four());
 {
   await card(0).hover();
   await button(card(0)).click();
   await wait(settled);
   const model = S('.card.big .foot, .card.big .more').locator('[data-act="model"], .model').first();
-  if (await model.count()) {
-    await model.click();
-    await wait(250);
-    const open = await S(".palette").count();
-    await page.keyboard.press("Escape");
-    await wait(300);
-    const l = await look();
-    ok(open === 1 && !!l.big && !(await S(".palette").count()), "chat: with the list of AIs open over it, Esc closes that list first", { open, big: !!l.big });
-  }
+  await model.click();
+  await wait(250);
+  const open = await S(".palette").count();
+  await page.keyboard.press("Escape");
+  await wait(300);
+  const big = !!(await look()).big;
+  ok(open === 1 && big && !(await S(".palette").count()), "chat: with the list of AIs open over it, Esc closes that list first", { open, big });
   // the chat changes under it: nothing of it stays behind
   await page.evaluate(() => { history.pushState({}, "", "/chat/55555555-2222-4333-8444-555555555555"); }); // prettier-ignore
   await wait(1800);
   const l = await page.evaluate(() => { const r = document.querySelector("margin-notes")?.shadowRoot; return r ? { big: r.querySelectorAll(".card.big, .card.stand").length, shade: r.querySelectorAll(".big-shade").length } : { big: 0, shade: 0 }; }); // prettier-ignore
   ok(!l.big && !l.shade, "chat: going to another chat takes it along: no shade left over the new one", l);
 }
-await sw.evaluate(() => chrome.storage.local.set({ study: false }));
+await sw.evaluate(() => chrome.storage.local.remove("studyMode"));
 
 // Half a screen, where notes stand under their lines and this one is cut off at the chat's edge
 await chat(four(), [760, 900]);
@@ -426,7 +424,7 @@ await page.goto("https://wiki.example/wiki/Tide_pool");
 await page.waitForFunction(() => !!document.querySelector("margin-page"));
 await wait(500);
 await page.bringToFront();
-const answered = () => page.waitForFunction(() => { const s = document.querySelector("margin-page").shadowRoot; return s.querySelector(".card .a") && !s.querySelector(".card.busy") && ![...s.querySelectorAll(".field input")].some((i) => i.disabled); }, null, { timeout: 15000 }); // prettier-ignore
+const answered = () => page.waitForFunction(() => { const s = document.querySelector("margin-page").shadowRoot; return s.querySelector(".card .a") && !s.querySelector(".card.busy"); }, null, { timeout: 15000 }); // prettier-ignore
 for (const [n, q] of [[0, "LONG"], [1, "why?"]]) { // prettier-ignore
   const at = await page.evaluate((n) => { const p = [...document.querySelectorAll("p")].filter((p) => p.innerText.length > 120)[n]; const r = document.createRange(); r.selectNodeContents(p); const b = r.getClientRects()[0]; return { x: b.left + 60, y: b.top + 10 }; }, n); // prettier-ignore
   await page.mouse.dblclick(at.x, at.y);

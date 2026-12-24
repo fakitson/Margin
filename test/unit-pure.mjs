@@ -35,6 +35,17 @@ ok(cleanProject("claude", "0123abcd-ef") === "0123abcd-ef" && cleanProject("clau
 ok(newer("v0.17.0", "0.16.9") && !newer("0.16.0", "v0.16.0") && newer("1.0", "0.99.99") && !newer("0.9.9", "0.10.0"), "newer: compares versions number by number");
 ok(isTemporary("https://chatgpt.com/?temporary-chat=true") && !isTemporary("https://chatgpt.com/"), "isTemporary");
 
+// ---------- the website ----------
+// GitHub serves it under the project's exact name: with a small m the address is a 404
+{
+  const files = ["README.md", "CONTRIBUTING.md", "docs/index.html", ...fs.readdirSync(path.join(here, "../src")).map((f) => `src/${f}`)];
+  const links = files.flatMap((f) => [...read(f).matchAll(/https?:\/\/fakitson\.github\.io\/[^\s"')<`]*/g)].map((m) => `${f}: ${m[0]}`));
+  ok(links.length > 4 && links.every((l) => /github\.io\/Margin\/(?:$|social\.png$)/.test(l)), "website: every link to it is spelled as GitHub has it", links);
+  const page = read("docs/index.html");
+  const needs = [...page.matchAll(/(?:src|href|poster)="(?!https?:|#|data:|mailto:)([^"]+)"|github\.io\/Margin\/([\w.-]+)"/g)].map((m) => m[1] || m[2]);
+  ok(needs.length > 2 && needs.every((f) => fs.existsSync(path.join(here, "../docs", f))), "website: everything its page shows is in docs/", needs);
+}
+
 // ---------- content.js ----------
 const content = read("src/content.js");
 // the source of `function name(...) { ... }`, by matching braces (strings in these
@@ -308,7 +319,9 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const all = JSON.parse(read("manifest.json")).content_scripts.map((c) => c.js).filter((js) => js.includes("src/content.js"));
   const before = (js) => js.indexOf("src/md.js") >= 0 && js.indexOf("src/md.js") < js.indexOf("src/ui-css.js") && js.indexOf("src/md.js") < js.indexOf("src/content.js");
   ok(all.length === 3 && all.every(before), "answers: every chat site loads src/md.js first");
-  ok(/js: \["src\/md\.js", "src\/place\.js", "src\/page\.js"\]/.test(read("src/background.js")), "answers: ...and so does every website");
+  ok(/js: \["src\/md\.js", "src\/layer\.js", "src\/place\.js", "src\/page\.js"\]/.test(read("src/background.js")), "answers: ...and so does every website");
+  // (and what of the site lies over its text is asked of one file too: src/layer.js)
+  ok(all.every((js) => js.indexOf("src/layer.js") >= 0 && js.indexOf("src/layer.js") < js.indexOf("src/content.js")), "under a site's header and dialogs: every chat site loads src/layer.js before what uses it");
   const own = ["src/content.js", "src/page.js", "src/welcome.js", "src/notebook.js", "src/sheet.js", "src/share.js"].filter((f) => !/MarginMd/.test(read(f)) || /renderToString|<strong>\$1/.test(read(f)));
   ok(!own.length, `answers: ...and nothing draws them in its own way${own.length ? ` (${own})` : ""}`);
 }
@@ -432,6 +445,13 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
     ["names with an exclamation mark", "Yahoo! was founded in 1994 and grew fast.", "It was sold later."],
     ["dots", "Well\u2026 it depends on the moon.", "And then... nothing happened for a week."],
     ["a numbered start", "1. Fill the bucket to the line.", "Then wait."],
+    ["a label goes with its sentence", "Theorem 3.2. Let f be a continuous function on a closed interval.", "Then f is bounded."],
+    ["a step", "Step 1. Find the derivative of the function.", "Step two is easier.", "Set it to zero."],
+    ["a label with a name", "Definition 2.1 (Limit of a sequence). A number L is the limit of the terms.", "We write it like this."],
+    ["a label of one word", "Proof. Assume the claim is false.", "Then there is a smallest counterexample.", "Look at it."],
+    ["a label after a number", "4.2 Remark. The converse is not true.", "Take a circle."],
+    ["a caption", "Fig. 3. The pump moves three sodium ions out.", "It costs one ATP."],
+    ["a year isn't a label", "The great ship sank in 1912.", "Nobody had expected it."],
     ["companies", "Apple Inc. said it would, and Alphabet Inc. did not.", "Both rose."],
     ["German", "Am 3. Oktober war es z. B. in Bonn kalt.", "Dr. Weber blieb zu Hause.", "Das war klug."],
     ["French", "M. Dupont est arriv\u00e9 \u00e0 l'heure\u00a0!", "Personne ne l'attendait.", "Il est reparti."],
@@ -576,6 +596,22 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const plainOne = SN.parse("A long first paragraph that is really part of the notes.\n\nAnd another one.\n\n## Key ideas\n- Two.");
   ok(plainOne.text.startsWith("A long first paragraph") && plainOne.subject === "", "session notes: ...but a real first paragraph stays, and no subject is no subject");
   ok(SN.markdown({ name: "Beams revision" }, { text: "## Key ideas\n- One.", engine: "claude" }, "7 December 2026") === "# Beams revision\n\n_Session notes · 7 December 2026 · written by Claude_\n\n## Key ideas\n- One.\n", "session notes: as a Markdown file: the session's name, when, who wrote them");
+  {
+    // the questions that wait while an answer is coming
+    const { queue } = MarginMd;
+    const n = {};
+    for (const q of ["one", "two <b>", "three"]) queue.add(n, q);
+    const html = queue.html(n);
+    ok(queue.take(n, 1) === "two <b>" && n.queue.map((x) => x.q).join() === "one,three" && /two &lt;b&gt;/.test(html), "the next questions: taken out by their place, and shown as plain text", { n, html });
+    const was = n.queue;
+    const t = { queue: [{ q: "one" }, { q: "from the other tab" }] };
+    queue.keep(t, was);
+    ok(t.queue.map((x) => x.q).join() === "one,from the other tab,three", "...another tab's news: what you typed here still waits, and nothing twice", t.queue);
+    queue.keep(t, [{ q: "read from storage" }]);
+    ok(t.queue.length === 3, "...and what this tab only had from storage isn't put back", t.queue);
+    ok(queue.take(n) === "one" && queue.take(n) === "three" && !("queue" in n), "...none left: the note is as it was before", n);
+    ok([null, {}, [], [{}], [null], "x"].every((q) => !("queue" in queue.tidy({ queue: q }))) && queue.tidy({ queue: [{ q: "ok" }, 5] }).queue.length === 1, "...odd ones in storage never keep a note off the page");
+  }
   const html = MarginMd.md("# A\n## B\n### C", { levels: true });
   ok(html === "<h3>A</h3><h3>B</h3><h4>C</h4>" && MarginMd.md("## B") === "<h4>B</h4>", "session notes: their headings show as sections (answers keep small ones)", html);
   const sf = F.sessionFolders(
@@ -809,7 +845,7 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(same(doc.notes[0], { ref: "margin:claude:beam#b1", title: "Why the slope is zero", quote: "no deflection and no slope at the wall", q: "Why is the slope zero?", a: "The wall holds it level.", cut: false, full: "The wall holds it level.", key: true }), "findings: each note: the line, your question, the key answer (follow-ups left out), a key idea marked", doc.notes[0]);
   ok(doc.notes[1].title === "Why the cube?", "findings: a note without a title is called by its question");
   const mdText = FI.markdown(doc);
-  ok(mdText.startsWith("# Beam bending\n\n_From a chat with Claude · ") && /· 2 findings_\n\n## 1\. Why the slope is zero ★\n\n> no deflection and no slope at the wall\n\n\*\*Why is the slope zero\?\*\*\n\nThe wall holds it level\.\n\n## 2\. Why the cube\?/.test(mdText) && /\n---\n_Made with Margin, notes beside your AI chats: \[Margin\]\(https:\/\/fakitson\.github\.io\/margin\/\)_\n$/.test(mdText), "findings: as Markdown: title, where from, then each finding, Margin last", mdText);
+  ok(mdText.startsWith("# Beam bending\n\n_From a chat with Claude · ") && /· 2 findings_\n\n## 1\. Why the slope is zero ★\n\n> no deflection and no slope at the wall\n\n\*\*Why is the slope zero\?\*\*\n\nThe wall holds it level\.\n\n## 2\. Why the cube\?/.test(mdText) && /\n---\n_Made with Margin, notes beside your AI chats: \[Margin\]\(https:\/\/fakitson\.github\.io\/Margin\/\)_\n$/.test(mdText), "findings: as Markdown: title, where from, then each finding, Margin last", mdText);
   const tx = FI.text(doc, doc.notes.slice(1));
   ok(/^Beam bending\nFrom a chat with Claude, .+\n\n1\. Why the cube\?\n“δ ∝ L³”\nQ: Why the cube\?\nA: Since δ ∝ L³, doubling L gives 8 times\.\n\nMade with Margin/.test(tx) && !/\*\*|^#/m.test(tx), "findings: as plain text for a group chat (no marks, formulas as you'd type them), only the notes you left in", tx);
   const h = FI.html(doc);

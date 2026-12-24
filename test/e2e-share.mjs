@@ -172,8 +172,8 @@ await sp.evaluate(() => {
 await sp.locator("#copy").click();
 await sp.waitForFunction(() => window.__copied, null, { timeout: 3000 }).catch(() => {});
 const copied = await sp.evaluate(() => window.__copied);
-ok(!!copied && copied.text.startsWith(`Beam bending\nFrom a chat with Claude, ${day}\n\n1. Why the deflection grows as L³\n“δ = PL³/3EI”\nQ: Why the cube?\nA: Because the deflection adds up`) && !/slope is zero|In practice/.test(copied.text) && /\nMade with Margin, notes beside your AI chats: https:\/\/fakitson\.github\.io\/margin\/\n$/.test(copied.text), "Copy: as plain text (title, each finding, Margin last), only what you left in", copied && copied.text);
-ok(!!copied && /^<h1>Beam bending<\/h1>/.test(copied.html) && /<blockquote>δ = PL³\/3EI<\/blockquote>/.test(copied.html) && /δ = PL³\/\(3EI\)/.test(copied.html) && !/katex|\$/.test(copied.html) && /<a href="https:\/\/fakitson\.github\.io\/margin\/">Margin<\/a>/.test(copied.html), "...and as rich text for a document (formulas as you'd type them)", copied && copied.html.slice(0, 400));
+ok(!!copied && copied.text.startsWith(`Beam bending\nFrom a chat with Claude, ${day}\n\n1. Why the deflection grows as L³\n“δ = PL³/3EI”\nQ: Why the cube?\nA: Because the deflection adds up`) && !/slope is zero|In practice/.test(copied.text) && /\nMade with Margin, notes beside your AI chats: https:\/\/fakitson\.github\.io\/Margin\/\n$/.test(copied.text), "Copy: as plain text (title, each finding, Margin last), only what you left in", copied && copied.text);
+ok(!!copied && /^<h1>Beam bending<\/h1>/.test(copied.html) && /<blockquote>δ = PL³\/3EI<\/blockquote>/.test(copied.html) && /δ = PL³\/\(3EI\)/.test(copied.html) && !/katex|\$/.test(copied.html) && /<a href="https:\/\/fakitson\.github\.io\/Margin\/">Margin<\/a>/.test(copied.html), "...and as rich text for a document (formulas as you'd type them)", copied && copied.html.slice(0, 400));
 ok((await sp.locator("#said").innerText()) === "Copied 1 finding. Paste it in your group chat or a document.", "...saying what it did and where to paste it", await sp.locator("#said").innerText());
 
 // 6) Your own title, and Save .md (whole answer where you asked for it)
@@ -183,7 +183,7 @@ await f2.locator(".whole").click();
 const [dl] = await Promise.all([sp.waitForEvent("download", { timeout: 5000 }).catch(() => null), sp.locator("#save").click()]);
 const file = dl ? fs.readFileSync(await dl.path(), "utf8") : "";
 ok(!!dl && dl.suggestedFilename() === "Beams what we found (findings).md", "Save .md: a Markdown file named after your title", dl && dl.suggestedFilename());
-ok(file.startsWith(`# Beams: what we found\n\n_From a chat with Claude · ${day} · 1 finding_\n\n## 1. Why the deflection grows as L³\n\n> δ = PL³/3EI\n\n**Why the cube?**\n\nBecause the deflection adds up`) && /In practice: halve the span/.test(file) && !/slope is zero/.test(file) && /_Made with Margin, notes beside your AI chats: \[Margin\]\(https:\/\/fakitson\.github\.io\/margin\/\)_\n$/.test(file), "...with your title, the whole answer you asked for, nothing you left out", file);
+ok(file.startsWith(`# Beams: what we found\n\n_From a chat with Claude · ${day} · 1 finding_\n\n## 1. Why the deflection grows as L³\n\n> δ = PL³/3EI\n\n**Why the cube?**\n\nBecause the deflection adds up`) && /In practice: halve the span/.test(file) && !/slope is zero/.test(file) && /_Made with Margin, notes beside your AI chats: \[Margin\]\(https:\/\/fakitson\.github\.io\/Margin\/\)_\n$/.test(file), "...with your title, the whole answer you asked for, nothing you left out", file);
 ok((await sp.locator("#said").innerText()) === "Saved to your Downloads.", "...saying where it went");
 
 // 7) Print: the page as it reads, without the buttons or what you left out

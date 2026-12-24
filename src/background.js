@@ -1,5 +1,5 @@
 // Keeps your notes safe: sync across computers and the backup folder (src/vault.js).
-if (typeof importScripts === "function") importScripts("folders.js", "sort.js", "study.js", "session-notes.js", "vault.js", "usage.js", "sessions.js");
+if (typeof importScripts === "function") importScripts("md.js", "folders.js", "sort.js", "study.js", "session-notes.js", "vault.js", "usage.js", "sessions.js");
 
 // Margin's background worker. When a site has to be asked "by hand" (always on
 // ChatGPT and Gemini; on claude.ai only if its private API fails), it keeps a helper tab
@@ -1113,7 +1113,7 @@ const PAGE_SCRIPT = {
     "https://claude.ai/*", "https://*.claude.ai/*", "https://chatgpt.com/*", "https://*.chatgpt.com/*", "https://gemini.google.com/*",
     ...SENSITIVE_HOSTS.flatMap((h) => [`https://${h}/*`, `https://*.${h}/*`]),
   ],
-  js: ["src/md.js", "src/place.js", "src/page.js"],
+  js: ["src/md.js", "src/layer.js", "src/place.js", "src/page.js"],
   runAt: "document_idle",
   allFrames: false,
   persistAcrossSessions: true,
@@ -1313,7 +1313,7 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
     };
     const listener = (m, sender) => {
       if (!m || m.type !== "proxy-progress" || m.reqId !== msg.reqId || !sender.tab || sender.tab.id !== tabId) return;
-      if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0, noUpload: !!m.noUpload }));
+      if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0, noUpload: !!m.noUpload, partial: m.partial || "" }));
       if (m.step) return relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: m.step });
       relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, engine: "claude" } : {}) });
       if (m.done) end(resolve);
@@ -1368,11 +1368,13 @@ async function pageAsk(msg, originTab, pick, ms) {
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
   if (engine === "claude" && Date.now() >= pageApiBrokenUntil) {
     let skip = null;
+    let best = ""; // the most any try got
     for (let i = 0; i < 2; i++) {
       try {
         const tabId = await claudeTab(originTab, skip);
         return await askViaProxy(msg, originTab, tabId, ms);
       } catch (e) {
+        if (e.partial && e.partial.length > best.length) best = e.partial;
         if (e.status === 429) throw new Error(/usage limit/.test(e.message) ? e.message : "You've hit your Claude usage limit for now. Try again later."); // (with when it resets: claude-api.js)
         if (e.status === 409) throw e; // every side chat is busy answering: not a broken API
         if (e.status === 413) throw new Error(msg.image ? "That picture is too big for Claude. Try a smaller one." : "That's too much text to ask about at once. Highlight a shorter part.");
@@ -1385,7 +1387,12 @@ async function pageAsk(msg, originTab, pick, ms) {
         }
         if (e.status === 401) throw new Error("Log in to claude.ai in this browser, then try again.");
         if (e.status >= 500 || !e.status) {
-          if (i === 0) continue; // busy or the network blinked: once more
+          if (i === 0) {
+            relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: "again" });
+            continue; // busy or the network blinked: once more
+          }
+          // both broke off half-way: the note keeps the most it got, and says so
+          if (best) return relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, done: true, cutOff: true, text: best, engine: "claude" });
           break;
         }
         pageApiBrokenUntil = Date.now() + 5 * 60e3; // claude.ai's API changed: type for a while
@@ -1470,7 +1477,7 @@ async function mathFiles() {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "page-math" || !sender.tab) return;
   chrome.scripting
-    .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js"] })
+    .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js", "vendor/katex/contrib/mhchem.min.js"] })
     .then(mathFiles)
     .then(reply, (e) => reply({ error: String((e && e.message) || e) }));
   return true;

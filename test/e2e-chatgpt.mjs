@@ -61,7 +61,8 @@ const S = (sel) => page.locator("margin-notes").locator(sel);
 const line = page.locator(R('div[data-chatgpt-assistant-response] div[data-response-body] p'), { hasText: "cosine coefficient" });
 const b = await line.boundingBox();
 await page.mouse.move(b.x + 100, b.y + b.height / 2, { steps: 5 });
-await page.waitForTimeout(400);
+// wait for the highlight, not a fixed 400 ms: on a busy CI machine it can come a little later
+await S(".hover-mark.on").first().waitFor({ timeout: 3000 }).catch(() => {});
 ok((await S(".hover-mark.on").count()) === 1, "hovering a ChatGPT line highlights it");
 const markBox = await S(".hover-mark").boundingBox();
 ok(markBox.x > 260, `highlight sits on the answer, not the sidebar (x=${Math.round(markBox.x)})`);
@@ -88,7 +89,7 @@ ok(/\[a picture I attached\]/.test(sentQ) && /you can't see that picture or file
 ok((await page.locator(R('div[data-user-message-bubble]')).count()) === 1, "main chat untouched");
 const focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
 ok(focused !== "IFRAME", `keyboard focus came back to the page (${focused})`);
-await page.waitForFunction(() => !document.querySelector("margin-notes").shadowRoot.querySelector(".card .foot input").disabled, null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
+await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy):has(.turns)"), null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
 await S(".card .foot input").click();
 await page.keyboard.type("Explain more simply");
 await page.keyboard.press("Enter");

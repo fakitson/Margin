@@ -42,25 +42,735 @@
   const bare = (t) => String(t || "").replace(/^["'“”‘’«»「『]+|["'“”‘’«»」』.。۔।]+$/g, "").replace(/\s+/g, " ").trim();
 
   // ---------- formulas ----------
-  // $$…$$ and \[…\] (display), \(…\) and $…$ (inline), and a bare \begin{aligned}…\end{aligned}-
-  // style block. Found in one left-to-right pass, so one kind can't cut into another. A $…$ follows
-  // Pandoc's rule, so prices stay prices: no space just inside either $, and no digit right after
-  // the closing one ("$5 and $10"). It may wrap onto the next line but not across a blank line. An
-  // unclosed one (an answer still coming in) is left as text until it closes.
+  // $$…$$ and \[…\] (display), \(…\) and $…$ (inline), found in one left-to-right pass, so one kind
+  // can't cut into another. A $…$ follows Pandoc's rule, so prices stay prices: no space just inside
+  // either $, and no digit right after the closing one ("$5 and $10"). It may wrap onto the next line
+  // but not across a blank line. An unclosed one (an answer still coming in) is left as text until it
+  // closes.
   const MATH_RE = new RegExp(
     [
       /(?<!\\)\$\$([\s\S]+?)\$\$/.source,
       /(?<!\\)\\\[([\s\S]+?)\\\]/.source,
       /(?<!\\)\\\(([\s\S]+?)\\\)/.source,
       /(?<!\\)\$(?=[^\s$])((?:\\[\s\S]|[^$\\\n]|\n(?![ \t]*\n))+?)(?<=[^\s\\])\$(?!\d)/.source,
-      /(\\begin\{((?:aligned|align|alignat|gather|gathered|equation|cases|split|multline|[pbBvV]?matrix)\*?)\}[\s\S]*?\\end\{\6\})/.source,
     ].join("|"),
     "g"
   );
-  // fn(TeX, display, as written) for every formula in s
-  const eachMath = (s, fn) => s.replace(MATH_RE, (m, dd, sq, rd, d, env) => fn(dd ?? sq ?? rd ?? d ?? env, dd != null || sq != null || env != null, m));
+  // fn(TeX, display, as written) for every formula in s, also those whose signs got lost (see below:
+  // "as written" has them again). live: s is still arriving; fn(null, display) is one that's half there.
+  function eachMath(s, fn, live) {
+    const parts = []; // what's between two formulas, and the formulas
+    let from = 0;
+    for (const m of s.matchAll(MATH_RE)) {
+      if (m[3] && /(?<!\\)\$/.test(m[3].replace(/\\(?:text\w*|mbox)\{[^{}]*\}/g, ""))) continue; // (\(a$ and $b\): two, mixed up)
+      parts.push(s.slice(from, m.index), m);
+      from = m.index + m[0].length;
+    }
+    parts.push(s.slice(from));
+    const maybe = parts.some((t, i) => i % 2 === 0 && HINT.test(t)) || (live && COMING.test(parts[parts.length - 1]));
+    deepest = 0;
+    const lost = maybe && parts.length === 1 && lostIn(s);
+    return parts
+      .map((t, i) => {
+        if (i % 2) return fn(t[1] ?? t[2] ?? t[3] ?? t[4], t[1] != null || t[2] != null, t[0]);
+        return maybe ? loose(t, fn, { lost, before: i ? "$" : "", live: live && i === parts.length - 1 }) : t;
+      })
+      .join("");
+  }
 
-  const DISPLAY_ENV = /\\begin\{(?:align|alignat|gather|equation|multline|eqnarray|flalign)\*?\}/;
+  // ---------- formulas whose signs got lost ----------
+  // ChatGPT writes \( … \). Where its page doesn't typeset that, its Markdown has eaten the \ before
+  // every sign: ( … ) is what's left, with a \ for \\ in it, a comma for \, and { for \{. And now and
+  // then an AI forgets the signs around a formula, or mixes them up. What can only be a formula is one
+  // all the same. Words, prices, paths (C:\temp), patterns (\d+) and code stay what they are.
+  const HINT = /\\(?:[A-Za-z]{2}|[()[\]$\\])|[\^_]\{|\{,\}|\$[^\S\n]|\$\$|\$[^$\n]+\\[)\]]/;
+  const COMING = /\\[A-Za-z]?$|(?:^|\n)[^\S\n]*\[[^\S\n]*(?:$|\n)/; // …and one that's on its way: "\f", or a line that's only [
+  // How many things a command is about: \frac{a}{b} two, \hat{x} one, \alpha none
+  const TAKES = {};
+  for (const [n, all] of Object.entries({
+    1: "sqrt operatorname boxed cancel bcancel xcancel sout phantom hphantom vphantom smash substack underbrace overbrace pmod pod tag xrightarrow xleftarrow not overleftarrow overleftrightarrow overgroup undergroup utilde underbar dddot ddddot mathds mathbbm mathbb ce pu si unit num ang abs norm ev expval bra ket order vb va vu dv pdv dd",
+    2: "frac dfrac tfrac cfrac sfrac nicefrac flatfrac binom dbinom tbinom overset underset stackrel textcolor colorbox cancelto braket ketbra comm SI",
+  })) for (const c of all.split(" ")) TAKES[c] = +n;
+  const takes = (c) => TAKES[c] ?? +(!!ACCENT[c] || STYLE.test(c) || WORDS.test(c));
+  // …and the ones about nothing that aren't in SIGN
+  const ALONE = new Set(
+    ("mid nmid colon bmod mod hdots iddots vert lvert rvert Vert lVert rVert surd smallint argmax argmin sgn sign diag rank tr Tr Var Cov lcm Hom Aut End coker supp Span grad curl laplacian cross vdot differential ohm degrees celsius degreeCelsius micro angstrom " +
+      "nleq ngeq nless ngtr nparallel nsubseteq nrightarrow nRightarrow sqcup sqcap uplus biguplus bigsqcup bigodot wr amalg diamond Diamond lozenge triangleleft triangleright trianglelefteq trianglerighteq bowtie ltimes rtimes sqsubseteq sqsupseteq dashv vDash Vdash flat natural sharp clubsuit diamondsuit heartsuit spadesuit wp eth mho complement leadsto rightsquigarrow twoheadrightarrow hookleftarrow rightharpoonup rightharpoondown leftharpoonup leftharpoondown curvearrowright circlearrowleft circlearrowright updownarrow Updownarrow Uparrow Downarrow nwarrow swarrow varGamma varDelta varTheta varLambda varXi varPi varSigma varPhi varPsi varOmega digamma hslash eqcirc risingdotseq defeq indep qed Reals reals Complex cnums natnums Alpha Beta Epsilon Zeta Eta Iota Kappa Mu Nu Rho Tau Chi").split(" ")
+  );
+  const known = (c) => !!SIGN[c] || FN.test(c) || takes(c) > 0 || ALONE.has(c);
+  const RELATES = /^(?:mid|nmid|bmod|mod|n?(?:leq|geq|less|gtr|parallel|subseteq|[rR]ightarrow)|sq(?:cup|cap|subseteq|supseteq)|uplus|bowtie|[lr]times|v[dD]ash|Vdash|dashv|leadsto|rightsquigarrow|twoheadrightarrow|rightharpoonup|cross|vdot|defeq|indep|wr|amalg|trianglelefteq)$/;
+  // Words of two or three letters (longer ones are never taken for letters side by side)
+  const SHORT = new Set(
+    ("ad ah al am an as at au be by ca ce da de di do du ed eg el en er es et eu ex go he hi hu ie if il im in is it ja je la le li lo ma me mi my na ne ni no ob of oh ok on or os ou où se si so su te ti to tu um un up us va we zu " +
+      "aan act add age ago aid aim air aka all als and any aos are arm art ask así até aus aux bad bar bed bei big bin bis bit box boy bug bus but buy can car ces cet che chi col com con cup cut dai dal dan das dat day dei del den der des did die dir dit dog dos dry due ear eat een egg ein eje ela ele elk end era esa ese eso est eux " +
+      "eye far fat few fin fit fix fly foi for fra fue fun für gap gas get gli got gut guy had has hat hay heb her het hij him his hit hoe hot how hun ice ich ici ihm ihn ihr ill ist its job kan key kid lab las law lay led leg lei les let ley lie loi los lot low lui mai mal man map mas may men mes met meu mij min mis mit mix mon muy " +
+      "més nas nei nem net new nie nog noi non nor nos not now num nun nur odd off oft oil old one ons ont ook ort our out owe own pas pay per peu più poi pop por pro put que qui raw ray red rid row run sat say sea see sei sem ser ses set seu she sia sie sin sir sit six ski sky sob son sta sua sub sue sul sum sun sur sus são tag " +
+      "tap tax tea tem ten ter the tie tip toe ton too top tot toy tra try tua tun tuo tus two tôt uit uma una und une uno uns use uso van var vez via vom von vor vos war was wat way web weg wel wem wen wer wet who why wie wij win wir won yes yet you zal zij zum zur").split(" ")
+  );
+  const LONE = /^[aeiouyAIOY]$/; // a word of one letter, somewhere: "a", "I", Spanish "y", Italian "e"
+  const at = (re, s, i) => ((re.lastIndex = i), re.exec(s)); // (re is sticky: right there, or not at all)
+  const PATH = /[A-Za-z]:\\|\\\\[A-Za-z]|(?:\.{1,2}|~|%\w+%|[A-Za-z][\w.-]{3,})\\[A-Za-z]/y; // C:\temp, \\server, src\in
+  const PAIR = { "(": ")", "[": "]", "{": "}" };
+  // s[i] opens a bracket: where it's closed, or -1 (not in this paragraph)
+  function shut(s, i) {
+    const a = s[i];
+    const b = PAIR[a];
+    for (let deep = 0, to = Math.min(s.length, i + 3000); i < to; i++) {
+      const c = s[i];
+      if (c === "\\") i++;
+      else if (c === a) {
+        if (++deep > NESTED) return -1;
+      } else if (c === b && !--deep) return i;
+      else if (c === "\n" && at(/\n[^\S\n]*\n/y, s, i)) return -1;
+    }
+    return -1;
+  }
+  // \begin{…} at i: where its \end{…} ends, or -1
+  function endOf(s, i) {
+    const env = at(/\\begin\{([a-zA-Z]+\*?)\}/y, s, i);
+    if (!env) return -1;
+    let deep = 0;
+    for (const m of s.slice(i).matchAll(/\\(begin|end)\{([a-zA-Z]+\*?)\}/g)) if (m[2] === env[1] && !(deep += m[1] === "begin" ? 1 : -1)) return i + m.index + m[0].length;
+    return -1;
+  }
+  // \left at i: where its \right… ends, or -1
+  function rightOf(s, i) {
+    let deep = 0;
+    for (const m of s.slice(i, i + 3000).matchAll(/\\(left|right)(?![a-zA-Z])\s*(\\[a-zA-Z]+|\\?[^\s])?/g)) if (!(deep += m[1] === "left" ? 1 : -1)) return i + m.index + m[0].length;
+    return -1;
+  }
+  // What a command, a ^ or a _ is about, at i: where it ends, or -1
+  function about(s, i, all = true) {
+    while (/\s/.test(s[i] || "")) i++;
+    if (s[i] === undefined || /[})\]&$]/.test(s[i])) return -1;
+    if (!all && at(/[A-Za-z]{2}/y, s, i)) return -1; // (the next word)
+    if (s[i] === "{") return shut(s, i) + 1 || -1;
+    if (s[i] !== "\\") return i + 1;
+    if (deepest > NESTED) return -1;
+    deepest++;
+    const p = command(s, i, true);
+    deepest--;
+    return p && p.k !== " " ? p.e : -1;
+  }
+  const NESTED = 24; // (no formula has more things in things: \frac\frac\frac…)
+  let deepest = 0;
+  // One piece of a formula, at i: { k, e: where it ends, v: as written, tex: it's TeX }; null: no
+  // formula has this. k: "a" a thing (a letter, a number, \frac{a}{b}, (a + b)), "w" letters that may
+  // also be a word, "^" an exponent, an index or a prime, "o" an operator, "," what separates, "|" a
+  // bar, " " a space. all: it's inside something that has to be a formula as a whole.
+  function command(s, i, all) {
+    const m = at(/\\([A-Za-z]+)\*?/y, s, i);
+    if (!m) {
+      const n = s[i + 1] || "";
+      if (n === "{") {
+        const e = s.slice(i, i + 3000).search(/(?<=[^\\](?:\\\\)*)\\\}/);
+        const f = e > 0 && whole(s.slice(i + 2, i + e));
+        return f ? { k: "a", e: i + e + 2, tex: true } : null;
+      }
+      if (/^[,;:!> ]$/.test(n) || (all && /^\s?$/.test(n))) return { k: " ", e: i + 1 + n.length, thin: true };
+      if (n === "|") return { k: "|", e: i + 2, tex: true };
+      if (!all) return null;
+      if (n === "\\") return { k: ",", e: i + 2 };
+      if (/[%$#&_]/.test(n)) return { k: "a", e: i + 2 };
+      return /[\d\-+([.]/.test(n) ? { k: ",", e: i + 1 } : null; // (\\ with a \ eaten)
+    }
+    const name = m[1];
+    let e = i + m[0].length;
+    if (name === "begin") return (e = endOf(s, i)) > 0 ? { k: "a", e, tex: true } : null;
+    if (name === "left" && rightOf(s, i) > 0) return { k: "a", e: rightOf(s, i), tex: true };
+    if (/^(?:q?quad|left|(?:thin|med|thick|en)space)$/.test(name) || LOOKS.test(name)) return { k: " ", e, thin: true };
+    if (all && name === "right") return { k: " ", e, thin: true };
+    if (!known(name) && !all) return null;
+    if (/^(?:rel|bin)$/.test(KIND[SIGN[name]]) || RELATES.test(name)) return { k: "o", e, tex: true };
+    if (name === "sqrt" || name === "dv" || name === "pdv" || name === "dd") if (s[e] === "[") e = shut(s, e) + 1 || e;
+    for (let n = takes(name); n; n--) if ((e = about(s, e, all)) < 0) return null;
+    if (takes(name) || !known(name)) while (s[e] === "{" && shut(s, e) > 0) e = shut(s, e) + 1; // (\dv{x}{t})
+    return { k: "a", e, v: name, tex: known(name), sign: !takes(name) };
+  }
+  function piece(s, i, all) {
+    const c = s[i];
+    let m;
+    if (c === undefined) return null;
+    if ((m = at(all ? /(?:\s|~)+/y : /(?:[^\S\n]|~(?!~))+/y, s, i))) return { k: " ", e: i + m[0].length };
+    if (c === "\\") return command(s, i, all);
+    if (PAIR[c]) {
+      const e = shut(s, i);
+      const inside = e > 0 && s.slice(i + 1, e);
+      if (inside !== false && c === "{" && /^\s*,?\s*$/.test(inside)) return { k: "a", e: e + 1, tex: true };
+      const f = inside !== false && !(c === "[" && !all && /^[\d,\s–-]*$/.test(inside)) && whole(inside); // ([1]: a source)
+      if (f) return { k: "a", e: e + 1, tex: f.tex, in: inside, box: c };
+      const [a, b] = (all && (m = at(/[([]([^()[\],\n]+),([^()[\],\n]+)[)\]]/y, s, i)) ? m.slice(1) : []).map((x) => whole(x)); // [0, 1)
+      return a && b ? { k: "a", e: i + m[0].length, tex: a.tex || b.tex, box: c, in: m[0] } : null;
+    }
+    if (c === "^" || c === "_") {
+      if (!all && /\s/.test(s[i + 1] || " ")) return null;
+      if (all || /[{\\]/.test(s[i + 1])) return (m = about(s, i + 1)) > 0 ? { k: "^", e: m, tex: /[{\\]/.test(s[i + 1]) } : null;
+      m = at(/[-+−]?\d+|[A-Za-z]+|[*+−∞∘°†]|[\u0370-\u03ff]/y, s, i + 1);
+      return m ? { k: "^", e: i + 1 + m[0].length } : null;
+    }
+    if ((m = at(/['’′″]+(?![A-Za-z])/y, s, i))) return { k: "^", e: i + m[0].length };
+    if (c === "|" || c === "‖") return { k: "|", e: i + 1 };
+    if ((m = at(/(?:\d+(?:[.,]\d+)*|\.\d+)(?:\\?%)?/y, s, i))) return { k: "a", e: i + m[0].length, v: m[0], num: true };
+    if ((m = at(/[A-Za-z]+(?![A-Za-z\u00c0-\u024f])/y, s, i))) return { k: "w", e: i + m[0].length, v: m[0] };
+    if ((m = at(/<=>|<->|<=|>=|->|=>|:=|(?<!\*)\*(?!\*)|[=<>+\-−/≤≥≠≈≡≃≅∼∝±∓×⋅·÷∪∩∧∨⊕⊗→←↔⇒⇐⇔↦∈∉⊂⊆⊃⊇∥⊥∘]/y, s, i))) return { k: "o", e: i + m[0].length, v: m[0] };
+    if ((m = at(/[\u0370-\u03ff∞∂∇√∫∬∭∮∑∏∅ℏℓℝℕℤℚℂ…⋯∀∃¬°†½¼¾²³¹⁰⁴-⁹⁺⁻ⁿ₀-₉ₙᵢⱼ\u{1d400}-\u{1d7ff}]\p{M}*(?![\u0370-\u03ff]{2})/uy, s, i))) return { k: "a", e: i + m[0].length, v: m[0] };
+    if (all && /[,;:.!?&…]/.test(c)) return { k: ",", e: i + 1, v: c };
+    return null;
+  }
+  // An operator comes next: "= …", "\to …"
+  const leads = (s, e) => {
+    if (at(/[^\S\n]*(?:[=<>+*/≤≥≠≈±×·−→⇒∈]|-(?![A-Za-z]{2}))/y, s, e)) return true;
+    const m = at(/[^\S\n]*(?=\\[a-zA-Z])/y, s, e);
+    return !!m && (command(s, e + m[0].length) || {}).k === "o";
+  };
+  // Letters side by side: a product (mgh), a name (max), or a word that ends the formula?
+  function letters(s, p, i, { prev, need, gap, all, dash, from }) {
+    const w = p.v;
+    if (/^d[a-zA-Z]$/.test(w) && prev && /\\(?:i{1,3}nt|oint)(?![a-zA-Z])|∫/.test(s.slice(from, i))) return true;
+    const tight = !!at(/[\\^_({[]|['’′](?![A-Za-z])|\d/y, s, p.e); // more of the formula right behind it
+    const then = leads(s, p.e);
+    const last = !!at(/\s*(?:$|[,.;:!?)\]}|&»]|\\[)\]\\])|["”’]/y, s, p.e); // the end of it, or of the sentence
+    if (gap && !need && !all && w.length === 1 && (ofList(s, i, from) || at(/-[A-Za-z]{3}/y, s, p.e))) return false; // (x-axis, n-dimensional)
+    if (!gap && !all && w.length === 3 && need && prev && !tight && !then && /[-‑]/.test(s[i - 1]) && /[aeiou]/.test(w)) return false; // 8-bit
+    if (/^[cdjlmnst]$/i.test(w) && at(/['’][A-Za-z\u00c0-\u024f]/y, s, p.e)) return false; // n'a, l'angle
+    if (/^(?:st|nd|rd|th)$/.test(w) && prev && !gap && !tight && !then && !(all && at(/\s*\\/y, s, p.e))) return false; // 2nd, n-th (but 2nd\cos\theta)
+    if (w.length === 1) {
+      if (all || !LONE.test(w) || !gap && prev || tight || then) return true;
+      if (need && prev) return !dash;
+      return !!prev && (last || /^(?:[dD]elta|partial|nabla)$/.test(prev.v || ""));
+    }
+    if (FN.test(w) || /^(?:sgn|rank|diag|erf|Re|Im)$/.test(w)) if (tight || at(/[^\S\n]+(?:[a-zA-Z](?![a-zA-Z])|\\[a-zA-Z]|[(|√])/y, s, p.e)) return true;
+    if (w.length > 3) return /^[A-Z]{4,5}$/.test(w) && !!prev && (need || !gap) && last;
+    if (SHORT.has(w.toLowerCase())) return !!at(/[\^_]/y, s, p.e) || (!!prev && need && !dash && (last || then)); // v = u + at
+    return all || (!!prev && (!gap || need)) || tight || then;
+  }
+  // The "b)" or "B." of a list that goes on in the same line
+  const ofList = (s, i, from) => !!at(/[a-h]\)|[A-H][.)](?=\s+[\\(\d$])/y, s, i) && (s[i + 1] === "." || !/\([^()]*$/.test(s.slice(s.lastIndexOf("\n", from) + 1, i)));
+  // The longest formula that starts at i: { e: where it ends, tex: there's TeX in it }, or null.
+  // all: { …, whole: it's all of s }
+  function reach(s, i, all) {
+    if (deepest > NESTED) return null;
+    deepest++;
+    const from = i;
+    let e = -1;
+    let tex = false;
+    let soon = false; // TeX in an operator, that counts once something follows it
+    let prev = null;
+    let gap = false; // a space before this piece
+    let dash = false; // the last operator was " - ", which may be a dash
+    let simple = true; // so far it's one sign: "\alpha"
+    let n = 0;
+    for (;;) {
+      const p = piece(s, i, all);
+      if (!p) break;
+      if (p.k === " ") {
+        gap = gap || !p.thin;
+        i = p.e;
+        continue;
+      }
+      const need = !prev || prev.k === "o" || prev.k === ",";
+      if (!n && !all && (/[…⋯]/.test(s[i]) || (p.box && /^\w+$/.test(p.in) && at(/\s/y, s, p.e))) && !leads(s, p.e)) break; // a list's (a) or (2), the (SD) after a word
+      if (p.k === "^" && !all && prev && prev.num && /['’′″]/.test(s[i])) break;
+      if (p.k === "|") {
+        // |x|, or P(A | B)
+        const to = need || !gap ? s.indexOf(s.slice(i, p.e), p.e) : -1;
+        const inside = to > 0 && s.slice(p.e, to);
+        if (need && inside && !/^\s|\s$|\n\s*\n/.test(all ? "" : inside) && whole(inside)) {
+          p.k = "a";
+          p.tex = p.tex || whole(inside).tex;
+          p.e = to + p.e - i;
+        } else if (all || (!need && !gap && at(/_/y, s, p.e))) p.k = "o", (p.bar = true);
+        else break;
+      }
+      if (p.k === "w") {
+        if (!letters(s, p, i, { prev, need, gap, all, dash, from })) break;
+        p.k = "a";
+      } else if (p.k === "o") {
+        if (!prev) {
+          // it starts with a sign: -x, ± 5, → ∞
+          if (!all && !p.tex && !(/^[-+−±]$/.test(p.v) && !/\s/.test(s[p.e] || " "))) break;
+          if (p.tex) (e = p.e), (tex = true);
+        } else if (need && !all && !/^[-+−±∓|]$/.test(p.v || "-")) break;
+        // \alpha-helix, \gamma-ray, "\alpha - the angle"
+        if (!all && prev && /^[-−]$/.test(p.v || "") && !gap && (simple || !at(/\d|\\|[A-Za-z]{1,3}(?![A-Za-z])/y, s, p.e))) if (!at(/\d|\\|[a-zA-Z](?![a-zA-Z])/y, s, p.e)) break;
+        dash = gap && /^[-−]$/.test(p.v || "") && /\s/.test(s[p.e] || " ");
+      } else if (p.k === "^") {
+        if (need && !(prev && prev.bar) && !(all && !prev)) break;
+        if (gap && !all) break;
+      } else if (p.k === "a" && !all && gap && !need) {
+        // side by side with a space between: m \ddot q, but not "\alpha 5" or "\theta (see below)"
+        if (p.num || (p.box && !/[=+\-*/\\^_]|^(?:[kmnp-uw-z]|[T-Z])$/.test(p.in) && !FN.test(prev.v || "")) || p.box === "[") break; // (\psi (x) and \sin (kx), but not a list's "(b)")
+      }
+      if (p.k === "o" || p.k === ",") soon = soon || p.tex;
+      else {
+        e = p.e;
+        tex = tex || soon || !!p.tex;
+        soon = false;
+      }
+      if (n++ || !p.sign) simple = p.k === "^" ? simple : false;
+      prev = p;
+      gap = false;
+      i = p.e;
+    }
+    deepest--;
+    if (all) return n && i >= s.length ? { e: s.length, tex: tex || soon, whole: true } : null;
+    return e > from ? { e, tex } : null;
+  }
+  const whole = (t) => reach(t, 0, true);
+  // What Markdown took out of a formula, put back: the \\ between rows, \{ \}, thin spaces, an index
+  // it took for *italics*. (Not if they're there: then only the signs around it were wrong.)
+  const ROWS = /\\begin\{(?:aligned|alignedat|align|alignat|gathered|gather|cases|[bpvBV]?matrix|smallmatrix|array|split|multline|eqnarray)\*?\}/;
+  const BESIDE = "[=<>]|\\\\(?:implies|iff|to|(?:Long|long)?(?:left|Left)?(?:right|Right)?arrow|[Ll]ongrightarrow|Rightarrow|approx|equiv|leq?|geq?)(?![a-zA-Z])";
+  const uneat = (t) => putBack(t).replace(/(?<!\\)%/g, "\\%"); // (a % would hide what's after it)
+  function putBack(t) {
+    if (/\\[,;:!{}|%#_]|\\\\(?=[\s&]|$)/.test(t)) return t;
+    if (ROWS.test(t)) t = t.replace(/\\\\(?=[a-zA-Z])|\\([a-zA-Z]+)|\\(?=\s|$|[&\d\-+(.|]|\[\s*-?[\d.]+\s*[a-z]{2}\s*\])/g, (m, name) => (!name ? (m.length > 1 ? "\\\\ \\" : "\\\\") : name.length > 1 || known(name) ? m : `\\\\ ${name}`));
+    else t = t.replace(/\\(?=\n)/g, "\\\\");
+    t = t.replace(/\*([^*]+)\*(?=\{)/g, "_$1_").replace(/\*(?=\{)/g, "_");
+    t = sets(t.replace(/\\(left|right|middle|[bB]igg?[lrm]?)\s*([{}])/g, "\\$1\\$2"));
+    return thin(t)
+      .replace(/(\\[a-zA-Z]+|\\math[a-z]+\{\w\}|[A-Zfgh])!(?=\\left)|(\\[a-zA-Z]+|\\math[a-z]+\{\w\}|\b[PEfg])!(?=[([])/g, "$1$2\\!")
+      .replace(/(\\(?:i{1,3}nt|oint|perp))(!+)/g, (_, c, n) => c + "\\!".repeat(n.length))
+      .replace(/\\left\|((?:(?!\\left|\\right)[^])*)\\right\|(?=_\{?(?:[12pF]|\\infty)(?![\w=]))/g, "\\left\\|$1\\right\\|")
+      .replace(/(?<!\\(?:left|right)?)\|([^|]+)(?<!\\(?:right)?)\|(?=_\{?(?:[12pF]|\\infty)(?![\w=]))/g, "\\|$1\\|");
+  }
+  // \, and \; have become a comma and a semicolon. Real ones stand in brackets, in an index, or
+  // between things that are alike: f(x, y), x_{1,2}, a, b
+  const BESIDE_IT = new RegExp(`(?:${BESIDE}|\\\\(?:middle|mid|text)(?![a-zA-Z])|\\|)\\s*$`);
+  const BEFORE_IT = new RegExp(`\\s*(?:${BESIDE}|\\\\(?:middle|mid|text)(?![a-zA-Z]))`, "y");
+  function thin(t) {
+    const list = []; // the brackets we're in: true where a comma is a comma
+    const equations = /[=<>][^;]*;[^;]*[=<>]/.test(t);
+    let out = "";
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (c === "\\") {
+        const n = t[++i] || "";
+        out += c + n;
+        if (n === "{") list.push(true);
+        if (n === "}") list.pop();
+        continue;
+      }
+      if (c === "(" || c === "[") list.push(true);
+      else if (c === "{") list.push(/[\^_]\s*$/.test(out));
+      else if (c === ")" || c === "]" || c === "}") list.pop();
+      const in_ = list[list.length - 1];
+      const beside = c === ";" && (BESIDE_IT.test(out) || at(BEFORE_IT, t, i + 1));
+      if (c === ";" ? beside || (!in_ && !equations) : c === "," && !in_ && (at(/,\s?(?:d|\\mathrm\{d\}|\\partial)\s?(?:\^\{?\d\}?\s?)?(?:\\[a-zA-Z]+|[a-zA-Z])(?![a-zA-Z])/y, t, i) ? /[=+]|\\(?:i{1,3}nt|oint)(?![a-zA-Z])/.test(out) : /[\d}]\s*$/.test(out) && at(/,\\(?:text|mathrm|operatorname)\{(?!\s|(?:and|or|for|if|where|with|when)\b)/y, t, i) || /\d$/.test(out) && at(/,\\(?:sin|cos|tan|ln|log|exp|sqrt|[dt]?frac|pi|mu|Omega)(?![a-zA-Z])/y, t, i) || /[})]$/.test(out) && at(/,\s?(?:e\^|\\exp(?![a-zA-Z]))/y, t, i) || /\}$/.test(out) && at(/,(?:\\left)?[([]/y, t, i))) out += "\\";
+      out += c;
+    }
+    return out;
+  }
+  // {1, 2, 3} was \{1, 2, 3\}, unless a command, a ^ or a _ is about it
+  function sets(t) {
+    let out = "";
+    for (let i = 0; i < t.length; ) {
+      const c = t[i];
+      if (c === "\\" || c === "^" || c === "_") {
+        const m = c === "\\" ? at(/\\(?:([a-zA-Z]+)\*?|[^])/y, t, i) : [c, c];
+        const name = m && m[1];
+        let e = i + (m ? m[0].length : 1);
+        out += t.slice(i, e);
+        let n = !name ? 0 : c !== "\\" ? 1 : /^(?:begin|end)$/.test(name) ? 1 : takes(name) || (known(name) || LOOKS.test(name) ? 0 : 9);
+        if (name === "begin" && at(/\{(?:array|alignedat|alignat)\*?\}/y, t, e)) n = 2;
+        if (name === "sqrt" && t[e] === "[") (out += t.slice(e, shut(t, e) + 1)), (e = shut(t, e) + 1 || t.length);
+        if (!n && name && t[e] === "{" && shut(t, e) > 0 && !/^(?:Pr|max|min|sup|inf|gcd)$/.test(name) && !/[,|:]|\\(?:mid|in|dots|ldots)(?![a-zA-Z])/.test(t.slice(e, shut(t, e)))) n = 1; // \sin{x}
+        for (; n; n--) {
+          const gap = at(/\s*/y, t, e)[0].length;
+          const z = t[e + gap] === "{" ? shut(t, e + gap) : -1;
+          if (z < 0) break;
+          const inside = t.slice(e + gap + 1, z);
+          out += t.slice(e, e + gap) + `{${WORDS.test(name) || /^(?:begin|end)$/.test(name) ? inside : sets(inside)}}`;
+          e = z + 1;
+        }
+        i = e;
+      } else if (c === "{" && shut(t, i) > 0) {
+        const z = shut(t, i);
+        const inside = t.slice(i + 1, z);
+        const plain = (/^\s*$/.test(inside) && /\s*[\^_]/y.test(t.slice(z + 1))) || /^\s*[,;:.=+\-<>]\s*$|^\s*\\(?:rm|bf|it|cal|sf|tt|color|(?:display|text|script)style)(?![a-zA-Z])|\\(?:over|choose|atop)(?![a-zA-Z])/.test(inside);
+        out += plain ? `{${sets(inside)}}` : `\\{${sets(inside)}\\}`;
+        i = z + 1;
+      } else (out += c), i++;
+    }
+    return out;
+  }
+  // ( … ) or [ … ] at i: a formula whose brackets had a \ in front? { t: what's in it, e: its end }
+  function group(s, i, lost) {
+    const c = s[i];
+    let e = shut(s, i);
+    if (e < 0) {
+      const m = at(/[([]\s*[^()[\]\n]*[([][^()[\]\n]+,[^()[\]\n]+[)\]][^()[\]\n]*\s*[)\]]/y, s, i); // (x \in (a, b])
+      if (m && m[0].endsWith(PAIR[c])) e = i + m[0].length - 1;
+    }
+    for (let n = 0; e > 0 && n < 4; n++) {
+      const t = s.slice(i + 1, e);
+      const f = whole(t);
+      if (f) {
+        if ((c === "[" && s[e + 1] === "(") || !(f.tex || (lost && (/^\n[^]*\n$/.test(t) || plainly(t.trim(), lost, s.slice(Math.max(0, i - 12), i)))))) return null;
+        // More of the formula right after it, and the brackets are its own: (n - 1)\sigma, [x, p] = i\hbar
+        const on = reach(s, i, false);
+        if (on && on.e > e + 1 && !(new RegExp(`^\\s*(?:[≈≤≥]|${BESIDE})`).test(s.slice(e + 1, on.e)) && !/,/.test(t))) return null;
+        return { t: t.trim(), e: e + 1 };
+      }
+      // [0, 1) in ( … ): a later one may be the one that closes it
+      const next = s.indexOf(PAIR[c], e + 1);
+      e = next > 0 && !/\n[^\S\n]*\n/.test(s.slice(e, next)) ? next : -1;
+    }
+    return null;
+  }
+  // Did this answer lose its signs? Then (m) is a formula in it too: { its letters, a list's (a), (b) }
+  const GLUED = /[A-Za-z0-9\u00c0-\u052f)\]}\\_^\u0000]/;
+  function lostIn(s) {
+    let letters = null;
+    for (const m of s.matchAll(/[([]/g)) {
+      const i = m.index;
+      if (GLUED.test(s[i - 1] || "")) continue;
+      const e = shut(s, i);
+      if (e < 0 || !/\\[A-Za-z]{2}|[\^_]\{/.test(s.slice(i, e))) continue;
+      const g = group(s, i, null);
+      if (g) letters = (letters || "") + g.t.replace(/\\(?:text\w*|mathrm|operatorname)\{[^{}]*\}|\\[A-Za-z]+/g, " ");
+    }
+    if (letters == null) return null;
+    const [first] = s.match(/(?:^|[\n:;.,])\s*\([aAi]\)\s+(?!(?:is|are|and|or)\b)[^\s,=]/) || [""];
+    const list = /\(a\)/.test(first) && /\(b\)/.test(s) ? "abcdefgh" : /\(A\)/.test(first) && /\(B\)/.test(s) ? "ABCDEFGH" : /\(i\)/.test(first) && /\(ii\)/.test(s) ? "iv" : "";
+    return { letters: new Set(letters.match(/[A-Za-z]/g)), list };
+  }
+  function plainly(t, { letters, list }, was) {
+    if (/^[A-Za-z]$/.test(t)) return !list.includes(t);
+    if (/^[A-Za-z]+$/.test(t)) return /^d[a-z]$/.test(t) || [...t].every((c) => letters.has(c));
+    // (5) may be an equation's number, (1788) a year; "is (5)" can't
+    if (!/[A-Za-z\u0370-\u03ff]/.test(t)) return /^[([]/.test(t) || /(?:^|\s)(?:is|are|was|were|equals?|equal to|than|gives?|yields?|becomes)\s*$/i.test(was);
+    return /[=<>+\-*/^_≤≥≈]|\w['’′]*[(!]/.test(t) || /^[A-Za-z](?:\s*,\s*[A-Za-z])+$|^[([][^()[\]]*,[^()[\]]*[)\]]$/.test(t);
+  }
+  // The formulas in a piece of text that has none with their signs right
+  function loose(s, fn, { lost, before, live }) {
+    let out = "";
+    let done = 0;
+    let hint = -1; // where the next TeX is
+    const put = (a, b, t, display) => {
+      out += s.slice(done, a) + fn(t, display, t == null ? s.slice(a, b) : display ? `$$${t.trim()}$$` : `$${t.trim()}$`);
+      return (done = b);
+    };
+    if (live) s = s.replace(/[\^_]$(?<=\\\S*)|\\+$|\\*[([][^\S\n]*$/, ""); // (x^, a \ and a bracket: shown with what's after it)
+    if (lost) s = s.replace(/([}\])|])\*([^*\n]+?)\*(?=\{)/g, "$1_$2_");
+    for (let i = 0; i < s.length; ) {
+      const c = s[i];
+      const was = i ? s[i - 1] : before;
+      let m;
+      if (c === "\\" || c === "$") {
+        // Signs doubled, \\( … \\), or mixed up: \( … $, \$ … \$, $ … \). Or with spaces: $ … $
+        if ((m = at(/\\\\([([])((?:(?!\n[^\S\n]*\n)[^])+?)\\\\[)\]]/y, s, i)) && whole(m[2].replace(/\\\\/g, "\\"))) {
+          i = put(i, i + m[0].length, m[2].replace(/\\\\/g, "\\"), m[1] === "[");
+          continue;
+        }
+        m = at(/(\\[$([]|\$\$?)\s*((?:(?!\n[^\S\n]*\n)[^$])+?)\s*(?:\\[)\]$]|\$\$?(?!\d))/y, s, i);
+        const f = m && !(c === "$" && /[A-Za-z0-9]/.test(was)) && whole(m[2]);
+        // ($ x $ is one, "$ 5, or $ 6" and "R$ 5 + R$ 6" are prices)
+        if (f && (f.tex || (m[1] !== "\\$" && /[A-Za-z\u0370-\u03ff]/.test(m[2]) && (/\\[([)\]]/.test(m[0]) || (/^\$+\s[^]*\s\$+$/.test(m[0]) && /^[A-Za-z]$|[\^_=<>+*/]/.test(m[2])))))) {
+          i = put(i, i + m[0].length, m[2], /\[|\$\$/.test(m[1]));
+          continue;
+        }
+        if (live && (m = at(/\\\\[([]|\\[$([]|\$\$?(?!\d)/y, s, i)) && (m[0].length > 2 || /\\[A-Za-z]|[\^_]\{/.test(s.slice(i + 2))) && !/\n[^\S\n]*\n/.test(s.slice(i))) {
+          put(i, s.length, null, /\[|\$\$/.test(m[0])); // (it closes later)
+          break;
+        }
+        // It never closes: as far as it goes
+        if ((m = at(/(?:\\[([]|\$\$?(?![\s\d$]))[^\S\n]*/y, s, i))) {
+          const a = i + m[0].length;
+          // (cut off in the middle of it: a title, an answer that stopped)
+          const rest = s.slice(a);
+          if (!rest.includes("\n") && (/\\[A-Za-z]/.test(rest) || (c === "\\" && /[=<>^_]/.test(rest))) && !wordy(rest)) {
+            put(i, s.length, rest, /\[|\$\$/.test(m[0]));
+            break;
+          }
+          const r = reach(s, a, false);
+          if (r && (r.tex || (c === "\\" && /[=<>^_]/.test(s.slice(a, r.e))))) {
+            i = put(i, r.e, s.slice(a, r.e), /\[|\$\$/.test(m[0]));
+            continue;
+          }
+          i = a;
+          continue;
+        }
+      }
+      if ((c === "(" || c === "[") && !GLUED.test(was)) {
+        const g = group(s, i, lost);
+        if (g) {
+          i = put(i, g.e, uneat(g.t), c === "[");
+          continue;
+        }
+        if (live && shut(s, i) < 0 && half(s, i)) {
+          put(i, s.length, null, c === "[");
+          break;
+        }
+      }
+      if (hint < i) {
+        const next = s.slice(i).search(/\\[A-Za-z]{2}|\\[()[\]$\\]|[\^_]\{|\{,\}|\$/);
+        if (next < 0 && !lost && !(live && COMING.test(s))) break;
+        hint = next < 0 ? Infinity : i + next;
+      }
+      if ((m = aside(s, i, was))) {
+        i += m[0].length;
+        continue;
+      }
+      // TeX with no signs around it at all
+      if (at(PATH, s, i)) {
+        i += at(/\S+/y, s, i)[0].length;
+        continue;
+      }
+      if (hint - i < 400 && /\S/.test(c) && !/[A-Za-z0-9\u00c0-\u052f\\_^]/.test(was)) {
+        const r = reach(s, i, false);
+        if (r && r.tex) {
+          const t = s.slice(i, r.e);
+          const a = s.lastIndexOf("\n", i - 1) + 1;
+          const line = at(/[^\S\n]*([.,;]?)[^\S\n]*(?=\n|$)/y, s, r.e);
+          const own = line && !s.slice(a, i).trim() && !(a === 0 && before) && /[=<>≤≥≈]|\\(?:[dt]?frac|i*nt|oint|sum|prod|lim|begin|left|approx|leq?|geq?|to|Rightarrow|implies)(?![a-zA-Z])/.test(t);
+          i = own ? put(i, r.e + line[0].length, uneat(t) + line[1], true) : put(i, r.e, uneat(t), false);
+          continue;
+        }
+        if (live && !r && c === "\\" && !wordy(s.slice(i))) break; // (see below)
+      }
+      m = at(/[\p{L}\p{N}]+/uy, s, i);
+      i += m ? m[0].length : 1;
+    }
+    if (live) {
+      // …and one with no signs that's only half there: \frac{a}
+      const from = Math.max(done, s.lastIndexOf("\n") + 1);
+      let a = s.slice(from).search(/\\[A-Za-z]|[\^_]\{|\{,\}/);
+      if (a >= 0 && !wordy(s.slice(from + a))) {
+        for (a += from; a > from && /[^\s(]/.test(s[a - 1]); ) a--;
+        if (!at(PATH, s, a)) put(a, s.length, null, false);
+      }
+    }
+    return out + s.slice(done);
+  }
+  // What stands before a formula and is no part of it: the end of "it's" and "don't", the l' of "l'\alpha",
+  // a word in quotes, "3D", the 3 of "Fig. 3"
+  const LABEL = /(?:^|[^A-Za-z])(?:fig|figure|eqn?|equation|step|part|no|chapter|section|table|case|question|problem|page|pp?|exercise|example|theorem|lemma|line|row|type|option|choice|answer|group|plan|vitamin|day|week|year|version|class|item|rule|phase|stage|level|note)s?\.?\s$/i;
+  function aside(s, i, was) {
+    if (/['’]/.test(was) && /\S/.test(s[i - 2] || "")) return at(/(?:[stmd]|re|ve|ll)(?![A-Za-z])/y, s, i);
+    if (/['‘"“]/.test(was)) return at(/[A-Za-z0-9]+['’"”]/y, s, i);
+    if (/[A-Za-z0-9\\_^]/.test(was)) return null;
+    const label = LABEL.test(s.slice(Math.max(0, i - 14), i)) && at(/(?:\d+|[A-Za-z])(?=\s)/y, s, i);
+    if (label && !leads(s, i + label[0].length)) return label;
+    const m = at(/[ldj]['’](?=\\?[A-Za-z])|[1-4]-?D(?=\s)/iy, s, i);
+    return m && !(/D$/.test(m[0]) && leads(s, i + m[0].length)) && !/\dd$/.test(m[0]) ? m : null;
+  }
+  // Are there words in it?
+  function wordy(t) {
+    const rest = t.replace(/\\(?:text\w*|mathrm|operatorname|begin|end|ce|pu|SI|si|unit)\s*\{[^{}]*\}?|\\[A-Za-z]*/g, " ");
+    return /[A-Za-z]{4}|[\u00c0-\u024f\u0400-\u9fff]/.test(rest) || (rest.match(/(?<![A-Za-z])[A-Za-z]{2,3}(?=\s)/g) || []).some((w) => SHORT.has(w.toLowerCase()));
+  }
+  // An open ( or [ at the end of what has arrived: is a formula on its way in it?
+  function half(s, i) {
+    const t = s.slice(i + 1);
+    if (/\n[^\S\n]*\n/.test(t) || wordy(t)) return false;
+    return /\\|[\^_]\{/.test(t) || (s[i] === "[" && !s.slice(s.lastIndexOf("\n", i) + 1, i).trim() && /^\s*(?:\n|$)/.test(t));
+  }
+
+  // ---------- commands KaTeX hasn't got ----------
+  // …said with ones it has: the physics and siunitx packages, and what else an AI likes to write.
+  // r.arg() is the next thing the command is about, r.opt() what's in its [ ], r.next() a look ahead.
+  const pow = (x, n) => (n ? `${x}^{${n}}` : x);
+  function slope(d, r) {
+    const n = r.opt();
+    const top = r.arg();
+    const by = [];
+    while (r.next() === "{") by.push(r.arg());
+    if (!by.length) return `\\frac{${pow(d, n)}}{${d}${pow(top, n)}}`; // d/dx
+    const all = n || (by.length > 1 ? by.length : "");
+    return `\\frac{${pow(d, all)}${top}}{${by.map((x) => d + (by.length > 1 ? x : pow(x, n))).join("")}}`;
+  }
+  const around = (a, b) => (r) => `\\left${a}${r.arg()}\\right${b}`;
+  const named = (s) => () => `\\operatorname{${s}}`;
+  const UNIT = {
+    meter: "m", metre: "m", second: "s", gram: "g", newton: "N", joule: "J", watt: "W", pascal: "Pa", kelvin: "K", mole: "mol", ampere: "A", volt: "V", ohm: "\\Omega", hertz: "Hz", coulomb: "C", farad: "F", tesla: "T", weber: "Wb", henry: "H", siemens: "S", candela: "cd", lumen: "lm", lux: "lx", radian: "rad", steradian: "sr", becquerel: "Bq", gray: "Gy", sievert: "Sv", electronvolt: "eV", bar: "bar", liter: "L", litre: "L", minute: "min", hour: "h", day: "d", percent: "\\%", degree: "^{\\circ}", celsius: "^{\\circ}C", degreeCelsius: "^{\\circ}C", angstrom: "Å", tonne: "t", hectare: "ha", atm: "atm", decibel: "dB", dalton: "Da",
+    kg: "kg", cm: "cm", mm: "mm", km: "km", nm: "nm", um: "\\mu m", kJ: "kJ", kPa: "kPa", MPa: "MPa", GPa: "GPa", kN: "kN", kW: "kW", eV: "eV", keV: "keV", MeV: "MeV", GeV: "GeV", mol: "mol", ms: "ms", us: "\\mu s", ns: "ns",
+    femto: "f", pico: "p", nano: "n", micro: "\\mu ", milli: "m", centi: "c", deci: "d", hecto: "h", kilo: "k", mega: "M", giga: "G", tera: "T", peta: "P",
+  };
+  const PREFIX = /^(?:femto|pico|nano|micro|milli|centi|deci|hecto|kilo|mega|giga|tera|peta)$/;
+  // \kilo\gram\per\cubic\metre, or kg/m^3
+  function unit(u) {
+    const parts = [[], []]; // above and below the /
+    let side = 0;
+    let before = "";
+    for (const [, name, other] of u.replace(/[{}~.]|\\[,;:! ]/g, (c) => (c === "." || c.length > 1 ? "." : "")).matchAll(/\\([A-Za-z]+)|((?:\^-?\d+|\^|_|[^\\])+?)(?=\\|$)/g)) {
+      const own = parts[side];
+      if (name === "per") side = 1;
+      else if (name === "squared" || name === "cubed") own.length && (own[own.length - 1] += name === "squared" ? "^{2}" : "^{3}");
+      else if (name === "square" || name === "cubic") before = name === "square" ? "^{2}" : "^{3}";
+      else if (name && PREFIX.test(name)) own.push(UNIT[name]), (own.open = true);
+      else {
+        const s = name ? UNIT[name] ?? name : other.trim().replace(/\^(-?\d+)/g, "^{$1}").replace(/\./g, "\\,");
+        if (own.open) own[own.length - 1] += s;
+        else if (s) own.push(s);
+        if (before && own.length) own[own.length - 1] += before;
+        before = "";
+        own.open = false;
+      }
+    }
+    const [a, b] = parts.map((p) => p.join("\\,"));
+    return `\\mathrm{${a || (b ? "1" : "")}${b ? `/${parts[1].length > 1 ? `(${b})` : b}` : ""}}`;
+  }
+  const number = (x) => x.replace(/\s+/g, "").replace(/(\d)[eE]([-+]?\d+)/, "$1\\times 10^{$2}").replace(/\+-|\\pm/, "\\pm ");
+  const double = (a) => `\\math${/^\d+$/.test(a) ? "bf" : "bb"}{${a}}`; // (KaTeX has no outlined digits)
+  const space = (u) => (/^\\mathrm\{(?:\^|\\%)/.test(u) ? "" : "\\,");
+  const OURS = {
+    __proto__: null,
+    dx: "\\,dx", dy: "\\,dy", dz: "\\,dz", dt: "\\,dt", dr: "\\,dr", ds: "\\,ds", du: "\\,du", ii: "\\mathrm{i}", ee: "\\mathrm{e}", euler: "\\mathrm{e}", DeclareMathOperator: (r) => ((name) => `\\newcommand{${name}}{\\operatorname{${r.raw()}}}`)(r.raw()),
+    dv: (r) => slope("d", r), derivative: (r) => slope("d", r), pdv: (r) => slope("\\partial ", r), partialderivative: (r) => slope("\\partial ", r),
+    dd: (r) => `\\,${pow("\\mathrm{d}", r.opt())}${/[{a-zA-Z\\]/.test(r.next()) ? r.arg() : ""}`, differential: (r) => `\\mathrm{d}${r.arg()}`,
+    abs: around("|", "|"), norm: around("\\|", "\\|"), bra: (r) => `\\langle ${r.arg()}|`, ket: (r) => `|${r.arg()}\\rangle `, order: (r) => `\\mathcal{O}\\left(${r.arg()}\\right)`, comm: (r) => `\\left[${r.arg()},${r.arg()}\\right]`, commutator: (r) => `\\left[${r.arg()},${r.arg()}\\right]`, acomm: (r) => `\\left\\{${r.arg()},${r.arg()}\\right\\}`, eval: (r) => `\\left.${r.arg()}\\right|`,
+    ketbra: (r) => `|${r.arg()}\\rangle\\langle ${r.arg()}|`, dyad: (r) => `|${r.arg()}\\rangle\\langle ${r.arg()}|`, mel: (r) => `\\langle ${r.arg()}|${r.arg()}|${r.arg()}\\rangle `, matrixel: (r) => `\\langle ${r.arg()}|${r.arg()}|${r.arg()}\\rangle `,
+    braket: (r) => ((a) => `\\langle ${a}${r.next() === "{" ? `|${r.arg()}` : ""}\\rangle `)(r.arg()), ip: (r) => `\\langle ${r.arg()}|${r.arg()}\\rangle `, ev: (r) => `\\langle ${r.arg()}\\rangle `, expval: (r) => `\\langle ${r.arg()}\\rangle `, mean: (r) => `\\langle ${r.arg()}\\rangle `,
+    qty: (r) => (/[([|]/.test(r.next()) ? r.fence() : ((a) => (r.next() === "{" ? ((u) => number(a) + space(u) + u)(unit(r.raw())) : `\\left\\{${a}\\right\\}`))(r.arg())), pqty: around("(", ")"), bqty: around("[", "]"),
+    vb: (r) => `\\mathbf{${r.arg()}}`, va: (r) => `\\vec{\\mathbf{${r.arg()}}}`, vu: (r) => `\\hat{\\mathbf{${r.arg()}}}`, vectorbold: (r) => `\\mathbf{${r.arg()}}`, grad: "\\nabla ", gradient: "\\nabla ", curl: "\\nabla\\times ", divergence: "\\nabla\\cdot ", laplacian: "\\nabla^{2} ", cross: "\\times ", vdot: "\\cdot ", dotproduct: "\\cdot ", crossproduct: "\\times ",
+    SI: (r) => ((a) => ((u) => number(a) + space(u) + u)(unit(r.raw())))(r.raw()), si: (r) => unit(r.raw()), unit: (r) => unit(r.raw()), num: (r) => number(r.raw()), ang: (r) => `${r.raw().split(";")[0]}^{\\circ}`, SIrange: (r) => `${number(r.raw())}\\text{ to }${((a) => ((u) => number(a) + space(u) + u)(unit(r.raw())))(r.raw())}`, qtyrange: (r) => OURS.SIrange(r),
+    degrees: "^{\\circ}", celsius: "^{\\circ}\\mathrm{C}", degreeCelsius: "^{\\circ}\\mathrm{C}", degC: "^{\\circ}\\mathrm{C}", degF: "^{\\circ}\\mathrm{F}", ohm: "\\Omega ", micro: "\\mu ", angstrom: "\\text{Å}", textdegree: "^{\\circ}", euro: "\\text{€}", texteuro: "\\text{€}",
+    supp: named("supp"), span: named("span"), Span: named("span"), spn: named("span"), im: named("im"), argmax: () => "\\operatorname*{arg\\,max}", argmin: () => "\\operatorname*{arg\\,min}", E: "\\mathbb{E}", C: "\\mathbb{C}", Q: "\\mathbb{Q}", F: "\\mathbb{F}", K: "\\mathbb{K}", Prob: "\\Pr", grande: "",
+    mathds: (r) => double(r.arg()), mathbbm: (r) => double(r.arg()), displaylimits: "", eu: "\\mathrm{e}", mathbold: (r) => `\\boldsymbol{${r.arg()}}`, symbf: (r) => `\\mathbf{${r.arg()}}`, vectorsym: (r) => `\\boldsymbol{${r.arg()}}`, bold: (r) => `\\mathbf{${r.arg()}}`,
+    flatfrac: (r) => `{${r.arg()}}/{${r.arg()}}`, nicefrac: (r) => `{${r.arg()}}/{${r.arg()}}`, sfrac: (r) => `{${r.arg()}}/{${r.arg()}}`, cancelto: (r) => ((to) => `\\cancel{${r.arg()}}^{${to}}`)(r.arg()), slashed: (r) => `\\not{${r.arg()}}`, dbar: "đ", overarc: (r) => `\\overgroup{${r.arg()}}`, wideparen: (r) => `\\overgroup{${r.arg()}}`, overparen: (r) => `\\overgroup{${r.arg()}}`, arc: (r) => `\\overgroup{${r.arg()}}`, underparen: (r) => `\\undergroup{${r.arg()}}`,
+    bbox: (r) => (r.opt(), `{${r.arg()}}`), enclose: (r) => (r.arg(), r.opt(), `\\boxed{${r.arg()}}`), framebox: (r) => `\\boxed{${r.arg()}}`, uline: (r) => `\\underline{${r.arg()}}`, href: (r) => (r.raw(), `{${r.arg()}}`), url: (r) => `\\text{${r.raw()}}`, htmlClass: (r) => (r.raw(), `{${r.arg()}}`), htmlId: (r) => (r.raw(), `{${r.arg()}}`), htmlStyle: (r) => (r.raw(), `{${r.arg()}}`), htmlData: (r) => (r.raw(), `{${r.arg()}}`), includegraphics: (r) => (r.opt(), r.raw(), ""), class: (r) => (r.raw(), `{${r.arg()}}`), cssId: (r) => (r.raw(), `{${r.arg()}}`), style: (r) => (r.raw(), `{${r.arg()}}`), mathchoice: (r) => (r.arg(), ((x) => (r.arg(), r.arg(), `{${x}}`))(r.arg())),
+    mbox: (r) => `\\text{${r.raw()}}`, hbox: (r) => `\\text{${r.raw()}}`, textsc: (r) => `\\text{${r.raw()}}`, textsl: (r) => `\\textit{${r.raw()}}`, textnormal: (r) => `\\text{${r.raw()}}`, mathtext: (r) => `\\text{${r.raw()}}`, ensuremath: (r) => `{${r.arg()}}`, intertext: (r) => `\\\\ \\text{${r.raw()}}\\\\ `, shortintertext: (r) => `\\\\ \\text{${r.raw()}}\\\\ `, parbox: (r) => (r.opt(), r.raw(), `\\text{${r.raw()}}`),
+    mspace: (r) => `\\mkern${r.raw()} `, vspace: (r) => (r.raw(), ""), hfill: "\\quad ", hfil: "\\quad ", par: "\\quad ", noindent: "", strut: "", hdots: "\\dots ", hdotsfor: (r) => (r.raw(), "\\dots "), iddots: "⋰", require: (r) => (r.raw(), ""), eqref: (r) => (r.raw(), ""), ref: (r) => (r.raw(), ""), cite: (r) => (r.opt(), r.raw(), ""), protect: "", allowdisplaybreaks: "", displaybreak: "", centering: "", hskip: "\\hskip", newpage: "", bigskip: "", medskip: "", smallskip: "", negmedspace: "\\!", negthickspace: "\\!",
+    qed: "\\square ", QED: "\\square ", xmark: "✗", cmark: "✓", tick: "✓", lightning: "\\text{↯}", contradiction: "\\Rightarrow\\!\\Leftarrow ", defeq: "\\coloneqq ", eqdef: "\\eqqcolon ", hateq: "\\mathrel{\\hat{=}}", corresponds: "\\mathrel{\\hat{=}}", bigtimes: "\\mathop{\\Large\\times}", indep: "\\perp\\!\\!\\!\\perp ", Perp: "\\perp\\!\\!\\!\\perp ", given: "\\mid ", centernot: "\\not", iiiint: "\\iint\\!\\!\\iint", idotsint: "\\int\\!\\cdots\\!\\int", fint: "⨍", averageint: "⨍",
+    prescript: (r) => ((a, b) => `{}^{${a}}_{${b}}{${r.arg()}}`)(r.arg(), r.arg()), sideset: (r) => ((a, b) => `{}${a}${r.next() === "\\" ? r.arg() : ""}${b}`)(r.arg(), r.arg()), root: (r) => `\\sqrt[${r.until("\\of")}]{${r.arg()}}`,
+  };
+  // …and some KaTeX has got, but not the way it's meant: \braket{a}{b}, the probability \P(A) (not
+  // ¶), \div with nothing before it to divide, and links and HTML (it draws those in red, for safety:
+  // here only their words count)
+  const MEANT = {
+    __proto__: null,
+    braket: OURS.braket,
+    href: OURS.href, url: OURS.url, htmlClass: OURS.htmlClass, htmlId: OURS.htmlId, htmlStyle: OURS.htmlStyle, htmlData: OURS.htmlData, includegraphics: OURS.includegraphics,
+    P: (r) => (/[([{\\_]/.test(r.next()) ? "\\mathbb{P}" : "\\P "),
+    div: (r) => (/(?:^|[=(+\-,&{[]|\\(?:q?quad|to|implies|Rightarrow|iff|equiv)\s)\s*$/.test(r.before()) ? "\\nabla\\cdot " : "\\div "),
+  };
+  for (const n of "Tr tr rank rk sgn sign diag Var Cov Corr erf erfc Res lcm Hom Aut End Ker coker conv vol arsinh arcosh artanh arccot sech csch cosec cis rot".split(" ")) OURS[n] ??= named(n);
+  function expand(t, words = OURS, deep = 0) {
+    let out = "";
+    let i = 0;
+    const next = () => {
+      while (/\s/.test(t[i] || "")) i++;
+      return t[i] || "";
+    };
+    const raw = () => {
+      if (next() !== "{") {
+        const e = about(t, i);
+        const s = e > 0 ? t.slice(i, e) : "";
+        i = e > 0 ? e : i;
+        return s;
+      }
+      const e = shut(t, i);
+      const s = t.slice(i + 1, e < 0 ? t.length : e);
+      i = e < 0 ? t.length : e + 1;
+      return s;
+    };
+    const r = {
+      next,
+      raw,
+      before: () => out,
+      arg: () => (deep > 12 ? raw() : expand(raw(), words, deep + 1)),
+      opt() {
+        const e = next() === "[" ? shut(t, i) : -1;
+        const s = e < 0 ? "" : t.slice(i + 1, e);
+        if (e > 0) i = e + 1;
+        return s;
+      },
+      fence() {
+        const a = next();
+        const e = a === "|" ? t.indexOf("|", i + 1) : shut(t, i);
+        if (e < 0) return "";
+        const s = t.slice(i + 1, e);
+        i = e + 1;
+        return `\\left${a}${deep > 12 ? s : expand(s, words, deep + 1)}\\right${a === "|" ? a : PAIR[a]}`;
+      },
+      until(w) {
+        const e = t.indexOf(w, i);
+        const s = t.slice(i, e < 0 ? i : e);
+        i = e < 0 ? i : e + w.length;
+        return s.trim();
+      },
+    };
+    while (i < t.length) {
+      const m = t[i] === "\\" ? at(/\\(?:([A-Za-z]+)(\*?)|[^])/y, t, i) : null;
+      if (!m) {
+        out += t[i++];
+        continue;
+      }
+      const to = m[1] && words[m[1]];
+      i += m[0].length;
+      out += to == null ? m[0] : typeof to === "string" ? to : to(r);
+    }
+    return out;
+  }
+  // The words in a formula are left alone by f
+  const WORDED = /(\\(?:text\w*|mbox|hbox|operatorname\*?|ce|pu|begin|end|SI|si|unit|qty|tag\*?|label|url|href|color|textcolor)\s*\{(?:[^{}\\]|\\[^]|\{(?:[^{}\\]|\\[^]|\{[^{}]*\})*\})*\})/;
+  const outside = (t, f) => t.split(WORDED).map((x, i) => (i % 2 ? x : f(x))).join("");
+  // What KaTeX would take as it stands, and get wrong: x^10 is x to the 10, a % doesn't hide the
+  // rest, and -> is an arrow
+  const tidy = (t) => {
+    t = t
+      .replace(/(?<!\\)%/g, "\\%")
+      .replace(/[′″‴]+/g, (a) => "'".repeat([...a].reduce((n, c) => n + "′″‴".indexOf(c) + 1, 0)))
+      .replace(/\\(left|right|middle)\s*([{}])/g, "\\$1\\$2")
+      .replace(/\\begin\{([bpvBV]?)matrix\*?\}\s*\[([lcr|\s]+)\]([^]*?)\\end\{\1matrix\*?\}/g, (_, k, cols, rows) => {
+        const [a, b] = { p: "()", b: "[]", v: "||", B: ["\\{", "\\}"], V: ["\\|", "\\|"] }[k] || "..";
+        return `\\left${a}\\begin{array}{${cols}}${rows}\\end{array}\\right${b}`; // (with a line before the last column)
+      });
+    if (/\\(?:braket|P|div|href|url|html[A-Z][a-z]+|includegraphics)(?![a-zA-Z])/.test(t)) t = expand(t, MEANT);
+    if (/\\begin\{CD\}/.test(t)) return t;
+    return outside(t, (x) =>
+      x
+        .replace(/([\^_])\s*([-−]?\d+(?:\.\d+)?|[-−](?:[a-z](?![a-zA-Z])|\\[a-zA-Z]+))/g, (m, s, a) => (a.length > 1 ? `${s}{${a}}` : m))
+        .replace(/_(max|min|eff|tot|total|avg|ref|crit|net|rms|kin|pot|ext|obs|init|final|initial|out)(?![a-zA-Z])/g, "_{\\text{$1}}")
+        .replace(/<=>|<->|->|=>|<=|>=|\s!=(?=\s)/g, (a) => ({ "<=>": "\\Leftrightarrow ", "<->": "\\leftrightarrow ", "->": "\\to ", "=>": "\\Rightarrow ", "<=": "\\le ", ">=": "\\ge " })[a] || " \\ne")
+    );
+  };
+  // KaTeX says what it can't read. What's meant is mostly clear: that, put right.
+  const ENV = { eqnarray: "aligned", IEEEeqnarray: "aligned", IEEEeqnarraybox: "aligned", split: "aligned", flalign: "aligned", multline: "gathered", multlined: "gathered", tabular: "array", tabularx: "array", longtable: "array", psmallmatrix: "pmatrix", bsmallmatrix: "bmatrix", vsmallmatrix: "vmatrix", dmatrix: "matrix", numcases: "cases", empheq: "aligned", align: "aligned", alignat: "alignedat", gather: "gathered", equation: "gathered", subequations: "gathered", math: "", displaymath: "", center: "", document: "", figure: "", theorem: "", proof: "" };
+  const reenv = (t, from) => {
+    const to = ENV[from.replace("*", "")];
+    if (to == null) return t.replace(new RegExp(`\\\\(?:begin|end)\\{${from.replace("*", "\\*")}\\}`, "g"), "");
+    const lines = from.startsWith("eqnarray") || from.startsWith("IEEE") ? t.replace(/&\s*([^&\\]*?|\\[a-zA-Z]+\s*)\s*&/g, "&$1 ") : t;
+    return lines.replace(new RegExp(`\\\\(begin|end)\\{${from.replace("*", "\\*")}\\}${from.startsWith("IEEE") ? "(?:\\{[^{}]*\\})?" : ""}`, "g"), to ? `\\$1{${to}}` : "");
+  };
+  function mend(t, e) {
+    const says = String((e && e.rawMessage) || e);
+    const where = e && e.position != null ? e.position : t.length;
+    let m;
+    if ((m = /Undefined control sequence: \\([a-zA-Z]+)/.exec(says))) {
+      const name = m[1];
+      const k = [1, 2].map((n) => name.length - n).find((k) => k > 2 && SIGN[name.slice(0, k)]); // \cdotx, \alphat
+      const to = k ? `\\${name.slice(0, k)} ${name.slice(k)}` : `\\operatorname{${name}}`;
+      return t.replace(new RegExp(`\\\\${name}(?![a-zA-Z])`, "g"), () => to);
+    }
+    if ((m = /Undefined control sequence: (\\.)/.exec(says))) return t.slice(0, where) + t.slice(where).replace(m[1], m[1].slice(1));
+    if ((m = /Can't use function '\\([a-zA-Z]+)' in math mode/.exec(says))) return t.replace(new RegExp(`\\\\${m[1]}(?![a-zA-Z])\\s*`, "g"), () => ({ O: "\\mathcal{O}", L: "\\mathcal{L}", H: "\\mathbb{H}", l: "\\ell ", i: "\\imath ", j: "\\jmath " })[m[1]] || (m[1].length > 1 ? "" : m[1]));
+    if ((m = /No such environment: (\S+)/.exec(says)) || (m = /\{([a-zA-Z]+\*?)\} can be used only in display mode/.exec(says))) return reenv(t, m[1]);
+    if (/^Double (?:super|sub)script/.test(says)) return `${t.slice(0, where)}{}${t.slice(where)}`;
+    if (/^Unexpected end of input in a macro/.test(says)) return `${t}{}`;
+    if (/^\\middle without/.test(says)) return t.replace(/\\middle(?![a-zA-Z])\s*/g, "");
+    if (/^Limit controls/.test(says)) return t.slice(0, where) + t.slice(where).replace(/^\s*\\(?:no)?limits/, "");
+    if (/Expected group (?:after|as)/.test(says)) {
+      // x^, \sqrt, \frac{a}: nothing there
+      const end = e.position != null && e.length != null ? where + e.length : t.length;
+      return /got 'EOF'|end of input/.test(says) || end >= t.length ? `${t}{}` : `${t.slice(0, end)}{}${t.slice(end)}`;
+    }
+    if (/Expected 'EOF', got '&'|Expected 'EOF', got '\\\\'|Expected '\}', got '&'/.test(says) && !/\\text\w*\{[^{}]*(?<!\\)&/.test(t)) return /\\begin\{aligned\}/.test(t) ? t.replace(/(?<!\\)&/g, "") : `\\begin{aligned}${t}\\end{aligned}`;
+    if (/Unknown column alignment/.test(says)) return t.replace(/(\\begin\{(?:array|tabular|tabularx|longtable)\}(?:\[[^\]]*\])?)\{((?:[^{}]|\{[^{}]*\})*)\}/g, (_, a, cols) => `${a}{${cols.replace(/[@!><]\{[^{}]*\}/g, "").replace(/[pmbXS](?:\{[^{}]*\})?/g, "l").replace(/[^lcr|]/g, "")}}`);
+    if (/got '[#_&^]'|got 'EOF'|^Expected & or|Can't use function '\$'|got '\$'|#/.test(says)) {
+      const x = t
+        .replace(/(\\(?:text\w*|mbox|hbox)\{)([^{}$]*)\}/g, (_, a, words) => `${a}${words.replace(/(?<!\\)[_#&]/g, "\\$&").replace(/(?<!\\)\^/g, "\\textasciicircum ")}}`)
+        .replace(/(?<!\\)#/g, "\\#");
+      if (x !== t) return x;
+      if (/'\$'/.test(says)) return t.replace(/(?<!\\)\$/g, "");
+      const open = [...t.matchAll(/\\(begin|end)\{([a-zA-Z]+\*?)\}/g)].reduce((l, [, w, n]) => (w === "begin" ? l.push(n) : l.pop(), l), []);
+      if (open.length) return t + open.reverse().map((n) => `\\end{${n}}`).join("");
+    }
+    return null;
+  }
+
+  const DISPLAY_ENV = /\\begin\{(?:align|alignat|gather|equation|multline|eqnarray|flalign|CD)\*?\}/;
   // Models sometimes write slightly broken TeX. Before giving up, the usual repairs are tried:
   // doubled backslashes (\\frac, from Markdown escaping), unbalanced braces, an unpaired
   // \left or \right, and Unicode signs KaTeX can't place.
@@ -84,36 +794,64 @@
     return out + "}".repeat(open);
   }
   const UNI = { "−": "-", "×": "\\times ", "·": "\\cdot ", "≤": "\\le ", "≥": "\\ge ", "≠": "\\ne ", "≈": "\\approx ", "→": "\\to ", "∞": "\\infty ", "√": "\\sqrt ", "∑": "\\sum ", "∫": "\\int ", "∂": "\\partial " };
+  // (a hundred braces in braces: nobody's formula)
+  const endless = (t) => {
+    let deep = 0;
+    for (const c of t) {
+      if (c === "{" && ++deep > 99) return true;
+      if (c === "}") deep--;
+    }
+    return false;
+  };
   function typeset(t, display, mathml) {
+    if (endless(t)) return null;
     // numbered environments without their "(1)": a note has nothing to refer to
-    const x0 = t.replace(/\\(begin|end)\{(align|alignat|equation|gather|multline)\}/g, "\\$1{$2*}");
+    const x0 = tidy(t).replace(/\\(begin|end)\{(align|alignat|equation|gather|multline)\}/g, "\\$1{$2*}");
     const x1 = x0.replace(/\\label\{[^{}]*\}|\\(?:nonumber|notag)\b/g, "").replace(display ? /(?!)/ : /\\tag\*?\{[^{}]*\}/g, "");
     const x2 = x1.replace(/\\\\(?=[a-zA-Z{}])/g, "\\");
     const x3 = balance(x2).replace(/[−×·≤≥≠≈→∞√∑∫∂]/g, (c) => UNI[c]);
-    for (const x of new Set([x0, x1, x2, balance(x2), x3, x3.replace(/\\(left|right)\b\s*/g, "")])) {
+    let why = null;
+    const html = (x) => {
       try {
-        const html = globalThis.katex.renderToString(x, { displayMode: display || DISPLAY_ENV.test(x), output: mathml ? "htmlAndMathml" : "html", strict: "ignore", throwOnError: true });
-        return html.replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // (its TeX, for copying and tests)
-      } catch {}
+        return globalThis.katex.renderToString(x, { displayMode: display || DISPLAY_ENV.test(x), output: mathml ? "htmlAndMathml" : "html", strict: "ignore", throwOnError: true });
+      } catch (e) {
+        return (why = e), "";
+      }
+    };
+    const done = (h) => h.replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // (its TeX, for copying and tests)
+    for (const x of new Set([x0, x1])) {
+      const h = html(x);
+      if (h) return done(h);
+    }
+    // Commands said with ones it has, and what it says is wrong put right
+    for (const x of new Set([expand(x1), expand(x2), balance(expand(x2)), expand(x3), expand(x3).replace(/\\(left|right)\b\s*/g, "")])) {
+      const seen = new Set();
+      for (let y = x; y != null && !seen.has(y) && seen.size < 12; y = mend(y, why)) {
+        const h = html(y);
+        if (h) return done(h);
+        seen.add(y);
+      }
     }
     return null;
   }
-  // One formula as HTML. Never throws: TeX that KaTeX can't read (or no KaTeX here) stays as
-  // readable TeX. An answer is drawn anew with every word that arrives; its formulas only once.
+  // One formula as HTML. Never throws: TeX that KaTeX can't read (or no KaTeX here) is written as
+  // you'd type it. An answer is drawn anew with every word that arrives; its formulas only once.
   const drawn = new Map();
   function tex(t, display, src, mathml) {
     t = String(t).trim();
-    let html = null;
-    if (t && globalThis.katex) {
-      const key = `${display ? "d" : "i"}${mathml ? "m" : ""} ${t}`;
-      html = drawn.get(key);
-      if (html === undefined) {
-        html = typeset(t, display, mathml);
-        drawn.set(key, html);
-        if (drawn.size > 600) drawn.delete(drawn.keys().next().value);
+    if (!t) return `<span class="tex-src">${esc(src)}</span>`;
+    const key = `${globalThis.katex ? "" : "-"}${display ? "d" : "i"}${mathml ? "m" : ""} ${t}`;
+    let html = drawn.get(key);
+    if (html === undefined) {
+      html = globalThis.katex && typeset(t, display, mathml);
+      if (!html) {
+        const s = typed(t, " ").s.trim();
+        html = `<span class="tex-${globalThis.katex ? "said" : "src"}${display ? " display" : ""}" data-tex="${esc(t)}">${esc(s && !/\\[a-zA-Z]/.test(s) ? s : src)}</span>`;
       }
+      drawn.set(key, html);
+      if (drawn.size > 600) drawn.delete(drawn.keys().next().value);
     }
-    return html || `<span class="tex-src">${esc(src)}</span>`;
+    return html;
   }
 
   // ---------- a formula as you'd type it: δ = PL³/(3EI) ----------
@@ -152,7 +890,22 @@
   for (let i = 0; i < 10; i++) (SUP[i] = "⁰¹²³⁴⁵⁶⁷⁸⁹"[i]), (SUB[i] = "₀₁₂₃₄₅₆₇₈₉"[i]);
   const tiny = (map, s) => (s && [...s].every((c) => map[c]) ? [...s].map((c) => map[c]).join("") : "");
   const PIECE = /\\(?:begin|end)\{[^{}]*\}|\\[A-Za-z]+\*?|\\[^]|:=|\d+(?:[.,]\d+)*|\s+|[^]/gu;
+  // Chemistry: 2H2 + O2 -> 2H2O is 2H₂ + O₂ → 2H₂O
+  const chem = (t) =>
+    t
+      .replace(/\s*(?:<=>>?|<<=>)\s*/g, " ⇌ ")
+      .replace(/\s*<->\s*/g, " ↔ ")
+      .replace(/\s*->(?:\[[^\]]*\]){0,2}\s*/g, " → ")
+      .replace(/\s*<-\s*/g, " ← ")
+      .replace(/([A-Za-z)\]])_?\{?(\d+)\}?/g, (_, a, n) => a + tiny(SUB, n))
+      .replace(/\^\{?([\d+\-.]+)\}?/g, (m, x) => tiny(SUP, x) || m)
+      .replace(/([A-Za-z)\]₀-₉])([+-])(?=\s|\(|$)/g, (_, a, x) => a + SUP[x])
+      .replace(/\s[v^](?=\s|$)/g, (a) => (a[1] === "v" ? "↓" : "↑"))
+      .replace(/[{}$]/g, "");
+  const TYPED = { __proto__: OURS, ce: (r) => `\\text{${chem(r.raw())}}`, pu: (r) => `\\text{${r.raw()}}`, cancelto: (r) => ((to) => `\\cancel{${r.arg()}}\\to ${to}`)(r.arg()) };
   function typed(tex, row = "\n") {
+    if (endless(tex)) return { s: String(tex), sure: false };
+    if (/\\[a-zA-Z]/.test(tex)) tex = expand(expand(String(tex), MEANT), TYPED);
     const T = String(tex).replace(/\\\\\s*\[\s*-?[\d.]+\s*(?:pt|em|ex|mm|cm|in|mu)\s*\]/g, "\\\\").match(PIECE) || [];
     let i = 0;
     let sure = true;
@@ -403,6 +1156,7 @@
         if (/^[_^]$/.test(peek() || "")) i++, out.push(word(` (${say(arg())}) `)); // what it says there
         return;
       }
+      if (/^(?:[bx]?cancel|sout)$/.test(c)) return void out.push(...arg().map((x) => ({ ...x, s: x.s.replace(/\S\p{M}*/gu, "$&\u0336") }))); // x̶
       if (STYLE.test(c)) return void out.push(...arg());
       if (ACCENT[c]) {
         const g = arg();
@@ -450,11 +1204,14 @@
     return r.sure ? r.s : as;
   };
   // …and every formula of a text; the rest of it, and code, left alone
-  const inWords = (s) =>
+  const formulas = (s, fn) =>
     String(s == null ? "" : s)
       .split(/(```[^]*?(?:```|$)|`[^`\n]*`)/)
-      .map((part, i) => (i % 2 ? part : eachMath(part, (t, _, as) => said(t, as))))
+      .map((part, i) => (i % 2 ? part : eachMath(part, fn)))
       .join("");
+  const inWords = (s) => formulas(s, (t, _, as) => said(t, as));
+  // The text itself, for a file: with every formula between $ signs, also one that lost them
+  const signed = (s) => formulas(s, (t, _, as) => as);
   // Code you ask about is kept as code: one line as `x = 1`, several as a block between ```s, so
   // it's shown as code everywhere, and no $ or \ in it is taken for a formula.
   function asCode(s) {
@@ -475,7 +1232,7 @@
   function plain(s) {
     const code = codeIn(s);
     s = code ?? String(s == null ? "" : s);
-    if (code == null && /[$\\]/.test(s)) {
+    if (code == null && /[$\\]|[\^_]\{/.test(s)) {
       const done = [];
       const put = (t) => `\u0000${done.push(typed(t, "; ").s) - 1}\u0000`;
       s = eachMath(s.replace(/\u0000/g, ""), put)
@@ -636,18 +1393,19 @@
     if (live) lastLine((l) => l.replace(/(?<!\\)`+([^`]*)$/, (_, c) => (c.trim() ? code(c) : ""))); // `code being typed
 
     const draw = typeof o.tex === "function" ? o.tex : o.tex ? (t, display) => esc(display ? `$$${t}$$` : `$${t}$`) : (t, display, as) => tex(t, display, as, !o.note);
-    s = eachMath(s, (t, display, as) => keep(draw(t, display, as)));
+    const wait = (display) => keep(`<span class="tex-wait${display ? "" : " inline"}"></span>`);
+    s = eachMath(s, (t, display, as) => (t == null ? wait(display) : keep(draw(t, display, as))), live);
     if (live) {
       // a formula still being written is a quiet placeholder, not raw TeX (finished ones are kept by now)
       const at = s.search(/(?<!\\)\$\$|(?<!\\)\\[[(]|\\begin\{/);
       if (at >= 0) s = s.slice(0, at) + keep('<span class="tex-wait"></span>');
-      else lastLine((l) => l.replace(/(?<![\\$])\$(?=[^\s$\d])(?=[^$\n]*[\\^_{])[^$\n]*$|(?<![\\$\w])\$(?:(?=[A-Za-z(|-])(?:(?![A-Za-z]{3,}\s)[^$\n]){1,40})?$/, (x) => (x.length > 1 ? keep('<span class="tex-wait inline"></span>') : "")).replace(/\\$/, ""));
+      else lastLine((l) => l.replace(/(?<![\\$])\$(?=[^\s$\d])(?!_[A-Z]{3})(?=[^$\n]*[\\^_{])[^$\n]*$|(?<![\\$\w])\$(?:(?=[A-Za-z(|-])(?:(?![A-Za-z]{3,}\s)[^$\n]){1,40})?$/, (x) => (x.length > 1 ? keep('<span class="tex-wait inline"></span>') : "")).replace(/\\$/, ""));
     }
 
     // One piece of text (a paragraph, a list item, a cell): \* is only a *, then the marks in it
     const text = (t) => {
       const open = t.endsWith(END);
-      t = (open ? t.slice(0, -1) : t).replace(/\\([!-'*-/:-@\\^-`|~])/g, (_, c) => keep(esc(c)));
+      t = (open ? t.slice(0, -1) : t).replace(/\\([!-/:-@[-`{-~])/g, (_, c) => keep(esc(c)));
       t = esc(t)
         .replace(/&lt;br\s*\/?&gt;/gi, "<br>") // (how a table cell gets a second line)
         .replace(/&lt;(su[bp])&gt;([^&<>\n]{1,60})&lt;\/\1&gt;/g, "<$1>$2</$1>")
@@ -1203,7 +1961,7 @@
 .a tr:last-child td { border-bottom: 0; }
 .a > :first-child { margin-top: 0; }
 .a > :last-child, .a :is(li, blockquote) > :last-child { margin-bottom: 0; }
-.tex-src { font: .89em ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); }
+.tex-src:not([data-tex]) { font: .89em ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); }
 /* (a line of code you asked about) */
 :is(.quote, .q) > code { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; font-size: .93em; font-style: normal; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 /* On a page Margin's notes are beside its text, not in it: "select all" and printing leave them out.
@@ -1221,6 +1979,7 @@
 /* while an answer arrives: a formula still being written is a quiet placeholder, and a small dot
    breathes at the end of the text (it takes no room, so it never sends a word to the next line) */
 .tex-wait { display: block; height: 22px; margin: 8px auto; width: 40%; border-radius: 6px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
+.tex-said.display { display: block; margin: 8px 0; text-align: center; }
 .tex-wait.inline { display: inline-block; height: .9em; width: 3em; margin: 0 2px; vertical-align: -.05em; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 .card.busy .turns > .a:last-child > p:last-child::after,
@@ -1269,6 +2028,15 @@ ${swirlPath()}
   .say > span { animation: none; }
   .say i { display: none; }
 }
+/* Your next questions, until it's their turn: faint, just above the field (see queue) */
+.queue { max-height: 100px; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 4px; padding: 0 14px 9px; }
+.queue:empty { display: none; }
+.queue > button {
+  flex: none; border: 0; padding: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 20px; text-align: start; cursor: pointer;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .5; transition: opacity .15s ease;
+}
+.queue > button:is(:hover, :focus-visible) { opacity: .85; }
+.card.big .queue > button { font-size: 14.5px; line-height: 23px; }
 /* A note, big (see bigNote): in the middle of the screen over a soft shade, in bigger type. It's for
    reading: the line it's about on top, and one button, which puts it back. */
 .big-shade { position: fixed; inset: 0; z-index: 2147482990; pointer-events: auto; background: rgba(0,0,0,.26); animation: shade-in .24s ease; transition: opacity .2s ease; }
@@ -1413,7 +2181,8 @@ ${swirlPath()}
         if (at === stops[e.shiftKey ? 0 : stops.length - 1]) stops[e.shiftKey ? stops.length - 1 : 0].focus(), e.preventDefault(); // (round and round in it)
         return;
       }
-      if (!(e.key in DOWN) || at.matches("input, textarea") || (e.key === " " && at.matches("button, a"))) return;
+      if (readsOn(e)) body.focus({ preventScroll: true });
+      else if (!(e.key in DOWN) || at.matches("input, textarea") || (e.key === " " && at.matches("button, a"))) return;
       if (DOWN[e.key] && !e.shiftKey ? body.scrollTop + body.clientHeight >= body.scrollHeight - 1 : body.scrollTop < 1) e.preventDefault();
     };
     const wheel = (e) => {
@@ -1431,9 +2200,9 @@ ${swirlPath()}
     function ready() {
       const body = now && bodyOf(now.card);
       const at = now && now.card.getRootNode().activeElement;
-      if (!body || (at && at !== now.card && now.card.contains(at))) return;
+      if (!body) return;
       body.tabIndex = -1;
-      body.focus({ preventScroll: true });
+      if (!at || at === now.card || !now.card.contains(at)) body.focus({ preventScroll: true });
     }
 
     function open(id, card) {
@@ -1441,7 +2210,7 @@ ${swirlPath()}
       const r = seat(card);
       const moves = !still() && r.width > 0;
       const at = card.getRootNode().activeElement;
-      const keyed = !!at && card.contains(at) && at.matches(":focus-visible");
+      const keyed = !!at && card.contains(at) && at.matches("button:focus-visible");
       const was = moves && trace(card, r);
       // Where you are in it: the passage at the top of what you see. (At the end of an answer that has
       // just come in, you'll want to read it from its start.)
@@ -1509,8 +2278,7 @@ ${swirlPath()}
       }
       stand.replaceWith(card);
       draw(id);
-      // (where you were in it before; or at the end, if there's something new)
-      if (bodyOf(card)) bodyOf(card).scrollTop = card.querySelectorAll(".turns > *").length === turns ? y : 1e6;
+      keepPlace(card, card.querySelectorAll(".turns > *").length !== turns, y); // (where you were in it before; or at what's new)
       if (then) then();
       if (quick) return;
       const button = keyed && card.querySelector('[data-act="expand"]');
@@ -1538,6 +2306,80 @@ ${swirlPath()}
       ready,
     };
   }
+  // ---------- your next question ----------
+  // You can ask on while an answer is still coming: the question waits above the field (note.queue)
+  // and goes out by itself once the answer is here. Press it to change it. In chats and on websites.
+  const typedHere = new WeakSet(); // (another tab with the same note may have others)
+  const queue = {
+    add(note, q) {
+      const x = { q };
+      typedHere.add(x);
+      note.queue = [...(note.queue || []), x];
+    },
+    take(note, i = 0) {
+      const { q } = note.queue[i];
+      note.queue = note.queue.filter((x, k) => k !== i);
+      if (!note.queue.length) delete note.queue;
+      return q;
+    },
+    // (from storage: an odd one must never keep the note off the page)
+    tidy(note) {
+      const good = Array.isArray(note.queue) ? note.queue.filter((x) => x && typeof x.q === "string") : [];
+      if (good.length) note.queue = good;
+      else delete note.queue;
+      return note;
+    },
+    // the note as another tab has it now (was: the queue it had here): what you typed here still waits
+    keep(note, was) {
+      const mine = (was || []).filter((x) => typedHere.has(x) && !(note.queue || []).some((y) => y.q === x.q));
+      if (mine.length) note.queue = [...(note.queue || []), ...mine];
+    },
+    html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
+  };
+  // Draws a note anew around its field: what you're typing there goes on as if nothing had happened
+  // (your words, the cursor, a character you're still choosing). Gives back the field.
+  function redraw(card, html) {
+    const t = card.ownerDocument.createElement("template");
+    t.innerHTML = html;
+    const foot = card.querySelector(":scope > .foot");
+    const next = t.content.querySelector(".foot");
+    if (!foot) card.replaceChildren(t.content);
+    else {
+      const [was, now] = [foot, next].map((f) => f.querySelector("input"));
+      for (const { name } of [...was.attributes]) if (!now.hasAttribute(name)) was.removeAttribute(name);
+      for (const { name, value } of now.attributes) if (was.getAttribute(name) !== value) was.setAttribute(name, value);
+      foot.querySelector(".queue").replaceWith(next.querySelector(".queue"));
+      const parts = [...t.content.children];
+      const at = parts.indexOf(next);
+      for (const el of [...card.children]) if (el !== foot) el.remove();
+      foot.before(...parts.slice(0, at));
+      foot.after(...parts.slice(at + 1));
+    }
+    return card.querySelector(".foot input");
+  }
+  // The keys that scroll do that from an empty field too: the cursor being there never keeps you from reading on
+  const READ_ON = [" ", "PageDown", "PageUp", "ArrowDown", "ArrowUp"];
+  const readsOn = (e) => {
+    const at = e.composedPath()[0];
+    return READ_ON.includes(e.key) && at.matches("input, textarea") && !at.value && !e.ctrlKey && !e.metaKey && !e.altKey;
+  };
+  // Where you are in a note. follow: your last question goes to the top as its answer fills in below,
+  // and stays there to read from. Otherwise, and once you scroll yourself (ownScroll), you keep your place.
+  function keepPlace(card, follow, readTo) {
+    const body = card.querySelector(".body");
+    const q = body && follow && [...body.querySelectorAll(".turns > .q")].pop();
+    if (body) body.scrollTop = q ? q.offsetTop - body.offsetTop - 2 : readTo || 0;
+  }
+  const atEnd = (card, grows = 0) => {
+    const body = card.querySelector(".body"); // (grows: how much higher it's still getting)
+    return !body || body.scrollHeight - body.scrollTop - body.clientHeight - grows < 40;
+  };
+  function ownScroll(card, fn) {
+    for (const t of ["wheel", "touchmove"]) card.addEventListener(t, fn, { passive: true });
+    card.addEventListener("pointerdown", (e) => e.target.matches(".body") && e.offsetX >= e.target.clientWidth && fn()); // (its scrollbar)
+    card.addEventListener("keydown", (e) => !e.target.matches("input") && /^(Page|Arrow|Home|End| )/.test(e.key) && fn());
+  }
+
   // Margin's own pages (your notes, the study sheet, sharing): the same looks, and the page's own rules
   // win; and what you copy there pastes as from a note
   function dress(doc) {
@@ -1553,5 +2395,5 @@ ${swirlPath()}
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, readsOn, keepPlace, atEnd, ownScroll };
 })();

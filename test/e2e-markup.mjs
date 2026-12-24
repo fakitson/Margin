@@ -180,7 +180,7 @@ async function run(name) {
   const me = sent.indexOf("What is the Fourier series");
   const marked = sent.indexOf("THE ANSWER MY QUESTION IS ABOUT");
   ok(answered && me >= 0 && marked > me && /cosine coefficient/.test(sent.slice(marked)), `${tag} the conversation goes along: your question, then the marked answer`);
-  await page.waitForFunction(() => !document.querySelector("margin-notes").shadowRoot.querySelector(".card .foot input").disabled, null, { timeout: 60000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy):has(.turns)"), null, { timeout: 60000 }).catch(() => {});
   await S('[data-act="del"]').click();
   await page.waitForTimeout(300);
   await page.bringToFront();

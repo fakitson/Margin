@@ -260,6 +260,17 @@ for (const k of KEYS) {
   await a.save(k, { ...about, notes: list });
   await talk(a, b);
   ok(left(b) === 250, `${what}: 250 notes are on both computers`, left(b));
+  const last = (c) => c.rec(k).notes.find((n) => n.id === list[249].id);
+  const change = async (c, how) => {
+    const rec = c.rec(k);
+    how(rec.notes.find((n) => n.id === list[249].id));
+    clock += 60e3;
+    await c.save(k, rec);
+  };
+  await change(a, (n) => (n.queue = [{ q: "and then?" }]));
+  await change(b, (n) => n.turns.push({ q: "why?", a: "so" }));
+  await talk(a, b);
+  ok((last(a).queue || [{}])[0].q === "and then?" && last(a).turns.length === 2 && !last(b).queue, `${what}: a question still waiting for its turn stays on its own computer, whatever comes in from the other`, JSON.stringify([last(a), last(b)]));
   const drop = async (c, gone) => {
     const rec = c.rec(k);
     clock += 60e3;

@@ -916,7 +916,6 @@ if (!record) {
     await newCard.locator(".foot input").click();
     await newCard.locator('[data-act="quiz"]').click();
     await newCard.locator(".mc-opt").first().waitFor({ timeout: 8000 });
-    await newCard.locator('.foot input:not([disabled])').waitFor({ timeout: 8000 });
     const qp = bodies[bodies.length - 1].prompt;
     await forget(sw, "margin:chatgpt:level-chat");
     await page.waitForTimeout(3400); // (so Margin forgets it again)
