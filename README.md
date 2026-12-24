@@ -42,6 +42,10 @@ No account, no API key. Margin uses your own Claude, ChatGPT or Gemini login.
 
 **New version?** Margin tells you. Unzip it over the old folder and click ↻ on the extensions page.
 
+**Is it safe?** Yes. Margin has no server, so we never see your chats or notes. Your questions only go to the AI you already use.
+
+Don't trust us? The code is public. Ask your AI to check it.
+
 ## Where it works
 
 | ✅ Yes | ❌ No |
