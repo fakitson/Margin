@@ -129,10 +129,11 @@ var __marginMain = () => {
     queue.tidy(n);
     const odd = Object.keys({ ...was, ...n }).filter((k) => was[k] !== n[k]);
     if (odd.length) oddIn.set(n, Object.fromEntries(odd.map((k) => [k, [was[k], stable(n[k])]])));
-    if (!n.turns[n.turns.length - 1].a) n.error = "This answer was interrupted. Try again.";
-    else if (n.unfinished) n.error = CUT_OFF;
+    const says = missing(n);
+    if (says) n.error = says;
     return n;
   }
+  const missing = (n) => (!n.turns[n.turns.length - 1].a ? "This answer was interrupted. Try again." : n.unfinished ? CUT_OFF : null);
   const forStore = (note) => {
     const { busy, error, firstPrompt, ...n } = note;
     const odd = oddIn.get(note) || {};
@@ -189,6 +190,18 @@ var __marginMain = () => {
     filed = new Map(notes.map((n) => [n.id, said(n)]));
     filedTrash = new Set((trash || []).map((n) => n.id));
     if (savedAt) for (const [id, n] of filed) if (had.get(id) !== n) wrote.set(id, savedAt);
+    if (!savedAt) sure = [filed, filedTrash];
+  }
+  let sure = [filed, filedTrash]; // (the same, but without a save that's still on its way: it may fail)
+  // Saves fail: each is tried again by itself. After a few seconds a line says so, until it works.
+  let failed = 0; // how many in a row
+  const CANT_SAVE = { text: "Couldn't save your notes.", badge: "!", action: { label: "Try again", run: () => save() } };
+  function couldSave(yes) {
+    if (yes && !failed) return;
+    failed = yes ? 0 : failed + 1;
+    if (failed === 3) toast(`${CANT_SAVE.text} To keep a copy: ⋯ in your notes list, then Copy.`, 8000);
+    if (yes) root.querySelectorAll(".toast").forEach((t) => t.textContent.startsWith(CANT_SAVE.text) && t.remove());
+    schedule();
   }
   // JSON with sorted keys: chrome.storage hands objects back with their keys sorted
   const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
@@ -197,21 +210,68 @@ var __marginMain = () => {
     const data = { sideConvId: s.sideOutside ? null : s.sideConvId, sideProject: s.sideProject || null, ...(s.sideSlot ? { sideSlot: s.sideSlot } : {}), notes: [...s.notes.map(forStore), ...(s.odd || [])] };
     if (s.trash && s.trash.length) data.trash = s.trash.map(forStore);
     // what the chat is called and where it is, for Export (kept from earlier saves when saving another chat)
-    if (key === convKey) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
+    const shown = s === store; // (else you may be back in it, but this isn't what's on the page: it's told of it like any other tab)
+    if (shown) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
     if (s.chatTitle) Object.assign(data, { chatTitle: s.chatTitle, url: s.url || null, updated: s.updated || 0 });
     try {
-      if (key === convKey) {
+      if (shown) {
         data.by = sign();
         nowFiled(s.notes, s.trash, s.updated);
       }
-      if (data.notes.length || data.sideConvId || data.trash)
-        return chrome.storage.local.set({ [storageKey(key)]: data }).catch((e) => {
-          if (!isDeadContext(e)) toast("Couldn't save your notes. To keep a copy: ⋯ in your notes list, then Copy.", 8000);
-        });
-      return chrome.storage.local.remove(storageKey(key)).catch(() => {});
+      const now = [filed, filedTrash];
+      const before = sure;
+      const { local } = chrome.storage;
+      return (data.notes.length || data.sideConvId || data.trash ? local.set({ [storageKey(key)]: data }) : local.remove(storageKey(key))).then(
+        () => {
+          if (shown && s === store) sure = now;
+          couldSave(true);
+        },
+        (e) => {
+          if (isDeadContext(e)) return;
+          couldSave(false);
+          if (!shown) throw e; // (tried again: change)
+          if (s !== store) return saveLeft(key, s, ...before); // (you've gone on to another chat)
+          if (filed === now[0]) [filed, filedTrash] = sure;
+          if (!saveTimer) saveTimer = setTimeout(save, [500, 2000][failed - 1] || 5000);
+        }
+      );
     } catch {
       /* extension reloaded; ignore */
     }
+  }
+  // A chat that isn't on this page: what's stored of it is changed as it is by then, one change after
+  // another (two answers can end at the same moment). It's tried again until that works.
+  // fn: changes its notes; false: nothing to save.
+  const change = (key, fn) =>
+    navigator.locks.request(`margin-change-${storageKey(key)}`, async () => {
+      for (let wait = 1000; alive(); wait = Math.min(wait * 2, 30e3)) {
+        try {
+          let s, was;
+          do (was = filed), (s = await load(key));
+          while (was !== filed); // (you're back in it, and it was saved just then)
+          return !!fn(s) && (await persist(key, s), true);
+        } catch {
+          await sleep(wait);
+        }
+      }
+    });
+  // You leave a chat with things in it that aren't saved (its notes couldn't be read yet, or saving
+  // failed): they go into what's stored of it. had, hadTrash: what was known to be stored.
+  function saveLeft(key, s, had, hadTrash) {
+    const cut = (s.trash || []).filter((n) => !hadTrash.has(n.id));
+    const mine = s.notes.filter((n) => said(n) !== had.get(n.id));
+    if (key === HERE || !(cut.length || mine.length)) return;
+    change(key, (now) => {
+      for (const n of mine) {
+        const i = now.notes.findIndex((x) => x.id === n.id);
+        if (i >= 0) now.notes[i] = n;
+        else if (!had.has(n.id)) now.notes.push(n); // (else: deleted in another tab meanwhile)
+      }
+      const gone = new Set(cut.map((n) => n.id));
+      now.notes = now.notes.filter((n) => !gone.has(n.id));
+      now.trash = keepTrash([...cut, ...now.trash.filter((n) => !gone.has(n.id) && !now.notes.some((x) => x.id === n.id))]);
+      return true;
+    }).catch(() => {});
   }
   function save() {
     clearTimeout(saveTimer);
@@ -1606,7 +1666,7 @@ var __marginMain = () => {
   }
 
   // Context lives in memory only (it can be big); after a reload it's rebuilt from the page.
-  const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, on, extra }
+  const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, on, extra } (or the promise of it)
   function makeContext(note, conv, where = [], earlier = earlierNotes(note)) {
     const hard = foundHard(note);
     const asked = conv.msgs && conv.mark > 0 ? conv.msgs.slice(0, conv.mark).reverse().find((m) => m.role === "user") : null;
@@ -1754,10 +1814,7 @@ var __marginMain = () => {
     st.sideSlot = project ? undefined : "_i";
     if (st.sideOutside) return id;
     if (st === store) saveSoon();
-    else if (key && key !== HERE) chrome.storage.local.get(storageKey(key)).then((r) => {
-      const d = r[storageKey(key)] || { notes: [] };
-      chrome.storage.local.set({ [storageKey(key)]: { ...d, sideConvId: id, sideProject: project, sideSlot: project ? undefined : "_i" } });
-    }).catch(() => {});
+    else if (key && key !== HERE) change(key, (s) => Object.assign(s, { sideConvId: id, sideProject: project, sideSlot: project ? undefined : "_i" })).catch(() => {});
     return id;
   }
   // Side chats an answer is arriving in (from this tab), and the ones claude.ai said were busy.
@@ -1800,7 +1857,7 @@ var __marginMain = () => {
     signal.addEventListener("abort", ring, { once: true });
     try {
       for (;;) {
-        if (signal.aborted) throw Object.assign(new Error("cancelled"), { status: 0, cancelled: true });
+        goesOn(signal);
         if (line.find((w) => w.main === me.main) === me)
           for (let n = 0; n <= SPARES; n++) {
             const id = n ? await spareSide(n, st) : me.main;
@@ -1866,7 +1923,6 @@ var __marginMain = () => {
     countUse(at.lineEl, at.quote);
     store.notes.push(note);
     joinSession(note);
-    saveSoon(); // (your question, whatever happens to this page before the answer is here)
     anchorOn(note);
     note.busy = true;
     renderNote(note);
@@ -1883,10 +1939,15 @@ var __marginMain = () => {
     if (at.typing) typeIn(note);
     // the side chat is set up at the same time as the conversation is gathered
     if (site.name === "claude" && API && !viaHelper(note)) ensureSideConversation().catch(() => {});
-    const conv = await chat.gather(at.msg, note.lineText);
-    note.heard = conv.heard;
-    makeContext(note, conv, at.where, earlier);
-    saveSoon();
+    const ctx = chat.gather(at.msg, note.lineText).then((conv) => {
+      note.heard = conv.heard;
+      if (byId(note.id) === note) saveSoon(); // (you're still here)
+      return makeContext(note, conv, at.where, earlier);
+    });
+    contexts.set(note.id, ctx);
+    ctx.catch(() => contexts.delete(note.id));
+    // It's being answered from now on, and goes out once that's here (contextOf): no other tab asks it
+    // too, it stays with this chat when you go on to another, and it doesn't go out if you delete it
     await runTurn(note);
   }
 
@@ -2030,13 +2091,16 @@ var __marginMain = () => {
   // Waits between tries: about 1 s, then 3 s (a little random, so two notes don't retry in step).
   const RETRY_WAITS = [1000, 3000];
   const backoff = (i) => RETRY_WAITS[i] * (0.8 + Math.random() * 0.4);
-  // An answer still arriving, per note, so deleting the note stops it.
+  // An answer you wait for, per note, so deleting the note stops it: also before its question went out.
   const inflight = new Map(); // note id -> AbortController
+  const goesOn = (signal) => {
+    if (signal.aborted) throw Object.assign(new Error("cancelled"), { status: 0, cancelled: true });
+  };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ChatGPT: the "g-p-…" project in the address; claude.ai: the main chat's project; Gemini: none
-  const helperProject = () =>
-    (site.name === "chatgpt" ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : site.name === "claude" ? store.sideProject && store.sideProject.uuid : null) || null;
+  const helperProject = (st = store) =>
+    (site.name === "chatgpt" ? (location.pathname.match(/^\/g\/(g-p-[^/]+)\//) || [])[1] : site.name === "claude" ? st.sideProject && st.sideProject.uuid : null) || null;
   // the first time, say why a tab of the site appears
   let helperExplained = true;
   chrome.storage.local.get("helperExplained").then((r) => (helperExplained = !!r.helperExplained)).catch(() => {});
@@ -2066,9 +2130,11 @@ var __marginMain = () => {
     chrome.storage.local.set({ helperExplained: true }).catch(() => {});
     toast(`Margin asks ${site.label} in a background tab. Leave it open; it closes by itself.`, 6000, null, "helper-tab");
   }
-  async function askHelper(note, follow, onText) {
+  async function askHelper(note, follow, onText, signal, st) {
     explainHelper();
+    const project = helperProject(st);
     const ctx = await contextOf(note);
+    goesOn(signal);
     // If the helper tab no longer holds this note's chat, it starts over with everything.
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
     const inline = withRules(ctx.inline, note);
@@ -2077,7 +2143,7 @@ var __marginMain = () => {
     saveSoon();
     const turn = note.turns[note.turns.length - 1];
     const onStep = (what) => meanwhile.now(turn, what);
-    const res = await window.MarginHelper.send({ reqId: note.reqId, key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, onStep, project: helperProject() });
+    const res = await window.MarginHelper.send({ reqId: note.reqId, key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, onStep, project });
     if (res && res.chatUrl) note.chatUrl = res.chatUrl;
     return res;
   }
@@ -2118,9 +2184,8 @@ var __marginMain = () => {
       ring();
     }
   }
-  async function askApi(note, follow, onText, signal) {
-    const st = store; // the chat that asked, even if you switch chats while this runs
-    const key = convKey;
+  // (st, key: the chat that asked, even if you switch chats while this runs)
+  async function askApi(note, follow, onText, signal, st, key) {
     // a follow-up continues the note's own branch: the side chat already has everything
     if (follow != null && note.lastUuid) {
       const convId = note.convId || (await ensureSideConversation(st, key));
@@ -2178,7 +2243,7 @@ var __marginMain = () => {
     try {
       do {
         note.unfinished = Date.now();
-        saveSoon();
+        save(); // (at once: your question is kept, whatever happens to this page from now on)
       } while (await answerTurn(note)); // (and the next question, if one waits)
       await save();
     } finally {
@@ -2214,8 +2279,10 @@ var __marginMain = () => {
   async function answerTurn(note) {
     const turn = note.turns[note.turns.length - 1];
     const first = note.turns.length === 1;
-    const home = store;
+    const home = store; // the chat that asks, also once you've gone on to another
     const homeKey = convKey;
+    const ctl = new AbortController();
+    inflight.set(note.id, ctl);
     note.busy = true;
     note.error = null;
     stranded.delete(note.id);
@@ -2227,6 +2294,7 @@ var __marginMain = () => {
     };
     const since = first ? null : await newSince(note);
     try {
+      goesOn(ctl.signal);
       if (offline()) throw Object.assign(new Error("offline"), { offline: true });
       // answers you tapped (marked here, never sent): the AI hears of them with your next question
       const tapped = note.turns.filter((t) => t.local && !t.told && t !== turn);
@@ -2242,19 +2310,17 @@ var __marginMain = () => {
 
 ${followRule(note, turn.q)}`;
       if (viaHelper(note)) {
-        const res = await askHelper(note, follow, onText);
+        const res = await askHelper(note, follow, onText, ctl.signal, home);
         turn.a = res.text || turn.a;
       } else {
-        const ctl = new AbortController();
-        inflight.set(note.id, ctl);
         let best = ""; // the longest answer any try got, kept if every try fails half-way
         const viaApi = async () => {
           try {
-            const res = await askApi(note, follow, onText, ctl.signal);
+            const res = await askApi(note, follow, onText, ctl.signal, home, homeKey);
             turn.a = res.text || turn.a;
             note.lastUuid = res.assistantUuid || note.lastUuid;
             if (res.model) note.model = res.model;
-            if (res.assistantUuid) note.convId = res.convId || note.convId || store.sideConvId;
+            if (res.assistantUuid) note.convId = res.convId || note.convId || home.sideConvId;
             if (!turn.a) throw Object.assign(new Error("empty answer"), { status: 502, emptyAnswer: true });
             // the stream closed without claude.ai saying the answer was done: it was cut off
             if (res.cutOff) throw Object.assign(new Error("cut off"), { status: 0, retry: true, partial: turn.a });
@@ -2275,7 +2341,7 @@ ${followRule(note, turn.q)}`;
               renderNote(note, true);
               await sleep(backoff(i));
               meanwhile.now(turn, "again");
-              if (ctl.signal.aborted) throw Object.assign(new Error("cancelled"), { status: 0, cancelled: true });
+              goesOn(ctl.signal);
             }
           }
         } catch (e) {
@@ -2290,27 +2356,22 @@ ${followRule(note, turn.q)}`;
           apiBrokenUntil = Date.now() + 5 * 60e3;
           note.viaHelper = true;
           turn.a = "";
-          const res = await askHelper(note, follow, onText);
+          const res = await askHelper(note, follow, onText, ctl.signal, home);
           turn.a = res.text || turn.a;
-        } finally {
-          if (inflight.get(note.id) === ctl) inflight.delete(note.id);
         }
       }
       if (since && since.heard) note.heard = since.heard; // the new main-chat messages reached the note
       for (const t of note.turns) if (t.local) t.told = true;
     } catch (e) {
       takeTitle(note, turn);
-      if (e && e.cancelled) {
-        note.busy = false; // the note was deleted (Undo brings it back ready for Try again)
-        delete note.unfinished;
-        if (!turn.a) note.error = "Stopped.";
-        return;
-      }
+      if (e && e.cancelled) return; // the note was deleted (Undo asks again: restoreNote)
       note.error = explain(e);
       const had = arrived.get(turn) || "";
       if (had.length > turn.a.length) turn.a = had; // no luck: what had arrived is better than nothing
       note.same = sameThere(e);
       if (e.offline || offline()) stranded.add(note.id);
+    } finally {
+      if (inflight.get(note.id) === ctl) inflight.delete(note.id);
     }
     takeTitle(note, turn);
     note.busy = false;
@@ -2335,22 +2396,22 @@ ${followRule(note, turn.q)}`;
   async function finishedElsewhere(note, key) {
     if (!key) return;
     const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, heard: note.heard, chatUrl: note.chatUrl, viaHelper: note.viaHelper, unfinished: note.unfinished, reqId: note.reqId, busy: false, error: note.error, same: note.same, level: note.level, tests: note.tests, gotAt: note.gotAt };
-    const here = convKey === key && byId(note.id);
-    if (here) {
-      Object.assign(here, done);
-      const next = upNext(here);
-      if (next) Object.assign(here, { busy: true, unfinished: Date.now() });
-      renderNote(here);
-      await save();
-      return void (next && resume(here, key));
-    }
-    const s = await load(key);
-    const n = s.notes.find((x) => x.id === note.id);
-    if (!n) return; // deleted meanwhile
-    if (convKey === key && byId(note.id)) return finishedElsewhere(note, key); // came back while loading
-    Object.assign(n, done);
-    if (upNext(n)) n.unfinished = Date.now();
-    return persist(key, s);
+    const back = () => convKey === key && byId(note.id);
+    const saved = !back() && (await change(key, (s) => {
+      const n = !back() && s.notes.find((x) => x.id === note.id);
+      if (!n) return false; // deleted meanwhile, or you came back
+      Object.assign(n, done, { turns: [...done.turns] });
+      if (upNext(n)) n.unfinished = Date.now();
+      return true;
+    }));
+    const here = !saved && back();
+    if (!here) return;
+    Object.assign(here, done);
+    const next = upNext(here);
+    if (next) Object.assign(here, { busy: true, unfinished: Date.now() });
+    renderNote(here);
+    await save();
+    if (next) resume(here, key);
   }
 
   const isDeadContext = (e) => /context invalidated|Extension context|Receiving end does not exist|background part isn't running/i.test(String(e && e.message));
@@ -3088,7 +3149,8 @@ ${followRule(note, turn.q)}`;
     if (idx < 0) return;
     takeOff(note);
     if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id);
-    store.trash = [{ ...note, deletedAt: Date.now(), at: idx }, ...(store.trash || []).filter((t) => t.id !== note.id)].slice(0, TRASH_MAX);
+    // (the note itself: an answer from ChatGPT or Gemini that's still on its way ends in it)
+    store.trash = [Object.assign(note, { deletedAt: Date.now(), at: idx }), ...(store.trash || []).filter((t) => t.id !== note.id)].slice(0, TRASH_MAX);
     if (note.session && convKey) chrome.runtime.sendMessage({ type: "session-unnote", key: storageKey(convKey), id: note.id }).catch(() => {}); // (out of its session too)
     saveSoon();
     schedule();
@@ -3124,7 +3186,13 @@ ${followRule(note, turn.q)}`;
   function restoreNote(id) {
     const i = (store.trash || []).findIndex((t) => t.id === id);
     if (i < 0 || byId(id)) return;
-    const [{ deletedAt, at, ...note }] = store.trash.splice(i, 1);
+    const [note] = store.trash.splice(i, 1);
+    const { at } = note;
+    delete note.at;
+    delete note.deletedAt;
+    // its answer was on the way: it still comes, or the note says it isn't (all) here
+    if (Date.now() - (note.unfinished || 0) < STILL_WANTED) Object.assign(note, { busy: true, error: null });
+    else note.error = note.error || missing(note);
     store.notes.splice(Math.min(Number.isInteger(at) ? at : store.notes.length, store.notes.length), 0, note);
     if (note.session && convKey) {
       // back into its own session (if it's still kept)
@@ -3135,10 +3203,11 @@ ${followRule(note, turn.q)}`;
         .then((ok) => !ok && note.session === sid && (delete note.session, saveSoon()));
     }
     easeRoom = true;
+    if (note.busy) save(), resume(note, convKey); // (it looks at what's stored)
+    else saveSoon();
     renderNote(note);
     schedule();
     barSoon();
-    saveSoon();
   }
 
   // ---------- colour palette ----------
@@ -4935,6 +5004,7 @@ ${followRule(note, turn.q)}`;
     if (hidden) notice = null; // the round ✎ button shows it's off
     else if (!convKey) notice = { text: `Open a chat${site.name === "claude" && /^\/project\//.test(location.pathname) ? " in this project" : ""} (or start one) and double-click any line of an answer.` };
     else if (loading && loading.failed) notice = CANT_OPEN;
+    else if (failed > 2) notice = CANT_SAVE;
     else if (!store.notes.length && !found && cantRead())
       notice = {
         text: `Can't find ${site.label}'s answers on this page`,
@@ -5070,7 +5140,8 @@ ${followRule(note, turn.q)}`;
     if (k === convKey) return void (leftHere = 0);
     if (convKey === HERE && (store.notes.length || composer) && !moveOn(k)) return;
     leftHere = 0;
-    if (saveTimer) save(); // finish saving the chat you're leaving
+    if (loading) saveLeft(convKey, store, filed, filedTrash); // finish saving the chat you're leaving
+    else if (saveTimer) save();
     putAway();
     waiting.delete(HERE); // (a chat without an address is gone once you leave it)
     convKey = k;
@@ -5084,7 +5155,7 @@ ${followRule(note, turn.q)}`;
     lostIds.clear();
     openedAt = performance.now();
     settleUntil = openedAt + 25000;
-    contexts.clear();
+    for (const id of [...contexts.keys()]) if (!answering.has(id)) contexts.delete(id); // (what's on its way is still asked with its own chat)
     spacers.forEach((sp) => sp.remove());
     spacers.clear();
     store = { sideConvId: null, notes: [] };
@@ -5113,7 +5184,6 @@ ${followRule(note, turn.q)}`;
       return void toast(CANT_OPEN.text, 8000, CANT_OPEN.action);
     }
     if (loading !== me || retired) return; // (you've gone on to another chat)
-    loading = null;
     take(rec);
     easeRoom = false; // (they have their room at once)
     bringBack();
@@ -5211,26 +5281,33 @@ ${followRule(note, turn.q)}`;
       if (had.has(n.id) && (filedTrash.has(n.id) || (wrote.get(n.id) || 0) < ((rec && rec.updated) || Date.now()) - 1500)) takeOff(n);
       else again = true;
     }
+    const fresh = [];
     notes.forEach((t, i) => {
       const n = byId(t.id);
       if (!n) {
         if (cut.some((x) => x.id === t.id)) return;
         store.notes.splice(Math.min(i, store.notes.length), 0, t);
         easeRoom = true;
-        if (t.busy) resume(t, convKey);
-        return void renderNote(t);
+        return void fresh.push(t);
       }
       if (answering.has(n.id) || (n.busy && t.busy && t.turns.length <= n.turns.length) || said(n) === filed.get(n.id)) return;
       // changed here just now, or finished here before the other tab knew: this tab's stays
       if (!n.busy && ((had.has(n.id) && said(n) !== had.get(n.id)) || (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length))) return void (again = true);
       follow(n, t);
-      if (n.busy) resume(n, convKey);
-      renderNote(n);
-      goOn(n);
+      fresh.push(n);
     });
     store.trash = keepTrash([...cut, ...trash.filter((n) => !byId(n.id) && !cut.some((x) => x.id === n.id))]);
     if (rec && !store.sideConvId) for (const k of ["sideConvId", "sideProject", "sideSlot"]) if (rec[k]) store[k] = rec[k];
+    loading = null; // (all of it is here, so now it can be saved)
     if (again) saveSoon();
+    for (const n of fresh)
+      try {
+        if (n.busy) resume(n, convKey);
+        renderNote(n);
+        goOn(n);
+      } catch (e) {
+        console.warn("[Margin] a note couldn't be drawn", e); // (it's kept, and the others are there)
+      }
     schedule();
     barSoon();
   }
