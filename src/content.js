@@ -1142,17 +1142,19 @@ var __marginMain = () => {
   const anchorCache = new Map(); // note id -> element
   const anchorMiss = new Map(); // note id -> { gen, ver, t, n } when last not found
   const hiddenLook = new Map(); // note id -> when its line, found but not shown, was last looked for elsewhere
-  // Notes whose line isn't on the page (a few seconds after the chat opened): the notes
-  // list says so, and opening one there shows it on screen anyway.
-  const lostIds = new Set();
+  // Notes whose line isn't there (a few seconds after the chat opened): the notes list says so,
+  // and opening one there shows it on screen anyway. Not one that's only scrolled away.
+  const lostIds = new Map(); // note id -> "gone", or "which" (several lines say the same)
+  const sought = new Set(); // note ids the whole chat was gone through for, in vain
   let lostTimer = 0;
-  function setLost(note, lost) {
+  const whyLost = (note) => (unsure.has(note) ? "which" : sought.has(note.id) || chat.whole() ? "gone" : "");
+  function setLost(note, lost = "") {
     if (lost && performance.now() - openedAt < 3000) {
       if (!lostTimer) lostTimer = setTimeout(() => ((lostTimer = 0), schedule()), 3000 - (performance.now() - openedAt) + 50);
       return;
     }
-    if (lost === lostIds.has(note.id)) return;
-    if (lost) lostIds.add(note.id);
+    if (lost === (lostIds.get(note.id) || "")) return;
+    if (lost) lostIds.set(note.id, lost);
     else lostIds.delete(note.id);
     barSoon();
   }
@@ -1235,65 +1237,112 @@ var __marginMain = () => {
     const qKey = q && !q.startsWith("“") && q !== note.lineText ? texKey(q) : "";
     let best = null;
     let score = 0;
+    const all = chat.whole();
+    const near = nearOf(note);
+    const within = new Set(); // the answers with such a line
     msgs.forEach((m, mi) => {
+      const here = all && mi === note.msgIndex;
       for (const l of linesOf(m)) {
         const k = texKey(lineTextNow(l));
         let s = likeness(key, pairs, k);
         if (s < 0.5 && qKey.length >= 12 && k.includes(qKey)) s = 0.5; // the words you selected are on this line
-        if (s < 0.5 || (note.near && agrees(note.near, l, m) <= 0)) continue;
-        if (mi === note.msgIndex) s += 0.01; // the same answer as before wins a tie
+        if (s < 0.5 || (near && !here && agrees(near, l, m) <= 0)) continue;
+        // (a page with a part of the chat: "case 38" isn't "case 8", whose answer just isn't in it now)
+        if (!all && !sameWords(note.lineText, lineTextNow(l))) continue;
+        within.add(m);
+        if (here) s += 0.01; // the same answer as before wins a tie
         if (s > score) (best = l), (score = s);
       }
     });
-    return best;
+    return all || near || within.size < 2 ? best : null;
+  }
+  // The same words and numbers, however the formulas are drawn (or one line is a part of the other)
+  function sameWords(a, b) {
+    const [s, l] = [a, b].map((t) => t.replace(/\\[A-Za-z]+/g, "").replace(/[^\p{L}\p{N}]+/gu, "")).sort((x, y) => x.length - y.length);
+    const i = l.indexOf(s);
+    const cut = (x, y) => /^\d\d$/.test(`${x}${y}`); // (in the middle of a number)
+    return !!s && i >= 0 && !cut(l[i - 1], s[0]) && !cut(s.at(-1), l[i + s.length]);
   }
   // Many answers hold the same words: they end alike, or all have a "Step 1". So a line is also known by what's
-  // around it: its answer's first line, the one before it and the one after, each as a short print. ("^", "$":
-  // there's none; "": not known, because the answer is still being written)
-  const printOf = (l) => {
+  // around it: its answer's first line, the one before it, the one after, and your message before that answer, each
+  // as a short print. ("^", "$": there's none; "": not known, because the answer is still being written)
+  const print = (t) => {
     let x = 5381;
-    for (const c of texKey(l.matches(CODE_SEL) ? sayLine(l) : lineTextNow(l))) x = (x * 33) ^ c.charCodeAt(0); // (code without its "Copied!")
+    for (const c of t) x = (x * 33) ^ c.charCodeAt(0);
     return (x >>> 0).toString(36);
   };
+  const printOf = (l) => print(texKey(l.matches(CODE_SEL) ? sayLine(l) : lineTextNow(l))); // (code without its "Copied!")
   function aroundOf(line, msg) {
     const lines = linesOf(msg);
     const i = lines.indexOf(line);
     if (i < 0) return null;
     const end = lines.length - 1;
     const writing = site.isStreaming(msg) || (msg === site.assistantMessages().at(-1) && performance.now() - domGenAt < 1500);
-    return [i > 1 ? printOf(lines[0]) : "", i ? printOf(lines[i - 1]) : "^", i < end - writing ? printOf(lines[i + 1]) : writing ? "" : "$"];
+    const asked = chat.askedOf(msg);
+    return [i > 1 ? printOf(lines[0]) : "", i ? printOf(lines[i - 1]) : "^", i < end - writing ? printOf(lines[i + 1]) : writing ? "" : "$", asked && print(asked)];
   }
-  // 2 … -2: is that around this line too? Below 0: it's another one with the same words.
+  // 4 … -4: is that around this line too? Below 0: it's another one with the same words. 0: nothing's known.
   function agrees(near, line, msg) {
     const now = aroundOf(line, msg);
     if (!near || !now) return 0;
-    const [first, before, after] = near.map((p, i) => (!p || !now[i] || (p === now[i] && p.length < 2) ? 0 : p === now[i] ? 1 : -1));
-    return before + after || first / 2;
+    const same = now.map((p, i) => (!p || !near[i] || (p === near[i] && p.length < 2) ? 0 : p === near[i] ? 1 : -1));
+    return same.reduce((a, b) => a + b, 0) || (same.some(Boolean) ? -0.5 : 0);
   }
-  // The note's line, of all that say the same: the one with the same lines around it
+  // Older notes don't have it saved. Found on a page that held the whole chat, it's known while you're here.
+  const learned = new Map(); // note id -> what's around its line
+  const nearOf = (note) => note.near || learned.get(note.id);
+  // The note's line, of all that say the same: the one with the same around it. Where nothing's known of that, its
+  // answer's place among the others tells, as long as the page holds all of them. Today's pages hold a part of the
+  // chat: there it has to be the only line known to say so.
+  const unsure = new WeakSet(); // notes whose line can't be told from others that say the same
+  const byWords = new WeakMap(); // notes placed because no other line is known to say it -> what was known then
+  let news = 0;
+  const known = () => (site._ver || 0) + news;
+  const copyCame = () => (news++, anchorMiss.clear(), schedule());
+  // (undefined: it can't be told yet)
   function ownLine(note, msgs, probe) {
+    const all = chat.whole();
+    const near = nearOf(note);
+    const here = all ? msgs[note.msgIndex] : null;
     const loose = looseLine(note.lineText);
-    let best = null;
-    let most = -1;
+    let found = [];
+    unsure.delete(note);
+    byWords.delete(note);
     for (const m of msgs) {
       if (probe.length >= 8 && !looseText(m).includes(probe)) continue;
       for (const l of linesOf(m)) {
         const t = lineTextNow(l);
         const how = t === note.lineText ? 3 : looseLine(t) === loose ? 2 : t.startsWith(note.lineText.slice(0, 60)) ? 1 : 0;
-        if (!how) continue;
-        const a = agrees(note.near, l, m);
-        if (a < (how > 1 || note.lineText.length >= 60 ? 0 : 0.5)) continue; // (a few words more lines may start with)
-        const s = a * 10 + how + (l.getClientRects().length ? 0.5 : 0); // (a copy the site keeps hidden is a last resort)
-        if (s > most) (best = l), (most = s);
+        if (how) found.push({ l, m, how, a: near ? agrees(near, l, m) : 0, seen: l.getClientRects().length > 0 });
       }
     }
-    return best;
+    if (found.some((x) => x.seen)) found = found.filter((x) => x.seen); // (a copy the site keeps hidden is a last resort)
+    const best = (list) => list.sort((x, y) => y.a - x.a || (y.m === here) - (x.m === here) || y.how - x.how)[0];
+    const like = found.filter((x) => x.a > 0);
+    if (like.length) {
+      const top = best(like);
+      if (top.m === here || !like.some((x) => x.a === top.a && x.m !== top.m)) return top.l;
+      return unsure.add(note), null;
+    }
+    const mine = found.filter((x) => x.m === here); // (nothing's known, or its answer was written anew)
+    if (mine.length) return best(mine).l;
+    const rest = found.filter((x) => (all || !x.a) && (x.how > 1 || note.lineText.length >= 60)); // (a few words more lines may start with)
+    if (near && !rest.length) return null;
+    const more = all ? { gone: 0, all: 0 } : chat.saying(note.lineText, copyCame);
+    if (!more) return undefined;
+    if (new Set(rest.map((x) => x.m)).size + more.gone > 1 || more.all > 1) return unsure.add(note), null;
+    if (!rest.length) return null;
+    if (!all) byWords.set(note, known());
+    return best(rest).l;
   }
   function exactAnywhere(note, msgs) {
     const probe = looseLine(note.lineText.split("$")[0]).slice(0, 20);
-    if (note.near) return ownLine(note, msgs, probe);
-    let el = msgs[note.msgIndex] && exactLine(note, msgs[note.msgIndex], probe);
-    if (!el) for (const m of msgs) if ((el = exactLine(note, m, probe))) break;
+    if (note.near || !chat.whole()) return ownLine(note, msgs, probe);
+    unsure.delete(note);
+    const mine = msgs[note.msgIndex];
+    let el = mine && exactLine(note, mine, probe);
+    if (el) learned.set(note.id, aroundOf(el, mine));
+    else for (const m of msgs) if ((el = exactLine(note, m, probe))) break;
     return el || null;
   }
   // (sets closeOnly when only a line like it was found)
@@ -1304,6 +1353,7 @@ var __marginMain = () => {
       closeOnly.delete(note.id);
       return el;
     }
+    if (el === undefined || unsure.has(note)) return null;
     // reading every line of a long chat closely takes a while: at most every few seconds
     // (while a reply streams the page changes all the time), and when other answers turn up
     const last = closeAt.get(note.id);
@@ -1318,7 +1368,13 @@ var __marginMain = () => {
   const closeAt = new Map(); // note id -> { t, ver } when its line was last looked for closely
   // force: look now (you asked for this note), whenever it was last looked for
   function findAnchor(note, force) {
-    const cached = anchorCache.get(note.id);
+    let cached = anchorCache.get(note.id);
+    // (placed by its words alone: until another answer turns up that says the same)
+    if (cached && byWords.has(note) && byWords.get(note) !== known()) {
+      cached = exactAnywhere(note, site.assistantMessages()) || null;
+      if (cached) anchorCache.set(note.id, cached);
+      else anchorCache.delete(note.id);
+    }
     if (cached && cached.isConnected) {
       const shown = cached.getClientRects().length > 0;
       const close = closeOnly.get(note.id);
@@ -1911,12 +1967,13 @@ var __marginMain = () => {
   }
   // What the box's line says, what's around it and where that is in the answer: read while it's in the page, because
   // the site may draw it anew, or take it out while you scroll.
-  const readLine = (c) => Object.assign(c, { gone: 0, said: c.msg.textContent, lineText: lineText(c.lineEl), near: aroundOf(c.lineEl, c.msg), where: whereOf(c.lineEl, c.msg, c.quote, c.part) });
+  const placeOf = (msg) => (chat.whole() ? site.assistantMessages().indexOf(msg) : -1); // (which answer of the chat it is, if the page holds all of them)
+  const readLine = (c) => Object.assign(c, { gone: 0, said: c.msg.textContent, lineText: lineText(c.lineEl), near: aroundOf(c.lineEl, c.msg), msgIndex: placeOf(c.msg), where: whereOf(c.lineEl, c.msg, c.quote, c.part) });
   // Is it there? (Drawn anew it's another element, found by its words.) If not, the box waits with what you typed.
   function boxLine(c) {
     if (c.gen === domGen) return !c.gone;
     c.gen = domGen;
-    const still = () => c.lineEl.isConnected && (c.said === c.msg.textContent || lineText(c.lineEl).startsWith(c.lineText) || agrees(c.near, c.lineEl, c.msg) > 0); // (one that's being written goes on)
+    const still = () => c.lineEl.isConnected && (c.said === c.msg.textContent || lineText(c.lineEl).startsWith(c.lineText) || agrees(c.near, c.lineEl, c.msg) > (c.near && c.near[3] ? 1 : 0)); // (one that's being written goes on)
     if (!still()) {
       const el = exactAnywhere(c, site.assistantMessages());
       if (!el) return (c.gone = c.gone || performance.now()), false;
@@ -2002,12 +2059,9 @@ var __marginMain = () => {
     // (typing: the cursor goes along into the note, for your next question)
     const go = (q, typing) => {
       q = norm(q) || (isTerm(quote) ? MEANS_Q : JUST_ENTER);
-      boxLine(composer); // (it may be another element by now)
-      const { lineEl, msg, lineText, where } = composer;
-      // (the note keeps what's around its line only if another answer says the same: else its words are enough, whatever changes around them)
-      const probe = looseLine(lineText.split("$")[0]).slice(0, 20);
-      const near = site.assistantMessages().some((m) => m !== msg && exactLine(composer, m, probe)) ? composer.near : null;
-      const at = { lineEl, msg, lineText, near, where, quote, part, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
+      if (boxLine(composer)) readLine(composer); // (it may be another element by now, and its answer all there)
+      const { lineEl, msg, lineText, near, msgIndex, where } = composer;
+      const at = { lineEl, msg, lineText, near, msgIndex, where, quote, part, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
       closeComposer();
       ask(at, q, accent, len);
     };
@@ -3027,7 +3081,7 @@ var __marginMain = () => {
     const note = {
       len: Number.isInteger(len) ? len : defaultLen,
       id: uid(),
-      msgIndex: site.assistantMessages().indexOf(at.msg),
+      msgIndex: at.msgIndex,
       lineText: at.lineText,
       ...(at.near ? { near: at.near } : {}), // (what's around it: see aroundOf)
       quote: at.quote,
@@ -3067,6 +3121,10 @@ var __marginMain = () => {
     makeContext(note, conv, at.where, earlier);
     saveSoon();
     await runTurn(note);
+    // (asked about while its answer was being written: the rest of the line, and what came after it)
+    const el = anchorCache.get(note.id);
+    const near = el && el.isConnected && lineText(el).startsWith(note.lineText) && aroundOf(el, msgOf(el));
+    if (near && note.near && `${near}` !== `${note.near}`) Object.assign(note, { near, lineText: lineText(el) }), saveSoon();
   }
 
   // ---------- Revise: Test me on each note that's due, one after another ----------
@@ -4557,7 +4615,7 @@ ${followRule(note, turn.q)}`;
           error: !!n.error,
           pinned: n.mode === "pin",
           hidden: n.state === "min",
-          lost: lostIds.has(n.id),
+          lost: lostIds.get(n.id) || "",
           focused: n.id === focusedId,
           due: study.quiz && isDue(n),
           key: n.importance === "key",
@@ -4702,40 +4760,128 @@ ${followRule(note, turn.q)}`;
     saveSoon();
     const rec = live.get(note.id);
     if (rec) front(rec);
+    seeking = null;
     const a = findAnchor(note, true);
-    if (a) setLost(note, false);
-    if (a) {
-      a.scrollIntoView({ block: "start", behavior: "instant" });
+    if (a) arrive(note, a);
+    else if (unsure.has(note) || chat.whole() || !site.assistantMessages().length) stand(note);
+    else return void seek(note);
+    flashCard(note);
+  }
+  function flashCard(note) {
+    const rec = live.get(note.id);
+    if (!rec) return;
+    rec.card.classList.remove("flash");
+    void rec.card.offsetWidth;
+    rec.card.classList.add("flash");
+  }
+  // The chat scrolls to the note's line
+  function arrive(note, a) {
+    setLost(note);
+    const off = (a) => {
       const sc = scrollerOf(a);
       const vr = sc ? sc.getBoundingClientRect() : { top: 0, height: innerHeight };
-      (sc || window).scrollBy({ top: boxOf(a, note.part).top - (Math.max(0, vr.top) + Math.min(innerHeight, vr.height) * 0.28) });
-      flashLine(a, note.part, colorOf(note));
-      if (bar && bar.isOpen() && note.state === "open")
-        requestAnimationFrame(() => {
-          const cr = rec && rec.card.getBoundingClientRect();
-          const tray = barMount.querySelector(".mb-tray");
-          const tr = tray && tray.getBoundingClientRect();
-          if (cr && tr && cr.right > tr.left && cr.bottom > tr.top) bar.close();
+      return { by: sc || window, top: boxOf(a, note.part).top - (Math.max(0, vr.top) + Math.min(innerHeight, vr.height) * 0.28) };
+    };
+    a.scrollIntoView({ block: "start", behavior: "instant" });
+    const { by, top } = off(a);
+    by.scrollBy({ top });
+    flashLine(a, note.part, colorOf(note));
+    // (today's pages draw what's around it only now, and that pushes it along)
+    if (!chat.whole()) {
+      const me = (seeking = {});
+      const again = (n) =>
+        frames(2).then(() => {
+          const b = seeking === me && findAnchor(note, true);
+          if (!b) return;
+          const { by, top } = off(b);
+          if (Math.abs(top) > (beside ? 4 : innerHeight * 0.2)) by.scrollBy({ top, behavior: "instant" });
+          if (n) again(n - 1);
+          else seeking = null;
         });
-    } else if (note.mode !== "pin" && rec) {
-      // Its line isn't on the page (not loaded yet, or the answer changed since): the note
-      // is pinned on screen, so it never just vanishes. Put notes back returns it to its line.
-      const w = Math.min(note.w || 340, innerWidth - 32);
-      const tray = barMount.querySelector(".mb-tray");
-      const tr = bar && bar.isOpen() && tray ? tray.getBoundingClientRect() : null;
-      const right = tr && tr.width ? tr.left - 16 : innerWidth - 24;
-      note.mode = "pin";
-      note.scr = { x: Math.round(Math.max(16, right - w)), y: Math.round(Math.max(72, innerHeight * 0.14)) };
-      renderNote(note);
-      saveSoon();
-      schedule();
-      toast("Its line isn't on the page right now, so the note is pinned here. Put notes back (⋯ in your notes list) returns it to its line.", 5000);
+      again(5);
     }
-    if (rec) {
-      rec.card.classList.remove("flash");
-      void rec.card.offsetWidth;
-      rec.card.classList.add("flash");
+    if (bar && bar.isOpen() && note.state === "open")
+      requestAnimationFrame(() => {
+        const rec = live.get(note.id);
+        const cr = rec && rec.card.getBoundingClientRect();
+        const tray = barMount.querySelector(".mb-tray");
+        const tr = tray && tray.getBoundingClientRect();
+        if (cr && tr && cr.right > tr.left && cr.bottom > tr.top) bar.close();
+      });
+  }
+  // Its line isn't there (the answer changed since), or can't be told from others: the note is
+  // pinned on screen, so it never just vanishes. Put notes back returns it to its line.
+  function stand(note) {
+    if (note.mode === "pin" || !live.has(note.id)) return;
+    const w = Math.min(note.w || 340, innerWidth - 32);
+    const tray = barMount.querySelector(".mb-tray");
+    const tr = bar && bar.isOpen() && tray ? tray.getBoundingClientRect() : null;
+    const right = tr && tr.width ? tr.left - 16 : innerWidth - 24;
+    note.mode = "pin";
+    note.scr = { x: Math.round(Math.max(16, right - w)), y: Math.round(Math.max(72, innerHeight * 0.14)) };
+    renderNote(note);
+    saveSoon();
+    schedule();
+    toast(unsure.has(note) ? "Which line? Several say the same." : "Its line isn't on the page right now, so the note is pinned here. Put notes back (⋯ in your notes list) returns it to its line.", 5000);
+  }
+  // Today's pages hold only what's near the screen. For a note whose line isn't there the chat is gone
+  // through, a screen at a time, until it is: from where the page last showed it, or from here. Not on once
+  // you scroll yourself.
+  let seeking = null;
+  const frames = (n) => new Promise((r) => requestAnimationFrame(() => (n > 1 ? frames(n - 1).then(r) : r())));
+  async function seek(note) {
+    const me = (seeking = {});
+    const on = () => seeking === me && !retired && byId(note.id) === note;
+    const box = scrollerOf(site.assistantMessages()[0]) || document.scrollingElement;
+    const was = box.scrollTop;
+    const to = (top) => box.scrollTo({ top, behavior: "instant" });
+    // (the rows of a place are drawn a moment after you get there)
+    const drawn = async () => {
+      for (let n = 0; n < 40; n++) {
+        await frames(2);
+        site._at = -1e9; // (what's in the page now, not a moment ago)
+        const seen = [...site.assistantMessages(), ...site.userMessages()].some((m) => {
+          const r = m.getBoundingClientRect();
+          return r.height && r.bottom > 0 && r.top < innerHeight;
+        });
+        if (seen || !on()) return;
+      }
+    };
+    const slow = setTimeout(() => on() && toast("Looking for its line…", 2000), 1200);
+    let el = null;
+    while (on() && chat.saying(note.lineText, copyCame) === null) await sleep(60);
+    const near = nearOf(note);
+    const last = chat.shownAt(note.lineText, (asked) => !!near && !!near[3] && near[3] === print(asked));
+    const from = last === null ? was : last - box.clientHeight * 0.28 - (/reverse/.test(getComputedStyle(box).flexDirection) ? box.scrollHeight - box.clientHeight : 0);
+    for (const way of [-1, 1]) {
+      if (el || !on() || unsure.has(note)) break;
+      to(from);
+      for (;;) {
+        await drawn();
+        if (!on() || (el = findAnchor(note, true)) || unsure.has(note)) break;
+        const y = box.scrollTop;
+        box.scrollBy({ top: way * box.clientHeight * 0.9, behavior: "instant" });
+        if (Math.abs(box.scrollTop - y) > 1) continue;
+        // the end of what's there: does more come?
+        const ver = site._ver;
+        for (const t = performance.now(); on() && site._ver === ver && performance.now() - t < (site.name === "gemini" ? 2500 : 500); ) await sleep(60), site.assistantMessages();
+        if (site._ver === ver) break;
+      }
     }
+    clearTimeout(slow);
+    if (!on()) return;
+    seeking = null;
+    if (el) {
+      anchorOn(note);
+      arrive(note, el);
+    } else {
+      to(was);
+      if (!unsure.has(note)) sought.add(note.id);
+      stand(note);
+    }
+    layout();
+    flashCard(note);
+    if (revising && !noteFieldFocused()) typeIn(note);
   }
   let flashEl = null;
   function flashLine(el, part, color) {
@@ -5253,9 +5399,9 @@ ${followRule(note, turn.q)}`;
   // it, as far as its line stays in view. Not once you scroll yourself.
   let along = null; // { id (null: the question box), till, busy, goal }
   const SETTLE = 700; // (its last words, and its suggestions)
-  for (const t of ["wheel", "touchmove"]) addEventListener(t, () => (along = null), { capture: true, passive: true });
-  hear(window, "pointerdown", (e) => e.target.clientWidth && e.offsetX >= e.target.clientWidth && e.target.scrollHeight > e.target.clientHeight && (along = null), true); // (the scrollbar)
-  hear(window, "keydown", (e) => /^(Page|Arrow|Home|End| )/.test(e.key) && !(e.target.closest && e.target.closest("input, textarea, [contenteditable]")) && !host.contains(e.target) && (along = null), true);
+  for (const t of ["wheel", "touchmove"]) addEventListener(t, () => (along = seeking = null), { capture: true, passive: true });
+  hear(window, "pointerdown", (e) => e.target.clientWidth && e.offsetX >= e.target.clientWidth && e.target.scrollHeight > e.target.clientHeight && (along = seeking = null), true); // (the scrollbar)
+  hear(window, "keydown", (e) => /^(Page|Arrow|Home|End| )/.test(e.key) && !(e.target.closest && e.target.closest("input, textarea, [contenteditable]")) && !host.contains(e.target) && (along = seeking = null), true);
   // how far down a note between `left` and `right` can be seen: not behind the site's message box, nor Margin's own bar
   function footOf(left, right, vpTop, vpBottom) {
     let foot = vpBottom - 12;
@@ -5676,7 +5822,8 @@ ${followRule(note, turn.q)}`;
       if (rec.stand) rec = rec.stand; // (big, in the middle of the screen: its place stays free)
       // (turning Margin off never hides notes: it's a notebook. Off only stops the hover highlight and new questions.)
       const el = findAnchor(note);
-      setLost(note, !el && !note.busy);
+      if (el) sought.delete(note.id);
+      setLost(note, el || note.busy ? "" : whyLost(note));
       if (!el && note.mode !== "pin") {
         show(rec.card, false);
         show(rec.pin, false);
@@ -6548,6 +6695,8 @@ ${followRule(note, turn.q)}`;
     closeOnly.clear();
     hiddenLook.clear();
     lostIds.clear();
+    sought.clear();
+    seeking = null;
     openedAt = performance.now();
     settleUntil = openedAt + 25000;
     contexts.clear();
@@ -6636,7 +6785,7 @@ ${followRule(note, turn.q)}`;
     const go = () => {
       const n = convKey === k && byId(j.id);
       if (!n) return;
-      if (findAnchor(n, true) || Date.now() - t0 > 8000) return jump(n.id);
+      if (findAnchor(n, true) || Date.now() - t0 > (site.assistantMessages().length && !chat.whole() ? 1500 : 8000)) return jump(n.id);
       setTimeout(go, 400);
     };
     setTimeout(go, 300);

@@ -218,7 +218,7 @@ function draw(r) {
 }
 
 // ---------- the page ----------
-const sc = site === 'gemini' ? E('infinite-scroller', { style: 'flex:1;overflow:auto' }) : E('div', { ...(site === 'claude' ? { 'data-autoscroll-container': 'true' } : { 'data-app-action-timeline-scroll': '' }), style: `flex:1;min-height:0;overflow-y:auto;${site === 'chatgpt' ? 'display:flex;flex-direction:column-reverse' : ''}` });
+const sc = site === 'gemini' ? E('infinite-scroller', { style: 'flex:1;overflow:auto;position:relative' }) : E('div', { ...(site === 'claude' ? { 'data-autoscroll-container': 'true' } : { 'data-app-action-timeline-scroll': '' }), style: `flex:1;min-height:0;overflow-y:auto;${site === 'chatgpt' ? 'display:flex;flex-direction:column-reverse' : ''}` });
 const inner = E('div', { style: site === 'claude' ? 'position:relative;width:100%' : site === 'chatgpt' ? 'flex:none' : 'padding-bottom:60px' });
 const ghost = opt.twice ? E('div', { style: 'display:none' }) : null;
 const box = kind === 'list' ? E('textarea', { name: 'prompt', rows: 1, placeholder: 'Ask anything' }) : E('div', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', class: site === 'gemini' ? 'ql-editor ql-blank' : 'ProseMirror' });
