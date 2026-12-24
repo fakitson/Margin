@@ -1178,7 +1178,7 @@ var __marginMain = () => {
     // Started just after the box is on screen: reading a long chat must not hold the box up.
     afterPaint(() => {
       if (retired) return;
-      chat.prepare(msg);
+      chat.prepare(msg, lineText(lineEl));
       if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) {
         API.getOrgId().catch(() => {});
         ensureSideConversation().catch(() => {});
@@ -1506,6 +1506,7 @@ var __marginMain = () => {
     key: () => convKey,
     gen: () => domGen,
     moved: () => store.movedTo,
+    nowhere: HERE,
   });
   // Only chats with an id like this can be read from claude.ai itself.
   const isChatId = (k) => !!k && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k);
@@ -1661,10 +1662,10 @@ var __marginMain = () => {
     if (contexts.has(note.id)) return contexts.get(note.id);
     const a = findAnchor(note);
     const msg = a && msgOf(a);
-    if (msg && msg !== a) return makeContext(note, await chat.conversation(msg), whereOf(a, msg, note.quote, note.part));
+    if (msg && msg !== a) return makeContext(note, await chat.conversation(msg, 3000, note.lineText), whereOf(a, msg, note.quote, note.part));
     // (its line isn't on the page right now, which shows a part of the chat: by its words, in all that's known of it)
     const q = plainQuote(note);
-    return makeContext(note, (await chat.find(note.lineText || q, q)) || { msgs: [{ role: "assistant", text: note.quote }], mark: 0 });
+    return makeContext(note, (await chat.find(note.lineText || q, q, note.heard)) || { msgs: [{ role: "assistant", text: note.quote }], mark: 0 });
   }
   // What happened in the main chat since this note last looked. Counted as seen only once
   // the answer arrives, so Try again still sends it.
@@ -1882,7 +1883,7 @@ var __marginMain = () => {
     if (at.typing) typeIn(note);
     // the side chat is set up at the same time as the conversation is gathered
     if (site.name === "claude" && API && !viaHelper(note)) ensureSideConversation().catch(() => {});
-    const conv = await chat.gather(at.msg);
+    const conv = await chat.gather(at.msg, note.lineText);
     note.heard = conv.heard;
     makeContext(note, conv, at.where, earlier);
     saveSoon();

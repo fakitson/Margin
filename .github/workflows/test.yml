@@ -29,6 +29,7 @@ jobs:
       - run: node test/unit-formulas.mjs
       - run: node test/unit-sync.mjs
       - run: node test/unit-context.mjs
+      - run: node test/unit-chat.mjs
       - run: node test/unit-chatgpt-api.mjs
 
   e2e:

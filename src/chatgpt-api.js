@@ -3,6 +3,9 @@
 // reads the chat the way the page does: your own login, your own browser, nothing asked or changed.
 // If ChatGPT answers in a way Margin doesn't know, what the page has shown is used instead (chat.js).
 window.MarginChatGPT = (() => {
+  // (Firefox: as the page, with your login. See claude-api.js.)
+  // eslint-disable-next-line no-undef
+  const ask = typeof content !== "undefined" && content && content.fetch ? content.fetch.bind(content) : (...a) => fetch(...a);
   const WAIT_MS = 10000;
   const PAGES = 6; // of 100 exchanges each: a longer chat goes without its beginning
   const odd = (why, status = 0) => Object.assign(new Error(`ChatGPT's copy of the chat: ${why}`), { status });
@@ -11,7 +14,7 @@ window.MarginChatGPT = (() => {
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), WAIT_MS);
     try {
-      const res = await fetch(path, { credentials: "include", headers, signal: stop.signal });
+      const res = await ask(path, { credentials: "include", headers, signal: stop.signal });
       const type = res.headers.get("content-type") || "";
       return { status: res.status, body: res.ok && /json/i.test(type) ? await res.json() : null };
     } finally {
@@ -91,7 +94,7 @@ window.MarginChatGPT = (() => {
           return "";
         }
       })
-      .replace(/【\d+[^】\n]{0,40}】/g, "");
+      .replace(/【\d+[^】\n]{0,20}†[^】\n]{0,40}】/g, "");
   function wordsOf(m) {
     const c = m.content || {};
     let text = "";
