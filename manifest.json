@@ -76,6 +76,7 @@
         "src/cards.js",
         "src/trouble.js",
         "src/side-chats.js",
+        "src/anchors.js",
         "src/chat.js",
         "src/content.js"
       ],
@@ -106,6 +107,7 @@
         "src/cards.js",
         "src/trouble.js",
         "src/side-chats.js",
+        "src/anchors.js",
         "src/chatgpt-api.js",
         "src/chat.js",
         "src/content.js"
@@ -137,6 +139,7 @@
         "src/cards.js",
         "src/trouble.js",
         "src/side-chats.js",
+        "src/anchors.js",
         "src/chat.js",
         "src/content.js"
       ],
