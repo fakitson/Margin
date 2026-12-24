@@ -330,17 +330,23 @@
     // (it still answers then).
     const LIMIT = /\byou(?:'ve|’ve| have| are| hit| reached)\b.{0,50}\b(?:limit|quota|usage cap)\b|\bout of (?:free )?messages\b|\btoo many (?:requests|messages)\b|\b(?:message|usage|rate) limit (?:reached|exceeded)\b|\breached (?:our|your|the) (?:\S+ ){0,4}limit\b/i;
     const SOFT_LIMIT = /another model|will use|switch/i;
+    // Or a notice that the question is longer than the site takes: then Margin asks with less of
+    // the chat. (Never "this is taking too long".)
+    const TOO_LONG = /\b(?:message|text|input|prompt|question|conversation|content)\b[^.]{0,60}\btoo (?:long|large)\b|\b(?:exceeds?|over|above)\b.{0,40}\b(?:length|characters?|tokens?)\b|\bmaximum (?:message )?length\b|zu lang\b|trop long\b|demasiado larg|muito long|troppo lung|\bte lang\b|za długi|слишком длин|çok uzun|过长|過長|太长|太長|長すぎ|너무 [길깁]/i;
     let asking = ""; // the question being asked now (its words never count as a notice)
     let limitAt = 0;
     let limitSeen = "";
+    let longSeen = false;
+    const saysTooLong = () => (limitNotice(), longSeen);
     const limitNotice = () => {
       if (Date.now() - limitAt < 400) return limitSeen; // (looked a moment ago)
       limitAt = Date.now();
       limitSeen = "";
+      longSeen = false;
       const skip = `${SITE.replies}, ${SITE.users}, ${EDITABLE}, nav, aside, margin-notes, script, style, noscript, template`;
       const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let t = tw.nextNode(); t; t = tw.nextNode()) {
-        if (!/limit|messages|requests|quota/i.test(t.textContent)) continue;
+        if (!/limit|messages|requests|quota/i.test(t.textContent) && !(t.length < 300 && TOO_LONG.test(t.textContent))) continue;
         let el = t.parentElement;
         if (!el || el.closest(skip)) continue;
         if (t.length > 25 && asking.includes(norm(t.textContent))) continue; // a line of your own question
@@ -348,7 +354,9 @@
         // and holds nothing else (no chat messages, no sidebar)
         for (let i = 0, p = el.parentElement; i < 4 && p && p !== document.body && p.textContent.length <= 2000 && norm(p.innerText).length <= 300 && !p.querySelector(skip.replace(`${EDITABLE}, `, "")); i++, p = p.parentElement) el = p;
         const s = norm(el.innerText);
-        if (s && visible(el) && LIMIT.test(s) && !SOFT_LIMIT.test(s) && !asking.includes(s)) return (limitSeen = s.slice(0, 200));
+        if (!s || !visible(el) || asking.includes(s)) continue;
+        if (TOO_LONG.test(s)) longSeen = true;
+        else if (LIMIT.test(s) && !SOFT_LIMIT.test(s)) return (limitSeen = s.slice(0, 200));
       }
       return "";
     };
@@ -356,8 +364,11 @@
     // typed but never sent: most likely the site changed its chat box or its Send button
     const CHANGED = `${NAME} may have changed its page: open the ${NAME} tab to see, or ask in the main chat.`;
     const NO_BOX = `Margin couldn't find the chat box in the ${NAME} tab. ${NAME} may have changed its page, or it's showing something else: open the tab to see, then try again.`;
+    // More than the site takes: the page that asked tries again with less of the chat (askHelper)
+    const tooMuch = (id) => post({ id, error: `That's too long for ${NAME}. Ask in the main chat.`, step: "length", tooLong: true });
     // hint: what you can do about it
     const fail = (id, step, details, hint) => {
+      if (saysTooLong()) return tooMuch(id);
       if (loginAsked()) return post({ id, error: LOGIN_MSG, step: "login" });
       const seen = pageProblem();
       const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice();
@@ -600,19 +611,34 @@
       return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null;
     };
     const LONG_LINES = 20;
+    // Send stays off with all of the question in the box. Is it too long? The site says so, or
+    // Send turns on for something short put in the same way. (Leaves the box empty then.)
+    const LONG = "too long";
+    async function isTooLong(put) {
+      const b = !saysTooLong() && sendBtn();
+      if (b === null || (b && enabledSend())) return false;
+      put("?");
+      if (b && !(await waitFor(enabledSend, 700, 50))) return false;
+      put("");
+      return true;
+    }
     async function typeInto(box, text) {
       box.focus();
       if (box.tagName === "TEXTAREA") {
         // Typing for real first (frameworks that ignore a quietly set value still see this),
         // then setting the value the way React expects. Either counts once Send turns on.
-        const on = () => waitFor(() => (box.value && (enabledSend() || !sendBtn()) ? "yes" : null), 1500, 100);
+        const on = () => waitFor(() => (saysTooLong() ? "no" : box.value && (enabledSend() || !sendBtn()) ? "yes" : null), 1500, 100).then((r) => r === "yes");
         box.select();
         document.execCommand("insertText", false, text);
         if (box.value === text && (await on())) return "typed";
         const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
-        set.call(box, text);
-        box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
-        box.dispatchEvent(new Event("change", { bubbles: true }));
+        const put = (t) => {
+          set.call(box, t);
+          box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: t }));
+          box.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        if (await isTooLong(put)) return LONG;
+        put(text);
         return (await on()) ? "set" : box.value ? "text-but-no-send-button" : "nothing";
       }
       // The editor has really taken the text once the site enables its Send button. With no
@@ -622,6 +648,7 @@
         const t0 = Date.now();
         return waitFor(() => {
           const has = !!boxText(box);
+          if (has && saysTooLong()) return LONG;
           if (has && enabledSend()) return "yes";
           if (Date.now() - t0 < 300) return null;
           if (!has) return "empty";
@@ -640,18 +667,24 @@
       // took the tab for lost.
       const lines = text.split(/\r\n?|\n/);
       if (lines.length > LONG_LINES) {
-        const all = document.createDocumentFragment();
-        for (const l of lines) {
-          const p = document.createElement("p");
-          p.append(l || document.createElement("br"));
-          all.append(p);
-        }
-        box.replaceChildren(all);
-        getSelection().selectAllChildren(box);
-        getSelection().collapseToEnd();
-        box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+        const put = (...lines) => {
+          const all = document.createDocumentFragment();
+          for (const l of lines) {
+            const p = document.createElement("p");
+            p.append(l || document.createElement("br"));
+            all.append(p);
+          }
+          box.replaceChildren(all);
+          getSelection().selectAllChildren(box);
+          getSelection().collapseToEnd();
+          box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+        };
+        put(...lines);
         // (an editor that didn't keep it, or only a part of it, gets it typed instead)
-        if ((await taken()) && squash(box.textContent).length >= 0.9 * squash(text).length) return "put in";
+        const kept = await taken();
+        const whole = squash(box.textContent).length >= 0.9 * squash(text).length;
+        if (kept && whole) return "put in";
+        if (whole && (await isTooLong(put))) return LONG;
         clear();
       }
       // 1) the normal way editors receive typing
@@ -837,6 +870,9 @@
       rest();
       let typed = await typeInto(box, prompt);
       rest(); // (with Send)
+      // (a site that keeps only the start of a long question: yours is at its end)
+      const got = squash(box.tagName === "TEXTAREA" ? box.value : box.textContent).length;
+      if (typed === LONG || (got && prompt.length > 2000 && got < 0.8 * squash(prompt).length)) return tooMuch(id);
       if (!boxText(box)) return fail(id, "typing your question", `editor: ${typed}`, CHANGED);
       const head = squash(prompt).slice(0, 24);
       // everything on the page now is "before": the answer will be new
@@ -914,7 +950,8 @@
           i++;
           continue;
         }
-        const r = await waitFor(() => (shown() ? "shown" : inBox() ? null : "gone"), tries.length === 1 ? 5000 : 3000);
+        const r = await waitFor(() => (saysTooLong() ? "long" : shown() ? "shown" : inBox() ? null : "gone"), tries.length === 1 ? 5000 : 3000);
+        if (r === "long") return tooMuch(id);
         if (r === "shown") {
           sent = true;
           break;
@@ -1011,6 +1048,7 @@
       const askedAt = Date.now();
       const started = await waitFor(() => {
         if (targets().length) return "ok";
+        if (saysTooLong()) return "problem";
         const now = Date.now();
         const p = pageProblem();
         if (p) {
@@ -1209,7 +1247,7 @@
     w.heard = Date.now();
     if (m.error) {
       waiting.delete(m.reqId);
-      w.reject(new Error(m.error));
+      w.reject(Object.assign(new Error(m.error), { tooLong: !!m.tooLong }));
     } else if (m.step) {
       w.onStep && w.onStep(m.step); // (what's being done for it now: see waits in md.js)
     } else if (m.alive || m.sent || m.noPicture) {

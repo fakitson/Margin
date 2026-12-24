@@ -3245,15 +3245,27 @@ var __marginMain = () => {
     const ctx = await contextOf(note);
     // If the helper tab no longer holds this note's chat, it starts over with everything.
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
-    const inline = withRules(ctx.inline, note);
-    const fullPrompt = follow == null ? inline : `${inline}\n\n${past}\n\nNow: ${follow}`;
-    note.reqId = note.reqId || uid(); // (a page that comes back asks for this very answer: resume)
-    saveSoon();
     const turn = note.turns[note.turns.length - 1];
     const onStep = (what) => meanwhile.now(turn, what);
-    const res = await window.MarginHelper.send({ reqId: note.reqId, key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, onStep, project: helperProject() });
-    if (res && res.chatUrl) note.chatUrl = res.chatUrl;
-    return res;
+    for (;;) {
+      const inline = withRules(ctx.inline, note);
+      const fullPrompt = follow == null ? inline : `${inline}\n\n${past}\n\nNow: ${follow}`;
+      note.reqId = note.reqId || uid(); // (a page that comes back asks for this very answer: resume)
+      saveSoon();
+      try {
+        const res = await window.MarginHelper.send({ reqId: note.reqId, key: note.id, prompt: follow == null ? inline : follow, fullPrompt, onText, onStep, project: helperProject() });
+        if (res && res.chatUrl) note.chatUrl = res.chatUrl;
+        return res;
+      } catch (e) {
+        if (!e.tooLong) throw e;
+        // more than the site takes: again with less of the chat (a short chat has nothing to
+        // leave out at first)
+        const was = ctx.inline.length;
+        do if (!shrink(ctx)) throw e;
+        while (ctx.inline.length >= was);
+        note.reqId = null;
+      }
+    }
   }
 
   // claude.ai with the model you picked in Settings; if claude.ai won't take it (not on
