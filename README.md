@@ -69,6 +69,10 @@ It works in any chat, on any subject. You use your own login and subscription, w
 
 Margin tells you when there's an update. To update, unzip the new version over the old folder and click ↻ on the extensions page. It isn't in the Chrome Web Store yet.
 
+**Is it safe?** Yes. Margin has no server, so we never see your chats or notes. Your questions only go to the AI you already use.
+
+Don't trust us? The code is public. Ask your AI to check it.
+
 ## Honest small print
 
 - **It uses the sites' own pages, not an official API.** If a site changes its layout, Margin can break until it's fixed. [Tell us](../../issues/new/choose) and it usually gets fixed fast.
