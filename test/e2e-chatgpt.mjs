@@ -61,7 +61,8 @@ const S = (sel) => page.locator("margin-notes").locator(sel);
 const line = page.locator(R('div[data-chatgpt-assistant-response] div[data-response-body] p'), { hasText: "cosine coefficient" });
 const b = await line.boundingBox();
 await page.mouse.move(b.x + 100, b.y + b.height / 2, { steps: 5 });
-await page.waitForTimeout(400);
+// wait for the highlight, not a fixed 400 ms: on a busy CI machine it can come a little later
+await S(".hover-mark.on").first().waitFor({ timeout: 3000 }).catch(() => {});
 ok((await S(".hover-mark.on").count()) === 1, "hovering a ChatGPT line highlights it");
 const markBox = await S(".hover-mark").boundingBox();
 ok(markBox.x > 260, `highlight sits on the answer, not the sidebar (x=${Math.round(markBox.x)})`);

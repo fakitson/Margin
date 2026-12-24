@@ -4,6 +4,11 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-24 | **Margin is not an AI. It's an orchestrator** that makes the AIs you already use better. It stays an extension, with no API key. | The Product Owner: "It's just leveraging the tools that are already available, making them more efficient." Asking people for an API key would be annoying. |
+| 2026-12-24 | **No new features after the PDF viewer.** From there, perfect the core. | The Product Owner: "that's where we stop, and now we just perfect everything." |
+| 2026-12-24 | **A note is as good as asking in the main chat.** The right context matters most: as much as the answer needs, used smartly. | It's the same AI, so the answer should be just as good. |
+| 2026-12-24 | **Everything users read is super short and simple.** | The Product Owner: "this has to be super short to read." |
+| 2026-12-24 | **The Chrome Web Store stays last; the product comes first.** Rejected as ways around the debugger permission ChatGPT needs: you press Enter in ChatGPT yourself, another AI answers ChatGPT notes, two versions of Margin. | The Product Owner: focus on the product now. Another AI is unreliable, since most people use only one, and overcomplicated. |
 | 2026-12-24 | **What lies over the text lies over the notes:** a site's header, message box, menus, pop-ups. A pinned note too. | You opened that menu to see it. Margin is built around the site, not on top of it. |
 | 2026-12-24 | **Margin is not an AI. It's an orchestrator** that makes the AIs you already use better. It stays an extension, with no API key. | The Product Owner: "It's just leveraging the tools that are already available, making them more efficient." Asking people for an API key would be annoying. |
 | 2026-12-24 | **No new features after the PDF viewer.** From there, perfect the core. | The Product Owner: "that's where we stop, and now we just perfect everything." |
