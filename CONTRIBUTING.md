@@ -14,12 +14,14 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | In `src/` | What it does |
 | --- | --- |
 | `content.js`, `ui-css.js` | Notes in chats: finding lines, the double-click, the layout |
+| `chat.js`, `context.js` | What the AI gets of a chat: reads it, and picks what matters from a long one |
 | `page.js`, `place.js` | Notes on any other website |
 | `md.js` | How every answer looks: text, tables, code, formulas |
 | `layer.js` | What of the site lies over its text (header, menu, dialog): notes go under it |
 | `notes-bar.js` | The notes list and its ⋯ |
 | `claude-api.js`, `claude-proxy.js` | Asks Claude, through claude.ai's own web API |
 | `helper.js` | Asks ChatGPT and Gemini, by typing in a background tab |
+| `chatgpt-api.js` | Reads a long chat from ChatGPT itself |
 | `background.js` | Opens those tabs; right-click menu; update check |
 | `popup.*`, `welcome.js` | Settings, and the first page |
 | `notebook.*`, `folders.js`, `sessions.js`, `session-notes.js`, `sort.js` | The page with all your notes |

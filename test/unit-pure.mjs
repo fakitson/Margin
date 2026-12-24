@@ -1,6 +1,6 @@
 // Fast checks of Margin's pure helpers, no browser: src/background.js (siteOf,
 // cleanProject, newer) loaded in a vm with a stand-in `chrome`, and a few functions
-// from src/content.js (transcriptMd, claudeKey) cut out of the file by name
+// from src/content.js (claudeKey, mcOf…) cut out of the file by name
 // (they live inside the content script's closure).
 // Run: node test/unit-pure.mjs
 import fs from "node:fs";
@@ -60,44 +60,14 @@ function cut(name, src = content) {
   }
   throw new Error(`unbalanced ${name}`);
 }
-const MARK_SRC = (content.match(/const MARK = ("[^"]*");/) || [])[1];
-const MARK = MARK_SRC && JSON.parse(MARK_SRC);
-ok(!!MARK, "content.js still has its answer MARK");
 const cs = vm.createContext({ URLSearchParams });
 vm.runInContext(`${read("src/md.js")}\nconst { dir, wordsIn, bare, composing, codeIn, asCode } = MarginMd;`, cs);
-vm.runInContext(`const MARK = ${MARK_SRC};\nconst norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("quoteAt")}\n${cut("transcriptMd")}\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
+vm.runInContext(`const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
 ${cut("quizStep")}
 ${cut("subjectStep")}
 var otherNotes = [];`, cs);
-const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("({ transcriptMd, claudeKey, mcOf, quoteAt, quizShown })", cs);
+const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quizShown })", cs);
 
-{
-  const msgs = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `text of message ${i} `.repeat(40) }));
-  const all = transcriptMd(msgs.slice(0, 4), 1, 1e6);
-  ok(all.startsWith("## Me\n\n") && all.includes(`## You${MARK}`) && all.split("## ").length === 5, "transcriptMd: everything, in order, with the answer marked, when it fits");
-  const cap = 5000;
-  const t = transcriptMd(msgs, 21, cap);
-  ok(t.length <= cap + 200, "transcriptMd: a long chat is cut to about the cap", t.length);
-  ok(t.includes(MARK) && t.includes("text of message 21"), "transcriptMd: the marked answer is always kept");
-  ok(t.includes("text of message 0"), "transcriptMd: the start of the chat is kept");
-  ok(t.includes("text of message 20") && t.includes("text of message 22"), "transcriptMd: and the messages right around the marked one");
-  ok(/\[… \d+ messages left out/.test(t) && !t.includes("text of message 10 ".repeat(40)), "transcriptMd: what's left out is said, not silently dropped");
-  ok(/- Me: text of message \d+ /.test(t) && /- You: text of message \d+ /.test(t), "transcriptMd: ...and outlined in a line each (what you asked, how each answer began)", t.slice(-700));
-  const order = [...t.matchAll(/text of message (\d+)/g)].map((m) => +m[1]).filter((n, i, a) => a.indexOf(n) === i);
-  ok(order.every((n, i) => i === 0 || n > order[i - 1]), "transcriptMd: kept messages stay in order", order);
-  // a huge answer, your line near its end: its start and the part around your line are kept
-  const long = `Intro line.\n${"filler words here. ".repeat(1500)}\nTHE LINE YOU ASKED ABOUT is here.\n${"more after. ".repeat(50)}`;
-  const kept = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: long }], 1, 8000, "THE LINE YOU ASKED ABOUT is here.");
-  ok(kept.includes("Intro line.") && kept.includes("THE LINE YOU ASKED ABOUT") && kept.length <= 8200, "transcriptMd: a huge answer keeps its start and the part around your line", kept.length);
-  // (a line of code, too: it's kept as `code`, and the answer has it in a block)
-  const script = `Here it is:\n\n\`\`\`python\n${"x = step(x)\n".repeat(1500)}    v = np.cumsum(theta) * (L / n)\n${"y = step(y)\n".repeat(300)}\`\`\``;
-  const near = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: script }], 1, 8000, "`v = np.cumsum(theta) * (L / n)`");
-  ok(near.includes("\n    v = np.cumsum(theta) * (L / n)\n") && near.length <= 8200, "transcriptMd: ...and so does one with a long script, around your line of code", near.length);
-  const big = transcriptMd([{ role: "assistant", text: "y".repeat(20000) }], 0, 4000);
-  ok(big.length <= 4000 && big.includes("[…]"), "transcriptMd: one huge answer is cut too", big.length);
-  const files = transcriptMd([{ role: "user", text: "see file", files: [{ name: "hw.pdf", text: "Problem 3" }] }], -1, 1e6);
-  ok(files.includes("[file I attached: hw.pdf]\nProblem 3"), "transcriptMd: attached files go along");
-}
 {
   const k = (u) => claudeKey(new URL(u));
   ok(k("https://claude.ai/chat/11111111-2222-4333-8444-555555555555") === "11111111-2222-4333-8444-555555555555", "claudeKey: classic chat");
@@ -115,19 +85,6 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   ok(bold && bold.key === "C" && bold.opts[2].text === "three" && bold.why === "because.", "mcOf: bold letters and bullets", bold);
   ok(mcOf("What would happen if the load doubled?") === null, "mcOf: a plain question isn't multiple choice");
   ok(mcOf("Q?\nA) x\nB) y\nAnswer: E") === null, "mcOf: an answer that isn't one of the options doesn't count");
-}
-{
-  const md = "Intro.\n\nThe **key step** is that the  *boundary* terms vanish, so $C_1 = 0$.";
-  ok(quoteAt(md, "The key step is that the boundary terms vanish") === md.indexOf("The **key"), "quoteAt: finds your line in the site's Markdown (bold, italics, spacing)");
-  ok(quoteAt(md, "something that isn't there at all") === -1, "quoteAt: and says so when it isn't there");
-  const long = `Intro.\n${"filler words here. ".repeat(1500)}\nThe **line you asked** about is here.\n${"more after. ".repeat(50)}`;
-  const kept = transcriptMd([{ role: "user", text: "q" }, { role: "assistant", text: long }], 1, 8000, "The line you asked about is here.");
-  ok(kept.includes("line you asked"), "transcriptMd: a huge answer keeps the part around your line, even when it's bold in the Markdown");
-  const msgs = Array.from({ length: 60 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `message ${i} `.repeat(30) }));
-  for (const cap of [3000, 6000, 12000]) {
-    const t = transcriptMd(msgs, 31, cap);
-    ok(t.length <= cap, `transcriptMd: never longer than the cap (${t.length} of ${cap})`);
-  }
 }
 {
   const full = "Which is right?\nA) one\nB) two\nAnswer: B\nWhy: because.";

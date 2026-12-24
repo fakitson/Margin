@@ -145,7 +145,7 @@
   //   t: what it says (another computer may pack the same words in another way)
   //   w: since when only some of its pieces are here
   const KEEP_MARKS = 60 * DAY;
-  const SAID = ["turns", "unfinished", "lastUuid", "convId", "domCount", "chatUrl", "viaHelper", "model", "engine", "noPicture"];
+  const SAID = ["turns", "unfinished", "lastUuid", "convId", "domCount", "heard", "chatUrl", "viaHelper", "model", "engine", "noPicture"];
   const only = (n, test) => Object.fromEntries(Object.entries(n).filter(([f]) => test(f)));
   const saidIn = (n) => only(n, (f) => SAID.includes(f));
   const restOf = (n) => only(n, (f) => !SAID.includes(f) && !LOOKS.includes(f));

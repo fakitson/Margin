@@ -158,7 +158,8 @@
     const pause = (ms) => waitFor(() => null, ms, ms);
 
     // ---- finding things, by name first and by shape second ----
-    const EDITABLE = '[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], textarea';
+    // (not an editor you can only read: ChatGPT shows code in one)
+    const EDITABLE = ['[contenteditable="true"]', '[contenteditable=""]', '[contenteditable="plaintext-only"]', "textarea"].map((e) => `${e}:not([aria-readonly="true"])`).join(", ");
     // Not the chat box: Margin's own page, a dialog, the sidebar.
     const offLimits = (e) => !!e.closest('[role="dialog"], [role="alertdialog"], nav, aside, header, margin-notes');
     // The chat box by shape: a visible text field in a form (or labelled as one) that sits
@@ -196,56 +197,94 @@
     const guessStop = () => [...document.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && STOPISH.test(label(b)) && !/voice|dictat|record|shar/i.test(label(b))) || null;
     const sendBtn = () => first(SITE.send) || guessSend();
     const stopBtn = () => first(SITE.stop) || guessStop();
-    const replies = () => [...document.querySelectorAll(SITE.replies)].filter((r, _, list) => !list.some((o) => o !== r && o.contains(r)));
-    const userMsgs = () => document.querySelectorAll(SITE.users).length;
+    const messages = (names) => [...document.querySelectorAll(names)].filter((r, _, list) => !list.some((o) => o !== r && o.contains(r)));
+    const replies = () => messages(SITE.replies);
+    const userMsgs = () => messages(SITE.users).length;
     const boxText = (b) => (b.tagName === "TEXTAREA" ? b.value : b.innerText || "").trim();
     const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
     const squash = (s) => String(s || "").replace(/\s+/g, "");
 
-    // The answer by shape, for when the site renamed its answers: find your question as the
-    // chat shows it (a new element holding the start of what was typed, outside the chat
-    // box), then the newest new block after it that has text. `old` holds every element
-    // that was on the page before sending, so nothing that was already there (an older
-    // turn, the "can make mistakes" line under the chat box) is ever taken for the answer.
-    function guessReply(head, old) {
-      if (!head) return null;
-      let mine = null;
-      const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      for (let t = tw.nextNode(); t; t = tw.nextNode()) {
-        if (mine && mine.contains(t)) continue; // (the rest of a question already found: it can be your whole chat)
-        // (spaces and line breaks don't count: sites show them their own way; a short first
-        // line can run on into the next element)
-        let el = t.parentElement;
-        if (!el || old.has(el) || el === document.body || el.closest(EDITABLE) || !squash(t.textContent)) continue;
-        if (!squash(el.textContent).includes(head)) el = el.parentElement;
-        if (el && el !== document.body && !old.has(el) && squash(el.textContent).includes(head)) mine = el; // the last one is the newest
+    // ---- which answer is yours ----
+    // The sites keep only the messages near the screen in the page: while an answer grows, the
+    // ones before it are taken out, and they can come back as new elements. So your answer is
+    // never "number 3" or "whatever is new": it's what stands after your question.
+    // By their place in the page; a box that fills up from the bottom (ChatGPT's) can have the
+    // newest message first.
+    const isAfter = (a, b) => {
+      let box = a.parentElement;
+      while (box && !box.contains(b)) box = box.parentElement;
+      if (!box || a.contains(b) || b.contains(a)) return false;
+      return /reverse$/.test(getComputedStyle(box).flexDirection) !== !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    };
+    const lastOf = (list) => list.reduce((last, m) => (last && !isAfter(last, m) ? last : m), null);
+    // What tells a message from the others also when its element is made anew: the site's own key
+    // for it, else how it begins.
+    const KEYS = ["data-message-id", "data-chatgpt-search-message-ids", "data-chatgpt-search-unit-key", "data-content-search-unit-key", "data-turn-key", "data-index", "id"];
+    const KEYED = `${KEYS.slice(0, -1).map((k) => `[${k}]`)}, .conversation-container[id]`;
+    const keyOf = (m) => {
+      const e = m.closest(KEYED);
+      return e ? KEYS.map((k) => e.getAttribute(k)).find(Boolean) || "" : "";
+    };
+    const idOf = (m) => keyOf(m) || squash(m.textContent).slice(0, 160);
+    const had = new Set(); // the messages this chat already had when you asked
+    const isOld = (m, old) => old.has(m) || had.has(idOf(m));
+
+    // The answer by its shape, for when the site renamed its answers: every new block after your
+    // question (q) that has something written in it (an answer can come in parts, with a tool in
+    // between). Written means paragraphs, lists, code…: the site's own lines beside an answer
+    // ("Thinking", "Worked for 12s") are bare words in a box. Only in the chat itself: what stands
+    // beside that is the chat box, and the line under it ("can make mistakes").
+    const WRITTEN = "p, ul, ol, pre, table, blockquote, h1, h2, h3, h4, h5, h6, .katex, .cm-content";
+    const written = (r) => (r.matches(WRITTEN) ? [r] : [...r.querySelectorAll(WRITTEN)]).some((e) => !hiddenEl(e) && ![...ancestorsUpTo(e, r)].some(thoughtsName) && toMd(e));
+    function guessReply(q, old) {
+      const chatBox = composer();
+      let scrolls = false;
+      for (let a = q, i = 0; a && a !== document.body && i < 8; a = a.parentElement, i++) {
+        const box = a.parentElement;
+        const last = !!chatBox && box.contains(chatBox);
+        scrolls = scrolls || /auto|scroll/.test(getComputedStyle(a).overflowY);
+        if (scrolls && (last || !chatBox)) break; // (a chat that scrolls by itself ends there)
+        const found = [...box.children].filter((s) => {
+          if (old.has(s) || !isAfter(a, s) || (last && !isAfter(s, chatBox))) return false;
+          // (not a pop-up, an error banner or a toast: those float, chat turns don't, unless the
+          // site places each of its messages itself)
+          if (s.matches(EDITABLE) || s.querySelector(EDITABLE) || s.matches('form, nav, aside, footer, [role="alert"], [role="status"], [role="dialog"], [role="alertdialog"]') || !visible(s)) return false;
+          const at = getComputedStyle(s).position;
+          return !/^(fixed|sticky)$/.test(at) && (at !== "absolute" || getComputedStyle(a).position === "absolute") && written(s);
+        });
+        if (found.length || last) return found;
       }
-      for (let a = mine, i = 0; a && a !== document.body && i < 8; a = a.parentElement, i++) {
-        let found = null;
-        for (let s = a.nextElementSibling; s; s = s.nextElementSibling) {
-          // (not a pop-up, an error banner or a toast: those float, chat turns don't)
-          if (old.has(s) || s.matches(EDITABLE) || s.querySelector(EDITABLE) || s.matches('form, nav, aside, footer, [role="alert"], [role="status"], [role="dialog"], [role="alertdialog"]') || !visible(s)) continue;
-          if (/^(fixed|absolute|sticky)$/.test(getComputedStyle(s).position)) continue;
-          if (toMd(s)) found = s;
-        }
-        if (found) return found;
-      }
-      return null;
+      return [];
     }
 
-    // Your question as the chat shows it, once sent: a new element (not one of `old`) outside
-    // the chat box that holds the start of what was typed. By shape, so it still works when the
-    // site renames its messages; the first one found is enough.
+    // Your question as the chat shows it, once sent: the new elements (none of `old`) outside the
+    // chat box that hold the start of what was typed. By its words, so it still works when the site
+    // renames its messages. (Spaces and line breaks don't count: sites show them their own way; a
+    // short first line can run on into the next element.) All of it, also where each line has an
+    // element of its own: the rest of your question isn't the answer.
     function questionShown(head, old) {
-      if (!head) return null;
+      const found = [];
+      if (!head) return found;
+      const whole = squash(asking);
+      const shows = (e) => {
+        const says = squash(e.textContent);
+        const from = says.indexOf(head);
+        let n = 0;
+        while (n < whole.length && says[from + n] === whole[n]) n++;
+        return n;
+      };
       const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let t = tw.nextNode(); t; t = tw.nextNode()) {
+        if (found.length && found.at(-1).contains(t)) continue; // (the rest of it: it can be your whole chat)
         let el = t.parentElement;
-        if (!el || old.has(el) || el === document.body || el.closest(EDITABLE) || !squash(t.textContent)) continue;
-        if (!squash(el.textContent).includes(head)) el = el.parentElement;
-        if (el && el !== document.body && !old.has(el) && !el.closest(EDITABLE) && squash(el.textContent).includes(head)) return el;
+        if (!el || old.has(el) || el === document.body || !squash(t.textContent)) continue;
+        const says = squash(el.textContent);
+        if (!says.includes(head)) el = head.startsWith(says) ? el.parentElement : null;
+        if (!el || el === document.body || old.has(el) || el.closest(EDITABLE) || !squash(el.textContent).includes(head)) continue;
+        for (let p = el.parentElement; p && p !== document.body && !old.has(p) && shows(p) > shows(el); p = p.parentElement) el = p;
+        found.push(el);
       }
-      return null;
+      return found;
     }
 
     // Anything the site shows as an error or a blocking dialog, so we can say what's wrong.
@@ -332,8 +371,9 @@
     const UI = '.sr-only, .visually-hidden, .cdk-visually-hidden, [role="toolbar"], [role="menu"], [role="tooltip"], sup[data-turn-source-index], [data-testid*="citation" i], [class*="citation" i], [class*="source-chip" i]';
     const THOUGHTS = /(^|\s)(thoughts?|thinking|reasoning)([-_\s]|$)/i;
     const SAID = /^(chatgpt|gemini|claude|you)( said)?:?$/i;
-    // thinking/reasoning sections (but never a wrapper that also holds the answer itself)
-    const thoughtsName = (n) => THOUGHTS.test(n.tagName.toLowerCase().replace(/-/g, " ")) || THOUGHTS.test(n.getAttribute("class") || "") || THOUGHTS.test(n.getAttribute("data-testid") || "");
+    // thinking/reasoning sections (but never a wrapper that also holds the answer itself), and
+    // Claude's rows about its thinking and searches between the parts of an answer
+    const thoughtsName = (n) => THOUGHTS.test(n.tagName.toLowerCase().replace(/-/g, " ")) || THOUGHTS.test(n.getAttribute("class") || "") || THOUGHTS.test(n.getAttribute("data-testid") || "") || n.getAttribute("data-cds") === "TurnStatus";
     const isThoughts = (n) => thoughtsName(n) && !n.querySelector(SITE.body);
     const hiddenEl = (n) => {
       if (!n.isConnected) return false; // (not on a page: nothing to measure)
@@ -420,6 +460,14 @@
           const hint = norm((n.querySelector('.code-block-decoration, [class*="code-block-header" i], [class*="decoration" i]') || {}).textContent).split(" ")[0];
           return block(n.querySelector("pre"), /^[\w+#.-]{1,20}$/.test(hint) ? hint.toLowerCase() : "");
         }
+        // ChatGPT's code (since autumn 2026): an editor in a box, the language and a Copy button above it
+        const code = n.matches(".cm-editor") ? n : n.matches("[data-code-block]") ? n.querySelector(".cm-editor, pre") : [...n.children].find((k) => k.matches(".cm-editor"));
+        if (code) {
+          const head = n.cloneNode(n !== code);
+          head.querySelectorAll(".cm-editor, pre, button, [role='button']").forEach((e) => e.remove());
+          const hint = norm(head.textContent).split(" ")[0];
+          if (!head.querySelector(WRITTEN)) return block(code, /^[\w+#.-]{1,20}$/.test(hint) ? hint.toLowerCase() : "");
+        }
         switch (tag) {
           case "P":
             // (a point's second paragraph stays one)
@@ -451,6 +499,7 @@
             return depth ? items.join("") : `\n${items.join("")}\n`;
           }
           case "LI":
+            if (n === root) return inner(); // (a whole message: some sites list them)
             return `\n- ${inner(flow).replace(/(?<=\S)[^\S\n]+/g, " ").trim()}`;
           case "TABLE": {
             const rows = [...n.querySelectorAll("tr")].filter((r) => r.closest("table") === n);
@@ -511,7 +560,7 @@
     function mdOf(r) {
       const found = [...r.querySelectorAll(SITE.body)].filter((b) => visible(b) && ![...ancestorsUpTo(b, r)].some(thoughtsName));
       const top = found.filter((b) => !found.some((o) => o !== b && o.contains(b)));
-      return (top.length ? top : [r]).map(toMd).filter(Boolean).join("\n\n");
+      return (top.length ? top : written(r) ? [r] : []).map(toMd).filter(Boolean).join("\n\n");
     }
     function* ancestorsUpTo(b, r) {
       for (let a = b.parentElement; a && a !== r; a = a.parentElement) yield a;
@@ -771,8 +820,6 @@
         asking = norm(prompt);
         post({ id, noPicture: true });
       }
-      const before = replies().length;
-      const usersBefore = userMsgs();
       const stopBefore = !!stopBtn();
       const t0 = Date.now();
       const secs = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
@@ -781,15 +828,16 @@
       const head = squash(prompt).slice(0, 24);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
+      for (const m of messages(`${SITE.users}, ${SITE.replies}`)) had.add(idOf(m));
       // Sent: the site shows your question in the chat, starts an answer or puts up its Stop
       // button. (An emptied chat box alone isn't proof: a page still starting up can swap its
       // chat box for a new, empty one, and then nothing was sent.)
       let lookedAt = 0;
       const shown = () => {
-        if (userMsgs() > usersBefore || replies().length > before || (!stopBefore && !!stopBtn())) return true;
+        if (messages(`${SITE.users}, ${SITE.replies}`).some((m) => !isOld(m, old)) || (!stopBefore && !!stopBtn())) return true;
         if (Date.now() - lookedAt < 300) return false; // (the slow look, a few times a second)
         lookedAt = Date.now();
-        return !!questionShown(head, old);
+        return questionShown(head, old).length > 0;
       };
       // the question still sits in the chat box, not sent
       const inBox = () => {
@@ -889,7 +937,7 @@
       askedHere = true;
       post({ id, sent: true });
       if (document.activeElement === box) box.blur();
-      return readReply(id, before, wantUrl, head, old);
+      return readReply(id, wantUrl, head, old);
     }
 
     const chatUrlNow = () => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null);
@@ -900,22 +948,44 @@
     const STALL_MS = 45000;
     const NO_START_MS = 30000;
     const READ_MS = 4 * 60000;
+    const AWAY_MS = 10000; // what was read isn't in the page any more, and doesn't come back
+    // the boxes a message scrolls in
+    const scrollers = (m) => {
+      const list = [];
+      for (let p = m.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY) || p === document.scrollingElement) list.push(p);
+      return list;
+    };
     // head: the start of what was typed; old: what was on the page before sending
     // TeX that the page hasn't typeset (yet), the first of it: in a fresh tab the part that does it
     // comes late. "" if there is none.
     const rawTex = (t) => (t.replace(/```[^]*?```|`[^`\n]*`|\$\$[^]*?\$\$|\$[^$\n]*\$/g, (m) => " ".repeat(m.length)).match(/^[^]*?\\[A-Za-z]{2}/) || [""])[0];
-    async function readReply(id, before, wantUrl, head, old) {
-      // the answer: the site's own reply blocks that are new, else one found by its shape
-      let guessed = null;
+    async function readReply(id, wantUrl, head, old) {
+      // your question in the chat: the one message of yours that's new (if you asked the same
+      // before, the last one with its words)
+      const question = () => {
+        const mine = messages(SITE.users).filter((m) => !old.has(m));
+        const says = (m) => !head || squash(m.textContent).includes(head);
+        const fresh = mine.filter((m) => !isOld(m, old));
+        return lastOf(fresh.filter(says)) || lastOf(fresh) || lastOf(mine.filter((m) => !keyOf(m) && says(m)));
+      };
+      // The answer: the site's own reply blocks after your question. When that has left the page
+      // (a long answer pushes it out), so has everything before it: the replies that weren't there
+      // when you asked. Else one found by its shape.
+      const mine = new WeakSet();
+      let guessed = [];
       let guessedAt = 0;
       const targets = () => {
-        const known = replies().slice(before);
+        const q = question();
+        const known = replies().filter((r) => (q ? isAfter(q, r) : mine.has(r) || !isOld(r, old)));
+        for (const r of known) mine.add(r);
         if (known.length) return known;
-        if (Date.now() - guessedAt > 120 || !(guessed && guessed.isConnected)) {
+        if (Date.now() - guessedAt > 120 || guessed.some((g) => !g.isConnected)) {
           guessedAt = Date.now();
-          guessed = guessReply(head, old) || (guessed && guessed.isConnected ? guessed : null);
+          const at = q || lastOf(questionShown(head, old).filter((e) => !offLimits(e)));
+          const found = at ? guessReply(at, old) : [];
+          guessed = found.length ? found : guessed.filter((g) => g.isConnected);
         }
-        return guessed ? [guessed] : [];
+        return guessed;
       };
       // 1) the answer starts (or the site says something's wrong, says you've hit a limit,
       // or wants a login). While its Stop button is up the site is working on it (up to
@@ -956,6 +1026,9 @@
       let raw = "";
       let rawSince = 0;
       let doneAt = 0;
+      let chat = []; // the boxes the answer scrolls in
+      let away = 0; // since when what was read so far isn't in the page
+      let wentAt = 0;
       const end = Date.now() + READ_MS;
       for (;;) {
         frame();
@@ -971,6 +1044,18 @@
           if (r !== raw) [raw, rawSince] = [r, now];
         }
         const stop = !!stopBtn();
+        // An answer that isn't in the page right now (its element is being made anew, or someone
+        // scrolled up in this tab) isn't finished, whatever else says so. It stands at the end of
+        // the chat: go there, unless you're looking at this tab while it's still being written.
+        if (text && !(chat.length && chat[0].isConnected)) chat = scrollers(ts[0]);
+        away = text || !last ? 0 : away || now;
+        if (away && now - away > 300 && now - wentAt > 2000 && (!stop || document.hidden)) {
+          wentAt = now;
+          for (const box of chat) {
+            box.scrollTop = box.scrollHeight;
+            box.dispatchEvent(new Event("scroll")); // (a background tab isn't told about scrolling)
+          }
+        }
         const weak = ts.some((r) => (SITE.busy && (r.matches(SITE.busy) || !!r.querySelector(SITE.busy))) || !!r.querySelector('[aria-busy="true"]'));
         const final = !!SITE.final && ts.length > 0 && ts.every((r) => r.matches(SITE.final) || !!r.querySelector(SITE.final));
         if (stop) {
@@ -979,7 +1064,11 @@
         } else if (sawStop && !stopGoneAt) stopGoneAt = now;
         if (wantUrl && !url) url = chatUrlNow();
         const quiet = now - changedAt;
-        if (last && !stop) {
+        if (away && !stop && now - away > AWAY_MS) {
+          cutOff = true; // it's nowhere to be found: keep what arrived, said to be unfinished
+          break;
+        }
+        if (text && !stop) {
           const done =
             (!weak && final && quiet >= 100) || // the site marked it finished
             // its Stop button went away and the text has settled (Gemini keeps revealing the
@@ -1045,7 +1134,7 @@
       if (!ok) return fail(id, "sending your question", "it didn't show up in the chat", CHANGED);
       askedHere = true;
       post({ id, sent: true });
-      return readReply(id, 0, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
+      return readReply(id, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
     }
 
     const run = (reqId, job) => {

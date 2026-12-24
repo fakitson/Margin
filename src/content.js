@@ -56,11 +56,12 @@ var __marginMain = () => {
   const colorOf = (n) => (shownLevel(n) ? levels[n.level].color : UNSORTED);
   // the colours notes had before levels (v0.17 and older) that mean the same thing
   const OLD_COLOR_LEVEL = { "#c2413b": "focus", "#b5832a": "review", "#2f7d6d": "got" };
-  const LINE_SEL = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, .katex-display, tr";
-  const ATOMIC_SEL = "pre, .katex-display, tr, blockquote";
+  const CODE_SEL = "pre, [data-code-block]"; // (ChatGPT's newest pages: an editor in a box)
+  const LINE_SEL = `p, li, h1, h2, h3, h4, h5, h6, ${CODE_SEL}, blockquote, .katex-display, tr`;
+  const ATOMIC_SEL = `${CODE_SEL}, .katex-display, tr, blockquote`;
   // blocks of text (never a whole chat turn), and what makes a part of the page an answer
   const BLOCK_SEL = `${LINE_SEL}, ol, ul, table, thead, tbody`;
-  const PROSE_SEL = "p, pre, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex";
+  const PROSE_SEL = `p, ${CODE_SEL}, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex`;
   const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer
   const QUICK = ["Why?", "Explain simply", "Where's this from?"]; // quick questions in the question box: one short row (in a slim box the first two)
   const JUST_ENTER = "Explain this."; // Enter without a question…
@@ -152,8 +153,8 @@ var __marginMain = () => {
     // Known markers for the answers (Claude, ChatGPT, Gemini). Sites change their markup
     // often, so these are only hints: when none of them is on the page, Margin tries the
     // softer per-site HINTS, then a structural guess from the layout (_guess).
-    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], div[data-chatgpt-assistant-response] div[data-response-body], message-content, .model-response-text, [data-role="assistant"], [data-author="assistant"], [data-sender="assistant"], [data-message-role="assistant"]',
-    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], user-query, .query-text, [data-role="user"], [data-author="user"], [data-sender="user"], [data-message-role="user"], [data-turn="user"], .user-query-bubble-with-background',
+    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], div[data-chatgpt-assistant-response] div[data-response-body], [data-markdown-text-style="assistant-message"], message-content, .model-response-text, [data-role="assistant"], [data-author="assistant"], [data-sender="assistant"], [data-message-role="assistant"]',
+    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], [data-chatgpt-search-unit-key$=":user"]:not(:has([data-user-message-bubble])), user-query, .query-text, [data-role="user"], [data-author="user"], [data-sender="user"], [data-message-role="user"], [data-turn="user"], .user-query-bubble-with-background',
     SKIP: 'nav, aside, header, footer, bard-sidenav, mat-sidenav, side-navigation-v2, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
     // Second tier: names that are less specific than KNOWN but have outlived several
     // redesigns of each site (ChatGPT's turns are <article>s with a .markdown body;
@@ -246,7 +247,7 @@ var __marginMain = () => {
       let n = el;
       // (ChatGPT's bubble sits about 7 wrappers deep in its turn)
       for (let d = 0; d < 9; d++) {
-        if (!n.matches("pre, code") && !n.closest("pre")) {
+        if (!n.matches(`${CODE_SEL}, code`) && !n.closest(CODE_SEL)) {
           const cs = getComputedStyle(n);
           const bg = cs.backgroundColor;
           // (inline chips, like a tool call's label, are not message bubbles)
@@ -318,6 +319,12 @@ var __marginMain = () => {
     _top(sel) {
       return [...document.querySelectorAll(sel)].filter((k) => !k.parentElement || !k.parentElement.closest(sel));
     },
+    // (some of ChatGPT's pages hold the whole chat twice, one of them hidden)
+    _seen(list) {
+      if (this.name !== "chatgpt" || list.length < 2) return list;
+      const seen = list.filter((a) => a.getClientRects().length > 0);
+      return seen.length ? seen : list;
+    },
     // the part of the page that is the chat (not the sidebar), when the site marks it
     _inMain(list) {
       const main = document.querySelector('main, [role="main"]');
@@ -330,7 +337,7 @@ var __marginMain = () => {
       // If the site marks its answers, trust only those. The structural guess is a
       // fallback for when the markers disappear (it can swallow the sidebar otherwise).
       const before = this._msgs;
-      const known = this._top(this.KNOWN);
+      const known = this._seen(this._top(this.KNOWN));
       this._guessed = !known.length;
       this._gen = domGen;
       let out = known;
@@ -437,7 +444,7 @@ var __marginMain = () => {
       try {
         this.assistantMessages(); // finds the bubbles on markup Margin doesn't know
         if (this._usersFor === domGen && this._yours) return this._yours;
-        const known = [...document.querySelectorAll(this.USER)];
+        const known = this._seen([...document.querySelectorAll(this.USER)]);
         this._usersFor = domGen;
         return (this._yours = this._guessed ? [...new Set([...known, ...[...this._users].filter((u) => u.isConnected)])] : known);
       } catch {
@@ -466,7 +473,7 @@ var __marginMain = () => {
       // site keeps a hidden copy of the composer too. Take the one on screen.
       const sel =
         this.name === "chatgpt"
-          ? 'div.ProseMirror[data-composer-markdown], #prompt-textarea, textarea'
+          ? 'div.ProseMirror[data-composer-markdown], #prompt-textarea, form[data-chatgpt-composer] [contenteditable="true"], form[data-composer-placement] [contenteditable="true"], textarea'
           : '#prompt-textarea, div.ProseMirror[contenteditable="true"], rich-textarea .ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea';
       // Claude Code's web UI marks its chat box (a tiptap editor); prefer it over any other editable spot
       const pref = this.name === "claude" ? [...document.querySelectorAll('[data-composer-editor][contenteditable="true"], fieldset[data-cds="ChatComposer"] [contenteditable="true"]')] : [];
@@ -547,6 +554,7 @@ var __marginMain = () => {
   // On the page a code block is one element. What you read, and double-click, is one line of it.
   // What the site puts around the code (its language, Copy) isn't part of it.
   const NOT_CODE = "button, [role=button], svg, style, script, [data-margin-spacer]";
+  const CODE_IN = "code, .cm-content"; // the code itself, in its block
   const codeSeen = new Map(); // a code block -> { bits, text, rows, box, views }, until something in it changes (see pageWatch)
   function codeOf(pre) {
     const was = codeSeen.get(pre);
@@ -560,11 +568,12 @@ var __marginMain = () => {
     const kindOf = (el) => {
       const same = under(under(kinds, el.tagName), el.className);
       const style = el.getAttribute("style");
-      if (!same.has(style)) same.set(style, getComputedStyle(el).display);
+      // (code that has left the page: by what it is)
+      if (!same.has(style)) same.set(style, el.isConnected ? getComputedStyle(el).display : /^(DIV|P|LI|TR|PRE)$/.test(el.tagName) ? "block" : "inline");
       return same.get(style);
     };
     const newLine = () => void (text && !text.endsWith("\n") && (text += "\n"));
-    const named = !!pre.querySelector("code");
+    const named = !!pre.querySelector(CODE_IN);
     const read = (el, on) => {
       for (let c = el.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 3) {
@@ -574,7 +583,7 @@ var __marginMain = () => {
         } else if (c.nodeType !== 1) continue;
         else if (c.tagName === "BR") on && (text += "\n");
         else {
-          const inside = on || c.tagName === "CODE";
+          const inside = on || c.matches(CODE_IN);
           const kind = c.matches(NOT_CODE) ? "none" : inside ? kindOf(c) : "";
           if (kind === "none") {
             raw += c.textContent.length;
@@ -660,10 +669,19 @@ var __marginMain = () => {
     const r = rowRect(code, code.rows[lo]);
     return r.height && y >= r.top - near && y <= r.bottom + near ? code.rows[lo] : null;
   }
+  // The language, where the site only writes it over the code
+  function langOver(pre, box) {
+    const tw = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+    for (let t = tw.nextNode(); t && !box.contains(t); t = tw.nextNode()) {
+      const w = norm(t.data);
+      if (w && !t.parentElement.closest(NOT_CODE)) return /^[\w+#.-]{1,20}$/.test(w) ? w.toLowerCase() : "";
+    }
+    return "";
+  }
   // A code block for the AI, with its lines as they are
   function codeText(pre) {
-    const box = pre.querySelector("code") || pre;
-    const lang = (/(?:^|\s)lang(?:uage)?-([\w+#.-]+)/.exec(box.getAttribute("class") || "") || [])[1] || "";
+    const box = pre.querySelector(CODE_IN) || pre;
+    const lang = (/(?:^|\s)lang(?:uage)?-([\w+#.-]+)/.exec(box.getAttribute("class") || "") || [])[1] || (box.matches(".cm-content") ? langOver(pre, box) : "");
     const s = asCode(`${codeOf(pre).text.replace(/^\n+|\s+$/g, "")}\n`).replace(/\n\n(`+)$/, "\n$1");
     return lang ? s.replace(/^`+/, (t) => t + lang) : s;
   }
@@ -845,26 +863,46 @@ var __marginMain = () => {
   let zTop = 10;
 
   const storageKey = (k) => `margin:${site.name}:${k}`;
-  function migrate(n) {
+  // A note as it's stored → as it is here. Each is read by itself: an odd one (a newer Margin's, or
+  // something went wrong with it) is shown as well as it can be, and never keeps the others off the
+  // page. What was odd about it stays stored as it was, until you change it here (forStore).
+  const oddIn = new WeakMap(); // note → { field: [what's stored, what it was read as] }
+  const things = (list) => (Array.isArray(list) ? list.filter((x) => x && typeof x === "object") : []);
+  function readNote(raw) {
+    const n = { ...raw };
     if (!n.state) n.state = n.collapsed ? "folded" : "open";
+    if (!n.level && OLD_COLOR_LEVEL[n.color]) n.level = OLD_COLOR_LEVEL[n.color];
+    for (const k of ["color", "collapsed", "kept", ...PASSING]) delete n[k];
+    const was = { ...n };
     if (!["open", "folded", "min"].includes(n.state)) n.state = "open";
     if (!["dock", "free", "pin"].includes(n.mode)) n.mode = "dock";
-    if (!n.level && OLD_COLOR_LEVEL[n.color]) n.level = OLD_COLOR_LEVEL[n.color];
-    if (!LEVEL_IDS.includes(n.level)) delete n.level;
-    delete n.color;
+    if (n.level && !LEVEL_IDS.includes(n.level)) delete n.level;
     if (n.mode === "free" && !n.off) n.mode = "dock";
     if (n.mode === "pin" && !n.scr) n.mode = "dock";
-    delete n.collapsed;
-    delete n.kept;
-    // (one odd note must never keep all the others off the page)
     if (typeof n.quote !== "string") n.quote = String(n.lineText || "");
     if (typeof n.lineText !== "string") n.lineText = codeIn(n.quote) ?? n.quote;
-    if (!Array.isArray(n.turns) || !n.turns.length) n.turns = [{ q: "?", a: "" }];
+    const plain = (t) => typeof t.q === "string" && typeof t.a === "string";
+    if (!Array.isArray(n.turns) || !n.turns.length || !n.turns.every((t) => t && plain(t)))
+      n.turns = things(n.turns).map((t) => (plain(t) ? t : { ...t, q: typeof t.q === "string" ? t.q : "?", a: typeof t.a === "string" ? t.a : "" }));
+    if (!n.turns.length) n.turns = [{ q: "?", a: "" }];
+    if (n.tests && things(n.tests).length !== n.tests.length) n.tests = things(n.tests);
     queue.tidy(n);
+    const odd = Object.keys({ ...was, ...n }).filter((k) => was[k] !== n[k]);
+    if (odd.length) oddIn.set(n, Object.fromEntries(odd.map((k) => [k, [was[k], stable(n[k])]])));
     if (!n.turns[n.turns.length - 1].a) n.error = "This answer was interrupted. Try again.";
     else if (n.unfinished) n.error = CUT_OFF;
     return n;
   }
+  const forStore = (note) => {
+    const { busy, error, firstPrompt, ...n } = note;
+    const odd = oddIn.get(note) || {};
+    for (const [k, [raw, read]] of Object.entries(odd)) {
+      if (stable(n[k]) !== read) delete odd[k]; // (you changed it)
+      else if (raw === undefined) delete n[k];
+      else n[k] = raw;
+    }
+    return n;
+  };
   const CUT_OFF = "The answer was cut off part way. Try again for the rest.";
   // An answer that was on its way when the page went away still comes when you're back (resume),
   // for this long. After that it's up to you, as when it failed and the note told you so.
@@ -874,28 +912,36 @@ var __marginMain = () => {
   // once must fit: Undo brings every one of them back.)
   const TRASH_DAYS = 30;
   const TRASH_MAX = 300;
-  const keepTrash = (t) =>
-    (Array.isArray(t) ? t : []).filter((n) => n && n.id && Array.isArray(n.turns) && Date.now() - (n.deletedAt || 0) < TRASH_DAYS * 864e5).slice(0, TRASH_MAX).map(migrate);
+  const keepTrash = (t) => t.filter((n) => Date.now() - (n.deletedAt || 0) < TRASH_DAYS * 864e5).slice(0, TRASH_MAX);
+  // A chat as it's stored → its notes, Recently deleted, and what can't be shown (odd: it stays as it is)
   const fromStore = (rec) => {
-    const notes = ((rec && rec.notes) || []).filter((n) => n && n.id).map(migrate);
-    for (const n of notes) if (Date.now() - (n.unfinished || 0) < STILL_WANTED) Object.assign(n, { busy: true, error: null });
-    return notes;
+    const notes = new Map();
+    const odd = [];
+    for (const raw of Object.values((rec && rec.notes) || [])) raw && raw.id && !notes.has(raw.id) ? notes.set(raw.id, readNote(raw)) : odd.push(raw);
+    for (const n of notes.values()) if (Date.now() - (n.unfinished || 0) < STILL_WANTED) Object.assign(n, { busy: true, error: null });
+    return { notes: [...notes.values()], odd, trash: keepTrash(things(rec && rec.trash).filter((n) => n.id)).map(readNote) };
   };
-  async function load(k) {
-    try {
-      const got = await chrome.storage.local.get(storageKey(k));
-      const s = got[storageKey(k)] || { sideConvId: null, notes: [] };
-      s.notes = fromStore(s);
-      s.trash = keepTrash(s.trash);
-      return s;
-    } catch {
-      return { sideConvId: null, notes: [] };
+  // What's stored of a chat (undefined: nothing). Reading can fail for a moment, so it's tried a few
+  // times. Then whoever asked has to know (it throws): it must never look like a chat without notes.
+  async function read(k) {
+    for (const wait of [150, 500, 1500, 0]) {
+      try {
+        return (await chrome.storage.local.get(storageKey(k)))[storageKey(k)];
+      } catch (e) {
+        if (!wait || !alive()) throw e;
+        await sleep(wait);
+      }
     }
+  }
+  async function load(k) {
+    const rec = await read(k);
+    return { sideConvId: null, ...rec, ...fromStore(rec) };
   }
   // Every note is saved (shortly after it changes), so your notebook is still
   // there next time you open this chat.
   let saveTimer = 0;
-  let loading = null; // (this chat's notes are being read: nothing is saved before they're here)
+  // This chat's notes are being read (bringIn), or that failed: nothing is saved before they're here
+  let loading = null; // { changed, failed }
   // What's stored of this chat, as far as this tab knows. Another tab with the same chat, or your
   // other computer, may change it too: this tab follows, note by note (take), so its saves undo nothing.
   let filed = new Map(); // id → the note
@@ -919,8 +965,8 @@ var __marginMain = () => {
   const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
   function persist(key, s) {
     if (key === HERE) return Promise.resolve();
-    const data = { sideConvId: s.sideOutside ? null : s.sideConvId, sideProject: s.sideProject || null, ...(s.sideSlot ? { sideSlot: s.sideSlot } : {}), notes: s.notes.map(({ busy, error, firstPrompt, ...n }) => n) };
-    if (s.trash && s.trash.length) data.trash = s.trash.map(({ busy, error, firstPrompt, ...n }) => n);
+    const data = { sideConvId: s.sideOutside ? null : s.sideConvId, sideProject: s.sideProject || null, ...(s.sideSlot ? { sideSlot: s.sideSlot } : {}), notes: [...s.notes.map(forStore), ...(s.odd || [])] };
+    if (s.trash && s.trash.length) data.trash = s.trash.map(forStore);
     // what the chat is called and where it is, for Export (kept from earlier saves when saving another chat)
     if (key === convKey) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
     if (s.chatTitle) Object.assign(data, { chatTitle: s.chatTitle, url: s.url || null, updated: s.updated || 0 });
@@ -941,7 +987,8 @@ var __marginMain = () => {
   function save() {
     clearTimeout(saveTimer);
     saveTimer = 0;
-    if (convKey && convKey !== loading && !retired) return persist(convKey, store);
+    if (loading && loading.failed) bringIn(); // (they come first, then they're saved with this: take)
+    if (convKey && !loading && !retired) return persist(convKey, store);
   }
   const saveSoon = () => {
     clearTimeout(saveTimer);
@@ -1193,15 +1240,58 @@ var __marginMain = () => {
         const k = texKey(lineTextNow(l));
         let s = likeness(key, pairs, k);
         if (s < 0.5 && qKey.length >= 12 && k.includes(qKey)) s = 0.5; // the words you selected are on this line
-        if (s < 0.5) continue;
+        if (s < 0.5 || (note.near && agrees(note.near, l, m) <= 0)) continue;
         if (mi === note.msgIndex) s += 0.01; // the same answer as before wins a tie
         if (s > score) (best = l), (score = s);
       }
     });
     return best;
   }
+  // Many answers hold the same words: they end alike, or all have a "Step 1". So a line is also known by what's
+  // around it: its answer's first line, the one before it and the one after, each as a short print. ("^", "$":
+  // there's none; "": not known, because the answer is still being written)
+  const printOf = (l) => {
+    let x = 5381;
+    for (const c of texKey(l.matches(CODE_SEL) ? sayLine(l) : lineTextNow(l))) x = (x * 33) ^ c.charCodeAt(0); // (code without its "Copied!")
+    return (x >>> 0).toString(36);
+  };
+  function aroundOf(line, msg) {
+    const lines = linesOf(msg);
+    const i = lines.indexOf(line);
+    if (i < 0) return null;
+    const end = lines.length - 1;
+    const writing = site.isStreaming(msg) || (msg === site.assistantMessages().at(-1) && performance.now() - domGenAt < 1500);
+    return [i > 1 ? printOf(lines[0]) : "", i ? printOf(lines[i - 1]) : "^", i < end - writing ? printOf(lines[i + 1]) : writing ? "" : "$"];
+  }
+  // 2 … -2: is that around this line too? Below 0: it's another one with the same words.
+  function agrees(near, line, msg) {
+    const now = aroundOf(line, msg);
+    if (!near || !now) return 0;
+    const [first, before, after] = near.map((p, i) => (!p || !now[i] || (p === now[i] && p.length < 2) ? 0 : p === now[i] ? 1 : -1));
+    return before + after || first / 2;
+  }
+  // The note's line, of all that say the same: the one with the same lines around it
+  function ownLine(note, msgs, probe) {
+    const loose = looseLine(note.lineText);
+    let best = null;
+    let most = -1;
+    for (const m of msgs) {
+      if (probe.length >= 8 && !looseText(m).includes(probe)) continue;
+      for (const l of linesOf(m)) {
+        const t = lineTextNow(l);
+        const how = t === note.lineText ? 3 : looseLine(t) === loose ? 2 : t.startsWith(note.lineText.slice(0, 60)) ? 1 : 0;
+        if (!how) continue;
+        const a = agrees(note.near, l, m);
+        if (a < (how > 1 || note.lineText.length >= 60 ? 0 : 0.5)) continue; // (a few words more lines may start with)
+        const s = a * 10 + how + (l.getClientRects().length ? 0.5 : 0); // (a copy the site keeps hidden is a last resort)
+        if (s > most) (best = l), (most = s);
+      }
+    }
+    return best;
+  }
   function exactAnywhere(note, msgs) {
     const probe = looseLine(note.lineText.split("$")[0]).slice(0, 20);
+    if (note.near) return ownLine(note, msgs, probe);
     let el = msgs[note.msgIndex] && exactLine(note, msgs[note.msgIndex], probe);
     if (!el) for (const m of msgs) if ((el = exactLine(note, m, probe))) break;
     return el || null;
@@ -1339,7 +1429,7 @@ var __marginMain = () => {
   };
   // What you'd ask about at the mouse: { el, msg }, and in a code block { row } too, the line of it
   // you're on (null on an empty one, or on what the site puts around the code)
-  const isCode = (hit) => !!hit && hit.el.matches("pre");
+  const isCode = (hit) => !!hit && hit.el.matches(CODE_SEL);
   const withRow = (hit, e) => {
     if (!isCode(hit) || !codeOf(hit.el).rows.length) return hit;
     const { box } = codeOf(hit.el);
@@ -1580,7 +1670,9 @@ var __marginMain = () => {
     const c = composer.card;
     const r = c.getBoundingClientRect();
     const at = partRange(composer.lineEl, composer.part);
-    if (r.bottom < 0 || r.top > innerHeight) (at ? at.startContainer.parentElement : composer.lineEl).scrollIntoView({ block: "center", behavior: "smooth" });
+    const off = r.bottom < 0 || r.top > innerHeight;
+    if (off && boxLine(composer)) (at ? at.startContainer.parentElement : composer.lineEl).scrollIntoView({ block: "center", behavior: "smooth" });
+    else if (off) (scrolls ? chatEl : document.scrollingElement).scrollBy({ top: awayAt(composer).r.top - innerHeight / 2, behavior: "smooth" }); // (its answer comes back into the page on the way)
     c.classList.remove("flash");
     void c.offsetWidth;
     c.classList.add("flash");
@@ -1817,6 +1909,45 @@ var __marginMain = () => {
     composer = null;
     schedule();
   }
+  // What the box's line says, what's around it and where that is in the answer: read while it's in the page, because
+  // the site may draw it anew, or take it out while you scroll.
+  const readLine = (c) => Object.assign(c, { gone: 0, said: c.msg.textContent, lineText: lineText(c.lineEl), near: aroundOf(c.lineEl, c.msg), where: whereOf(c.lineEl, c.msg, c.quote, c.part) });
+  // Is it there? (Drawn anew it's another element, found by its words.) If not, the box waits with what you typed.
+  function boxLine(c) {
+    if (c.gen === domGen) return !c.gone;
+    c.gen = domGen;
+    const still = () => c.lineEl.isConnected && (c.said === c.msg.textContent || lineText(c.lineEl).startsWith(c.lineText) || agrees(c.near, c.lineEl, c.msg) > 0); // (one that's being written goes on)
+    if (!still()) {
+      const el = exactAnywhere(c, site.assistantMessages());
+      if (!el) return (c.gone = c.gone || performance.now()), false;
+      Object.assign(c, { lineEl: el, msg: msgOf(el) });
+    }
+    if (c.gone || c.said !== c.msg.textContent) readLine(c);
+    return true;
+  }
+  // …and where it waits: where its line went when you scrolled; after a look at another chat, at the foot (`lost`)
+  function awayAt({ was }, col, bottom) {
+    const known = was && (!was.in || was.in.isConnected);
+    const mr = col || (was ? was.mr : new DOMRect(innerWidth / 4, 0, innerWidth / 4, 0));
+    const top = known ? was.r.top + was.y - (was.in ? was.in.scrollTop : scrollY) : bottom + 1;
+    return { lost: !known, mr, r: new DOMRect(mr.left, top, mr.width, known ? was.r.height : 26) };
+  }
+  // Another chat, or Margin off: what you're typing waits, here in memory, until you're back.
+  const waiting = new Map(); // chat -> its question box
+  function putAway() {
+    if (composerTyped()) waiting.set(convKey, composer);
+    closeComposer();
+  }
+  function bringBack(typing) {
+    const c = !hidden && waiting.get(convKey);
+    if (!c || composerTyped()) return;
+    waiting.delete(convKey);
+    closeComposer();
+    composer = Object.assign(c, { gen: -1, was: null });
+    clip.append(c.card);
+    ro.observe(c.card);
+    if (typing && document.activeElement === document.body) c.card.querySelector("textarea").focus({ preventScroll: true });
+  }
   // New notes start unsorted, in Margin's own colour, until you say how well you get them.
   const nextColor = () => UNSORTED; // every note starts unsorted
   // Work that can wait until the frame that shows what you did is on screen.
@@ -1827,7 +1958,7 @@ var __marginMain = () => {
     // Started just after the box is on screen: reading a long chat must not hold the box up.
     afterPaint(() => {
       if (retired) return;
-      prepare(msg);
+      chat.prepare(msg);
       if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) {
         API.getOrgId().catch(() => {});
         ensureSideConversation().catch(() => {});
@@ -1871,7 +2002,12 @@ var __marginMain = () => {
     // (typing: the cursor goes along into the note, for your next question)
     const go = (q, typing) => {
       q = norm(q) || (isTerm(quote) ? MEANS_Q : JUST_ENTER);
-      const at = { lineEl, msg, quote, part, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
+      boxLine(composer); // (it may be another element by now)
+      const { lineEl, msg, lineText, where } = composer;
+      // (the note keeps what's around its line only if another answer says the same: else its words are enough, whatever changes around them)
+      const probe = looseLine(lineText.split("$")[0]).slice(0, 20);
+      const near = site.assistantMessages().some((m) => m !== msg && exactLine(composer, m, probe)) ? composer.near : null;
+      const at = { lineEl, msg, lineText, near, where, quote, part, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
       closeComposer();
       ask(at, q, accent, len);
     };
@@ -1904,7 +2040,7 @@ var __marginMain = () => {
     card.style.zIndex = String(++zTop + 1000);
     clip.appendChild(card);
     ro.observe(card);
-    composer = { lineEl, msg, quote, part, card, accent };
+    composer = readLine({ lineEl, msg, quote, part, card, accent, gen: domGen });
     along = { id: null };
     ta.focus({ preventScroll: true }); // type at once (focused first: the page is laid out once for both)
     // placed, sized and its line marked right now, so the very next frame shows it all
@@ -2538,228 +2674,25 @@ var __marginMain = () => {
     const x = String(m || "").match(/(opus|sonnet|haiku)[-_ ]?(\d+)(?:[-_.](\d{1,2}))?(?![\d])/i);
     return x ? `${x[1][0].toUpperCase()}${x[1].slice(1).toLowerCase()} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : "";
   };
-  const MARK = "  ← THE ANSWER MY QUESTION IS ABOUT";
+  // What the AI gets of the chat: all of it while it fits, else what the answer needs. chat.js reads
+  // it (the site's own copy, and what this page has shown), context.js picks.
+  const C = window.MarginContext;
   const CAP = site.usesHelper ? 60000 : 120000; // characters of conversation sent along
-
-  function domTranscript() {
-    const users = site.userMessages().filter((u, _, all) => !host.contains(u) && !all.some((o) => o !== u && o.contains(u)));
-    const asst = site.assistantMessages();
-    const items = [...asst.map((el) => ({ role: "assistant", el })), ...users.filter((u) => !asst.some((a) => a.contains(u) || u.contains(a))).map((el) => ({ role: "user", el }))];
-    items.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-    // text is read only when needed (it's the slow part, and claude.ai's own copy usually wins)
-    return items.map(({ role, el }) => ({
-      role,
-      el,
-      get text() {
-        if (this._t == null) this._t = role === "assistant" ? linesOf(el).map((l) => (l.matches("pre") ? codeText(l) : (l.matches("li") ? "- " : "") + lineText(l))).join("\n\n") : (el.innerText || el.textContent || "").trim();
-        return this._t;
-      },
-      // pictures you put in your message: the AI is told they were there (it can't see them
-      // this way), so it doesn't guess what was in them
-      get pictures() {
-        if (role !== "user") return 0;
-        const turn = el.closest('[data-message-author-role="user"], user-query, [data-testid^="conversation-turn"]') || el;
-        return [...turn.querySelectorAll("img")].filter((i) => !host.contains(i) && Math.max(i.naturalWidth || 0, i.width || 0) >= 48).length;
-      },
-    }));
-  }
-
-  // Where the line you asked about is in a message's text, or -1. The text is the site's own
-  // Markdown (**bold**, $math$, list marks) and your line is plain text off the page, so both are
-  // compared without those marks; if the start doesn't match (math reads differently), a stretch
-  // from the middle of your line is tried.
-  function quoteAt(text, quote) {
-    const t = String(text || "");
-    const q = String(codeIn(quote) ?? (quote || ""));
-    if (!t || q.length < 4) return -1;
-    const exact = t.indexOf(q.slice(0, 60));
-    if (exact >= 0) return exact;
-    const MARKS = /[*_`$\\#>~|]/;
-    let plain = "";
-    const at = [];
-    for (let i = 0; i < t.length; i++) {
-      const c = t[i];
-      if (MARKS.test(c)) continue;
-      if (/\s/.test(c)) {
-        if (!plain || plain.endsWith(" ")) continue;
-        plain += " ";
-      } else plain += c.toLowerCase();
-      at.push(i);
-    }
-    const pq = q.replace(/[*_`$\\#>~|]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-    const tries = [pq.slice(0, 40), pq.length > 70 ? pq.slice(Math.floor(pq.length / 2) - 15, Math.floor(pq.length / 2) + 15) : ""];
-    for (const k of tries) {
-      if (k.length < 12) continue;
-      const i = plain.indexOf(k);
-      if (i >= 0) return at[i];
-    }
-    return -1;
-  }
-  // The conversation as Markdown. Too long? Keep the start, the marked answer,
-  // and as much around it as fits.
-  // focus: the line you asked about. If the answer it's in is too long to send whole, its start
-  // and the part around that line are kept. Messages that don't fit are still outlined in a line
-  // each (what you asked, how each answer began), so the note knows what came up.
-  function transcriptMd(msgs, mark, cap, focus) {
-    const parts = msgs.map((m, i) => {
-      let t = `## ${m.role === "user" ? "Me" : "You"}${i === mark ? MARK : ""}\n\n${m.text}`;
-      for (const f of m.files || []) t += `\n\n[file I attached: ${f.name}]\n${f.text}`;
-      for (const f of m.media || []) t += `\n\n[${f.kind} I attached: ${f.name}]`;
-      if (m.pictures) t += `\n\n[${m.pictures === 1 ? "a picture" : `${m.pictures} pictures`} I attached]`;
-      return t;
-    });
-    const total = parts.reduce((a, t) => a + t.length + 2, 0);
-    if (total <= cap) return parts.join("\n\n");
-    const cut = (t, n) => (t.length > n ? `${t.slice(0, n)}\n[…]` : t);
-    // the marked answer, too long: its start, then the part around your line
-    const cutMarked = (t, n) => {
-      if (t.length <= n) return t;
-      const at = focus ? quoteAt(t, focus) : -1;
-      if (at < 0 || at < n * 0.6) return cut(t, n);
-      const head = Math.floor(n * 0.3);
-      const from = Math.max(head, at - Math.floor(n * 0.35));
-      const to = Math.min(t.length, from + (n - head));
-      return `${t.slice(0, head)}\n[…]\n${t.slice(from, to)}${to < t.length ? "\n[…]" : ""}`;
-    };
-    const keep = new Map();
-    const budget = cap * 0.9; // the rest: a one-line outline of what's left out
-    let used = 0;
-    const take = (i, n) => {
-      if (i < 0 || i >= parts.length || keep.has(i)) return true;
-      const t = i === mark ? cutMarked(parts[i], n) : cut(parts[i], n);
-      if (used + t.length > budget) return false;
-      keep.set(i, t);
-      used += t.length + 2;
-      return true;
-    };
-    take(mark, cap * 0.45);
-    take(0, cap * 0.15);
-    for (let d = 1; d < parts.length; d++) {
-      const a = take(mark - d, cap * 0.2);
-      const b = take(mark + d, cap * 0.2);
-      if (!a && !b) break;
-    }
-    // one line per message left out: your questions in full (they're short and say what the chat
-    // was about), the answers by how they began; the nearest first if even that doesn't fit
-    const firstLine = (t) => norm(String(t || "").split("\n").find((l) => l.trim() && !/^```/.test(l.trim())) || "").replace(/^#+\s*/, "");
-    const lineOf = (i) => (msgs[i].role === "user" ? `- Me: ${trimTo(norm(msgs[i].text), 240)}` : `- You: ${trimTo(firstLine(msgs[i].text), 140)}`);
-    const outline = new Map();
-    const leftOut = parts.map((_, i) => i).filter((i) => !keep.has(i));
-    const gaps = leftOut.filter((i, k) => k === 0 || leftOut[k - 1] !== i - 1).length;
-    let room = cap - used - gaps * 50; // each gap's own "[… N messages left out; in short: …]"
-    const left = leftOut.sort((a, b) => Math.abs(a - mark) - Math.abs(b - mark));
-    const room0 = room;
-    for (const pass of ["user", "assistant"])
-      for (const i of left) {
-        if (msgs[i].role !== pass && !(pass === "assistant" && msgs[i].role !== "user")) continue;
-        const l = lineOf(i);
-        // your questions take up to 60% of the room, so how the answers began fits too
-        if (l.length + 1 > room || (pass === "user" && room - l.length - 1 < room0 * 0.4)) continue;
-        outline.set(i, l);
-        room -= l.length + 1;
-      }
-    const out = [];
-    let gap = [];
-    const flush = () => {
-      if (!gap.length) return;
-      const lines = gap.map((i) => outline.get(i)).filter(Boolean);
-      out.push(`[… ${gap.length} message${gap.length > 1 ? "s" : ""} left out${lines.length ? `; in short:\n${lines.join("\n")}\n…]` : " …]"}`);
-      gap = [];
-    };
-    for (let i = 0; i < parts.length; i++) {
-      if (keep.has(i)) {
-        flush();
-        out.push(keep.get(i));
-      } else gap.push(i);
-    }
-    flush();
-    return out.join("\n\n");
-  }
-
-  // Only classic claude.ai chats (/chat/<uuid>) can be read through claude.ai's chat API.
+  const chat = window.MarginChat.create({
+    site, host, linesOf, lineText, codeText, scrollerOf,
+    copy: { claude: API, chatgpt: window.MarginChatGPT }[site.name],
+    cap: CAP,
+    key: () => convKey,
+    gen: () => domGen,
+    moved: () => store.movedTo,
+  });
+  // Only chats with an id like this can be read from claude.ai itself.
   const isChatId = (k) => !!k && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k);
-  const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
-  const useApiCopy = () => site.name === "claude" && API && API.transcript && isChatId(convKey);
-  // The page's messages in a few characters: it changes when a message is added, edited,
-  // regenerated or still streaming, so the copies below know when they're out of date.
-  // (Reading every answer's text is slow on a long chat: kept until the page changes.)
-  let sigCache = { gen: -1, sig: "" };
-  function domSig() {
-    if (sigCache.gen === domGen) return sigCache.sig;
-    const a = site.assistantMessages();
-    let n = 0;
-    for (const m of a) n += (m.textContent || "").length;
-    sigCache = { gen: domGen, sig: `${a.length}:${site.userMessages().length}:${n}` };
-    return sigCache.sig;
-  }
-  // claude.ai's own copy of the chat (with the text of files you attached). Fetched again
-  // only when the page shows something new; otherwise the copy from before is reused.
-  let apiSeen = { key: null, sig: null };
-  function apiTranscript() {
-    const sig = domSig();
-    const age = apiSeen.key !== convKey ? 15000 : apiSeen.sig === sig ? 10 * 60e3 : 0;
-    apiSeen = { key: convKey, sig };
-    return API.transcript(convKey, age);
-  }
-  // The conversation, with the answer you asked about marked. waitMs: how long claude.ai's
-  // copy may take before the page's own copy is used instead (0: don't ask claude.ai).
-  async function conversationFor(msg, waitMs = 3000, api = null) {
-    if (!api && waitMs > 0 && useApiCopy()) api = apiTranscript();
-    const dom = domTranscript();
-    let msgs = dom;
-    let mark = dom.findIndex((m) => m.el === msg);
-    if (api) {
-      try {
-        const all = await within(api, waitMs);
-        const apiA = all.filter((m) => m.role === "assistant");
-        const domA = dom.filter((m) => m.role === "assistant").length;
-        const k = site.assistantMessages().indexOf(msg);
-        // the page may only show the latest messages; line the two up from the end
-        if (apiA.length && apiA.length >= domA && k >= 0) {
-          const target = apiA[apiA.length - domA + k];
-          if (target && target.text) {
-            msgs = all;
-            mark = all.indexOf(target);
-          }
-        }
-      } catch {
-        /* the page's own copy is good enough */
-      }
-    }
-    const doc = transcriptMd(msgs, mark, CAP);
-    // plain copies (the page's messages read their text lazily): kept to shrink the doc later
-    msgs = msgs.map((m) => ({ role: m.role, text: m.text, files: m.files, media: m.media, pictures: m.pictures }));
-    return { doc, msgs, mark, domCount: dom.length };
-  }
-  // Started when the question box opens, so pressing Enter sends at once.
-  let prepared = null; // { key, msg, sig, promise }
-  function prepare(msg) {
-    if (!msg) return null;
-    const sig = domSig();
-    if (prepared && prepared.key === convKey && prepared.msg === msg && prepared.sig === sig) return prepared.promise;
-    const api = useApiCopy() ? apiTranscript() : null; // the slow part, started right now
-    if (api) api.catch(() => {});
-    // the page is read a moment later, so the question box appears first
-    const promise = sleep(0).then(() => conversationFor(msg, 8000, api));
-    promise.catch(() => {});
-    prepared = { key: convKey, msg, sig, promise };
-    return promise;
-  }
-  // The conversation for a question you just asked: what was prepared, if it's ready in
-  // time and nothing changed since; otherwise the page's own copy, right away.
-  async function gather(msg) {
-    const p = prepare(msg);
-    try {
-      return await within(p, 3000);
-    } catch {
-      return conversationFor(msg, 0);
-    }
-  }
 
   // Where the line sits in its answer: the heading or step it's under and the lines just
   // around it, so a short line ("so $C_1 = 0$") means what it meant there.
   const trimTo = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
-  const sayLine = (l) => (l.matches("pre") ? norm(codeOf(l).text) : lineText(l));
+  const sayLine = (l) => (l.matches(CODE_SEL) ? norm(codeOf(l).text) : lineText(l));
   // Which line of its code it is, with the ones around it
   function whereInCode(pre, part) {
     const code = codeOf(pre);
@@ -2781,7 +2714,7 @@ var __marginMain = () => {
     const isHead = (el) => /^H[1-6]$/.test(el.tagName) || (el.tagName === "P" && el.childElementCount === 1 && /^(STRONG|B)$/.test(el.firstElementChild.tagName) && norm(el.firstElementChild.textContent) === norm(el.textContent));
     const out = [];
     const own = lineText(lines[i]);
-    const inside = lines[i].matches("pre") && whereInCode(lines[i], part);
+    const inside = lines[i].matches(CODE_SEL) && whereInCode(lines[i], part);
     if (inside) out.push(inside);
     else if (quote && own !== quote && own.length > quote.length && codeIn(quote) == null) out.push(`The whole line it's in: ${trimTo(own, 400)}`);
     let head = null;
@@ -2810,7 +2743,7 @@ var __marginMain = () => {
         const out = [];
         for (const [key, v] of Object.entries(all || {})) {
           if (!/^margin:(claude|chatgpt|gemini):/.test(key) || !v || !Array.isArray(v.notes)) continue;
-          for (const n of v.notes) if (n && Array.isArray(n.turns) && n.turns.length && !n.error) out.push({ key, n, updated: v.updated || 0 });
+          for (const n of v.notes) if (n && n.id && !n.error) out.push({ key, n: readNote(n), updated: v.updated || 0 });
         }
         otherNotes = out;
       })
@@ -2852,7 +2785,7 @@ var __marginMain = () => {
   }
 
   // Context lives in memory only (it can be big); after a reload it's rebuilt from the page.
-  const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, extra }
+  const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, on, extra }
   function makeContext(note, conv, where = [], earlier = earlierNotes(note)) {
     const hard = foundHard(note);
     const asked = conv.msgs && conv.mark > 0 ? conv.msgs.slice(0, conv.mark).reverse().find((m) => m.role === "user") : null;
@@ -2870,18 +2803,18 @@ var __marginMain = () => {
     // the pictures and PDFs you uploaded up to that answer (claude.ai: they go along with the note)
     const media = [];
     for (const m of (conv.msgs || []).slice(0, conv.mark + 1)) for (const f of m.media || []) if (f.uuid && !media.some((x) => x.uuid === f.uuid)) media.push(f);
-    const c = { conv, cap: CAP, extra, q: note.turns[0].q, extraQuote: note.quote, files: media.slice(-10).map((f) => f.uuid) };
-    // a very long answer that got cut before your line: keep the part around your line instead
-    const q = String(note.quote || "");
-    const lost = q && conv.msgs && conv.mark >= 0 && quoteAt(conv.doc, q) < 0 && quoteAt((conv.msgs[conv.mark] || {}).text, q) >= 0;
-    setDoc(c, lost ? transcriptMd(conv.msgs, conv.mark, CAP, note.quote) : conv.doc);
+    const c = { conv, cap: C.roomFor(conv.msgs, CAP), extra, q: note.turns[0].q, files: media.slice(-10).map((f) => f.uuid) };
+    // (what a long chat is cut down to depends on what you ask, and about which words)
+    c.on = { quote: plainQuote(note), line: codeIn(note.quote) == null ? note.lineText : "", question: c.q, near: where };
+    setDoc(c);
     contexts.set(note.id, c);
     return c;
   }
+  const plainQuote = (note) => String(codeIn(note.quote) ?? (note.quote || ""));
   // Pictures you can't be shown here: say so, so the answer doesn't guess what was in them.
   const UNSEEN = "Where it says [picture I attached] or [file I attached] without its contents, you can't see that picture or file here. Use what the conversation says about it; only if my question is about something in it that the conversation doesn't describe, ask me in one sentence to describe that part.";
   const SEEN = "The pictures and files I attached in our conversation are attached to this message too, in the same order, so you can look at them.";
-  function setDoc(c, doc) {
+  function setDoc(c, doc = C.transcript(c.conv.msgs, c.conv.mark, c.cap, c.on)) {
     c.doc = doc;
     const unseen = /\[(an? )?(\d+ )?(picture|pictures|file) I attached(: [^\]\n]*)?\]/.test(doc);
     const sent = c.files && c.files.length && !c.noFiles;
@@ -2892,46 +2825,41 @@ var __marginMain = () => {
   // and what's around it stay). False once it can't shrink any more.
   function shrink(c) {
     if (c.minimal) return false;
-    const cap = Math.floor(c.cap / 3);
-    if (cap < 3000 || !c.conv || !c.conv.msgs) {
+    c.cap = Math.floor(c.cap / 3);
+    if (c.cap < 3000) {
       // last step: just the part of the answer around your line, so the note still answers
-      const marked = (c.conv && c.conv.msgs && c.conv.msgs[c.conv.mark]) || null;
-      const text = String((marked && marked.text) || "");
-      const at = Math.max(0, text.indexOf(String((codeIn(c.extraQuote) ?? c.extraQuote) || "").slice(0, 40)));
+      const text = (c.conv.msgs[c.conv.mark] || {}).text || "";
+      const at = Math.max(0, C.quoteAt(text, c.on.quote));
       const from = Math.max(0, at - 1500);
       const bit = text ? `${from ? "[…]\n" : ""}${text.slice(from, at + 1500)}${at + 1500 < text.length ? "\n[…]" : ""}` : "";
       c.minimal = true;
-      c.cap = 3000;
-      setDoc(c, `[The conversation is very long; only the part of the answer around my line is included.]\n\n## You${MARK}\n\n${bit}`);
-      return true;
-    }
-    c.cap = cap;
-    setDoc(c, transcriptMd(c.conv.msgs, c.conv.mark, cap, c.extraQuote));
+      setDoc(c, `[The conversation is very long; only the part of the answer around my line is included.]\n\n## You${C.MARK}\n\n${bit}`);
+    } else setDoc(c);
     return true;
   }
   async function contextOf(note) {
     if (contexts.has(note.id)) return contexts.get(note.id);
     const a = findAnchor(note);
     const msg = a && msgOf(a);
-    if (msg && msg !== a) return makeContext(note, await conversationFor(msg), whereOf(a, msg, note.quote, note.part));
-    return makeContext(note, { doc: `## You${MARK}\n\n${note.quote}`, msgs: [{ role: "assistant", text: note.quote }], mark: 0 });
+    if (msg && msg !== a) return makeContext(note, await chat.conversation(msg), whereOf(a, msg, note.quote, note.part));
+    // (its line isn't on the page right now, which shows a part of the chat: by its words, in all that's known of it)
+    const q = plainQuote(note);
+    return makeContext(note, (await chat.find(note.lineText || q, q)) || { msgs: [{ role: "assistant", text: note.quote }], mark: 0 });
   }
   // What happened in the main chat since this note last looked. Counted as seen only once
   // the answer arrives, so Try again still sends it.
-  function newSince(note) {
-    const dom = domTranscript();
-    if (!note.domCount || dom.length <= note.domCount) return { text: "", count: note.domCount };
-    const fresh = dom.slice(note.domCount);
-    return { text: `(Our main conversation has continued since I first asked. The new messages:)\n<new_messages>\n${transcriptMd(fresh, -1, 30000)}\n</new_messages>\n\n`, count: dom.length };
+  async function newSince(note) {
+    const { msgs, heard } = await chat.since(note.heard).catch(() => ({ msgs: [] }));
+    return { heard, text: msgs.length ? `(Our main conversation has continued since I first asked. The new messages:)\n<new_messages>\n${C.transcript(msgs, -1, 30000)}\n</new_messages>\n\n` : "" };
   }
 
   // One side chat per main chat, even when two questions are asked at once.
-  function ensureSideConversation() {
-    const st = store; // the chat that asked, even if you switch chats while this runs
+  // (st, key: the chat that asked, even if you switch chats while this runs)
+  function ensureSideConversation(st = store, key = convKey) {
     // (outside a Project, only an incognito one: a chat's own "✎ Margin notes" from before it
     // stays with that chat's older notes, and the next note goes to the incognito one)
     if (st.sideConvId && (st.sideProject || st.sideSlot === "_i" || API.isIncognito(st.sideConvId))) return Promise.resolve(st.sideConvId);
-    if (!st.sidePromise) st.sidePromise = createSideConversation(st).finally(() => (st.sidePromise = null));
+    if (!st.sidePromise) st.sidePromise = createSideConversation(st, key).finally(() => (st.sidePromise = null));
     return st.sidePromise;
   }
   // Side chats don't pile up in your history: every note in the same Claude Project (or
@@ -2970,9 +2898,9 @@ var __marginMain = () => {
     } catch {}
   }
   // The side chat was deleted in claude.ai: forget it everywhere, so the next note makes a new one.
-  async function dropSide(id) {
+  async function dropSide(id, st) {
     if (!id) return;
-    if (store.sideConvId === id) store.sideConvId = null;
+    if (st.sideConvId === id) st.sideConvId = null;
     try {
       const r = await chrome.storage.local.get(SHARED);
       const all = r[SHARED] || {};
@@ -2980,8 +2908,7 @@ var __marginMain = () => {
       await chrome.storage.local.set({ [SHARED]: all });
     } catch {}
   }
-  async function createSideConversation(st) {
-    const key = convKey;
+  async function createSideConversation(st, key) {
     // the side chat goes into the same Project as the chat you're studying [margin:projects]
     const projectP = isChatId(key) ? API.projectOf(key).catch(() => null) : Promise.resolve(null);
     // No side chat saved on this computer yet (Margin's first note here): look for a
@@ -2998,6 +2925,9 @@ var __marginMain = () => {
       if (project && !made.inProject) st.sideOutside = true;
       else await setSharedSide(project, id);
     }
+    // claude.ai didn't say which Project the chat is in, if any: this one will do for now, and the
+    // next note looks again (kept, every later note would miss the Project's files)
+    if (project === undefined) return id;
     st.sideConvId = id;
     st.sideProject = project;
     st.sideSlot = project ? undefined : "_i";
@@ -3009,15 +2939,17 @@ var __marginMain = () => {
     }).catch(() => {});
     return id;
   }
-  // Answers arriving per side chat (from this tab), and side chats claude.ai said were busy.
-  const sending = new Map(); // conv id -> count
+  // Side chats an answer is arriving in (from this tab), and the ones claude.ai said were busy.
+  const taken = new Set(); // conv ids
   const busyUntil = new Map(); // conv id -> time
-  const isBusy = (id) => (sending.get(id) || 0) > 0 || (busyUntil.get(id) || 0) > Date.now();
+  const isBusy = (id) => taken.has(id) || (busyUntil.get(id) || 0) > Date.now();
   const SPARES = 2;
   const spareMaking = new Map(); // slot -> promise
-  function spareSide(n) {
-    const project = store.sideProject || null;
+  const noSpare = new Map(); // slot -> time: claude.ai didn't make it, so it isn't asked to again before
+  function spareSide(n, st) {
+    const project = st.sideProject || null;
     const slot = sharedSlot(project, n);
+    if ((noSpare.get(slot) || 0) > Date.now()) return Promise.resolve(null);
     if (!spareMaking.has(slot))
       spareMaking.set(slot, (async () => {
         let id = await sharedSide(project, n);
@@ -3028,18 +2960,40 @@ var __marginMain = () => {
           await setSharedSide(project, id, n);
         }
         return id;
-      })().finally(() => spareMaking.delete(slot)));
+      })()
+        .catch(() => null)
+        .then((id) => (spareMaking.delete(slot), id || (noSpare.set(slot, Date.now() + 5 * 60e3), null))));
     return spareMaking.get(slot);
   }
-  // A side chat that isn't busy answering another note right now.
-  async function freeSide() {
-    const main = await ensureSideConversation();
-    if (!isBusy(main)) return main;
-    for (let n = 1; n <= SPARES; n++) {
-      const id = await spareSide(n).catch(() => null);
-      if (id && !isBusy(id)) return id;
+  // A question has a side chat to itself until its answer is there. When all are busy, it waits for
+  // its turn, first come, first served: nothing goes wrong and there's nothing to press.
+  const PATIENCE = 10 * 60e3; // (someone else keeps them all busy: said only after that)
+  const line = []; // the questions that wait: { main } (each Project has side chats of its own)
+  const bells = []; // who's woken when one may be free
+  const ring = () => bells.splice(0).forEach((go) => go());
+  async function takeSide(st, key, turn, signal, till, first) {
+    const me = { main: await ensureSideConversation(st, key) };
+    const since = Date.now();
+    let told = false;
+    line[first ? "unshift" : "push"](me);
+    signal.addEventListener("abort", ring, { once: true });
+    try {
+      for (;;) {
+        if (signal.aborted) throw Object.assign(new Error("cancelled"), { status: 0, cancelled: true });
+        if (line.find((w) => w.main === me.main) === me)
+          for (let n = 0; n <= SPARES; n++) {
+            const id = n ? await spareSide(n, st) : me.main;
+            if (id && !isBusy(id)) return taken.add(id), id;
+          }
+        if (Date.now() > till) throw Object.assign(new Error("every side chat is busy"), { status: 409, waited: true });
+        if (Date.now() - since > 400) (told = true), meanwhile.now(turn, "line");
+        await new Promise((go) => (bells.push(go), setTimeout(go, 500)));
+      }
+    } finally {
+      if (told) meanwhile.now(turn, "ask");
+      line.splice(line.indexOf(me), 1);
+      ring();
     }
-    return main; // all busy: claude.ai may still take it; if not, the busy error is retried
   }
 
   // Your usage (src/usage.js, this device only): one question answered beside the line, how far
@@ -3074,7 +3028,8 @@ var __marginMain = () => {
       len: Number.isInteger(len) ? len : defaultLen,
       id: uid(),
       msgIndex: site.assistantMessages().indexOf(at.msg),
-      lineText: lineText(at.lineEl),
+      lineText: at.lineText,
+      ...(at.near ? { near: at.near } : {}), // (what's around it: see aroundOf)
       quote: at.quote,
       ...(at.part ? { part: at.part } : {}),
       color: accent,
@@ -3086,7 +3041,6 @@ var __marginMain = () => {
       createdAt: Date.now(),
     };
     const earlier = earlierNotes(note); // the notes before this one
-    const where = whereOf(at.lineEl, at.msg, at.quote, at.part);
     anchorCache.set(note.id, at.lineEl);
     countUse(at.lineEl, at.quote);
     store.notes.push(note);
@@ -3108,9 +3062,9 @@ var __marginMain = () => {
     if (at.typing) typeIn(note);
     // the side chat is set up at the same time as the conversation is gathered
     if (site.name === "claude" && API && !viaHelper(note)) ensureSideConversation().catch(() => {});
-    const conv = await gather(at.msg);
-    note.domCount = conv.domCount;
-    makeContext(note, conv, where, earlier);
+    const conv = await chat.gather(at.msg);
+    note.heard = conv.heard;
+    makeContext(note, conv, at.where, earlier);
     saveSoon();
     await runTurn(note);
   }
@@ -3270,26 +3224,15 @@ var __marginMain = () => {
     softWarmAt = Date.now();
     window.MarginHelper.warm(helperProject(), true);
   }
-  // claude.ai: pointing at a line gets your organization and claude.ai's copy of the chat
-  // now, so a quick question (one click on "Why?") doesn't wait for them after you ask.
-  // Only reads. The chat is fetched again only once it has changed, and not while an answer
-  // is still arriving in it (the page must stay the same for a moment). The side chat is
-  // still only made when you open the question box.
+  // claude.ai, ChatGPT: pointing at a line gets the site's copy of the chat now (claude.ai: and your
+  // organization), so a quick question (one click on "Why?") doesn't wait for them after you ask.
+  // Only reads. The side chat is still only made when you open the question box.
   let apiWarmAt = 0;
-  let apiWarmTimer = 0;
   function warmApi() {
-    if (site.name !== "claude" || !API || !API.getOrgId || viaHelper({}) || !isChatId(convKey) || Date.now() - apiWarmAt < 2000) return;
+    if ((site.name === "claude" && viaHelper({})) || Date.now() - apiWarmAt < 2000) return;
     apiWarmAt = Date.now();
-    API.getOrgId().catch(() => {});
-    if (!useApiCopy()) return;
-    const key = convKey;
-    const sig = domSig();
-    if (apiSeen.key === key && apiSeen.sig === sig) return; // this version of the chat is already here
-    clearTimeout(apiWarmTimer);
-    const still = performance.now() - domGenAt; // (how long the page has been the same)
-    apiWarmTimer = setTimeout(() => {
-      if (convKey === key && domSig() === sig) apiTranscript().catch(() => {});
-    }, Math.max(0, 250 - still));
+    if (site.name === "claude" && API && isChatId(convKey)) API.getOrgId().catch(() => {});
+    chat.warm();
   }
   function explainHelper() {
     if (helperExplained || !site.usesHelper) return;
@@ -3333,26 +3276,27 @@ var __marginMain = () => {
       return res;
     }
   }
-  // Sends into one side chat, keeping count of the answers arriving there.
+  // Sends into one side chat, which is this question's alone until its answer is there.
   async function sendIn(id, opts, note) {
-    sending.set(id, (sending.get(id) || 0) + 1);
+    taken.add(id);
     try {
       const res = await apiSend({ ...opts, convId: id }, note);
       busyUntil.delete(id);
       return res;
     } catch (e) {
-      if (e.status === 409) busyUntil.set(id, Date.now() + 20000); // busy, maybe from another tab
+      if (e.status === 409) busyUntil.set(id, Date.now() + (busyUntil.has(id) ? 6000 : 3000)); // busy, maybe from another tab
       throw e;
     } finally {
-      const n = (sending.get(id) || 1) - 1;
-      if (n > 0) sending.set(id, n);
-      else sending.delete(id);
+      taken.delete(id);
+      ring();
     }
   }
   async function askApi(note, follow, onText, signal) {
+    const st = store; // the chat that asked, even if you switch chats while this runs
+    const key = convKey;
     // a follow-up continues the note's own branch: the side chat already has everything
     if (follow != null && note.lastUuid) {
-      const convId = note.convId || (await ensureSideConversation());
+      const convId = note.convId || (await ensureSideConversation(st, key));
       if (!isBusy(convId)) {
         try {
           return await sendIn(convId, { prompt: follow, parentUuid: note.lastUuid, onText, signal }, note);
@@ -3368,29 +3312,28 @@ var __marginMain = () => {
     const ctx = await contextOf(note);
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
     const tail = follow == null ? "" : `\n\n${past}\n\nNow: ${follow}`;
-    let id = await freeSide();
-    // the chat is in a Project, but claude.ai wouldn't take the note's side chat there
-    note.outside = store.sideOutside && id === store.sideConvId ? (store.sideProject && store.sideProject.name) || "" : undefined;
     let inline = false; // the conversation in the message itself, not as a file
-    const dropped = new Set();
+    let dropped = 0;
+    const till = Date.now() + PATIENCE;
     for (let tries = 0; ; tries++) {
+      const prompt = withRules(inline ? ctx.inline : ctx.api, note) + tail;
+      // the conversation goes along as a file, like one you'd drop into claude.ai
+      const attachments = inline ? [] : [{ name: "conversation.md", text: ctx.doc }];
+      const files = !ctx.noFiles && ctx.files && ctx.files.length ? ctx.files : [];
+      const id = await takeSide(st, key, lastTurn(note), signal, till, tries > 0);
+      // the chat is in a Project, but claude.ai wouldn't take the note's side chat there
+      note.outside = st.sideOutside && id === st.sideConvId ? (st.sideProject && st.sideProject.name) || "" : undefined;
       try {
-        const prompt = withRules(inline ? ctx.inline : ctx.api, note) + tail;
-        // the conversation goes along as a file, like one you'd drop into claude.ai
-        const attachments = inline ? [] : [{ name: "conversation.md", text: ctx.doc }];
-        const files = !ctx.noFiles && ctx.files && ctx.files.length ? ctx.files : [];
         return await sendIn(id, { prompt, parentUuid: null, onText, signal, attachments, files }, note);
       } catch (e) {
+        if (e.status === 409) {
+          tries = 0; // busy after all: another one, or its turn once more
+          continue;
+        }
         if (tries >= 8 || e.partial || e.cancelled) throw e;
-        if (e.status === 404 && !dropped.has(id)) {
+        if (e.status === 404 && dropped++ < 2) {
           // the side chat was deleted in claude.ai: make a new one
-          dropped.add(id);
-          await dropSide(id);
-          id = await freeSide();
-        } else if (e.status === 409) {
-          const other = await freeSide(); // busy: a spare side chat, if one is free
-          if (other === id) throw e;
-          id = other;
+          await dropSide(id, st);
         } else if (tooBig(e)) {
           if (!shrink(ctx)) throw Object.assign(e, { tooBig: true });
         } else if (!ctx.noFiles && ctx.files && ctx.files.length && refused(e)) {
@@ -3442,8 +3385,9 @@ var __marginMain = () => {
     await seen();
     await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
     if (!still()) return;
-    const now = (await load(key)).notes.find((n) => n.id === note.id);
+    const saved = await load(key).catch(() => null);
     if (!still()) return;
+    const now = saved && saved.notes.find((n) => n.id === note.id);
     if (!now || !now.busy) {
       if (now) follow(note, now);
       else Object.assign(note, { error: "This answer was interrupted. Try again.", busy: false }); // (gone: deleted in another tab)
@@ -3468,7 +3412,7 @@ var __marginMain = () => {
       takeTitle(note, turn, true);
       renderNote(note, true);
     };
-    const since = first ? null : newSince(note);
+    const since = first ? null : await newSince(note);
     try {
       if (offline()) throw Object.assign(new Error("offline"), { offline: true });
       // answers you tapped (marked here, never sent): the AI hears of them with your next question
@@ -3512,7 +3456,7 @@ ${followRule(note, turn.q)}`;
               await viaApi();
               break;
             } catch (e) {
-              if (!transient(e) || i >= RETRY_WAITS.length) throw e;
+              if (!transient(e) || e.waited || i >= (e.timeout ? 1 : RETRY_WAITS.length)) throw e; // (no answer at all took long enough: once more is enough)
               // claude.ai is busy or the network blinked: wait a moment and try again
               turn.a = "";
               renderNote(note, true);
@@ -3539,7 +3483,7 @@ ${followRule(note, turn.q)}`;
           if (inflight.get(note.id) === ctl) inflight.delete(note.id);
         }
       }
-      if (since) note.domCount = since.count; // the new main-chat messages reached the note
+      if (since && since.heard) note.heard = since.heard; // the new main-chat messages reached the note
       for (const t of note.turns) if (t.local) t.told = true;
     } catch (e) {
       takeTitle(note, turn);
@@ -3577,7 +3521,7 @@ ${followRule(note, turn.q)}`;
   // waits is asked from there (resume).
   async function finishedElsewhere(note, key) {
     if (!key) return;
-    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, domCount: note.domCount, chatUrl: note.chatUrl, viaHelper: note.viaHelper, unfinished: note.unfinished, reqId: note.reqId, busy: false, error: note.error, same: note.same, level: note.level, tests: note.tests, gotAt: note.gotAt };
+    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, heard: note.heard, chatUrl: note.chatUrl, viaHelper: note.viaHelper, unfinished: note.unfinished, reqId: note.reqId, busy: false, error: note.error, same: note.same, level: note.level, tests: note.tests, gotAt: note.gotAt };
     const here = convKey === key && byId(note.id);
     if (here) {
       Object.assign(here, done);
@@ -3897,10 +3841,13 @@ ${followRule(note, turn.q)}`;
     return rec;
   }
 
+  const halfTyped = new Map(); // note id -> what you were typing in it when it went (you looked at another chat, deleted it): there again when it's back
   function destroyRec(id) {
     const rec = live.get(id);
     if (!rec) return;
     if (id === big.id) big.close({ quick: true });
+    const { value } = rec.card.querySelector(".foot input") || {};
+    if (norm(value)) halfTyped.set(id, value);
     ro.unobserve(rec.card);
     rec.card.remove();
     rec.pin.remove();
@@ -4093,7 +4040,10 @@ ${followRule(note, turn.q)}`;
       ${more}
       <div class="grip" title="Drag to resize"></div>`);
     card.querySelector(".head").setAttribute("aria-label", title);
-    if (input !== oldInput) liveField(input);
+    if (input !== oldInput) {
+      if (halfTyped.has(note.id)) (input.value = halfTyped.get(note.id)), halfTyped.delete(note.id);
+      liveField(input);
+    }
     bindLen(card.querySelector(".meta .len"), (v) => {
       note.len = v; // (the slider already shows the new length; the next answer uses it)
       saveSoon();
@@ -5033,7 +4983,7 @@ ${followRule(note, turn.q)}`;
         title: here ? site.title() : v.chatTitle || "Untitled chat",
         url: here ? location.href.split("#")[0] : v.url || "",
         updated: here ? Date.now() : v.updated || 0,
-        notes: (here ? store.notes : v.notes).filter((n) => n && Array.isArray(n.turns) && n.turns.length),
+        notes: here ? store.notes : fromStore(v).notes,
       });
     }
     chats.sort((a, b) => b.updated - a.updated);
@@ -5154,7 +5104,7 @@ ${followRule(note, turn.q)}`;
   // margins where they can, so they don't cross text.
   const R = (v) => Math.round(v * 10) / 10;
   const wash = (r, el) => {
-    const out = el && el.matches("pre") ? 0 : 8; // (a line of code stays inside its block)
+    const out = el && el.matches(CODE_SEL) ? 0 : 8; // (a line of code stays inside its block)
     return { x: r.left - out, y: r.top - 3, w: r.width + 2 * out, h: r.height + 6 };
   };
   // A line with a note is marked the way Apple Books or Notes mark a passage: an airy
@@ -5181,7 +5131,7 @@ ${followRule(note, turn.q)}`;
   const markGrad = (c) => `<linearGradient id="mk${c.slice(1)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".42"/><stop offset=".72" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
   const BAND_PAD = 2; // how much higher a band is than its words
   function textBands(el, range) {
-    const code = el.matches("pre");
+    const code = el.matches(CODE_SEL);
     const box = code ? viewOf(el) : el.getBoundingClientRect();
     const bands = [];
     // the boxes of the text itself (an element's box can be far wider than its words:
@@ -5234,7 +5184,7 @@ ${followRule(note, turn.q)}`;
     } catch {
       bands = [];
     }
-    if (!bands.length && el.matches("pre")) return `<g class="${cls}"></g>`; // (that line of the code is scrolled out of its box)
+    if (!bands.length && el.matches(CODE_SEL)) return `<g class="${cls}"></g>`; // (that line of the code is scrolled out of its box)
     if (!bands.length) return markSvg(el.getBoundingClientRect(), color, cls);
     markGrads.add(color);
     markLeft.set(el, Math.min(...bands.map((b) => b.left)) - 2);
@@ -5659,6 +5609,7 @@ ${followRule(note, turn.q)}`;
     if (retired || held) return;
     if (!alive()) return retire();
     mount();
+    chat.watch();
     root.classList.toggle("dark", site.isDark());
     LAYER.forget(); // the site may repaint its surfaces (theme, new layout)
     // the site re-rendered or dropped the line under the mouse (a virtualised list): no
@@ -5751,13 +5702,18 @@ ${followRule(note, turn.q)}`;
       } else placed.push(it);
     });
     if (composer) {
-      if (!composer.lineEl.isConnected || hidden) closeComposer();
-      else {
-        const el = composer.lineEl;
-        const r = boxOf(el, composer.part);
+      let el = boxLine(composer) ? composer.lineEl : null;
+      const r = el && boxOf(el, composer.part);
+      if (el && !composer.was && (r.bottom < vpTop || r.top > vpBottom)) el = null; // (you're back from another chat, but not at its line yet)
+      const it = { composer: true, rec: { card: composer.card }, el, r, note: { color: composer.accent, state: "open" } };
+      if (el) {
+        it.mr = colRect(el);
+        composer.was = { r, mr: it.mr, in: scroller, y: scroller ? scroller.scrollTop : scrollY };
         mark(el, composer.part, composer.accent, true);
-        docked.push({ composer: true, rec: { card: composer.card }, el, r, mr: colRect(el), note: { color: composer.accent, state: "open" } });
-      }
+      } else Object.assign(it, awayAt(composer, firstMsg ? colOf(firstMsg).getBoundingClientRect() : null, vpBottom));
+      if (composer.gone && !composerTyped() && performance.now() - composer.gone > 1500) closeComposer(); // (an empty box doesn't wait long)
+      else if (firstMsg || composer.was) docked.push(it);
+      else show(composer.card, false); // (the chat you're back in is still coming in)
     }
     for (const [el, ms] of marked) for (const m of ms.values()) svg += markFor(el, m.part, m.color, m.strong, dark);
     docked.sort((a, b) => a.r.top - b.r.top);
@@ -5957,7 +5913,7 @@ ${followRule(note, turn.q)}`;
         }
         const way = dragging ? 0 : wayOf(rec);
         if (way) moving = true;
-        if (r.bottom > vpTop && r.top < vpBottom) {
+        if (it.el && r.bottom > vpTop && r.top < vpBottom) {
           const y = r.top + midOf(r);
           svg += curve(Math.min(mr.right, r.right) + 8, y, gutterX, Math.max(top + way + HEAD_Y, Math.min(y, top + way + hgt - HEAD_Y)), colorOf(note), it.composer || note.id === focusedId);
         }
@@ -5965,6 +5921,16 @@ ${followRule(note, turn.q)}`;
         // narrow: notes sit in a gap under their line (a folded one keeps its title bar there)
         if (rec.pin) show(rec.pin, false);
         show(card, true);
+        if (!it.el) {
+          // (the question box while its line isn't in the page: there's no gap for it in the text)
+          card.classList.remove("inline");
+          card.classList.add("over");
+          const w = Math.min(mr.width, 620) - 20;
+          setS(card, "width", `${Math.round(w)}px`);
+          setS(card, "left", `${Math.round(mr.left + 20)}px`);
+          setS(card, "top", `${Math.round(it.lost ? footOf(mr.left + 20, mr.left + 20 + w, vpTop, vpBottom) - heightOf(card) : r.bottom + 6)}px`);
+          continue;
+        }
         card.classList.add("inline"); // right under its line: no need to repeat the line in the note
         if (!groups.has(it.el)) groups.set(it.el, []);
         groups.get(it.el).push(it);
@@ -6051,7 +6017,7 @@ ${followRule(note, turn.q)}`;
         total += hs[i] + 10;
         // (from under the line; from a line of code, down the side of its block)
         const strong = it.composer || it.note.id === focusedId;
-        const inside = it.el.matches("pre") && partRange(it.el, it.composer ? composer.part : it.note.part);
+        const inside = it.el.matches(CODE_SEL) && partRange(it.el, it.composer ? composer.part : it.note.part);
         if (inside) svg += elbow(it.r.left - 7, it.r.top + midOf(it.r), mr.left + 20, top + HEAD_Y, colorOf(it.note), strong);
         else svg += elbow((markLeft.get(it.el) ?? it.r.left - 8) + 1, it.el.getBoundingClientRect().bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
       });
@@ -6224,11 +6190,11 @@ ${followRule(note, turn.q)}`;
     hidden = v;
     if (bar) bar.setOff(hidden);
     if (hidden) {
-      closeComposer();
+      putAway();
       closePalette();
       hideChip();
       dropHover();
-    }
+    } else bringBack(true);
     schedule();
   }
   const readEnabled = (enabled) => ({ claude: true, chatgpt: true, gemini: true, ...(enabled || {}) })[site.name];
@@ -6434,6 +6400,7 @@ ${followRule(note, turn.q)}`;
     bar.setOff(hidden);
     if (hidden) notice = null; // the round ✎ button shows it's off
     else if (!convKey) notice = { text: `Open a chat${site.name === "claude" && /^\/project\//.test(location.pathname) ? " in this project" : ""} (or start one) and double-click any line of an answer.` };
+    else if (loading && loading.failed) notice = CANT_OPEN;
     else if (!store.notes.length && !found && cantRead())
       notice = {
         text: `Can't find ${site.label}'s answers on this page`,
@@ -6570,8 +6537,9 @@ ${followRule(note, turn.q)}`;
     if (convKey === HERE && (store.notes.length || composer) && !moveOn(k)) return;
     leftHere = 0;
     if (saveTimer) save(); // finish saving the chat you're leaving
+    putAway();
+    waiting.delete(HERE); // (a chat without an address is gone once you leave it)
     convKey = k;
-    closeComposer();
     closePalette();
     root.querySelectorAll(".toast").forEach((t) => t.remove()); // its Undo belongs to the chat you left
     for (const id of [...live.keys()]) destroyRec(id);
@@ -6588,21 +6556,36 @@ ${followRule(note, turn.q)}`;
     store = { sideConvId: null, notes: [] };
     focusedId = null;
     nowFiled([]);
-    loading = k;
-    if (k) {
-      const loaded = await load(k);
-      if (convKey !== k || loading !== k) return;
-      loading = null;
-      store = loaded;
-      nowFiled(store.notes, store.trash);
-      store.notes.forEach((n) => n.busy && resume(n, k));
-      store.notes.forEach((n) => renderNote(n));
-      reviseIfAsked(k);
-      jumpIfAsked(k);
-      if (!document.hidden && useApiCopy() && !viaHelper({})) setTimeout(() => !retired && API.getOrgId().catch(() => {}), 800); // (your first question doesn't wait for it)
-    }
+    loading = null;
+    if (k) await bringIn();
     if (bar) bar.update();
     schedule();
+  }
+  // This chat's notes come from storage onto the page, beside what you've asked here meanwhile (take)
+  const CANT_OPEN = { text: "Couldn't open this chat's notes.", badge: "!", action: { label: "Try again", run: () => bringIn() } };
+  async function bringIn() {
+    const k = convKey;
+    const me = (loading = {});
+    let rec;
+    try {
+      do {
+        me.changed = false;
+        rec = k === HERE ? undefined : await read(k);
+      } while (me.changed); // (another tab changed them just then)
+    } catch {
+      if (loading !== me || !alive()) return;
+      me.failed = true; // (your notes list says so too, for as long as it's so)
+      schedule();
+      return void toast(CANT_OPEN.text, 8000, CANT_OPEN.action);
+    }
+    if (loading !== me || retired) return; // (you've gone on to another chat)
+    loading = null;
+    take(rec);
+    easeRoom = false; // (they have their room at once)
+    bringBack();
+    reviseIfAsked(k);
+    jumpIfAsked(k);
+    if (!document.hidden && site.name === "claude" && API && isChatId(k) && !viaHelper({})) setTimeout(() => !retired && API.getOrgId().catch(() => {}), 800); // (your first question doesn't wait for it)
   }
   // The chat on this page had no address, and that changed. Either it got one: then its lines are
   // still there, and its notes go along. Or it's another chat (true: move on). An address often
@@ -6612,7 +6595,7 @@ ${followRule(note, turn.q)}`;
   function moveOn(k) {
     const lines = [...store.notes.map((n) => anchorCache.get(n.id)), composer && composer.lineEl];
     const msgs = site.assistantMessages();
-    const still = lines.some((l) => l && l.isConnected && msgs.some((m) => m.contains(l))) || store.notes.some((n) => exactAnywhere(n, msgs));
+    const still = lines.some((l) => l && l.isConnected && msgs.some((m) => m.contains(l))) || store.notes.some((n) => exactAnywhere(n, msgs)) || (!!composer && boxLine(composer));
     if (still && !k) return void (leftHere = 0); // (the same chat: only its answers are marked in another way now)
     const t = performance.now() - (leftHere = leftHere || performance.now());
     clearTimeout(lookAgain);
@@ -6621,13 +6604,13 @@ ${followRule(note, turn.q)}`;
     else return true;
   }
   async function settleIn(k) {
-    const r = await chrome.storage.local.get(storageKey(k)).catch(() => ({}));
-    if (convKey !== HERE || site.convKey() !== k) return;
+    const rec = await read(k).catch(() => null); // (null: it can't be read. Then onRoute comes back to it)
+    if (rec === null || convKey !== HERE || site.convKey() !== k) return;
     convKey = store.movedTo = k;
     leftHere = 0;
     const mine = [...store.notes];
     nowFiled([]);
-    take(r[storageKey(k)]);
+    take(rec);
     if (sessionNow()) mine.forEach((n) => joinSession(n));
     save();
   }
@@ -6668,26 +6651,23 @@ ${followRule(note, turn.q)}`;
   chrome.storage.onChanged.addListener((ch, area) => {
     const c = area === "local" && convKey && !retired && ch[storageKey(convKey)];
     if (!c || isOwn(c.newValue)) return; // (this tab's own save)
-    if (loading) loading = null, (convKey = null), onRoute(); // (they were just being read: again)
-    else take(c.newValue);
+    if (!loading) take(c.newValue);
+    else if (loading.failed) bringIn();
+    else loading.changed = true;
   });
   // (Back brought the page as you left it: its notes may have changed since)
-  hear(window, "pageshow", async (e) => {
-    const key = convKey;
-    if (!e.persisted || !key || key === HERE) return;
-    const r = await chrome.storage.local.get(storageKey(key)).catch(() => null);
-    if (r && convKey === key && !loading && !retired) take(r[storageKey(key)]);
-  });
+  hear(window, "pageshow", (e) => e.persisted && convKey && convKey !== HERE && !retired && bringIn());
   function follow(n, t) {
     const waits = n.queue;
     for (const k of Object.keys(n)) if (!(k in t) && !LOOKS.includes(k)) delete n[k];
     for (const k of Object.keys(t)) if (!LOOKS.includes(k)) n[k] = t[k];
+    oddIn.set(n, oddIn.get(t) || {});
     queue.keep(n, waits);
   }
   function take(rec) {
     const had = filed;
-    const notes = fromStore(rec);
-    const trash = keepTrash(rec && rec.trash);
+    const { notes, trash, odd } = fromStore(rec);
+    store.odd = odd;
     const cut = (store.trash || []).filter((n) => !filedTrash.has(n.id)); // deleted here just now, not saved yet
     nowFiled(notes, trash);
     let again = cut.length > 0;
@@ -6703,8 +6683,8 @@ ${followRule(note, turn.q)}`;
         if (cut.some((x) => x.id === t.id)) return;
         store.notes.splice(Math.min(i, store.notes.length), 0, t);
         easeRoom = true;
-        renderNote(t);
-        return void (t.busy && resume(t, convKey));
+        if (t.busy) resume(t, convKey);
+        return void renderNote(t);
       }
       if (answering.has(n.id) || (n.busy && t.busy && t.turns.length <= n.turns.length) || said(n) === filed.get(n.id)) return;
       // changed here just now, or finished here before the other tab knew: this tab's stays
@@ -6715,7 +6695,7 @@ ${followRule(note, turn.q)}`;
       goOn(n);
     });
     store.trash = keepTrash([...cut, ...trash.filter((n) => !byId(n.id) && !cut.some((x) => x.id === n.id))]);
-    if (rec && rec.sideConvId && !store.sideConvId) for (const k of ["sideConvId", "sideProject", "sideSlot"]) store[k] = rec[k];
+    if (rec && !store.sideConvId) for (const k of ["sideConvId", "sideProject", "sideSlot"]) if (rec[k]) store[k] = rec[k];
     if (again) saveSoon();
     schedule();
     barSoon();

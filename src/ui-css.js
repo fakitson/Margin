@@ -117,6 +117,7 @@ svg.wires .mk.on .u { opacity: .56; }
 @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
 /* real glass only on the short-lived question box: blur behind notes that move with the page costs frames */
 .card.composer { background: var(--glass); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); }
+.card.composer.over:not(.inline) { background: var(--card-bg); } /* (it waits over the text: that mustn't shine through) */
 /* the question box is there the moment you double-click: a quick settle, never a slow fade-in */
 .card.composer { animation: compose-in .1s var(--ease); }
 @keyframes compose-in { from { opacity: .6; transform: translateY(-2px); } to { opacity: 1; transform: none; } }

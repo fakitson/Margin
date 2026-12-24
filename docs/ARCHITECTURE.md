@@ -14,7 +14,9 @@ A tab gets ready while you type. Pointing at a line, or a double-click alone, ne
 
 ## What the AI gets
 
-- **In a chat:** the chat so far (a long one is shortened, never silently), the line, your files on Claude, your earlier notes here, what you found hard before.
+- **In a chat:** the chat so far, the line, your files on Claude, your earlier notes here, what you found hard before.
+- **Where the chat comes from** (`chat.js`): the page holds only the messages near the screen. So Margin reads the site's own copy (Claude: `claude-api.js`, ChatGPT: `chatgpt-api.js`). No copy (Gemini, or it can't be read)? All that the page has shown so far. The answer you asked about is found by its id or its words, never by counting.
+- **A chat too long to send** (`context.js`; 60,000 characters on ChatGPT and Gemini, 120,000 on Claude): the answer you asked about, how the chat began, the messages around it and, from anywhere else, the passages about your line and your question. The rest gets a line each. Nothing is left out silently.
 - **On a website:** the page's text with your part marked, the headings above it, what the page says about itself, the picture you asked about. On bank, payment and sign-in pages only the paragraph.
 
 ## How an answer is drawn
