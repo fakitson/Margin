@@ -366,6 +366,7 @@
     const NO_BOX = `Margin couldn't find the chat box in the ${NAME} tab. ${NAME} may have changed its page, or it's showing something else: open the tab to see, then try again.`;
     // More than the site takes: the page that asked tries again with less of the chat (askHelper)
     const tooMuch = (id) => post({ id, error: `That's too long for ${NAME}. Ask in the main chat.`, step: "length", tooLong: true });
+    const SILENT = `${NAME} stopped answering. Try again.`;
     // hint: what you can do about it
     const fail = (id, step, details, hint) => {
       if (saysTooLong()) return tooMuch(id);
@@ -373,6 +374,7 @@
       const seen = pageProblem();
       const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice();
       if (limit) return post({ id, error: limitMsg(limit), step: "limit" });
+      if (hint === SILENT && !seen) return post({ id, error: SILENT, step });
       const transient = !!seen && TRANSIENT.test(seen) && !NOT_TRANSIENT.test(seen);
       post({ id, error: `${NAME} got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}${hint ? ` ${hint}` : ""}${details ? ` (${details})` : ""}`, step, transient });
     };
@@ -993,12 +995,13 @@
 
     const chatUrlNow = () => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null);
 
-    // How long an answer may take. STALL_MS: no new words while the site still says it's
-    // writing. NO_START_MS: nothing at all and no sign the site is working on it. READ_MS:
-    // the whole answer (thinking included); Margin's background part gives up at 5 minutes.
-    const STALL_MS = 45000;
+    // How long an answer may take: as long as the site shows it's working on it (some models think
+    // for many minutes). NO_START_MS: no word and no sign of work, no Stop button, and nothing in
+    // the chat changes. HANG_MS: its Stop button is up, but nothing has changed for so long that
+    // it must hang. READ_MS: all in all (Margin's background part gives up a little later).
     const NO_START_MS = 30000;
-    const READ_MS = 4 * 60000;
+    const HANG_MS = 10 * 60000;
+    const READ_MS = 30 * 60000;
     const AWAY_MS = 10000; // what was read isn't in the page any more, and doesn't come back
     // the boxes a message scrolls in
     const scrollers = (m) => {
@@ -1040,9 +1043,25 @@
         }
         return guessed;
       };
+      // How long nothing in the chat has changed: not a word, nor the line that says what the model
+      // is doing ("Thinking for 40 s"). The chat box doesn't count. (Looked at once a second.)
+      let was = "";
+      let movedAt = Date.now();
+      let checkedAt = 0;
+      const still = () => {
+        const now = Date.now();
+        if (now - checkedAt >= 1000) {
+          checkedAt = now;
+          const box = composer();
+          const form = box && box.closest("form");
+          const is = (document.querySelector("main") || document.body).textContent.replace(form ? form.textContent : "", () => "");
+          if (is !== was) [was, movedAt] = [is, now];
+        }
+        return now - movedAt;
+      };
       // 1) the answer starts (or the site says something's wrong, says you've hit a limit,
-      // or wants a login). While its Stop button is up the site is working on it (up to
-      // 90 s); with no sign of work at all, 30 s is plenty.
+      // or wants a login). While the site is working on it, it's waited for; with no sign of
+      // work at all, 30 s is plenty.
       let problemSince = 0;
       let limitSince = 0;
       const askedAt = Date.now();
@@ -1060,11 +1079,11 @@
           if (now - limitSince > 2500) return "limit";
         } else limitSince = 0;
         if ((!composer() && loginWall()) || loginAsked()) return "login";
-        if (!stopBtn() && !newButton() && now - askedAt > NO_START_MS) return "nothing";
+        if (still() > (stopBtn() || newButton() ? HANG_MS : NO_START_MS)) return "nothing";
         return null;
-      }, 90000);
+      }, READ_MS);
       if (started === "login") return post({ id, error: LOGIN_MSG, step: "login" });
-      if (started !== "ok") return fail(id, "waiting for the answer", "", started === "problem" || started === "limit" ? "" : `It never started writing: open the ${NAME} tab to see, or try again.`);
+      if (started !== "ok") return fail(id, "waiting for the answer", "", started === "problem" || started === "limit" ? "" : SILENT);
 
       // 2) read it as it's written; it's done when the site says so and nothing moves
       let last = "";
@@ -1076,7 +1095,6 @@
       let url = null;
       problemSince = 0;
       limitSince = 0;
-      const readSince = Date.now();
       let cutOff = false; // stopped part way: you get what arrived, marked unfinished
       let raw = "";
       let rawSince = 0;
@@ -1084,7 +1102,7 @@
       let chat = []; // the boxes the answer scrolls in
       let away = 0; // since when what was read so far isn't in the page
       let wentAt = 0;
-      const end = Date.now() + READ_MS;
+      const end = askedAt + READ_MS;
       for (;;) {
         frame();
         const ts = targets();
@@ -1139,7 +1157,7 @@
             // end of an answer for a moment after its Stop button goes)
             (!weak && sawStop && now - stopGoneAt >= 350 && quiet >= (SITE_NAME === "gemini" ? 1000 : 400)) ||
             (!weak && !sawStop && quiet >= 1200) || // no signs at all: nothing new for a while
-            (weak && quiet >= 8000); // a "still writing" mark that never clears
+            (weak && quiet >= 8000 && still() >= 8000); // a "still writing" mark that never clears
           doneAt = done ? doneAt || now : 0;
           // (formulas still to be typeset get a moment: 1.5 s from when they were written)
           if (done && (!raw || (now - rawSince >= 1500 && now - doneAt >= 600))) break;
@@ -1155,22 +1173,22 @@
           }
         } else problemSince = 0;
         // The answer stopped coming but the site never said it's done (its Stop button stays
-        // up): after a while, keep what arrived and say it's unfinished, instead of minutes
-        // of "Answering…" and then passing half an answer off as the whole.
-        if (last && quiet >= STALL_MS) {
+        // up), and nothing moves any more: keep what arrived and say it's unfinished, never pass
+        // half an answer off as the whole.
+        if (last && still() >= HANG_MS) {
           cutOff = true;
           break;
         }
         if (!last) {
           // nothing written and no sign the site is working on it (no Stop, no "busy")
-          if (!stop && !weak && now - readSince > NO_START_MS) return fail(id, "waiting for the answer", "", `It never wrote anything: open the ${NAME} tab to see, or try again.`);
+          if (still() > (stop || weak ? HANG_MS : NO_START_MS)) return fail(id, "waiting for the answer", "", SILENT);
           if (limitNotice()) {
             limitSince = limitSince || now;
             if (now - limitSince > 2500) return fail(id, "waiting for the answer");
           } else limitSince = 0;
         }
         if (now > end) {
-          if (!last) return fail(id, "waiting for the answer", "", `It was still thinking after ${Math.round(READ_MS / 60000)} minutes: open the ${NAME} tab to see its answer, or try again.`);
+          if (!last) return fail(id, "waiting for the answer", "", SILENT);
           cutOff = !!(stop || weak);
           break;
         }
@@ -1321,11 +1339,11 @@
         waiting.delete(reqId);
         reject(new Error("Margin's background part isn't running. Reload the extension and this tab."));
       });
-      // Margin's background part ends every answer within 5 minutes of starting it, and says
+      // Margin's background part ends every answer within 35 minutes of starting it, and says
       // so; this is only a last resort. (It counts from now, waiting in line included, so it
       // must be longer than that: a question behind another one used to give up while its
       // own answer was still arriving.)
-      setTimeout(() => waiting.has(reqId) && (waiting.delete(reqId), reject(new Error(`${NAME} took too long.`))), 15 * 60000);
+      setTimeout(() => waiting.has(reqId) && (waiting.delete(reqId), reject(new Error(`${NAME} took too long. Try again.`))), 120 * 60000);
     });
   }
   const show = (project = gptProject()) => chrome.runtime.sendMessage({ type: "gpt-show", project }).then((r) => !!(r && r.shown)).catch(() => false);
