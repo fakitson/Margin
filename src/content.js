@@ -2853,12 +2853,12 @@ var __marginMain = () => {
   }
 
   // One side chat per main chat, even when two questions are asked at once.
-  function ensureSideConversation() {
-    const st = store; // the chat that asked, even if you switch chats while this runs
+  // (st, key: the chat that asked, even if you switch chats while this runs)
+  function ensureSideConversation(st = store, key = convKey) {
     // (outside a Project, only an incognito one: a chat's own "✎ Margin notes" from before it
     // stays with that chat's older notes, and the next note goes to the incognito one)
     if (st.sideConvId && (st.sideProject || st.sideSlot === "_i" || API.isIncognito(st.sideConvId))) return Promise.resolve(st.sideConvId);
-    if (!st.sidePromise) st.sidePromise = createSideConversation(st).finally(() => (st.sidePromise = null));
+    if (!st.sidePromise) st.sidePromise = createSideConversation(st, key).finally(() => (st.sidePromise = null));
     return st.sidePromise;
   }
   // Side chats don't pile up in your history: every note in the same Claude Project (or
@@ -2897,9 +2897,9 @@ var __marginMain = () => {
     } catch {}
   }
   // The side chat was deleted in claude.ai: forget it everywhere, so the next note makes a new one.
-  async function dropSide(id) {
+  async function dropSide(id, st) {
     if (!id) return;
-    if (store.sideConvId === id) store.sideConvId = null;
+    if (st.sideConvId === id) st.sideConvId = null;
     try {
       const r = await chrome.storage.local.get(SHARED);
       const all = r[SHARED] || {};
@@ -2907,8 +2907,7 @@ var __marginMain = () => {
       await chrome.storage.local.set({ [SHARED]: all });
     } catch {}
   }
-  async function createSideConversation(st) {
-    const key = convKey;
+  async function createSideConversation(st, key) {
     // the side chat goes into the same Project as the chat you're studying [margin:projects]
     const projectP = isChatId(key) ? API.projectOf(key).catch(() => null) : Promise.resolve(null);
     // No side chat saved on this computer yet (Margin's first note here): look for a
@@ -2939,15 +2938,17 @@ var __marginMain = () => {
     }).catch(() => {});
     return id;
   }
-  // Answers arriving per side chat (from this tab), and side chats claude.ai said were busy.
-  const sending = new Map(); // conv id -> count
+  // Side chats an answer is arriving in (from this tab), and the ones claude.ai said were busy.
+  const taken = new Set(); // conv ids
   const busyUntil = new Map(); // conv id -> time
-  const isBusy = (id) => (sending.get(id) || 0) > 0 || (busyUntil.get(id) || 0) > Date.now();
+  const isBusy = (id) => taken.has(id) || (busyUntil.get(id) || 0) > Date.now();
   const SPARES = 2;
   const spareMaking = new Map(); // slot -> promise
-  function spareSide(n) {
-    const project = store.sideProject || null;
+  const noSpare = new Map(); // slot -> time: claude.ai didn't make it, so it isn't asked to again before
+  function spareSide(n, st) {
+    const project = st.sideProject || null;
     const slot = sharedSlot(project, n);
+    if ((noSpare.get(slot) || 0) > Date.now()) return Promise.resolve(null);
     if (!spareMaking.has(slot))
       spareMaking.set(slot, (async () => {
         let id = await sharedSide(project, n);
@@ -2958,18 +2959,40 @@ var __marginMain = () => {
           await setSharedSide(project, id, n);
         }
         return id;
-      })().finally(() => spareMaking.delete(slot)));
+      })()
+        .catch(() => null)
+        .then((id) => (spareMaking.delete(slot), id || (noSpare.set(slot, Date.now() + 5 * 60e3), null))));
     return spareMaking.get(slot);
   }
-  // A side chat that isn't busy answering another note right now.
-  async function freeSide() {
-    const main = await ensureSideConversation();
-    if (!isBusy(main)) return main;
-    for (let n = 1; n <= SPARES; n++) {
-      const id = await spareSide(n).catch(() => null);
-      if (id && !isBusy(id)) return id;
+  // A question has a side chat to itself until its answer is there. When all are busy, it waits for
+  // its turn, first come, first served: nothing goes wrong and there's nothing to press.
+  const PATIENCE = 10 * 60e3; // (someone else keeps them all busy: said only after that)
+  const line = []; // the questions that wait: { main } (each Project has side chats of its own)
+  const bells = []; // who's woken when one may be free
+  const ring = () => bells.splice(0).forEach((go) => go());
+  async function takeSide(st, key, turn, signal, till, first) {
+    const me = { main: await ensureSideConversation(st, key) };
+    const since = Date.now();
+    let told = false;
+    line[first ? "unshift" : "push"](me);
+    signal.addEventListener("abort", ring, { once: true });
+    try {
+      for (;;) {
+        if (signal.aborted) throw Object.assign(new Error("cancelled"), { status: 0, cancelled: true });
+        if (line.find((w) => w.main === me.main) === me)
+          for (let n = 0; n <= SPARES; n++) {
+            const id = n ? await spareSide(n, st) : me.main;
+            if (id && !isBusy(id)) return taken.add(id), id;
+          }
+        if (Date.now() > till) throw Object.assign(new Error("every side chat is busy"), { status: 409, waited: true });
+        if (Date.now() - since > 400) (told = true), meanwhile.now(turn, "line");
+        await new Promise((go) => (bells.push(go), setTimeout(go, 500)));
+      }
+    } finally {
+      if (told) meanwhile.now(turn, "ask");
+      line.splice(line.indexOf(me), 1);
+      ring();
     }
-    return main; // all busy: claude.ai may still take it; if not, the busy error is retried
   }
 
   // Your usage (src/usage.js, this device only): one question answered beside the line, how far
@@ -3252,26 +3275,27 @@ var __marginMain = () => {
       return res;
     }
   }
-  // Sends into one side chat, keeping count of the answers arriving there.
+  // Sends into one side chat, which is this question's alone until its answer is there.
   async function sendIn(id, opts, note) {
-    sending.set(id, (sending.get(id) || 0) + 1);
+    taken.add(id);
     try {
       const res = await apiSend({ ...opts, convId: id }, note);
       busyUntil.delete(id);
       return res;
     } catch (e) {
-      if (e.status === 409) busyUntil.set(id, Date.now() + 20000); // busy, maybe from another tab
+      if (e.status === 409) busyUntil.set(id, Date.now() + (busyUntil.has(id) ? 6000 : 3000)); // busy, maybe from another tab
       throw e;
     } finally {
-      const n = (sending.get(id) || 1) - 1;
-      if (n > 0) sending.set(id, n);
-      else sending.delete(id);
+      taken.delete(id);
+      ring();
     }
   }
   async function askApi(note, follow, onText, signal) {
+    const st = store; // the chat that asked, even if you switch chats while this runs
+    const key = convKey;
     // a follow-up continues the note's own branch: the side chat already has everything
     if (follow != null && note.lastUuid) {
-      const convId = note.convId || (await ensureSideConversation());
+      const convId = note.convId || (await ensureSideConversation(st, key));
       if (!isBusy(convId)) {
         try {
           return await sendIn(convId, { prompt: follow, parentUuid: note.lastUuid, onText, signal }, note);
@@ -3287,29 +3311,28 @@ var __marginMain = () => {
     const ctx = await contextOf(note);
     const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
     const tail = follow == null ? "" : `\n\n${past}\n\nNow: ${follow}`;
-    let id = await freeSide();
-    // the chat is in a Project, but claude.ai wouldn't take the note's side chat there
-    note.outside = store.sideOutside && id === store.sideConvId ? (store.sideProject && store.sideProject.name) || "" : undefined;
     let inline = false; // the conversation in the message itself, not as a file
-    const dropped = new Set();
+    let dropped = 0;
+    const till = Date.now() + PATIENCE;
     for (let tries = 0; ; tries++) {
+      const prompt = withRules(inline ? ctx.inline : ctx.api, note) + tail;
+      // the conversation goes along as a file, like one you'd drop into claude.ai
+      const attachments = inline ? [] : [{ name: "conversation.md", text: ctx.doc }];
+      const files = !ctx.noFiles && ctx.files && ctx.files.length ? ctx.files : [];
+      const id = await takeSide(st, key, lastTurn(note), signal, till, tries > 0);
+      // the chat is in a Project, but claude.ai wouldn't take the note's side chat there
+      note.outside = st.sideOutside && id === st.sideConvId ? (st.sideProject && st.sideProject.name) || "" : undefined;
       try {
-        const prompt = withRules(inline ? ctx.inline : ctx.api, note) + tail;
-        // the conversation goes along as a file, like one you'd drop into claude.ai
-        const attachments = inline ? [] : [{ name: "conversation.md", text: ctx.doc }];
-        const files = !ctx.noFiles && ctx.files && ctx.files.length ? ctx.files : [];
         return await sendIn(id, { prompt, parentUuid: null, onText, signal, attachments, files }, note);
       } catch (e) {
+        if (e.status === 409) {
+          tries = 0; // busy after all: another one, or its turn once more
+          continue;
+        }
         if (tries >= 8 || e.partial || e.cancelled) throw e;
-        if (e.status === 404 && !dropped.has(id)) {
+        if (e.status === 404 && dropped++ < 2) {
           // the side chat was deleted in claude.ai: make a new one
-          dropped.add(id);
-          await dropSide(id);
-          id = await freeSide();
-        } else if (e.status === 409) {
-          const other = await freeSide(); // busy: a spare side chat, if one is free
-          if (other === id) throw e;
-          id = other;
+          await dropSide(id, st);
         } else if (tooBig(e)) {
           if (!shrink(ctx)) throw Object.assign(e, { tooBig: true });
         } else if (!ctx.noFiles && ctx.files && ctx.files.length && refused(e)) {
@@ -3432,7 +3455,7 @@ ${followRule(note, turn.q)}`;
               await viaApi();
               break;
             } catch (e) {
-              if (!transient(e) || i >= (e.timeout ? 1 : RETRY_WAITS.length)) throw e; // (no answer at all took long enough: once more is enough)
+              if (!transient(e) || e.waited || i >= (e.timeout ? 1 : RETRY_WAITS.length)) throw e; // (no answer at all took long enough: once more is enough)
               // claude.ai is busy or the network blinked: wait a moment and try again
               turn.a = "";
               renderNote(note, true);

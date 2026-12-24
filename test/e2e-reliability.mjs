@@ -28,6 +28,8 @@ let convDelay = 0; // how long claude.ai takes to send its copy of the main chat
 let project = null; // the Claude Project the main chat is in
 const never = {}; // how many more requests of a kind get no answer at all: { orgs, chat, list, create } (a question: plan "never")
 const streaming = new Set(); // side chats answering right now: claude.ai says 409 to a second message
+let elsewhere = 0; // until then every side chat is busy with another tab's notes
+let slowMs = 2500; // how long a "slow" answer takes
 const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
 const ANSWER = "Because the wall clamps the beam, so $C_1 = 0$.";
 const SOURCE = "It's in [any beam textbook](https://chatgpt.com/a-source), because the wall clamps the beam.";
@@ -57,7 +59,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       if (p.endsWith("/completion")) {
         const rec = { conv: p.split("/").slice(-2)[0], body: data, closedEarly: false, at: Date.now() };
         completions.push(rec);
-        if (streaming.has(rec.conv)) return (rec.status = 409), json(409, { error: { type: "conflict", message: "Conversation is busy" } });
+        if (streaming.has(rec.conv) || Date.now() < elsewhere) return (rec.status = 409), json(409, { error: { type: "conflict", message: "Conversation is busy" } });
         const what = plan.shift() || "ok";
         rec.what = what;
         if (what === "never") return;
@@ -85,7 +87,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         }
         let s = "";
         for (const part of (what === "source" ? SOURCE : ANSWER).match(/.{1,12}/gs)) s += ev({ type: "content_block_delta", delta: { type: "text_delta", text: part } });
-        if (what === "slow") return setTimeout(() => res.end(s + ev({ type: "message_stop" })), 2500);
+        if (what === "slow") return setTimeout(() => res.end(s + ev({ type: "message_stop" })), slowMs);
         return res.end(s + ev({ type: "message_stop" }));
       }
       const m = p.match(/\/chat_conversations\/([0-9a-f-]{36})$/);
@@ -181,6 +183,15 @@ const deleteAll = async () => {
     await S('.card:not(.composer) [data-act="del"]').first().click({ force: true });
     await page.waitForTimeout(150);
   }
+};
+
+// a chat you haven't asked in yet, with nothing left from the check before
+const chat = (n) => `cccccccc-3333-4333-8333-${String(n).padStart(12, "0")}`;
+const fresh = async (n) => {
+  await deleteAll();
+  completions.length = creates.length = 0;
+  plan = [];
+  await openClaude(chat(n));
 };
 
 // 1) claude.ai busy twice (HTTP 503, then an "overloaded" stream error): Margin waits and tries again
@@ -461,13 +472,6 @@ ok(completions.length === 1 && (await S('.card .a:has-text("clamps the beam")').
     if (c.origin.startsWith("chrome-extension://")) cdp.send("Runtime.evaluate", { contextId: c.id, expression: `setTimeout(function go() { window.MarginClaude ? Object.assign(window.MarginClaude.LIMITS, ${JSON.stringify(SHORT)}) : setTimeout(go, 5); })` }).catch(() => {});
   });
   await cdp.send("Runtime.enable");
-  const chat = (n) => `cccccccc-3333-4333-8333-${String(n).padStart(12, "0")}`;
-  const fresh = async (n) => {
-    await deleteAll();
-    completions.length = creates.length = 0;
-    plan = [];
-    await openClaude(chat(n));
-  };
   const outcome = async (ms = 12000) => {
     const t = Date.now();
     const card = S(".card[data-id]").last();
@@ -518,6 +522,68 @@ ok(completions.length === 1 && (await S('.card .a:has-text("clamps the beam")').
   r = await outcome();
   ok(r.good, `...which answers it once claude.ai is back (${r.told})`);
   await cdp.detach();
+}
+
+// 17) more questions at once than side chats: each waits for its turn by itself, and is answered
+{
+  const all = () =>
+    S(".card[data-id]").evaluateAll((cs) =>
+      cs.map((c) => {
+        const say = c.querySelector(".turns > .a:last-child > .skel .say");
+        return { busy: c.classList.contains("busy"), good: /clamps the beam/.test([...c.querySelectorAll(".turns > .a")].at(-1).innerText), err: c.querySelector(".err-msg")?.innerText || "", says: say ? [...say.children].filter((x) => x.className !== "out").map((x) => x.textContent).join() : "" };
+      })
+    );
+  const settled = async (ms) => {
+    for (const t = Date.now(); Date.now() - t < ms && (await all()).some((c) => c.busy); ) await page.waitForTimeout(100);
+    return all();
+  };
+  const told = (cs) => cs.map((c) => (c.busy ? "still waiting" : c.err || (c.good ? "answered" : "nothing"))).join(" | ");
+  const asked = () => completions.filter((c) => c.status !== 409).map((c) => (c.body.prompt.match(/\bQ\d\b/g) || ["?"]).at(-1)).join(" ");
+  const busy = () => completions.filter((c) => c.status === 409).length;
+
+  slowMs = 8000; // (longer than Margin kept trying before)
+  await sw.evaluate(() => chrome.storage.local.remove("sideChats"));
+  await fresh(10);
+  plan = Array(6).fill("slow");
+  for (let i = 1; i <= 6; i++) await ask(`Q${i}`);
+  await page.waitForTimeout(2200); // (each word stays long enough to be read)
+  const meanwhile = await all();
+  let cs = await settled(30000);
+  ok(cs.length === 6 && cs.every((c) => c.good && !c.err), `6 questions at once: all answered, no error, no button to press (${told(cs)})`);
+  ok(creates.length === 3 && !busy() && asked() === "Q1 Q2 Q3 Q4 Q5 Q6", `...three at a time, first come first served, with no more side chats than before (${creates.length} made, ${busy()} refused; ${asked()})`);
+  ok(meanwhile.slice(3).every((c) => c.busy && c.says === "Next in line"), `...and the ones that wait say "Next in line" (${meanwhile.map((c) => c.says || "-").join(" | ")})`);
+
+  // you delete one that waits: it's never asked, and the one behind it gets its turn
+  slowMs = 4500;
+  await fresh(11);
+  plan = Array(5).fill("slow");
+  for (let i = 1; i <= 5; i++) await ask(`Q${i}`);
+  await S('.card[data-id] [data-act="del"]').nth(3).evaluate((b) => b.click());
+  cs = await settled(20000);
+  ok(cs.length === 4 && cs.every((c) => c.good && !c.err) && asked() === "Q1 Q2 Q3 Q5", `you delete one that waits: it's never asked, the one behind it is (${asked()}; ${told(cs)})`);
+
+  // another tab's notes keep every side chat busy
+  await fresh(12);
+  elsewhere = Date.now() + 9000;
+  await ask("Q1");
+  cs = await settled(25000);
+  ok(cs.length === 1 && cs[0].good && !cs[0].err && busy() >= 3 && busy() <= 12, `every side chat busy in another tab for 9 s: it waits, then it's answered (${told(cs)}; asked ${completions.length} times)`);
+  elsewhere = 0;
+
+  // you go on to another chat while one waits: it's still answered in the side chat of its own Project
+  project = "eeeeeeee-5555-4555-8555-555555555555";
+  await fresh(13);
+  plan = Array(4).fill("slow");
+  for (let i = 1; i <= 4; i++) await ask(`Q${i}`);
+  await page.evaluate((c) => history.pushState(null, "", `/chat/${c}`), chat(14));
+  for (const t = Date.now(); Date.now() - t < 15000 && !asked().includes("Q4"); ) await page.waitForTimeout(100);
+  await page.waitForTimeout(slowMs);
+  const inProject = creates.filter((c) => c.project_uuid === project).map((c) => c.uuid);
+  const there = await stored(`margin:claude:${chat(13)}`);
+  ok(asked() === "Q1 Q2 Q3 Q4" && inProject.length === 3 && completions.every((c) => inProject.includes(c.conv)), `you go on to another chat: the one that waits is asked in its own Project's side chat (${asked()}; ${completions.map((c) => inProject.indexOf(c.conv)).join()})`);
+  ok(there && there.notes.length === 4 && there.notes.every((n) => /clamps the beam/.test(n.turns[0].a)), `...and its answer is kept with its chat (${there && there.notes.map((n) => n.turns[0].a.length).join()})`);
+  project = null;
+  slowMs = 2500;
 }
 
 ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(" | ")})`);
