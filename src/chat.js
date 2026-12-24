@@ -22,6 +22,7 @@
     // and, once it has left the page, what was in it: { said, look, pictures }.
     let shown = { key: null, list: [], now: [], answers: [], mine: [], before: new Map() };
     const messageOf = new WeakMap(); // an element -> its message
+    const others = new WeakMap(); // …of one that Margin doesn't know as an answer
 
     const ASIDE = ".sr-only, .cdk-visually-hidden"; // "You said:", for screen readers
     const texts = new WeakMap(); // an element -> { size, text }
@@ -134,29 +135,51 @@
     // All of the chat, with the files you attached. Fetched when you point at a line or open the
     // question box; again only when you ask about something it doesn't have yet, not because you scrolled.
     const hasCopy = () => !!copy && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key() || "");
-    let last = { key: null, all: null, at: 0 }; // the last one that came
-    const copied = () => (last.key === key() ? last.all : null);
-    async function fetchCopy(maxAge, wait) {
+    // chat -> { all, at, had: the messages the page had shown by then, end: the last of them, size: how much
+    // of that was there (-1: it was still being written) }
+    const copies = new Map();
+    let asking = null; // the one that's on its way: { key, promise }
+    const copied = () => (copies.get(key()) || {}).all || null;
+    function askCopy() {
       const k = key();
-      if (copied() && Date.now() - last.at < maxAge) return last.all;
-      const at = Date.now();
-      const get = copy.transcript(k, maxAge).then((all) => {
-        if (all && all.length && k === key()) last = { key: k, all, at };
-      });
-      await within(get, wait).catch(() => {});
+      if (asking && asking.key === k) return asking.promise;
+      const list = shown.key === k ? shown.list : [];
+      const end = list.at(-1);
+      const c = { at: Date.now(), had: new Set(list), end, size: end && end.el && !site.isStreaming(end.el) ? end.el.textContent.length : -1 };
+      const me = { key: k };
+      asking = me;
+      me.promise = copy
+        .transcript(k, 1000)
+        .then((all) => {
+          if (!all || !all.length) return;
+          if (copies.size > 3) copies.clear();
+          copies.set(k, { ...c, all });
+        })
+        .catch(() => {})
+        .finally(() => asking === me && (asking = null));
+      return me.promise;
+    }
+    async function fetchCopy(maxAge, wait) {
+      const c = copies.get(key());
+      if (c && Date.now() - c.at < maxAge) return c.all;
+      await within(askCopy(), wait).catch(() => {});
       return copied();
+    }
+    // Was that answer there, complete, when the copy was made? Then it's in the copy, also when it reads otherwise on the page.
+    function sure(m) {
+      const c = copies.get(key());
+      if (!c || !m || !c.had.has(m.of)) return false;
+      return m.of !== c.end || (c.size >= 0 && (!m.of.el || m.of.el.textContent.length === c.size));
     }
     async function copyFor(msgs, at, wait) {
       const all = await fetchCopy(COPY_MS, wait);
       const m = msgs[at];
-      if (!all || !m || C.has(all, msgs, at) || (m.of.el && site.isStreaming(m.of.el))) return all;
+      if (!all || !m || sure(m) || C.has(all, msgs, at) || (m.of.el && site.isStreaming(m.of.el))) return all;
       // (once for each answer, unless there's more of it since)
-      if (m.of.tried && m.of.tried.size === m.text.length) return all;
-      m.of.tried = { size: m.text.length, at: Date.now() };
+      if (m.of.tried === m.text.length) return all;
+      m.of.tried = m.text.length;
       return fetchCopy(0, wait);
     }
-    // Was the copy made after that answer? Then it's in there, also when it reads otherwise on the page.
-    const sure = (m) => !!(m && m.of.tried && m.of.tried.size === m.text.length && copied() && last.at >= m.of.tried.at);
 
     // ---------- the chat for a question ----------
     // All that's known of it: { msgs, mark: where the answer you asked about is (-1: none), heard }.
@@ -164,7 +187,11 @@
     async function conversation(msg, wait = 3000) {
       const known = here();
       let at = msg ? known.findIndex((m) => m.of === messageOf.get(msg)) : -1;
-      if (msg && at < 0) at = known.push(reading({ role: "assistant", el: msg, ids: [] }, true)) - 1; // (not an answer Margin knows as one)
+      if (msg && at < 0) {
+        const m = others.get(msg) || { role: "assistant", el: msg, ids: [] };
+        others.set(msg, m);
+        at = known.push(reading(m, true)) - 1;
+      }
       const all = !hasCopy() ? null : wait ? await copyFor(known, at, wait) : copied();
       const { msgs, mark } = all ? C.join(all, known, at, sure(known[at])) : { msgs: known, mark: at };
       // Does it go on above the first one? (The sites open a long chat at its end, and load the last ten or so.)
