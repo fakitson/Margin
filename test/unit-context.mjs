@@ -62,6 +62,13 @@ const ai = (text, more) => ({ role: "assistant", text, ...more });
   ok(j.msgs === doc && j.mark === 35, "an answer that's a document on the side is told by its neighbours", j.mark);
   j = C.join(doc, card.slice(0, 4), 3);
   ok(j.msgs === doc && j.mark === 35, "...also as the last one the page shows", [j.msgs.length, j.mark]);
+  // one that's drawn in quite another way: the copy's, if that was made after it; else what you see
+  // (you may have had it written again since)
+  const drawn = [...all.slice(30, 35).map(page), ai("Nothing of what it says is written like this in the copy, not one stretch of it, and that goes on for a good while longer, as answers do when there is something to explain.")];
+  j = C.join(all.slice(0, 36), drawn, 5, true);
+  ok(j.msgs.length === 36 && j.mark === 35 && j.msgs[35] === all[35], "...or one that's drawn in another way", [j.msgs.length, j.mark]);
+  j = C.join(all.slice(0, 36), drawn, 5);
+  ok(j.msgs.length === 36 && j.mark === 35 && j.msgs[35] === drawn[5], "an answer you had written again: the one you see", [j.msgs.length, j.mark]);
   // short ones that read the same
   const dup = [me("Go on"), ai("Sure. " + words(60, 1)), me("Go on"), ai("Sure. " + words(60, 2)), me("Go on"), ai("Sure. " + words(60, 3))];
   ok([0, 1, 2, 3].every((k) => C.indexIn(dup, dup.slice(0, 4), k) === k), "\"Go on\" said three times: told apart by what's next to it", [0, 1, 2, 3].map((k) => C.indexIn(dup, dup.slice(0, 4), k)));

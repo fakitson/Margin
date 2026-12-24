@@ -4,6 +4,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 ## Next release
 
+- **Long chats: a note knows all of it.** What you said a hundred messages ago counts too, on ChatGPT and Claude.
 - **Keep asking.** Type your next question while an answer is still coming. It goes out by itself.
 - **Formulas always look right,** also when the AI writes them sloppily. Chemistry too.
 - **Notes stay out of the way.** The site's menus, pop-ups and header lie over them. Open or close a sidebar: notes move along.

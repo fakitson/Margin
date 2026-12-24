@@ -151,10 +151,12 @@
       const m = msgs[at];
       if (!all || !m || C.has(all, msgs, at) || (m.of.el && site.isStreaming(m.of.el))) return all;
       // (once for each answer, unless there's more of it since)
-      if (m.of.tried === m.text.length) return all;
-      m.of.tried = m.text.length;
+      if (m.of.tried && m.of.tried.size === m.text.length) return all;
+      m.of.tried = { size: m.text.length, at: Date.now() };
       return fetchCopy(0, wait);
     }
+    // Was the copy made after that answer? Then it's in there, also when it reads otherwise on the page.
+    const sure = (m) => !!(m && m.of.tried && m.of.tried.size === m.text.length && copied() && last.at >= m.of.tried.at);
 
     // ---------- the chat for a question ----------
     // All that's known of it: { msgs, mark: where the answer you asked about is (-1: none), heard }.
@@ -164,7 +166,7 @@
       let at = msg ? known.findIndex((m) => m.of === messageOf.get(msg)) : -1;
       if (msg && at < 0) at = known.push(reading({ role: "assistant", el: msg, ids: [] }, true)) - 1; // (not an answer Margin knows as one)
       const all = !hasCopy() ? null : wait ? await copyFor(known, at, wait) : copied();
-      const { msgs, mark } = all ? C.join(all, known, at) : { msgs: known, mark: at };
+      const { msgs, mark } = all ? C.join(all, known, at, sure(known[at])) : { msgs: known, mark: at };
       // Does it go on above the first one? (The sites open a long chat at its end, and load the last ten or so.)
       const begins = all ? all.whole !== false : !(known[0] && known[0].of.pos > 1200) && known.filter((m) => m.role === "user").length < 10;
       const list = msgs.map(plainly);

@@ -28,6 +28,8 @@ jobs:
       - run: node test/unit-pure.mjs
       - run: node test/unit-formulas.mjs
       - run: node test/unit-sync.mjs
+      - run: node test/unit-context.mjs
+      - run: node test/unit-chatgpt-api.mjs
 
   e2e:
     name: e2e ${{ matrix.suite }}
@@ -50,6 +52,9 @@ jobs:
           - e2e-helper.mjs
           - e2e-claude-fallback.mjs
           - e2e-reliability.mjs
+          - e2e-context.mjs --site=chatgpt
+          - e2e-context.mjs --site=claude
+          - e2e-context.mjs --site=gemini
           - e2e-projects.mjs
           - e2e-bar.mjs
           - e2e-parity.mjs

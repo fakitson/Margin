@@ -96,7 +96,8 @@ window.MarginContext = (() => {
   };
   // The chat with all that's known of it: the site's copy, then what only the page has (what was said
   // since that copy, the answer that's still being written). mark: where here[k] is in it, or -1.
-  function join(all, here, k) {
+  // sure: that copy was made after here[k], so it's in there, however else it may read.
+  function join(all, here, k, sure = false) {
     let j = here.length - 1; // the last one on the page that's in the copy…
     let i = -1; // …and where
     for (let n = 0; n < 12 && j >= 0 && (i = indexIn(all, here, j)) < 0; n++) j--;
@@ -104,7 +105,7 @@ window.MarginContext = (() => {
     if (cutShort(all[i], here[j])) j--, i--;
     // An answer that's a drawing or a document reads otherwise on the page (a card) than in the copy
     // (all of it). Yours read the same in both: another one there means you changed it.
-    const other = (a, b) => !!a && a.role === b.role && a.role !== "user" && Math.min(lettersOf(a).length, lettersOf(b).length) < 100;
+    const other = (a, b) => !!a && a.role === b.role && a.role !== "user" && ((sure && b === here[k]) || Math.min(lettersOf(a).length, lettersOf(b).length) < 100);
     if (j + 1 < here.length && other(all[i + 1], here[j + 1])) j++, i++;
     const msgs = j + 1 < here.length ? [...all.slice(0, i + 1), ...here.slice(j + 1)] : all;
     if (k < 0) return { msgs, mark: -1 };

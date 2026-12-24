@@ -1,8 +1,7 @@
 // The whole chat on ChatGPT, from ChatGPT itself. Its page holds only the messages near the screen
 // (and starts with the last ones), so a note in a long chat would miss most of what was said. This
 // reads the chat the way the page does: your own login, your own browser, nothing asked or changed.
-// If ChatGPT answers in a way Margin doesn't know, what the page shows is used instead (see
-// conversationFor in content.js).
+// If ChatGPT answers in a way Margin doesn't know, what the page has shown is used instead (chat.js).
 window.MarginChatGPT = (() => {
   const WAIT_MS = 10000;
   const PAGES = 6; // of 100 exchanges each: a longer chat goes without its beginning
@@ -51,7 +50,8 @@ window.MarginChatGPT = (() => {
   }
   async function all(id) {
     const list = [];
-    const been = new Set();
+    const been = new Set(); // the messages it has
+    const asked = new Set(); // …and the pages it asked for
     let before = "";
     for (let n = 0; n < PAGES; n++) {
       const q = `include_has_versions=true&num_turns=100${before ? `&before=${encodeURIComponent(before)}` : ""}`;
@@ -72,8 +72,8 @@ window.MarginChatGPT = (() => {
       list.unshift(...page);
       const info = r.body.page_info || {};
       if (!info.has_previous_page) return { list, whole: true };
-      if (!info.start_cursor || been.has(info.start_cursor)) return { list, whole: false };
-      been.add((before = info.start_cursor));
+      if (!info.start_cursor || asked.has(info.start_cursor)) return { list, whole: false };
+      asked.add((before = info.start_cursor));
     }
     return { list, whole: false };
   }
@@ -134,16 +134,18 @@ window.MarginChatGPT = (() => {
     return out;
   }
 
-  const cache = new Map(); // chat -> { at, promise }
+  const cache = new Map(); // chat -> { at, promise, rest: not asked for again before then }
   // maxAgeMs: how old a copy may be. The list says whether it's the whole chat (whole).
   function transcript(id, maxAgeMs = 15000) {
     const c = cache.get(id);
-    if (c && Date.now() - c.at < maxAgeMs) return c.promise;
-    const promise = all(id).then(({ list, whole }) => Object.assign(turnsOf(list), { whole }));
-    promise.catch(() => cache.delete(id));
+    if (c && (Date.now() - c.at < maxAgeMs || Date.now() < c.rest)) return c.promise;
+    const now = { at: Date.now(), rest: 0 };
+    now.promise = all(id).then(({ list, whole }) => Object.assign(turnsOf(list), { whole }));
+    // ChatGPT said no: it's left alone for five minutes (one, if it was only busy)
+    now.promise.catch((e) => Object.assign(now, { at: 0, rest: Date.now() + (e.status && e.status !== 429 && e.status < 500 ? 5 : 1) * 60e3 }));
     if (cache.size > 4) cache.clear();
-    cache.set(id, { at: Date.now(), promise });
-    return promise;
+    cache.set(id, now);
+    return now.promise;
   }
   return { transcript, turnsOf, listOf };
 })();
