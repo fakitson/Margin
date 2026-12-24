@@ -261,6 +261,26 @@ const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" &&
 }
 
 {
+  await put(19, two());
+  const p = await open(url(19), { get: "all" });
+  await until(p, (l) => l.says, 6000);
+  hold = (q) => (q === "Q18" ? 2500 : 0);
+  await ask(p, 9, "Why Q17?");
+  await until(p, (l) => answered(l, "Q17"));
+  await ask(p, 11, "Why Q18?");
+  await until(p, (l) => l.notes.some((n) => /^The answer to Q18/.test(n.a)));
+  await go(p, 17);
+  await pause(300);
+  await fault(p);
+  const v = await stored(19, (v) => has(v, "Q17") && has(v, "Q18"), 12000);
+  ok(kept(v) && has(v, "Q17") && has(v, "Q18") && v.notes.length === 4, "a chat's notes can't be read, you ask there and go on to another chat: they're saved with the others once it works again", names(v));
+  await go(p, 19);
+  const l = await until(p, (l) => l.notes.length === 4 && answered(l, "Q18"), 4000);
+  ok(l.notes.length === 4 && answered(l, "Q17") && answered(l, "Q18"), "...and all of them are there when you come back", l.notes);
+  hold = () => 0;
+  await p.close();
+}
+{
   await put(18, two());
   const p = await open(url(18));
   const end = Date.now() + 5000;

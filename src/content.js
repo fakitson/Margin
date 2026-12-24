@@ -1001,6 +1001,24 @@ var __marginMain = () => {
         }
       }
     });
+  // You leave a chat with things in it that aren't saved (its notes couldn't be read yet): they go
+  // into what's stored of it. had, hadTrash: what was known to be stored.
+  function saveLeft(key, s, had, hadTrash) {
+    const cut = (s.trash || []).filter((n) => !hadTrash.has(n.id));
+    const mine = s.notes.filter((n) => said(n) !== had.get(n.id));
+    if (key === HERE || !(cut.length || mine.length)) return;
+    change(key, (now) => {
+      for (const n of mine) {
+        const i = now.notes.findIndex((x) => x.id === n.id);
+        if (i >= 0) now.notes[i] = n;
+        else if (!had.has(n.id)) now.notes.push(n); // (else: deleted in another tab meanwhile)
+      }
+      const gone = new Set(cut.map((n) => n.id));
+      now.notes = now.notes.filter((n) => !gone.has(n.id));
+      now.trash = keepTrash([...cut, ...now.trash.filter((n) => !gone.has(n.id) && !now.notes.some((x) => x.id === n.id))]);
+      return true;
+    }).catch(() => {});
+  }
   function save() {
     clearTimeout(saveTimer);
     saveTimer = 0;
@@ -6559,7 +6577,8 @@ ${followRule(note, turn.q)}`;
     if (k === convKey) return void (leftHere = 0);
     if (convKey === HERE && (store.notes.length || composer) && !moveOn(k)) return;
     leftHere = 0;
-    if (saveTimer) save(); // finish saving the chat you're leaving
+    if (loading) saveLeft(convKey, store, filed, filedTrash); // finish saving the chat you're leaving
+    else if (saveTimer) save();
     putAway();
     waiting.delete(HERE); // (a chat without an address is gone once you leave it)
     convKey = k;
