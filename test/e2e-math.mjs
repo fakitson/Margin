@@ -38,9 +38,9 @@ const slice = (src, from, to) => {
 const content = read("src/content.js");
 const helper = read("src/helper.js");
 const UNIT_SRC = [
+  read("src/lines.js"), // (the lines of an answer, as Margin reads them)
+  "const { lineText, selectionText, mathToTex } = window.MarginLines.create(() => 0);",
   slice(content, "  const norm = ", "  const h = "),
-  slice(content, "  // Math on the page -> its TeX", "  let domGen = 0;"),
-  slice(content, "  function selectionText(sel)", "  function linesOf(msg)"),
   slice(content, "  // ---------- answers (drawn by src/md.js", "  // ---------- state ----------"),
   'const SITE = { body: "div[data-response-body], .markdown, message-content" };', // toMd's stand-in for the site's answer bodies
   slice(helper, "    const TEX = ", "    // The answer's text: every body"),
@@ -563,7 +563,7 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
   await page.waitForSelector(".font-claude-response .katex-display");
   const S = (sel) => page.locator("margin-notes").locator(sel);
 
-  // the lines to note, read the way Margin reads them (the same lineText as in content.js)
+  // the lines to note, read the way Margin reads them (src/lines.js)
   const LINES = {
     boxedKernel: (t) => t.startsWith("$$G(x,\\tau)") && t.includes("\\boxed{"),
     dfracThen: (t) => t.startsWith("Then $\\dfrac{(x-s)^2}{4\\tau}"),

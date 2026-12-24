@@ -352,6 +352,7 @@ window.MarginLines = {
       CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, lineText, looseLine,
       isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange,
       boxOf, pickedText,
+      selectionText, mathToTex, // (for the checks)
     };
   },
 };

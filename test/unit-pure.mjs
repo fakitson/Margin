@@ -62,7 +62,7 @@ function cut(name, src = content) {
 }
 const cs = vm.createContext({ URLSearchParams });
 vm.runInContext(`${read("src/md.js")}\n${read("src/words.js")}\nconst { dir, wordsIn, bare, composing, codeIn, asCode } = MarginMd;`, cs);
-vm.runInContext(`const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
+vm.runInContext(`const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("claudeKey", read("src/site.js"))}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
 ${cut("quizStep")}
 ${cut("subjectStep")}
 var otherNotes = [];`, cs);
