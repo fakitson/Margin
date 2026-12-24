@@ -130,7 +130,8 @@
       const { now, answers, above, below, least } = shown;
       if (!now.length) return false;
       const some = innerHeight + 200;
-      const rows = document.querySelector('[data-testid="transcript-row"], [data-turn-key], [data-app-action-timeline-scroll]'); // (a list known to hold a part only)
+      // (a list known to hold a part only. Asked for every note, all the time: never look through the whole page here)
+      const rows = now[0].el && now[0].el.closest('[data-testid="transcript-row"], [data-turn-key], [data-app-action-timeline-scroll]');
       if (above > (rows || away(list[0]) ? 140 : some) || below > (away(list.at(-1)) ? least + 100 : some)) return false;
       return site.name !== "gemini" || (answers.length < 10 && !away(list[0]) && !away(list.at(-1)));
     }
