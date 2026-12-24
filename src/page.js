@@ -15,20 +15,13 @@
 (() => {
   if (window.__marginPage) return;
   window.__marginPage = true;
-  // Margin was updated with this page open? The background puts the new copy into it, and the one
-  // from before steps aside as soon as it hears this (retire).
-  const NEW_COPY = "margin-new-copy";
-  document.dispatchEvent(new Event(NEW_COPY));
-  // What Margin listens to on the page: all of it ends together when this copy steps aside
-  const leaving = new AbortController();
-  const hear = (where, type, fn, opts) => where.addEventListener(type, fn, { ...(typeof opts === "object" ? opts : { capture: !!opts }), signal: leaving.signal });
-  const alive = () => {
-    try {
-      return !!(chrome.runtime && chrome.runtime.id);
-    } catch {
-      return false;
-    }
-  };
+  // What a note needs on a website as in a chat (src/note.js). Was Margin updated with this page open?
+  // Then the copy from before steps aside now.
+  const {
+    NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
+    calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, seen, offline, stranded, sign,
+    isOwn, wrote,
+  } = globalThis.MarginNote.create();
   let retired = false;
   const CHAT_HOST = /(^|\.)(claude\.ai|chatgpt\.com|gemini\.google\.com)$/i;
   // Banks, payments, password managers, sign-in, checkout and tax pages: the "Ask Margin"
@@ -328,8 +321,6 @@ ${globalThis.MarginMd.css}
 
   // ---------- small helpers ----------
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
-  const trimTo = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   const svg = (d, s = 14) => `<svg viewBox="0 0 16 16" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {
@@ -1033,18 +1024,6 @@ ${globalThis.MarginMd.css}
   // name, which the browser lets go of when that page is gone: while another tab with this page
   // is at it, this one waits and takes the answer from there. Else it's asked for again (one the
   // background still has isn't asked twice: it goes by the same reqId).
-  const STILL_WANTED = 10 * 60e3; // (after that it's up to you, as when it failed and the note told you so)
-  const UP_TO_YOU = 1; // (in place of the time you asked)
-  const lockOf = (id) => `margin-note-${id}`;
-  function hold(id) {
-    let letGo;
-    const held = new Promise((r) => (letGo = r));
-    leaving.signal.addEventListener("abort", letGo);
-    if (navigator.locks) navigator.locks.request(lockOf(id), () => held).catch(() => {}); // (not on http pages)
-    return letGo;
-  }
-  // (once you're looking at this page: Margin never opens its tab for one in the background)
-  const seen = () => (document.hidden ? new Promise((done) => hear(document, "visibilitychange", done, { once: true })).then(seen) : null);
   const elsewhere = new Set(); // ids of the notes another tab may still be answering
   async function resume(note) {
     const key = keyOf(note);
@@ -1071,9 +1050,7 @@ ${globalThis.MarginMd.css}
     if (!inTime(note)) return render(Object.assign(note, { turns: now ? now.turns : note.turns, error: cutOff(now || note) }));
     await askAgain(note, had);
   }
-  // No connection: a question waits, and goes out by itself once you're back (as in the chats)
-  const offline = () => navigator.onLine === false;
-  const stranded = new Set(); // ids of the notes waiting for it
+  // Back online: the questions that waited go out by themselves
   hear(window, "online", () =>
     setTimeout(() => {
       for (const id of [...stranded]) {
@@ -1228,10 +1205,6 @@ ${globalThis.MarginMd.css}
     if (end) keepPlace(rec.card, false, 1e6);
     write();
   }
-  const modelName = (m) => {
-    const x = String(m || "").match(/(opus|sonnet|haiku)[-_ ]?(\d+)(?:[-_.](\d{1,2}))?(?!\d)/i);
-    return x ? `${x[1][0].toUpperCase()}${x[1].slice(1).toLowerCase()} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : "";
-  };
 
   function bind(note, rec) {
     const { card } = rec;
@@ -1342,7 +1315,7 @@ ${globalThis.MarginMd.css}
       return true;
     };
     const focus = () => focusedId !== note.id && notes.includes(note) && focusOn(note);
-    card.addEventListener("focusin", () => held || focus());
+    card.addEventListener("focusin", () => pressing.held || focus());
     card.addEventListener("pointerdown", (e) => {
       if (note.id === big.id) return;
       const go = () => {
@@ -1350,7 +1323,7 @@ ${globalThis.MarginMd.css}
         if (!rec.tight && !note.pin && !note.off && rec.dy != null && card.matches(":hover")) stay = { id: note.id, dy: rec.dy };
         focus();
       };
-      return e.button === 0 ? holdStill(go) : go();
+      return e.button === 0 ? pressing.hold(go) : go();
     });
     card.addEventListener("pointerleave", () => {
       if (!stay || stay.id !== note.id || rec.stand) return;
@@ -1371,7 +1344,7 @@ ${globalThis.MarginMd.css}
       const move = (ev) => {
         if (!rec.dragged && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
         rec.dragged = true;
-        if (held) held();
+        if (pressing.held) pressing.held();
         stay = null;
         card.classList.add("drag");
         // a pinned note moves on the screen; any other moves on the page
@@ -1512,12 +1485,6 @@ ${globalThis.MarginMd.css}
   let odd = []; // (what this version can't read of them: it stays as it is)
   const readable = (n) => !!n && !!n.id && Array.isArray(n.turns) && n.turns.length > 0;
   let missed = false; // (it changed meanwhile)
-  // Every save of this tab is signed, each with a mark of its own that counts once: whoever changes
-  // the notes later may leave it in.
-  const ownSaves = new Set();
-  const sign = (s = Math.random().toString(36).slice(2, 10)) => (ownSaves.add(s), s);
-  const isOwn = (rec) => ownSaves.delete((rec || {}).by);
-  const wrote = new Map(); // when this tab last changed a note (id → time)
   let saveTimer = 0;
   let fails = 0; // how often in a row a save didn't work
   function save() {
@@ -1620,7 +1587,6 @@ ${globalThis.MarginMd.css}
     if (filed.size) fillsIn();
   }
   const inTime = (n) => Date.now() - (n.unfinished || 0) < STILL_WANTED;
-  const CUT_OFF = "The answer was cut off part way. Try again for the rest.";
   const cutOff = (n) => (n.turns.at(-1).a ? CUT_OFF : "This answer was interrupted. Try again.");
   // Shows the notes made on this page, and one made on another with this address when its line is
   // here too (the same article under another "?…").
@@ -1797,15 +1763,7 @@ ${globalThis.MarginMd.css}
   const W = 320; // how wide a note is…
   const W_MIN = 208; // …and how narrow it gets where that's what it takes to stay beside the text
   const EDGE = 8;
-  const TITLE = 45; // a folded note's height…
-  const PEEK = 34; // …how much of it shows in a stack of them: all of its words
-  const HEAD_Y = 24; // …and the middle of a note's title, where the line from its text arrives
-  const SHORT = 200; // about what a brief answer and its suggestions take: there's room for that from the start
   const EASE = "cubic-bezier(.22,.8,.24,1)";
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const setS = (el, k, v) => {
-    if (el.style[k] !== v) el.style[k] = v;
-  };
   // Heights are reported as they change (while a note grows, too), so everything below it keeps up
   // in the same frame, and layout rarely has to ask the browser to measure.
   const heights = new WeakMap(); // card -> height
@@ -1824,7 +1782,6 @@ ${globalThis.MarginMd.css}
   root.append(wires);
   // the same lines as in the chats (src/content.js): a dot at the end of the text, on to the edge
   // of the column (behind anything that stands beside the text), then a soft curve to the note…
-  const R = (v) => Math.round(v * 10) / 10;
   const wire = (d, x, y, strong) => `<g${strong ? ' class="on"' : ""}><path d="${d}"/>${x == null ? "" : `<circle cx="${R(x)}" cy="${R(y)}" r="2.5"/>`}</g>`;
   const curve = (x1, y1, x2, y2, strong, edge = x1, behind = []) => {
     const dx = Math.min(Math.abs(x2 - edge), Math.max(16, Math.abs(x2 - edge) / 2)) * (x2 >= edge ? 1 : -1);
@@ -1908,28 +1865,12 @@ ${globalThis.MarginMd.css}
   let lastAnchor = null;
   let follows = false; // a note that has to be moved as the page scrolls (pinned, or its line stays on screen)
   const layoutSoon = () => layoutRaf || (layoutRaf = requestAnimationFrame(() => ((layoutRaf = 0), layout())));
-  // While the mouse button is down on a note, nothing moves: a button that slid away between
-  // pressing and letting go would miss its click. The note gets the focus, and the others make
-  // room, the moment you let go.
-  let held = null; // call it to let go
-  function holdStill(then) {
-    if (held) held();
-    const ends = ["pointerup", "pointercancel", "pointermove", "contextmenu", "scroll", "blur"];
-    // (a move with no button down: the browser kept the release to itself, as it does for a scrollbar)
-    const end = (e) => held && (e.type === "pointermove" ? !(e.buttons & 1) : e.type !== "blur" || e.target === window) && held();
-    for (const t of ends) addEventListener(t, end, true);
-    held = () => {
-      held = null;
-      for (const t of ends) removeEventListener(t, end, true);
-      then();
-      layoutSoon();
-    };
-  }
+  const pressing = stillness(layoutSoon); // (nothing moves while the mouse button is down on a note)
   // And it stays there while the mouse is still on it, so a second click never lands on something
   // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
   let stay = null; // { id, dy: how far below the top of its line it is }
   function layout() {
-    if (held) return;
+    if (pressing.held) return;
     mount();
     leftBehind();
     follows = false;

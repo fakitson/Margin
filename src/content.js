@@ -4,10 +4,13 @@ var __marginMain = () => {
   if (window !== window.top || window.__marginLoaded) return; // frames run nothing here
   window.__marginLoaded = true;
 
-  // Margin was updated with this chat open? The background puts the new copy into the tab, and the
-  // one from before steps aside as soon as it hears this (retire).
-  const NEW_COPY = "margin-new-copy";
-  document.dispatchEvent(new Event(NEW_COPY));
+  // What a note needs in a chat as on a website (src/note.js). Was Margin updated with this chat open?
+  // Then the copy from before steps aside now.
+  const {
+    NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
+    calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
+    stranded, sign, isOwn, wrote,
+  } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
   const olderAsks = (e) => e.localName === "div" && /^✎ Margin was updated\. Reload/.test(e.textContent);
@@ -16,9 +19,6 @@ var __marginMain = () => {
     older.forEach((e) => e.remove());
     new MutationObserver((rs) => rs.forEach((r) => r.addedNodes.forEach((e) => olderAsks(e) && e.remove()))).observe(document.documentElement, { childList: true });
   }
-  // What Margin listens to on the page: all of it ends together when this copy steps aside
-  const leaving = new AbortController();
-  const hear = (where, type, fn, opts) => where.addEventListener(type, fn, { ...(typeof opts === "object" ? opts : { capture: !!opts }), signal: leaving.signal });
 
   const API = window.MarginClaude;
   const STUDY = globalThis.MarginStudy;
@@ -74,7 +74,6 @@ var __marginMain = () => {
   const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
 
   // ---------- helpers ----------
-  const norm = (s) => (s || "").replace(/\s+/g, " ").trim();
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const h = (tag, cls, html) => {
     const el = document.createElement(tag);
@@ -144,11 +143,6 @@ var __marginMain = () => {
     }
     return n;
   };
-  const CUT_OFF = "The answer was cut off part way. Try again for the rest.";
-  // An answer that was on its way when the page went away still comes when you're back (resume),
-  // for this long. After that it's up to you, as when it failed and the note told you so.
-  const STILL_WANTED = 10 * 60e3;
-  const UP_TO_YOU = 1; // (in place of the time you asked)
   // Recently deleted: ✕ moves a note here for 30 days, so a slip is never final. (All you delete at
   // once must fit: Undo brings every one of them back.)
   const TRASH_DAYS = 30;
@@ -187,12 +181,6 @@ var __marginMain = () => {
   // other computer, may change it too: this tab follows, note by note (take), so its saves undo nothing.
   let filed = new Map(); // id → the note
   let filedTrash = new Set(); // ids
-  // Every save of this tab is signed, each with a mark of its own that counts once: whoever changes
-  // the notes later may leave it in.
-  const ownSaves = new Set();
-  const sign = (s = Math.random().toString(36).slice(2, 10)) => (ownSaves.add(s), s);
-  const isOwn = (rec) => ownSaves.delete((rec || {}).by);
-  const wrote = new Map(); // when this tab last changed a note (id → time)
   const LOOKS = ["state", "mode", "off", "scr", "w", "h", "expanded"]; // how a note looks is up to each tab
   const PASSING = ["busy", "error", "firstPrompt"]; // (never stored)
   const said = (n) => stable(Object.fromEntries(Object.entries(n).filter(([k]) => !LOOKS.includes(k) && !PASSING.includes(k))));
@@ -372,9 +360,6 @@ var __marginMain = () => {
     layout();
   });
   const heightOf = (card) => heights.get(card) || 80;
-  const setS = (el, k, v) => {
-    if (el.style[k] !== v) el.style[k] = v;
-  };
   // Shown means the stylesheet's own display (cards are flex columns: an inline
   // "block" would stop a resized card's body from scrolling and cut off its footer).
   const show = (el, on) => setS(el, "display", on ? "" : "none");
@@ -1271,7 +1256,7 @@ var __marginMain = () => {
       e.preventDefault();
       closeComposer();
     });
-    card.addEventListener("pointerdown", (e) => e.button === 0 && holdStill()); // (another answer may be arriving above it)
+    card.addEventListener("pointerdown", (e) => e.button === 0 && pressing.hold()); // (another answer may be arriving above it)
     card.style.zIndex = String(++zTop + 1000);
     clip.appendChild(card);
     ro.observe(card);
@@ -1510,11 +1495,6 @@ var __marginMain = () => {
   const pickedOn = (note) => site.name === "claude" && !(note && note.viaHelper);
   const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
   const keyName = (k) => ({ Control: "Ctrl", Alt: IS_MAC ? "⌥" : "Alt", Meta: IS_MAC ? "⌘" : "Win", Shift: "Shift" })[k] || k;
-  // "claude-haiku-5-5-20260101" -> "Haiku 5.5"
-  const modelName = (m) => {
-    const x = String(m || "").match(/(opus|sonnet|haiku)[-_ ]?(\d+)(?:[-_.](\d{1,2}))?(?![\d])/i);
-    return x ? `${x[1][0].toUpperCase()}${x[1].slice(1).toLowerCase()} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : "";
-  };
   // What the AI gets of the chat: all of it while it fits, else what the answer needs. chat.js reads
   // it (the site's own copy, and what this page has shown), context.js picks.
   const C = window.MarginContext;
@@ -1532,7 +1512,6 @@ var __marginMain = () => {
 
   // Where the line sits in its answer: the heading or step it's under and the lines just
   // around it, so a short line ("so $C_1 = 0$") means what it meant there.
-  const trimTo = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
   const sayLine = (l) => (l.matches(CODE_SEL) ? norm(codeOf(l).text) : lineText(l));
   // Which line of its code it is, with the ones around it
   function whereInCode(pre, part) {
@@ -2187,19 +2166,6 @@ var __marginMain = () => {
     }
   }
 
-  // While a note is being answered its tab holds a lock with its name. The browser lets go of it
-  // when the page goes away, however that happens: so another page can tell whether the answer
-  // is still coming (resume).
-  const lockOf = (id) => `margin-note-${id}`;
-  const answering = new Set(); // ids of the notes being answered in this tab
-  function hold(id) {
-    let letGo;
-    const held = new Promise((r) => (letGo = () => (answering.delete(id), r())));
-    answering.add(id);
-    leaving.signal.addEventListener("abort", letGo);
-    navigator.locks.request(lockOf(id), () => held).catch(() => {});
-    return letGo;
-  }
   async function runTurn(note) {
     const letGo = hold(note.id);
     try {
@@ -2216,7 +2182,6 @@ var __marginMain = () => {
   // updated): it still comes. This tab may be at it itself (you went to another chat and came
   // back), or another tab with this chat: then it comes from there. Else it's asked for again, once
   // you're looking at this chat: Margin never opens its tab for a page in the background.
-  const seen = () => (document.hidden ? new Promise((done) => hear(document, "visibilitychange", done, { once: true })).then(seen) : null);
   const resuming = new Map(); // note id → the latest try (it may be asked again in the other tab while this one waits)
   async function resume(note, key) {
     startOver(lastTurn(note)); // (the three dots turn until it's here)
@@ -2384,8 +2349,6 @@ ${followRule(note, turn.q)}`;
   const isDeadContext = (e) => /context invalidated|Extension context|Receiving end does not exist|background part isn't running/i.test(String(e && e.message));
 
   // No connection: a question waits, and goes out by itself once you're back
-  const offline = () => navigator.onLine === false;
-  const stranded = new Set(); // ids of the notes waiting for it
   hear(window, "online", () =>
     setTimeout(() => {
       for (const id of [...stranded]) {
@@ -2735,8 +2698,6 @@ ${followRule(note, turn.q)}`;
   }
 
   // A note there's no room for near the top of the chat shows only its title (see crowd).
-  const TITLE = 45; // how high that is
-  const PEEK = 34; // how much of one shows in a stack of them: all of its words
   const moreHigh = (rec) => mores.get(rec.card) || 0;
   // how high it is without them, once it's done growing
   const restHigh = (rec) => (rec.tight || rec.short ? rec.full : rec.glide ? rec.rest : heightOf(rec.card) - moreHigh(rec));
@@ -3272,7 +3233,7 @@ ${followRule(note, turn.q)}`;
       setFocus(note);
     };
     if (e.button !== 0) return focus();
-    holdStill(focus);
+    pressing.hold(focus);
     if (e.target.closest(".grip")) return startDrag(e, note, rec, "resize");
     if (e.target.closest(".head") && !e.target.closest("button")) startDrag(e, note, rec, "move");
   }
@@ -3289,7 +3250,7 @@ ${followRule(note, turn.q)}`;
       if (!moved && Math.hypot(dx, dy) < 4) return;
       if (!moved) {
         moved = true;
-        if (held) held(); // (not a click: the others make room as you go)
+        if (pressing.held) pressing.held(); // (not a click: the others make room as you go)
         stay = null;
         drag = { note, rec, kind };
         card.classList.add(kind === "move" ? "dragging" : "resizing");
@@ -3891,23 +3852,7 @@ ${followRule(note, turn.q)}`;
     markFocus();
     if (!raf) raf = requestAnimationFrame(layout);
   }
-  // While the mouse button is down on a note, nothing moves: a button that slid away between
-  // pressing and letting go would miss its click. The note gets the focus, and the others make
-  // room, the moment you let go.
-  let held = null; // call it to let go
-  function holdStill(then) {
-    if (held) held();
-    const ends = ["pointerup", "pointercancel", "pointermove", "contextmenu", "scroll", "blur"];
-    // (a move with no button down: the browser kept the release to itself, as it does for a scrollbar)
-    const end = (e) => held && (e.type === "pointermove" ? !(e.buttons & 1) : e.type !== "blur" || e.target === window) && held();
-    for (const t of ends) addEventListener(t, end, true);
-    held = () => {
-      held = null;
-      for (const t of ends) removeEventListener(t, end, true);
-      if (then) then();
-      schedule();
-    };
-  }
+  const pressing = stillness(schedule); // (nothing moves while the mouse button is down on a note)
   // And it stays there while the mouse is still on it, so a second click never lands on something
   // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
   let stay = null; // { id, dy: how far below the top of its line it is }
@@ -3943,7 +3888,6 @@ ${followRule(note, turn.q)}`;
   // What Margin draws on the page: the noted text, highlighted and underlined in
   // the note's colour, and wires from the line to its note. Wires stay in the
   // margins where they can, so they don't cross text.
-  const R = (v) => Math.round(v * 10) / 10;
   const wash = (r, el) => {
     const out = el && el.matches(CODE_SEL) ? 0 : 8; // (a line of code stays inside its block)
     return { x: r.left - out, y: r.top - 3, w: r.width + 2 * out, h: r.height + 6 };
@@ -4088,7 +4032,6 @@ ${followRule(note, turn.q)}`;
     anchorId = null;
     stay = along = null;
   }
-  const SHORT = 200; // about what a brief answer and its suggestions take: there's room for that from the start
   // In a narrow window a note sits under its line, and near the foot of the window that's out of
   // sight. From your question until its answer is there, the chat scrolls along just enough to show
   // it, as far as its line stays in view. Not once you scroll yourself.
@@ -4124,7 +4067,6 @@ ${followRule(note, turn.q)}`;
     box.scrollTo({ top: goal, behavior: calm.matches ? "auto" : "smooth" });
   }
   let lastAnchor = null;
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
   // Margin was updated, turned off or removed: this copy can't talk to it any more, so it takes
   // everything of Margin's off the page and hears nothing from now on. After an update there's
@@ -4150,13 +4092,6 @@ ${followRule(note, turn.q)}`;
     host.remove();
   }
   hear(document, NEW_COPY, () => alive() || retire());
-  const alive = () => {
-    try {
-      return !!(chrome.runtime && chrome.runtime.id);
-    } catch {
-      return false;
-    }
-  };
 
   // ---------- one note, big ----------
   // In the middle of the screen over a soft shade, in bigger type, and everything in it still works
@@ -4249,7 +4184,7 @@ ${followRule(note, turn.q)}`;
   };
   const moved = (el, was, now = across(el)) => Math.abs(now.left - was.left) > 0.5 || Math.abs(now.right - was.right) > 0.5;
   const reshape = new ResizeObserver(() => {
-    if (retired || held || ![...shape].some(([el, was]) => moved(el, was))) return; // (held: it's all put right when you let go)
+    if (retired || pressing.held || ![...shape].some(([el, was]) => moved(el, was))) return; // (held: it's all put right when you let go)
     cancelAnimationFrame(raf);
     layout();
   });
@@ -4263,7 +4198,6 @@ ${followRule(note, turn.q)}`;
       shape.set(el, now);
     }
   }
-  const HEAD_Y = 24; // the middle of a note's title, where the line from its text arrives
   const NOTE_MIN = 208; // how narrow a note gets where that's what it takes to stay beside its line
   const midOf = (r) => Math.min(r.height, 26) / 2; // the middle of a line's first row, from its top
   const startOf = (r) => midOf(r) - HEAD_Y; // where a note starts, from there: its title is level with its line, and what joins them runs straight
@@ -4447,7 +4381,7 @@ ${followRule(note, turn.q)}`;
   for (const t of ["pointerup", "click", "keyup"]) hear(window, t, (e) => e.target !== host && (overNow.length || LAYER.opens(e)) && lookout.pressed(), { capture: true, passive: true });
   function layout() {
     raf = 0;
-    if (retired || held) return;
+    if (retired || pressing.held) return;
     if (!alive()) return retire();
     mount();
     chat.watch();
