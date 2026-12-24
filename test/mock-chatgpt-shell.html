@@ -260,7 +260,9 @@ const RICH = '<p>Here is code <span data-testid="webpage-citation-pill"><a href=
 let longs = 0;
 const long = () => (longs++, Array.from({ length: 60 }, (_, i) => `<p>Line ${i + 1} of long answer ${longs}.</p>`).join('') + `<p>End of long answer ${longs}.</p>`);
 // RICH: code, a list, a table, a source. LONG: see above. TWOPARTS: text, a tool, text. SLOWLY: a
-// slow answer. PAUSE: stops writing for 2.5 s half-way, its Stop button still up.
+// slow answer. PAUSE: stops writing for 2.5 s half-way, its Stop button still up (PAUSE7: 7 s).
+// THINK: 12 s without a word, the line above it counting. HANG: never a word, and nothing moves.
+// STALL: stops half-way for good. (Stop stays up in all of them.)
 function answer(q) {
   const t = addTurn(q);
   const mine = asked(q);
@@ -275,11 +277,14 @@ function answer(q) {
   const step = /SLOWLY/.test(mine) ? 40 : 400;
   let part = 0;
   let i = 0;
-  let wait = Date.now() + 400; // (it thinks for a moment)
+  const began = Date.now();
+  let wait = began + (/THINK/.test(mine) ? 12000 : /HANG/.test(mine) ? 1e9 : 400); // (it thinks for a moment)
   let paused = false;
   writing = () => {
+    if (/THINK/.test(mine) && !t.parts.length) for (const r of rows) if (r.turn === t) r.els.forEach((el) => (el.querySelector('.worked').textContent = `${T.think} ${Math.floor((Date.now() - began) / 1000)} s`));
     if (Date.now() < wait) return;
-    if (/PAUSE/.test(mine) && !paused && i >= full[part].length / 2) return (paused = true), void (wait = Date.now() + 2500);
+    if (/STALL/.test(mine) && i >= full[part].length / 2) return;
+    if (/PAUSE/.test(mine) && !paused && i >= full[part].length / 2) return (paused = true), void (wait = Date.now() + (/PAUSE7/.test(mine) ? 7000 : 2500));
     i += step;
     const whole = i >= full[part].length;
     t.parts[part] = whole ? full[part] : full[part].slice(0, i).replace(/<[^>]*$/, '');

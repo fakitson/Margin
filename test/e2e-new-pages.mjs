@@ -16,11 +16,11 @@ import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const ext = process.env.MARGIN_EXT || path.resolve(here, "..");
+let ext = process.env.MARGIN_EXT || path.resolve(here, "..");
 const only = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
 // All of them: a few at a time, each in a browser of its own.
 if (!only) {
-  const kinds = ["shell", "response", "twice", "list", "gemini", "claude", "long"];
+  const kinds = ["shell", "response", "twice", "list", "gemini", "claude", "long", "slow"];
   const one = (kind) =>
     new Promise((done) => {
       const p = spawn(process.execPath, [fileURLToPath(import.meta.url), `--only=${kind}`], { stdio: ["ignore", "pipe", "inherit"] });
@@ -37,6 +37,25 @@ const ok = (c, m) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
   if (!c) process.exitCode = 1;
 };
+
+// Models that think for minutes, in seconds: a copy of Margin whose clocks run fast.
+if (only === "slow") {
+  const fast = fs.mkdtempSync(path.join(os.tmpdir(), "margin-fast-"));
+  fs.cpSync(path.join(ext, "manifest.json"), path.join(fast, "manifest.json"));
+  for (const f of ["src", "vendor", "icons"]) fs.cpSync(path.join(ext, f), path.join(fast, f), { recursive: true });
+  for (const [file, name, value] of [
+    ["helper.js", "NO_START_MS", 3000],
+    ["helper.js", "HANG_MS", 9000],
+    ["background.js", "IDLE_MINUTES", 0.1],
+  ]) {
+    const f = path.join(fast, "src", file);
+    const was = fs.readFileSync(f, "utf8");
+    const now = was.replace(new RegExp(`const ${name} = [^;]+;`), `const ${name} = ${value};`);
+    if (was === now) throw new Error(`no ${name} in ${file}`);
+    fs.writeFileSync(f, now);
+  }
+  ext = fast;
+}
 
 // The new ChatGPT page as if it had renamed everything: attributes, classes and labels.
 const RENAMED = ["data-app-action-timeline-scroll", "data-turn-key", "data-chatgpt-search-unit-key", "data-content-search-unit-key", "data-chatgpt-search-message-ids", "data-user-message-bubble", "data-markdown-text-style", "data-chatgpt-assistant-response", "data-response-body", "data-final-response", "data-message-role", "data-message-complete", "data-assistant-markdown-root", "data-code-block", "data-mobile-composer", "data-chatgpt-composer", "data-composer-placement", "data-composer-submit", "thread-scroll-container", "ProseMirror", "'prompt'", "'Send'", "'Stop answering'", "sr-only"];
@@ -265,6 +284,26 @@ if (only === "long") {
   const r = await T.ask("Why do only odd n survive?");
   ok(/too long/.test(r.err) && r.err.split("\n")[0].length < 90, `never short enough: one line says so (${JSON.stringify(r.err)})`);
   await T.close();
+}
+
+// ---------------- a model that takes its time ----------------
+// Never given up on while the site shows it's at it. When it really hangs: one line, and Try again.
+if (only === "slow") {
+  for (const layout of ["response", "shell"]) {
+    page2 = { layout };
+    const T = await open("chatgpt");
+    const long = await T.ask("THINK why do only odd n survive?");
+    ok(!long.err && /That gives/.test(long.text), `${layout === "response" ? "in Turkish" : "in English"}: a long think, and then the whole answer (${short(long)})`);
+    const pause = await T.ask("PAUSE7 why do only odd n survive?");
+    ok(!pause.err && /That gives/.test(pause.text), `...a long pause half-way too (${short(pause)})`);
+    if (layout === "shell") {
+      const hang = await T.ask("HANG why do only odd n survive?");
+      ok(hang.err.split("\n")[0].length < 60 && /stopped answering/.test(hang.err), `never a word, and nothing moves: one line says so (${JSON.stringify(hang.err)})`);
+      const stall = await T.ask("STALL why do only odd n survive?");
+      ok(/cut off part way/.test(stall.err) && /^Because/.test(flat(stall.text)), `half an answer, then nothing: it's kept, and said to be cut off (${short(stall)})`);
+    }
+    await T.close();
+  }
 }
 await ctx.close();
 server.close();

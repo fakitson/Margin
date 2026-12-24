@@ -424,8 +424,9 @@ function runJob(d, pickedUp) {
         else finish(`The ${name} tab stopped answering before the answer was done (it reloaded or crashed). Try again.`);
       }
     }, 250);
-    // the helper tab gives up on an answer after 4 minutes and says why; this is the backstop
-    const limit = setTimeout(() => finish(`${name} took more than 5 minutes to answer. Open the ${name} tab to see, or try again.`), 300000);
+    // the helper tab sees whether the site still works on it, and gives up after 30 minutes; this
+    // is the backstop
+    const limit = setTimeout(() => finish(`${name} took too long. Try again.`), 35 * 60000);
     active.set(d.reqId, job);
     saveJobs();
     if (!pickedUp) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), image: d.image || null });
@@ -1013,10 +1014,15 @@ chrome.tabs.onRemoved.addListener((id) => {
 // Close the helper tabs after a while without questions, so they don't pile up.
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name !== "helper-idle" && a.name !== "helper-extra") return;
-  await loadState;
+  await loadJobs;
   for (const [k, st] of Object.entries(state)) {
     // the extra tabs go as soon as they're quiet; the first one waits the full idle time
-    if (a.name === "helper-extra" && (!k.includes("#") || laneLoad.get(k) || queues.has(k))) continue;
+    if (a.name === "helper-extra" && !k.includes("#")) continue;
+    if (laneLoad.get(k) || queues.has(k)) {
+      // (a model can think for longer than that)
+      if (a.name === "helper-idle") chrome.alarms.create(a.name, { delayInMinutes: IDLE_MINUTES });
+      continue;
+    }
     if (st.workerTabId != null && (await tabAlive(st.workerTabId))) {
       try {
         const tab = await chrome.tabs.get(st.workerTabId);
