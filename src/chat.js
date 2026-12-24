@@ -115,8 +115,70 @@
       const left = shown.now.filter((m) => m.el && !m.el.isConnected);
       if (left.length && !leaving.length) idle(readLeaving);
       leaving.push(...left);
-      shown = { ...shown, list, answers, mine, held: now.length < els.length, now: list.filter((m) => m.el && m.el.isConnected) };
+      const below = (box ? box.scrollHeight : document.documentElement.scrollHeight) - Math.max(0, ...now.map((m) => m.end));
+      shown = { ...shown, list, answers, mine, held: now.length < els.length, now: list.filter((m) => m.el && m.el.isConnected), above: now.length ? now[0].pos : 0, below, least: Math.min(below, shown.least ?? Infinity) };
       return list;
+    }
+
+    // ---------- for finding a note's line again ----------
+    // Does the page hold all of the chat? Not if there's room for more messages above its first one or below its
+    // last one. (A page leaves some room of its own there, a screen at most: then what has been seen of the chat
+    // tells. Gemini leaves none: it opens a chat with its last ten or so.)
+    const away = (m) => !!m && !(m.el && m.el.isConnected);
+    function whole() {
+      const list = seen();
+      const { now, answers, above, below, least } = shown;
+      if (!now.length) return false;
+      const some = innerHeight + 200;
+      const rows = document.querySelector('[data-testid="transcript-row"], [data-turn-key], [data-app-action-timeline-scroll]'); // (a list known to hold a part only)
+      if (above > (rows || away(list[0]) ? 140 : some) || below > (away(list.at(-1)) ? least + 100 : some)) return false;
+      return site.name !== "gemini" || (answers.length < 10 && !away(list[0]) && !away(list.at(-1)));
+    }
+    // How your message starts that this answer came after ("": not known)
+    const askedOf = (el) => askedAt(seen().indexOf(messageOf.get(el)));
+    function askedAt(i) {
+      const m = shown.list[i - 1];
+      return m && m.role === "user" && m.then === shown.list[i] ? lookOf(m) || "" : "";
+    }
+    // How many answers say this line, besides the ones in the page: { gone: that the page has shown before, all: in the
+    // site's copy (0 too if there's none, or it says it in another way) }. Nothing yet: the copy is on its way (then: came).
+    const lineSets = new WeakMap(); // a message -> { text, lines: the letters of each }
+    function saysIn(m, text, line) {
+      let s = lineSets.get(m);
+      if (!s || s.text !== text) {
+        const lines = text.split(/\n{2,}/).flatMap((b) => [b, ...b.split("\n")]);
+        lineSets.set(m, (s = { text, lines: new Set(lines.map((l) => letters(l.replace(/^\s*(?:[-*+>]|\d+[.)])\s+/, "").replace(/\]\([^)\s]*\)/g, "]")))) }));
+      }
+      return s.lines.has(line);
+    }
+    function goneWith(line) {
+      const list = seen();
+      const has = (m) => (m.el ? letters(m.el.textContent).includes(line) : saysIn(m, m.said || "", line));
+      const gone = list.flatMap((m, i) => (m.role === "assistant" && away(m) && has(m) ? [{ m, i }] : []));
+      // (Gemini loads older ones in above, so where one is changes: the same answer can be known twice)
+      const twice = (a, b) => a.m !== b.m && lookOf(a.m) === lookOf(b.m) && (askedAt(a.i) && askedAt(b.i) ? askedAt(a.i) === askedAt(b.i) : (lookOf(a.m) || "").length > 40);
+      const here = gone.length ? list.flatMap((m, i) => (m.role === "assistant" && !away(m) ? [{ m, i }] : [])) : [];
+      return gone.filter((x, n) => !here.some((y) => twice(x, y)) && !gone.slice(0, n).some((y) => twice(x, y))).map((x) => x.m);
+    }
+    // Where the page last showed the answer with this line, that isn't in it now: how far down the chat (null: not known).
+    // Of several: the one after your message that `its` says yes to.
+    function shownAt(text, its) {
+      const all = goneWith(letters(text));
+      const m = all.find((m) => its(askedAt(shown.list.indexOf(m))));
+      return m || all.length === 1 ? (m || all[0]).pos : null;
+    }
+    let looked = {}; // { key, done }: the chat whose copy was asked for, for its notes
+    function saying(text, came) {
+      if (hasCopy() && looked.key !== key()) {
+        const me = (looked = { key: key(), done: !!copied(key()) });
+        if (!me.done) fetchCopy(key(), COPY_MS, 4000).finally(() => ((me.done = true), came()));
+      }
+      if (hasCopy() && !looked.done) return null;
+      const line = letters(text);
+      if (!line) return { gone: 0, all: 0 };
+      const gone = goneWith(line);
+      const all = (copied(key()) || []).filter((m) => m.role === "assistant" && saysIn(m, m.text || "", line));
+      return { gone: gone.length, all: all.length };
     }
     // One that left the page is read when nothing else is going on, and its element let go of.
     const leaving = [];
@@ -305,7 +367,7 @@
     // (The site said no: not again for a minute.)
     const warm = () => void (hasCopy() && !(refused.key === key() && Date.now() - refused.at < 60e3) && fetchCopy(key(), COPY_MS, 0));
 
-    return { watch, conversation, prepare, gather, find, since, warm };
+    return { watch, conversation, prepare, gather, find, since, warm, whole, askedOf, saying, shownAt };
   }
 
   window.MarginChat = { create };

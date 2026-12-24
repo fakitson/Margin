@@ -1331,7 +1331,7 @@
 
     // ---- rendering ----
     const noteSig = (n) =>
-      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost ? 1 : 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0, n.topic || "", n.stuck ? 1 : 0, n.moved ? 1 : 0].join("\u0001");
+      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost || 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0, n.topic || "", n.stuck ? 1 : 0, n.moved ? 1 : 0].join("\u0001");
 
     function makeRow(n) {
       const row = el("div", "mb-item");
@@ -1391,7 +1391,8 @@
       if (n.busy) mark("mb-st-busy", "", "Waiting for the answer").innerHTML = swirl();
       if (n.error) mark("mb-st-err", "!", String(n.error));
       if (n.hidden) mark("mb-st-hidden", "hidden", "Hidden on the page. Click to bring it back");
-      if (n.lost) mark("mb-st-lost", "line not found", "Its line isn't on the page right now. Click to see the note anyway.");
+      if (n.lost === "which") mark("mb-st-lost", "which line?", "Several lines say the same. Click to see the note.");
+      else if (n.lost) mark("mb-st-lost", "line not found", "Its line isn't on the page right now. Click to see the note anyway.");
       if (n.pinned) mark("mb-st-pin", "📌", "Pinned to the screen");
       if (n.key && study.on) mark("mb-key", "★", "Key idea: other parts build on it");
 
