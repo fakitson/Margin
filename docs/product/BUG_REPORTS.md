@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **You select words in an answer that's still coming; when it's done, your selection is gone** (found Dec 24, on v1.3.1) | Fixed. Next release | At the end the whole note was drawn anew. | The answer stays where it is, only what's new changes. Chats, websites, PDFs. Check in `e2e-web-lines`, failed before. |
 | **A PDF called "8412"** (found Dec 24) | Fixed in the PDF part | No title inside, and its web address says nothing. | It's called what its first page says. Check in `e2e-pdf-notes`. |
 | **Words sat a hair too high in a note's small buttons** (found Dec 24, on v1.3.1) | Fixed on websites and PDFs. Next release. Chats: still to do | Browsers centre the line, not the letters: 1.5 px off. | The letters are centred now. Check in `e2e-web`, failed before. |
 | **PDFs: a formula's picture could stay away from the question box** (found Dec 24) | Fixed in the PDF part | You double-clicked while its page was still being drawn, and Margin looked only once. | It comes the moment the page is there. Your typing stays. Check in `e2e-pdf`. |

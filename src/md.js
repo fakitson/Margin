@@ -1617,8 +1617,7 @@
         if (n.data.startsWith(o.data)) o.appendData(n.data.slice(o.data.length));
         else o.data = n.data;
       } else if (o.nodeName === n.nodeName && SAME.test(n.nodeName)) {
-        for (const a of [...o.attributes]) if (!n.hasAttribute(a.name)) o.removeAttribute(a.name);
-        for (const a of n.attributes) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+        sameLook(o, n);
         merge(o, n);
       } else o.replaceWith(n);
     });
@@ -2336,6 +2335,28 @@ ${swirlPath()}
     },
     html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
   };
+  function sameLook(o, n) {
+    for (const a of [...o.attributes]) if (!n.hasAttribute(a.name)) o.removeAttribute(a.name);
+    for (const a of n.attributes) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+  }
+  // A note's text: what's above and below its answers is new, its answers and questions change in place
+  function redrawText(body, fresh) {
+    sameLook(body, fresh);
+    const [turns, now] = [body, fresh].map((b) => b.querySelector(":scope > .turns"));
+    for (const c of [...body.childNodes]) if (c !== turns) c.remove();
+    const all = [...fresh.childNodes];
+    turns.before(...all.slice(0, all.indexOf(now)));
+    turns.after(...all.slice(all.indexOf(now) + 1));
+    sameLook(turns, now);
+    const [was, to] = [turns, now].map((t) => [...t.children]);
+    to.forEach((n, i) => {
+      const o = was[i];
+      if (!o) turns.append(n);
+      else if (o.nodeName === "DIV" && n.nodeName === "DIV" && o.classList[0] === n.classList[0]) sameLook(o, n), merge(o, n);
+      else o.replaceWith(n);
+    });
+    for (const o of was.slice(to.length)) o.remove();
+  }
   // Draws a note anew around its field: what you're typing there goes on as if nothing had happened
   // (your words, the cursor, a character you're still choosing). Gives back the field.
   function redraw(card, html) {
@@ -2348,15 +2369,23 @@ ${swirlPath()}
       const [was, now] = [foot, next].map((f) => f.querySelector("input"));
       for (const { name } of [...was.attributes]) if (!now.hasAttribute(name)) was.removeAttribute(name);
       for (const { name, value } of now.attributes) if (was.getAttribute(name) !== value) was.setAttribute(name, value);
-      const [field, fresh] = [foot, next].map((f) => f.querySelector(":scope > .field"));
+      const [field, newField] = [foot, next].map((f) => f.querySelector(":scope > .field"));
       const around = [...next.children];
       for (const el of [...foot.children]) if (el !== field) el.remove();
-      field.before(...around.slice(0, around.indexOf(fresh)));
-      field.after(...around.slice(around.indexOf(fresh) + 1));
+      field.before(...around.slice(0, around.indexOf(newField)));
+      field.after(...around.slice(around.indexOf(newField) + 1));
       const parts = [...t.content.children];
       const at = parts.indexOf(next);
-      for (const el of [...card.children]) if (el !== foot) el.remove();
-      foot.before(...parts.slice(0, at));
+      // the answers stay where they are, only what's new in them changes: what you've selected stays selected
+      const [old, fresh] = [[...card.children], parts].map((list) => list.find((e) => e.matches(".body") && e.querySelector(":scope > .turns")));
+      const stays = old && fresh && at > parts.indexOf(fresh) ? old : null;
+      for (const el of [...card.children]) if (el !== foot && el !== stays) el.remove();
+      if (stays) {
+        const i = parts.indexOf(fresh);
+        redrawText(stays, fresh);
+        stays.before(...parts.slice(0, i));
+        foot.before(...parts.slice(i + 1, at));
+      } else foot.before(...parts.slice(0, at));
       foot.after(...parts.slice(at + 1));
     }
     return card.querySelector(".foot input");

@@ -79,6 +79,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       res.write(event("content_block_delta", { index: 0, delta: { type: "text_delta", text: t } }));
       await new Promise((r) => setTimeout(r, 12));
     }
+    if (/HOLD/.test(b.prompt)) await new Promise((r) => setTimeout(r, 1800)); // (all there, and not done yet)
     res.end(event("message_stop", {}));
   });
 });
@@ -386,6 +387,26 @@ await clearAll();
   };
   const dragged = await copied(drag);
   ok(dragged.text === WORDS && dragged.html.includes("<strong>twice</strong>") && !/style=|class=|katex/.test(dragged.html), "select a line of a note and copy it: its formula as you'd type it, bold kept, none of the note's font and colours", dragged);
+  // the same while an answer is still coming: what you selected stays selected when it ends
+  await clearAll();
+  await dbl("#lead", "cupful", false);
+  await page.keyboard.type("HOLD MATHS please");
+  await page.keyboard.press("Enter");
+  await S(".card.busy .a .katex").first().waitFor({ timeout: 8000 });
+  await pause(400);
+  const early = await S(".card .a p").first().boundingBox();
+  await page.mouse.move(early.x + 1, early.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(early.x + early.width - 2, early.y + early.height - 6, { steps: 8 });
+  await page.mouse.up();
+  const picked = () => page.evaluate(() => { const r = document.querySelector("margin-page").shadowRoot; return (r.getSelection ? r.getSelection() : getSelection()).toString().trim(); }); // prettier-ignore
+  const [during, coming] = [await picked(), await S(".card.busy").count()];
+  await S(".card.busy").waitFor({ state: "detached", timeout: 8000 });
+  await pause(300);
+  ok(coming === 1 && during.length > 20 && (await picked()) === during, "select words while the answer is still coming: they stay selected when it's done", [coming, during, await picked()]);
+  await clearAll();
+  await dbl("#lead", "cupful", false);
+  await ask("MATHS please");
   const inNote = await copied(async () => {
     await page.mouse.click(line.x + 30, line.y + 8);
     await press("ControlOrMeta+a");
