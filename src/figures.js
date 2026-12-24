@@ -169,9 +169,9 @@ function straight(p, u) {
 }
 
 // ---------- the words ----------
-// The page's words as lines: { l, t, r, b, text }. Words side by side at one height are one line
+// The page's words as lines: { l, t, r, b, text, size, font }. Words side by side at one height are one line
 // (a table's cells stay apart: there's a gap between them).
-function linesOf(items, view) {
+export function linesOf(items, view) {
   const out = [];
   for (const i of items) {
     if (!i.str || !i.str.trim() || !i.transform) continue;
@@ -185,7 +185,7 @@ function linesOf(items, view) {
     const last = out[out.length - 1];
     if (last && flat && last.flat && Math.abs(last.b - box.b) < 0.5 * Math.min(high(last), high(box)) && box.l > last.l && box.l - last.r < 0.9 * Math.max(high(box), high(last))) Object.assign(last, join(last, box), { text: `${last.text}${box.l - last.r > 0.12 * high(box) ? " " : ""}${i.str}` });
     else if (last && !flat && !last.flat && Math.abs(last.l - box.l) < 0.5 * wide(box) && gapOf(last, box) < 0.9 * wide(box)) Object.assign(last, join(last, box), { text: last.text + i.str });
-    else out.push({ ...box, flat, text: i.str });
+    else out.push({ ...box, flat, size: up, font: i.fontName, text: i.str });
   }
   for (const l of out) {
     l.text = l.text.replace(/\s+/g, " ").trim();

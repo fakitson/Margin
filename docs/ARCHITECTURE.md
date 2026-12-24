@@ -37,7 +37,9 @@ Only `md.js` knows Markdown and formulas. It draws every answer: in chats, on we
 The browser's own viewer is closed to extensions: no text, no idea where you've scrolled to. So `pdf-button.js` puts one small button on it (*Open with Margin*), and that opens `pdf.html` in the same tab.
 
 - PDF.js (`vendor/pdfjs`) draws the pages, `pdf.js` works out lines, paragraphs, table rows and formulas, and `page.js` runs on top as on any website. `window.__marginPdf` tells it what the PDF is.
-- The AI gets the PDF's text, page by page, your line marked, and a picture of it if it's a formula.
+- **What the AI gets** (`pdf-text.js`): the whole text, page by page with titles, your line marked; what you asked before; the slide as a picture, your line framed. A book is too long for that: how it begins, the pages around yours, the pages where the same things come up. Of the rest, the titles.
+- **That picture** goes along by itself only with Claude. ChatGPT and Gemini count your pictures: there, only for a formula.
+- **"See p. 7"** in an answer is a link. It goes there, and one press brings you back.
 - A PDF doesn't say where its graphs and tables are, only what to draw where. `figures.js` works it out from that: what's drawn together belongs together. Ask about one, and the AI sees it sharp, with the whole slide under it.
 - Only notes you *Keep* are saved.
 - **Files on your computer:** need *Allow access to file URLs*. Without it, and in Firefox, you pick the file yourself.

@@ -5,6 +5,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 ## Next release
 
 - **PDFs.** Open one in your browser, press *Open with Margin* in the corner. Then double-click any line, as in a chat. *Keep* the answers you want.
+- **Answers made for that lecture.** The AI reads the whole PDF, sees the slide you're on, and sends you to the page that explains more.
 - **Ask about a picture, a graph, a table.** Point at it, press *Ask* in its corner. In PDFs and on websites.
 - **Keep asking.** Type your next question while an answer is still coming. It goes out by itself.
 - **Formulas always look right,** also when the AI writes them sloppily. Chemistry too.

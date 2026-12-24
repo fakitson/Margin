@@ -128,6 +128,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         const line = (b.prompt.match(/⟦([\s\S]*?)⟧/) || [])[1] || "";
         const text = /ΔS/.test(line)
           ? "It says the **entropy** of a closed system never goes down: $\\Delta S \\ge 0$.\n\nSubject: Thermodynamics\nNote title: Entropy never decreases"
+          : /My question about that part: Where else/.test(b.prompt)
+            ? "Every power plant runs on it: see the Rankine cycle [p. 30]. It leans on two laws [p. 1, 2], not on [p. 99].\n\nSubject: Thermodynamics\nNote title: Where it comes back"
           : /My question about that part: As chemistry/.test(b.prompt)
             ? "Water turns to steam: $\\ce{H2O(l) -> H2O(g)}$.\n\nSubject: Thermodynamics\nNote title: Water turns to steam"
           : /My question about that part: Why is that/.test(b.prompt)
@@ -346,9 +348,10 @@ await shot(page, "5-note-beside-line");
 
 // ---------- 4. what the AI got ----------
 const asked = bodies.at(-1) || { prompt: "" };
-ok(/I'm reading a PDF/.test(asked.prompt) && /The PDF: "ME 201 Lecture Notes" \(https:\/\/school\.example\/files\/lecture\.pdf\)/.test(asked.prompt), "the AI is told it's a PDF, with its name and address");
-ok(/<the_pdf>\n\[Page 1\]/.test(asked.prompt) && norm(asked.prompt).includes(`⟦${LINE}⟧`) && /It's on page 1\./.test(asked.prompt), "it gets the PDF's text, page by page, with your line marked, and its page");
-ok(/\[Page 40\]/.test(asked.prompt) || /\[… the rest of the page is left out …\]/.test(asked.prompt), "the whole PDF's text, or its start and the part around your line");
+ok(/I'm reading a PDF/.test(asked.prompt) && /The PDF: "ME 201 Lecture Notes" \(https:\/\/school\.example\/files\/lecture\.pdf\), 40 pages\./.test(asked.prompt), "the AI is told it's a PDF, with its name, address and length");
+ok(/<the_pdf>\n\[p\. 1: ME 201 Lecture Notes · 1\. Thermodynamics of open systems\]\n/.test(asked.prompt) && norm(asked.prompt).includes(`⟦${LINE}⟧`) && /It's on p\. 1 of 40, “ME 201 Lecture Notes/.test(asked.prompt), "it gets the PDF's text, page by page with each page's title, your line marked, and where that is", asked.prompt.slice(0, 900));
+ok(/\n\[p\. 2: 2\. The second law\]\n/.test(asked.prompt) && (/\n\[p\. 40: /.test(asked.prompt) || /\[Left out here: [^\]]*p\. 40 40\. Steam tables\]/.test(asked.prompt)), "...all of it, or what fits, with the titles of the rest", asked.prompt.match(/\[Left out here:[^\]]*\]/));
+ok(/Make the answer fit this text, not the subject in general/.test(asked.prompt) && !/my_earlier_notes/.test(asked.prompt), "and is asked to answer for this very text");
 ok(!/chrome-extension|Open in|Double-click a line|Keep this note/.test(asked.prompt), "nothing of the viewer's own buttons or Margin's notes gets in");
 ok(!(asked.files || []).length, "a line of words goes without a picture");
 
@@ -375,6 +378,7 @@ ok((await M(".card .keep").textContent()).includes("Kept"), "and the button says
 await M(".card.asking .field input").waitFor();
 await enter(page, "Why is that?");
 await M('.card .a:has-text("nothing piles up")').waitFor({ timeout: 30000 });
+ok(/<my_earlier_notes>[^<]*- p\. 1, "In steady flow the stored energy does not change\."\. I asked: What does this mean\? You said: It's the first law for a steady flow[^<]*<\/my_earlier_notes>/.test(bodies.at(-1).prompt), "the next question goes with what you asked before, and what you were told", (bodies.at(-1).prompt.match(/<my_earlier_notes>[^<]*/) || [])[0]);
 await page.waitForTimeout(500);
 ok((await stored(KEY)).notes.length === 1, "a second note you don't keep stays out of storage");
 await page.reload();
@@ -443,7 +447,7 @@ await enter(page, "What does this formula say?");
 await M('.card .a:has-text("never goes down")').waitFor({ timeout: 30000 });
 const mathAsk = bodies.at(-1);
 ok(uploads.length === 1 && uploads[0].type === "image/png" && (mathAsk.files || []).length === 1, "a picture of that part of the page goes along", { uploads, files: mathAsk.files });
-ok(/maths copies badly out of a PDF: read the formula from the picture/.test(mathAsk.prompt) && /It's on page 3\./.test(mathAsk.prompt), "and the AI is told to read the formula from it");
+ok(/A picture is attached to this message: my part on top, and below it the whole page, with a green frame \(mine\) around my part\. Read the formulas there/.test(mathAsk.prompt) && /It's on p\. 3 of 40, “3\. Entropy”/.test(mathAsk.prompt), "and the AI is told to read the formula from it");
 await M(".card .katex").first().waitFor({ timeout: 6000 }).catch(() => {});
 ok(await M(".card .katex").count(), "the answer's maths is typeset");
 await shot(page, "6-formula");
@@ -497,6 +501,42 @@ ok((await page.locator('.page[data-page="30"]').boundingBox()).y < 400, "you sta
 await page.keyboard.press("Control+0");
 await page.waitForTimeout(300);
 ok((await page.locator("#zoomLevel").textContent()) === z0, "Ctrl+0 fits it to the window again");
+
+// ---------- 8b. "p. 30" in an answer: one press goes there, one brings you back ----------
+await page.locator("#pageIn").fill("5");
+await page.locator("#pageIn").press("Enter");
+await page.waitForTimeout(300);
+{
+  await dbl(page, 5, "exchanges mass");
+  await enter(page, "Where else does this come up?");
+  const its = M('.card:has-text("Every power plant")');
+  await its.locator(".keep").waitFor({ timeout: 30000 });
+  const links = await its.locator(".a a").evaluateAll((all) => all.map((a) => a.textContent));
+  const text = norm(await its.locator(".a").innerText());
+  ok(JSON.stringify(links) === '["p. 30","p. 1","2"]' && /laws p\. 1, 2, not on p\. 99\./.test(text), "a page the answer sends you to is a small link; one that isn't there is just words", { links, text });
+  await shot(page, "8-page-link");
+  await its.locator(".a a").first().hover();
+  await page.waitForTimeout(300);
+  const [from, tabs] = [await page.evaluate(() => scrollY), ctx.pages().length];
+  await its.locator(".a a").first().click();
+  await page.waitForTimeout(500);
+  ok((await pageNow()) === "30" && inViewer(page) && ctx.pages().length === tabs, "press it: you're on that page, in the same tab", await pageNow());
+  ok(norm(await M(".toast").innerText().catch(() => "")) === "Page 30 Back to page 5", "...and one press brings you back", await M(".toast").innerText().catch(() => ""));
+  await shot(page, "9-went-there");
+  await M(".toast button").click();
+  await page.waitForTimeout(500);
+  ok(near(await page.evaluate(() => scrollY), from, 3) && (await its.isVisible()), "...to exactly where you were reading", { from, now: await page.evaluate(() => scrollY) });
+  await its.locator(".a a").first().click();
+  await page.waitForTimeout(400);
+  await page.goBack();
+  await page.waitForTimeout(500);
+  ok(inViewer(page) && near(await page.evaluate(() => scrollY), from, 3), "the browser's Back button does the same", { from, now: await page.evaluate(() => scrollY) });
+  await its.locator('[data-act="copy"]').click();
+  await M('.card:has-text("Every power plant") [data-act="del"]').click();
+}
+await page.locator("#pageIn").fill("30");
+await page.locator("#pageIn").press("Enter");
+await page.waitForTimeout(300);
 
 // ---------- 9. download and print ----------
 const dl = page.waitForEvent("download");
@@ -696,7 +736,7 @@ await local.waitForTimeout(500);
 const fileKey = await sw.evaluate(async () => Object.keys(await chrome.storage.local.get(null)).find((k) => k.startsWith("margin-web:file:")));
 const lk = fileKey && (await stored(fileKey));
 ok(lk && lk.notes.length === 1 && lk.pdf && /Week 2 slides/.test(decodeURIComponent(fileKey)), "a kept note on it is saved under the file's name", fileKey);
-ok(/opened from my computer/.test(bodies.at(-1).prompt) && !/The PDF: "Week 2 slides" \(/.test(bodies.at(-1).prompt), "the AI hears it's from your computer (no address to send)");
+ok(/The PDF: "Week 2 slides", a file on my computer, 2 slides\./.test(bodies.at(-1).prompt) && /I'm studying the slides of a lecture/.test(bodies.at(-1).prompt), "the AI hears it's from your computer (no address to send), and that it's a lecture's slides", bodies.at(-1).prompt.slice(0, 700));
 await local.close();
 await menu.close();
 {
@@ -748,7 +788,7 @@ await ready(page);
   const pg = await page.locator('.page[data-page="1"]').boundingBox();
   ok(note && /first law/.test(note.text) && note.x >= pg.x + pg.width && near(note.y, line.top, 60), "...and the answer is beside it", { note, line });
   const said = bodies.at(-1).prompt;
-  ok(/opened from my computer/.test(said) && !/Jane|file:|Vorlesung%20/.test(said), "the AI hears it's from your computer, never in which folder", (said.match(/.{0,40}(Jane|file:|%20).{0,40}/) || [])[0]);
+  ok(/", a file on my computer, /.test(said) && !/Jane|file:|Vorlesung%20/.test(said), "the AI hears it's from your computer, never in which folder", (said.match(/.{0,40}(Jane|file:|%20).{0,40}/) || [])[0]);
   await M(".card .keep").first().click();
   await page.waitForTimeout(600);
   const keys = (await sw.evaluate(async () => Object.keys(await chrome.storage.local.get(null)))).filter((k) => /^margin-web:file:/.test(k) && /Vorlesung/.test(decodeURIComponent(k)));
@@ -924,7 +964,7 @@ ok(await page.evaluate(() => window.__marginPdf.url === "https://school.example/
   const got = await dbl(page, 1, "decides what");
   await enter(page);
   await M(".card .keep").first().waitFor({ timeout: 30000 }).catch(() => {});
-  ok(/It is not a wall/.test(got.line) && /opened from my computer/.test(bodies.at(-1).prompt) && !/school\.example/.test(bodies.at(-1).prompt), "...and you can ask about it right away (the AI hears it's from your computer)", got.line);
+  ok(/It is not a wall/.test(got.line) && /", a file on my computer, /.test(bodies.at(-1).prompt) && !/school\.example/.test(bodies.at(-1).prompt), "...and you can ask about it right away (the AI hears it's from your computer)", got.line);
 }
 
 // ---------- 20. smaller windows: the answer stays beside its line ----------

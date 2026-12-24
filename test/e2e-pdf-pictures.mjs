@@ -249,7 +249,7 @@ await shot("3-answer");
 // ---------- 3. what the AI gets ----------
 const p1 = a1.prompt;
 ok(/about a table in it/.test(p1) && /The PDF: "Week 2: Describing data" \(https:\/\/school\.example\/files\/week2\.pdf\)/.test(p1), "the AI knows it's a table in this PDF, by its name");
-ok(/\[Page 2\]\n⟦the table I mean is on this page⟧/.test(p1) && /It's on page 2\./.test(p1) && /outliers/.test(p1), "...on which slide, with the words of the whole lecture");
+ok(/I'm studying the slides of a lecture/.test(p1) && /\[p\. 2: Mean, median and mode\]\n⟦the table I mean is on this slide⟧/.test(p1) && /It's on p\. 2 of 5, “Mean, median and mode”\./.test(p1) && /\[p\. 5: What to remember\]\n[^[]*outliers/.test(p1), "...on which slide, with the words of the whole lecture, slide by slide with its title", p1.slice(0, 1500));
 ok(/<the_table>[^<]*Frequency table\nx\s+Frequency\s+Cumulative\n[^<]*6\s+3\s+6\n7\s+1\s+7/.test(p1), "...and its numbers, row by row", (p1.match(/<the_table>[\s\S]*?<\/the_table>/) || [])[0]);
 ok(/My question about the table: What does this table show/.test(p1) && /Write in the language of the PDF/.test(p1), "just Enter asks what the table shows, answered in the lecture's language");
 ok(uploads.length === 1 && uploads[0].type === "image/png" && (a1.files || []).length === 1, "and a picture goes along", { n: uploads.length, type: (uploads[0] || {}).type, files: a1.files });
@@ -320,6 +320,59 @@ ok(/about a graph in it/.test(a2.prompt) && /My question about the graph: When w
   await shot("4-graph");
 }
 
+// ---------- 5b. a line of words on a slide: the AI sees the slide too, when there's something to see on it ----------
+await goTo(3);
+{
+  const line = async (n, t) => {
+    const w = await words(n, t);
+    await page.mouse.dblclick(w.x, w.y);
+    return box_();
+  };
+  await line(3, "went up again");
+  const n = uploads.length;
+  const a = await send();
+  const seen = (await look(uploads[n])) || {};
+  ok(uploads.length === n + 1 && (a.files || []).length === 1 && /The slide is attached to this message as a picture, with a green frame \(mine\) around my part\./.test(a.prompt), "a line beside a graph: its slide goes along as a picture", { uploads: uploads.length - n, files: a.files });
+  ok(near(seen.w / seen.h, 16 / 9, 0.02) && seen.w > 1500 && seen.frame && seen.frame.l > 0.5 * seen.w && seen.frame.r < 0.95 * seen.w && seen.frame.t > 0.24 * seen.h && seen.frame.b < 0.5 * seen.h, "...the whole slide, sharp, with a green frame around your line", seen);
+  ok(/\[p\. 3: Sales and costs\]/.test(a.prompt) && /⟦Sales went up again in 2024, while the costs stayed below their peak\.⟧/.test(a.prompt) && /It's on p\. 3 of 5, “Sales and costs”\./.test(a.prompt), "...and its words are marked in the lecture's text");
+  const its = M(".card").last();
+  await its.locator(".field input").fill("And in 2023?");
+  await its.locator(".field input").press("Enter");
+  await waitFor(async () => /And in 2023\?/.test(bodies.at(-1).prompt), 15000);
+  await waitFor(async () => !(await M(".card.busy").count()), 15000);
+  ok(uploads.length === n + 1 && !(bodies.at(-1).files || []).length, "a follow-up doesn't send it again", uploads.length - n);
+  await its.locator('[data-act="del"]').click();
+  // it can't be sent: the question goes without it, and the AI isn't told to look at it
+  uploadsWork = false;
+  await line(3, "stayed below");
+  const b = await send();
+  ok(/⟦Sales went up/.test(b.prompt) && !/attached to this message/.test(b.prompt) && !(b.files || []).length && !(await M(".card").last().locator(".err, .nopic").count()), "the picture can't be sent: the answer comes all the same", b.prompt.slice(-900));
+  uploadsWork = true;
+  await M(".card").last().locator('[data-act="del"]').click();
+  await goTo(5);
+  await line(5, "follows outliers");
+  const c = await send();
+  ok(uploads.length === n + 1 && !/attached to this message/.test(c.prompt), "a slide with only words: its words are enough", uploads.length - n);
+  await M(".card").last().locator('[data-act="del"]').click();
+  // ChatGPT and Gemini count your pictures: there, only a formula or what you ask about itself goes as one
+  await sw.evaluate(async () => {
+    self.__asks = [];
+    chrome.runtime.onMessage.addListener((m) => void (m && m.type === "page-ask" && self.__asks.push({ picture: !!m.image, prompt: m.fullPrompt })));
+    await chrome.storage.local.set({ pageEngine: "chatgpt" });
+  });
+  await wait(300);
+  await goTo(3);
+  await line(3, "went up again");
+  await page.keyboard.press("Enter");
+  const d = await waitFor(() => sw.evaluate(() => self.__asks[0]), 5000);
+  ok(d && !d.picture && /⟦Sales went up/.test(d.prompt) && !/attached to this message/.test(d.prompt), "with ChatGPT it goes without one: it counts your pictures", d && { picture: d.picture });
+  await M(".card").last().locator('[data-act="del"]').click();
+  await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "claude" }));
+  await wait(500);
+  for (const p of ctx.pages()) if (p !== page) await p.close();
+  await page.bringToFront();
+}
+
 // ---------- 6. a photo, and a whole slide ----------
 await goTo(4);
 const pic = await figure(4);
@@ -350,7 +403,7 @@ ok((await figs(5)).length === 0, "a slide with only words has nothing to point a
   ok(q.title === "Ask about this slide" && (await figs(5))[0].width > p.width - 3, "double-click an empty spot: ask about the whole slide", { q, figs: await figs(5) });
   const a = await send();
   const seen = (await look(uploads.at(-1))) || {};
-  ok(/about one slide in it/.test(a.prompt) && /It's page 5\./.test(a.prompt) && /My question about the slide: What is this about, and what should I take from it\?/.test(a.prompt), "just Enter asks what it's about, and what to take from it");
+  ok(/about one slide\./.test(a.prompt) && /It's p\. 5 of 5, “What to remember”\./.test(a.prompt) && /⟦this is the slide I mean⟧/.test(a.prompt) && /My question about the slide: What is this about, and what should I take from it\?/.test(a.prompt), "just Enter asks what it's about, and what to take from it");
   ok(near(seen.w / seen.h, 16 / 9, 0.02) && !seen.frame, "a picture of the slide goes along, as it is", seen);
   ok(await waitFor(async () => !(await ask()), 500), "no button on it: you didn't point at a graph");
 }
@@ -458,7 +511,7 @@ await open("scan.pdf");
   const n = uploads.length;
   const a = await send();
   const seen = (await look(uploads[n])) || {};
-  ok(/\[Page 1\]\n⟦the page I mean is on this page⟧|\[Page 1\]\n⟦this is the page I mean⟧/.test(a.prompt) && near(seen.w / seen.h, 800 / 1100, 0.02) && uploads[n].bytes.length < 1.2e6, "the page goes along as a picture the AI can read", { seen, size: (uploads[n] || { bytes: "" }).bytes.length });
+  ok(/\[p\. 1\]\n⟦this is the page I mean⟧/.test(a.prompt) && near(seen.w / seen.h, 800 / 1100, 0.02) && uploads[n].bytes.length < 1.2e6, "the page goes along as a picture the AI can read", { seen, size: (uploads[n] || { bytes: "" }).bytes.length });
 }
 
 // ---------- 12. a finger can't point: a tap shows the button ----------

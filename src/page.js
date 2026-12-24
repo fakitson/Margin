@@ -321,6 +321,8 @@ ${globalThis.MarginMd.css}
 .a p { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* (only a formula too long to wrap ever scrolls) */
 .a .katex { font-size: 1.05em; }
 .root.math-wait .a .tex-src { color: transparent; }
+.a a.pg { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: .86em; font-weight: 500; line-height: 1.5; white-space: nowrap; color: var(--muted); background: var(--chip); text-decoration: none; transition: background .15s ease, color .15s ease; } /* "p. 7" */
+.a a.pg:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 /* while its answer arrives, a new note is at least as high as the question box it comes from, so nothing below it moves yet */
 .card.busy:not(.folded, .tight) { min-height: var(--least, 0px); }
 .card.busy .turns > .a:last-child { overflow-x: clip; }
@@ -411,7 +413,15 @@ ${globalThis.MarginMd.css}
     if (!window.katex && !mathState) setTimeout(loadMath);
     return tex(t, display, as);
   };
-  const renderMd = (src, live) => md(src, { note: true, live, tex: typeset });
+  // (in an answer about a PDF, "[p. 7]" is a small link to that page)
+  const PAGE_REF = /\[(pp?\.\s?\d{1,4}(?:\s?(?:[,;–-]|and|&)\s?(?:pp?\.\s?)?\d{1,4})*)(?::[^\]\n]{0,130})?\]/g;
+  const pageLinks = (ref) => ref.replace(/(?:pp?\.\s?)?(\d+)/g, (x, n) => (+n && +n <= PDF.pages ? `<a class="pg" href="#page=${n}" data-page="${n}" title="Go to page ${n}">${x}</a>` : x));
+  const renderMd = (src, live) => {
+    if (!PDF) return md(src, { note: true, live, tex: typeset });
+    let s = String(src || "").replace(PAGE_REF, "\ue000$1\ue001");
+    if (live) s = s.replace(/\[pp?(?:\.[^\]\n]{0,130})?$/, ""); // (half there)
+    return md(s, { note: true, live, tex: typeset }).replace(/\ue000([^\ue001]*)\ue001/g, (_, ref) => pageLinks(ref));
+  };
   const quoteHtml = (q) => line(q, { tex: typeset });
   function loadMath() {
     if (mathState) return;
@@ -742,7 +752,6 @@ ${globalThis.MarginMd.css}
   // assistant knows they're there (only their words: a picture itself goes only when you ask
   // about it). mark: the picture you're asking about, marked ⟦like this⟧.
   function mainText(mark) {
-    if (PDF) return PDF.text();
     const pick = [...document.querySelectorAll("article, main, [role=main]")].sort((a, b) => (b.innerText || "").length - (a.innerText || "").length)[0];
     let el = pick && (pick.innerText || "").trim().length > 400 ? pick : document.body;
     if (mark && !el.contains(mark)) el = document.body;
@@ -765,30 +774,7 @@ ${globalThis.MarginMd.css}
   function pageAround(note) {
     let t;
     let at;
-    if (PDF && note.kind === "picture") {
-      // …and a picture where its page starts (a PDF's text doesn't say where on it a picture sits)
-      t = PDF.text(note.page);
-      const top = `[Page ${note.page}]`;
-      at = t.indexOf(top);
-      if (at >= 0) t = `${t.slice(0, at + top.length)}\n⟦the ${note.pic.is} I mean is on this page⟧${t.slice(at + top.length)}`;
-    } else if (PDF) {
-      // the PDF's text, page by page; your line found on its page (its lines may break differently)
-      t = PDF.text();
-      const words = norm(asInPdf(note)).split(" ").filter(Boolean).slice(0, 60);
-      const from = Math.max(0, t.indexOf(`[Page ${note.page || 1}]`));
-      const re = words.length ? new RegExp(words.map(escRe).join("\\s*"), "g") : null;
-      let m = null;
-      if (re) {
-        re.lastIndex = from;
-        m = re.exec(t);
-        if (!m) {
-          re.lastIndex = 0;
-          m = re.exec(t);
-        }
-      }
-      at = m ? m.index : -1;
-      if (m) t = `${t.slice(0, at)}⟦${norm(m[0])}⟧${t.slice(at + m[0].length)}`;
-    } else if (note.kind === "picture") {
+    if (note.kind === "picture") {
       // the picture is marked where it sits (if it's still on the page)
       t = mainText(pictureEl(note));
       at = t.indexOf("⟦");
@@ -817,7 +803,6 @@ ${globalThis.MarginMd.css}
   // a recipe's times), which often aren't in the visible text near what you picked.
   const SKIP_TYPES = /^(WebSite|BreadcrumbList|SearchAction|ImageObject|SiteNavigationElement|WPHeader|WPFooter|ListItem|Organization|Person|WebPage)$/;
   function pageFacts() {
-    if (PDF) return [`A PDF${PDF.pages ? ` of ${PDF.pages} pages` : ""}${PDF.site ? `, from ${PDF.site}` : ", opened from my computer"}`];
     const meta = (sel) => norm((document.querySelector(sel) || {}).content || "");
     const facts = [];
     facts.push(`Site: ${meta('meta[property="og:site_name"]') || location.hostname.replace(/^www\./, "")}`);
@@ -885,8 +870,34 @@ ${globalThis.MarginMd.css}
   };
   // A question about a picture says plainly whether the picture itself came along. (Whoever finds
   // it can't be attached, claude.ai's upload or a chat site's paste, swaps the one line for the other.)
-  // A line of maths in a PDF: a picture of that part of the page goes along (it copies badly as text).
-  const MATH_PIC_LINE = "A picture of that part of the page is attached too, because maths copies badly out of a PDF: read the formula from the picture.";
+  // ---- a PDF ----
+  // The answer is made for this very lecture, not for its subject. So the AI gets all of its text, each page
+  // with its title (pdf-text.js), where you are in it, and what you've asked before.
+  const sheetIs = () => (PDF.slides ? "slide" : "page");
+  function pdfTop(note, about, mark, mine) {
+    const it = sheetIs();
+    const text = PDF.read({ page: note.page, ...mark });
+    return [
+      `I'm ${PDF.slides ? "studying the slides of a lecture (a PDF)" : "reading a PDF (lecture notes, a paper or a book)"} and have a question about ${about}. Help me understand it, like a knowledgeable friend who knows this ${PDF.slides ? "lecture" : "text"} well: clear, honest and to the point. (Today is ${today()}.)`,
+      "Everything you need is below. Don't comment on whether you can open the PDF. If something in it looks wrong or misleading, say so in a sentence.",
+      `The PDF: "${note.pageTitle}"${/^https?:/.test(note.url || "") ? ` (${note.url})` : ", a file on my computer"}, ${PDF.pages} ${it}${PDF.pages === 1 ? "" : "s"}.`,
+      `<the_pdf>\n${text}\n</the_pdf>`,
+      `That's its text, ${it} by ${it}: [p. 4: …] is where ${it} 4 starts, with its title. (Formulas and tables may come out jumbled.) ${mine}`,
+      ...(note.kind === "picture" || text.includes("⟦") ? [] : [`<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`]), // (not found in it)
+    ];
+  }
+  const pdfFit = () => `Make the answer fit this ${PDF.slides ? "lecture" : "text"}, not the subject in general: use its notation, its definitions, its examples and its level, and build on what it has covered up to there. If another ${sheetIs()} explains this or builds on it, send me there like this: [p. 7] (exactly that form; two at most, never the ${sheetIs()} I'm on).`;
+  function askedBefore(note) {
+    const done = notes.filter((n) => n !== note && ownPage(n) && n.turns[0] && n.turns[0].a && !n.busy).slice(-6);
+    if (!done.length) return [];
+    const said = (n) => `- p. ${n.page}, ${n.kind === "picture" ? `the ${n.pic.is}` : `"${trimTo(norm(n.quote), 80)}"`}. I asked: ${trimTo(n.turns.map((t) => t.q).join(" / "), 160)} You said: ${trimTo(norm(n.turns[n.turns.length - 1].a || n.turns[0].a), 260)}`;
+    return [`<my_earlier_notes>\nWhat I've asked about this PDF so far (build on it, don't repeat it):\n${done.map(said).join("\n")}\n</my_earlier_notes>`];
+  }
+  // A line of maths copies badly as text, and a graph beside a line not at all: a picture of the slide goes along.
+  const LINE_PICS = {
+    slide: "The slide is attached to this message as a picture, with a green frame (mine) around my part. Look at it closely: its graphs, tables, arrows and formulas are right there, not in the text.",
+    both: "A picture is attached to this message: my part on top, and below it the whole page, with a green frame (mine) around my part. Read the formulas there, not in the text.",
+  };
   const PIC_LINE = "The picture itself is attached to this message. Look at it closely and answer about what it actually shows.";
   const NO_PIC_LINE = "The picture itself couldn't be attached, so you can't see it. Say so in a few words, then answer as well as you can from its description, caption and the page around it.";
   // (in a PDF: a graph, a table, a picture, or a whole slide; what's in the picture: drawFigure in pdf.js)
@@ -899,18 +910,15 @@ ${globalThis.MarginMd.css}
     const { is, caption, words } = note.pic;
     const whole = /^(slide|page)$/.test(is);
     const about = [caption && `Its caption: ${caption}`, words && `The words in it, row by row:\n${words}`].filter(Boolean);
+    const mark = { say: whole ? `this is the ${is} I mean` : `the ${is} I mean is on this ${sheetIs()}` };
     return [
-      `I'm reading a PDF (lecture notes, slides or a paper) and have a question about ${whole ? `one ${is}` : `a ${is}`} in it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
-      "Everything you need is below. Don't comment on whether you can open the PDF. Use what it says plus what you know; if something in it looks wrong or misleading, say so in a sentence.",
-      `The PDF: "${note.pageTitle}"${/^https?:/.test(note.url || "") ? ` (${note.url})` : ""}`,
-      `<about_the_pdf>\n${pageFacts().join("\n")}\n</about_the_pdf>`,
-      `<the_pdf>\n${pageAround(note)}\n</the_pdf>`,
-      `That's the PDF's text, page by page, as it copies out of the PDF (formulas and tables may come out jumbled); the page with the ${is} I mean is marked ⟦like this⟧. Use the whole PDF to understand it, but answer about ${whole ? `that ${is}` : `the ${is}`}.`,
-      `It's ${whole ? "" : "on "}page ${note.page}.`,
+      ...pdfTop(note, whole ? `one ${is}` : `a ${is} in it`, mark, `Where the ${is} I mean is, it's marked ⟦like this⟧. Use all of the text to understand it, but answer about ${whole ? `that ${is}` : `the ${is}`}.`),
+      `It's ${whole ? "" : "on "}${PDF.whereIs(note.page)}.`,
       ...(about.length ? [`<the_${is}>\n${about.join("\n")}\n</the_${is}>`] : []),
       picLines(note)[note.noPicture ? 1 : 0],
+      ...askedBefore(note),
       `My question about the ${is}: ${note.turns[0].q}`,
-      `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+      `${pdfFit()} ${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
   function picturePrompt(note) {
@@ -960,18 +968,13 @@ ${globalThis.MarginMd.css}
       ].join("\n\n");
     if (PDF)
       return [
-        `I'm reading a PDF (lecture notes, slides or a paper) and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
-        "Everything you need is below. Don't comment on whether you can open the PDF. Use what it says plus what you know; if something in it looks wrong, say so in a sentence.",
-        `The PDF: "${note.pageTitle}"${/^https?:/.test(note.url || "") ? ` (${note.url})` : ""}`,
-        `<about_the_pdf>\n${pageFacts().join("\n")}\n</about_the_pdf>`,
-        `<the_pdf>\n${pageAround(note)}\n</the_pdf>`,
-        "That's the PDF's text, page by page, as it copies out of the PDF (formulas and tables may come out jumbled); the part I mean is marked ⟦like this⟧ in it. Use the whole PDF to understand it, but answer about my part.",
-        ...(note.page ? [`It's on page ${note.page}.`] : []),
-        ...(note.mathPic ? [MATH_PIC_LINE] : []),
-        `<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`,
+        ...pdfTop(note, `one part of ${PDF.slides ? "them" : "it"}`, { words: asInPdf(note) }, "The part I mean is marked ⟦like this⟧. Use all of the text to understand it, but answer about my part."),
+        ...(note.page ? [`It's on ${PDF.whereIs(note.page)}.`] : []),
+        ...(note.shot ? [LINE_PICS[note.shot]] : []),
         `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
+        ...askedBefore(note),
         `My question about that part: ${note.turns[0].q}`,
-        `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+        `${pdfFit()} ${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
       ].join("\n\n");
     return [
       `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
@@ -1065,7 +1068,9 @@ ${globalThis.MarginMd.css}
   let notes = [];
   const cards = new Map(); // id -> { card, range }
   let engineName = "Claude";
-  chrome.runtime.sendMessage({ type: "page-engine" }).then((r) => r && r.name && (engineName = r.name)).catch(() => {});
+  const whichEngine = () => chrome.runtime.sendMessage({ type: "page-engine" }).then((r) => r && r.name && (engineName = r.name)).catch(() => {});
+  whichEngine();
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && (ch.pageEngine || ch.lastChatSite) && alive() && whichEngine());
 
   // Reading a page is a different job from studying a chat: the one-tap questions are about
   // understanding what you read, whether it holds up, and what's behind it
@@ -1128,12 +1133,11 @@ ${globalThis.MarginMd.css}
     // you type). A follow-up in the same claude.ai chat doesn't upload it again; it's there
     // in case that chat is gone and the question has to start over.
     let image = null;
-    // a line of maths in a PDF: a picture of that part of the page goes along
-    if (PDF && note.kind !== "picture" && note.kind !== "summary" && PDF.mathy(note.quote)) {
-      const rec = cards.get(note.id);
-      const got = rec && rec.range ? await PDF.snap(rec.range).catch(() => null) : null;
-      if (got && got.data) image = { ...got, swap: [MATH_PIC_LINE, ""] };
-      note.mathPic = !!image;
+    if (PDF) await PDF.readAround(note.page);
+    if (PDF && note.kind !== "picture" && note.kind !== "summary") {
+      const got = await linePicture(note);
+      note.shot = got ? got.how : ""; // (what the question says about it)
+      if (got) image = { data: got.data, type: got.type, name: got.name, swap: [`${LINE_PICS[got.how]}\n\n`, ""], extra: true };
     }
     if (note.kind === "picture") {
       const got = await pictureData(note).catch(() => null);
@@ -1167,7 +1171,10 @@ ${globalThis.MarginMd.css}
       turn.a = body;
       if (title && note.kind !== "summary" && !turn.kind && !turn.ask) note.title = title; // a summary keeps its own title
       if (subject && !note.subject) note.subject = subject;
-      if (res.noPicture && image) note.noPicture = true;
+      if (res.noPicture && image) {
+        if (note.kind === "picture") note.noPicture = true;
+        else noLinePics = Date.now(); // (not the same wait with every line)
+      }
       if (res.uuid) {
         note.convId = res.convId;
         note.lastUuid = res.uuid;
@@ -1194,6 +1201,22 @@ ${globalThis.MarginMd.css}
     await file(note);
     letGo();
     if (PDF && !note.error) pdfTold();
+  }
+  // The picture that goes along with a line in a PDF (null: none). It gets ready while you type. ChatGPT and
+  // Gemini count your pictures: they only get one when the line itself is a formula.
+  const linePics = new Map(); // note id → its picture, on its way
+  let noLinePics = 0; // (when the assistant last wouldn't take one)
+  function linePicture(note) {
+    const { range } = cards.get(note.id) || {};
+    const want = range && range.startContainer.isConnected ? PDF.wantsPicture(range) : "";
+    if (!want || Date.now() - noLinePics < 6e5 || (want === "good" && engineName !== "Claude")) return Promise.resolve(null);
+    if (linePics.size > 9) linePics.delete(linePics.keys().next().value);
+    if (!linePics.has(note.id))
+      linePics.set(note.id, PDF.drawLine(range).then(async (got) => {
+        const pic = got && (await encode(got.all, got.all.width, got.all.height, "image/png", true, 1e6));
+        return pic && { data: pic.data, type: pic.type, name: got.name, how: got.how };
+      }).catch(() => null));
+    return linePics.get(note.id);
   }
   // The first answers in a PDF: once, a word on Keep (and the viewer's hint goes).
   let toldKeep = false;
@@ -1450,6 +1473,8 @@ ${globalThis.MarginMd.css}
       field().focus({ preventScroll: true }); // (you can type the next one right away)
     };
     card.addEventListener("click", (e) => {
+      const to = e.target.closest("a[data-page]");
+      if (to) return e.preventDefault(), showPage(+to.dataset.page);
       const b = e.target.closest("[data-act], [data-q], [data-word]");
       if (!b) return;
       if (b.dataset.q) return ask(b.dataset.q);
@@ -1705,6 +1730,13 @@ ${globalThis.MarginMd.css}
     }
     root.append(t);
     undoTimer = setTimeout(() => t.remove(), ms);
+  }
+
+  // "p. 7" in an answer: there it is, and one press brings you back
+  function showPage(n) {
+    if (big.id) big.close();
+    const was = PDF.jump(n);
+    if (was) toast(`Page ${n}`, 9000, `Back to page ${was.here}`, () => PDF.jump(was.page, was.down));
   }
 
   // ---------- saving ----------
@@ -2877,6 +2909,7 @@ ${globalThis.MarginMd.css}
     focusOn(note, true);
     layout(); // (in place from its first frame)
     getReady(false);
+    if (PDF) setTimeout(() => !note.turns.length && notes.includes(note) && linePicture(note), 400); // (once the box is there: it's work)
   }
   const rangeOf = (el) => {
     const r = document.createRange();

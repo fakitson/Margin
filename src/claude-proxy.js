@@ -44,8 +44,9 @@
     try {
       // a question about a picture: the picture is uploaded first and the message points to it
       if (opts.picture) {
-        const { picture, ...rest } = opts;
-        opts = { ...rest, files: await picture(convId) };
+        const { picture, without, ...rest } = opts;
+        const files = await (without ? Promise.race([picture(convId), sleep(8000)]).catch((e) => { if (e.status === 401) throw e; }) : picture(convId)); // prettier-ignore
+        opts = files ? { ...rest, files } : { ...rest, prompt: without() };
       }
       return await withModel({ ...opts, convId });
     } catch (e) {
@@ -112,9 +113,12 @@
             return uploaded.get(convId);
           }
         : null;
+    // (the slide a line is on: good to have, never worth a wait. If claude.ai won't take it, the question goes without)
+    let left = false;
+    const without = picture && m.image.extra && Array.isArray(m.image.swap) ? () => ((left = true), m.fullPrompt.split(m.image.swap[0]).join(m.image.swap[1])) : null;
     try {
       let res;
-      const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText, onStep, ...(picture ? { picture } : {}) });
+      const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText, onStep, ...(picture ? { picture, without } : {}) });
       if (m.convId && m.parentUuid) {
         // a follow-up continues the note's own branch; if that chat is busy, wait for it a little
         for (let i = 0; ; i++) {
@@ -140,7 +144,7 @@
       if (!res.text) throw Object.assign(new Error("empty answer"), { status: 502 });
       // the stream closed without claude.ai saying the answer was done: it broke off (asked once more: pageAsk)
       if (res.cutOff) throw Object.assign(new Error("cut off"), { status: 0, partial: res.text });
-      post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null });
+      post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null, noPicture: left });
     } catch (e) {
       post({ error: String((e && e.message) || e), status: (e && e.status) || 0, ...(e && e.noUpload ? { noUpload: true } : {}), ...(e && e.partial ? { partial: e.partial } : {}) });
     }

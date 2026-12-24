@@ -29,7 +29,8 @@ addEventListener(
   { capture: true, passive: false }
 );
 
-const finder = import("./figures.js"); // (finds the pictures, graphs and tables on a page)
+import { figuresOn } from "./figures.js"; // finds the pictures, graphs and tables on a page
+import { glance, titlesOf, isSlides, lecture, partOf } from "./pdf-text.js"; // what the AI gets to read
 const VENDOR = chrome.runtime.getURL("vendor/pdfjs/");
 const pdfjs = await import("../vendor/pdfjs/pdf.min.mjs").catch(() => null); // (null: a browser too old for it)
 if (pdfjs) pdfjs.GlobalWorkerOptions.workerSrc = `${VENDOR}pdf.worker.min.mjs`;
@@ -222,6 +223,8 @@ async function show(got, url) {
   slots = [];
   sheet = null;
   textReady = false;
+  contents = [];
+  book = null;
   scan = false;
   if (/^file:/.test(ident)) ident = `file:///${encodeURIComponent(ident.split("/").pop())}~${String((doc.fingerprints || [])[0] || "").slice(0, 8)}`;
   $("empty").hidden = true;
@@ -262,8 +265,11 @@ async function show(got, url) {
   doc.getMetadata().then(({ info, contentDispositionFilename }) => setName(goodTitle(info && info.Title) || contentDispositionFilename || name), () => {});
   if (id !== loadId) return;
   startMargin();
-  // then, quietly: every page's own size and words (to select, to find with Ctrl+F, and what Margin reads)
-  for (const s of slots) {
+  // then, quietly: every page's own size and words (to select, to find with Ctrl+F, and what Margin reads),
+  // the ones around you first
+  const at = currentPage();
+  let read = 0;
+  for (const s of [...slots].sort((a, b) => Math.abs(a.n - at) - Math.abs(b.n - at))) {
     if (id !== loadId) return;
     try {
       s.page = await doc.getPage(s.n);
@@ -271,10 +277,11 @@ async function show(got, url) {
       if (Math.abs(v.width - s.w) > 0.5 || Math.abs(v.height - s.h) > 0.5) Object.assign(s, { w: v.width, h: v.height }), size(s);
       await words(s);
     } catch {}
-    if (s.n % 8 === 0) await new Promise((r) => setTimeout(r, 0));
+    if (++read % 8 === 0) await new Promise((r) => setTimeout(r, 0));
   }
   if (id !== loadId) return;
   textReady = true;
+  contentsOf(got).then((list) => id === loadId && ((contents = list), (book = null)), () => {});
   // a scan: pictures of pages, with no words to highlight
   scan = slots.reduce((sum, s) => sum + s.text.length, 0) < 8 * slots.length;
   place();
@@ -456,9 +463,11 @@ async function makeWords(s) {
     .replace(/[ \t\u00a0]+/g, " ")
     .replace(/ *\n */g, "\n")
     .trim();
+  const viewport = page.getViewport({ scale: 1 });
+  s.seen = glance(content.items, viewport);
   const layer = document.createElement("div");
   layer.className = "textLayer";
-  await new pdfjs.TextLayer({ textContentSource: content, container: layer, viewport: page.getViewport({ scale: 1 }) }).render();
+  await new pdfjs.TextLayer({ textContentSource: content, container: layer, viewport }).render();
   // a space at the end of each line, so words on two lines don't run together in what you highlight
   for (const br of layer.querySelectorAll("br")) {
     const prev = br.previousElementSibling;
@@ -495,10 +504,13 @@ async function links(s) {
   }
   s.div.append(layer);
 }
-async function follow(dest) {
+// where a link goes: [its page, the rest of what it says]
+async function leadsTo(dest) {
   const d = typeof dest === "string" ? await doc.getDestination(dest) : dest;
-  if (!Array.isArray(d)) return;
-  const n = Number.isInteger(d[0]) ? d[0] + 1 : (await doc.getPageIndex(d[0])) + 1;
+  return Array.isArray(d) ? [Number.isInteger(d[0]) ? d[0] + 1 : (await doc.getPageIndex(d[0])) + 1, d] : [0];
+}
+async function follow(dest) {
+  const [n, d] = await leadsTo(dest);
   const s = slots[n - 1];
   if (!s) return;
   const page = s.page || (s.page = await doc.getPage(n));
@@ -555,7 +567,6 @@ async function lookFor(s, ops) {
   const mine = doc;
   let found = [];
   try {
-    const { figuresOn } = await finder;
     await words(s);
     // (a little at a time: a map can have a hundred thousand lines)
     let since = performance.now();
@@ -625,18 +636,18 @@ const figureOf = ({ page, box }) => (slots[page - 1] && box ? figure(slots[page 
 // around the one you mean: an arrow often comes from somewhere else on the slide. → { all, one: just the figure }
 const LONGEST = 1568;
 const shotOf = ({ fig: f }) => (f.s.w <= f.s.h ? "alone" : sizeOf(f) > 0.5 ? "slide" : "both"); // (a page in a book, a paper: alone)
-async function drawFigure(el) {
-  const { s, left, top, right, bottom } = el.fig;
+const drawFigure = (el) => drawOn(el.fig, shotOf(el));
+async function drawOn({ s, left, top, right, bottom }, how) {
   const page = s.page || (s.page = await doc.getPage(s.n));
   const [x, y, w, h] = [left * s.w, top * s.h, (right - left) * s.w, (bottom - top) * s.h];
-  const how = shotOf(el);
-  const k = how === "both" ? Math.min(1400 / s.w, 840 / s.h) : LONGEST / s.w;
-  const slide = how === "alone" ? null : await drawPart(page, k, 0, 0, s.w, s.h);
   const gap = 28;
-  const q = how === "both" ? Math.min(4, LONGEST / w, (LONGEST - gap - slide.height) / h) : Math.min(4, LONGEST / Math.max(w, h));
-  const one = await drawPart(page, q, x, y, w, h);
+  // (a line on a page of a book: sharp on top, and the page gets all the room that's left)
+  let one = how === "both" && s.h > s.w ? await drawPart(page, Math.min(3, 1200 / w, 420 / h), x, y, w, h) : null;
+  const k = one ? (LONGEST - gap - one.height) / s.h : how === "both" ? Math.min(1400 / s.w, 840 / s.h) : LONGEST / Math.max(s.w, s.h);
+  const slide = how === "alone" ? null : await drawPart(page, k, 0, 0, s.w, s.h);
+  one = one || (await drawPart(page, how === "both" ? Math.min(4, LONGEST / w, (LONGEST - gap - slide.height) / h) : Math.min(4, LONGEST / Math.max(w, h)), x, y, w, h));
   if (!slide) return { all: one, one };
-  if (sizeOf(el.fig) < 0.98) {
+  if ((right - left) * (bottom - top) < 0.98) {
     const g = slide.getContext("2d");
     Object.assign(g, { strokeStyle: "#00b140", lineWidth: 5 });
     g.strokeRect(x * k - 4, y * k - 4, w * k + 8, h * k + 8);
@@ -921,12 +932,27 @@ function goTo(n, down = 0) {
 }
 // where you are in the PDF, kept with this tab's history: a reload or Back brings you back to it
 let rememberTimer = 0;
-function remember() {
-  if (!doc || !from || view) return;
+const whose = () => from.split("#")[0] || ident;
+const spotNow = () => {
   const s = slots.find((x) => x.div.offsetTop + x.div.offsetHeight > scrollY + TOP);
-  if (s) history.replaceState({ pdf: from.split("#")[0], page: s.n, down: Math.max(0, (scrollY + TOP - s.div.offsetTop) / s.div.offsetHeight) }, "");
+  return s && { page: s.n, down: Math.max(0, (scrollY + TOP - s.div.offsetTop) / s.div.offsetHeight) };
+};
+function remember() {
+  if (!doc || view) return;
+  const at = spotNow();
+  if (at) history.replaceState({ pdf: whose(), ...at }, "");
 }
-addEventListener("popstate", (e) => e.state && e.state.pdf && doc && goTo(e.state.page, e.state.down));
+// "p. 7" in an answer: there, and how to get back (null: you're looking at it)
+function jump(n, down = 0) {
+  if (!slots[n - 1] || (!down && n === currentPage())) return null;
+  const at = { ...spotNow(), here: currentPage() };
+  remember();
+  history.pushState(history.state, ""); // (the browser's Back button returns too)
+  goTo(n, down);
+  remember();
+  return at;
+}
+addEventListener("popstate", (e) => e.state && doc && e.state.pdf === whose() && goTo(e.state.page, e.state.down));
 $("pageIn").addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     goTo(parseInt(e.target.value, 10) || 1);
@@ -1290,11 +1316,42 @@ function beside(range, y) {
 // page.js runs here as on any website, told what this PDF is: notes are kept under the PDF's
 // address (only the ones you Keep), and the AI reads the PDF's text, not this page's.
 let textReady = false;
-const fullText = (n = 0) => // (page n is there even without any words)
-  slots
-    .map((s) => (s.text || s.n === n ? `[Page ${s.n}]\n${s.text}` : ""))
-    .filter(Boolean)
-    .join("\n\n");
+let contents = []; // the PDF's own table of contents, if it has one: [{ title, level, page }]
+let book = null; // every page's words and title (kept once they're all in)
+const UNREAD = { wide: false, sizes: [], font: "", letters: 0, may: [] };
+function bookNow() {
+  if (book) return book;
+  const now = { texts: slots.map((s) => s.text), titles: titlesOf(slots.map((s) => s.seen || UNREAD), contents), slides: isSlides(slots.flatMap((s) => s.seen || [])) };
+  if (textReady) book = now;
+  return now;
+}
+// Its text for a question on a page (about: see lecture), and where that page is in the whole
+const readFor = (about) => lecture({ ...bookNow(), outline: contents, ...about });
+function whereIs(n) {
+  const title = bookNow().titles[n - 1];
+  const part = partOf(n, contents);
+  return `p. ${n} of ${slots.length}${title ? `, “${title}”` : ""}${part && part !== title ? `, in the part “${part}”` : ""}`;
+}
+// (you ask before every page is read: a whole lecture is worth a moment; of a book, the pages around yours)
+async function readAround(n) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const till = performance.now() + (slots.length < 300 ? 1000 : 0);
+  if (!textReady) await Promise.race([Promise.all([n, 1, 2, n - 1, n + 1, n - 2, n - 3, n - 4, n + 2].map((i) => slots[i - 1] && words(slots[i - 1]))), wait(1500)]);
+  while (!textReady && performance.now() < till) await wait(30);
+}
+async function contentsOf(d) {
+  const out = [];
+  const walk = async (list, level) => {
+    for (const o of list || []) {
+      if (out.length >= 400 || d !== doc) return;
+      const [page] = await leadsTo(o.dest).catch(() => [0]);
+      out.push({ title: o.title, level, page });
+      await walk(o.items, level + 1);
+    }
+  };
+  await walk(await d.getOutline(), 0);
+  return out;
+}
 const pageOf = (node) => {
   const el = node && (node.nodeType === 1 ? node : node.parentElement);
   const p = el && el.closest(".page");
@@ -1309,34 +1366,39 @@ const mathy = (q) => {
   const t = q.split(/\s+/).filter(Boolean);
   return t.length >= 3 && t.filter((w) => w.length <= 2).length / t.length > 0.55;
 };
-async function snap(range) {
-  try {
-    const n = pageOf(range.startContainer);
-    const s = slots[n - 1];
-    if (!s) return null;
-    const page = s.page || (s.page = await doc.getPage(s.n));
-    const pr = s.div.getBoundingClientRect();
-    const rs = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0 && r.bottom > pr.top && r.top < pr.bottom);
-    if (!rs.length) return null;
-    const lh = Math.max(...rs.map((r) => r.height));
-    // the lines you picked, with room above and below for fractions and exponents
-    const box = {
-      left: Math.max(0, Math.min(...rs.map((r) => r.left)) - pr.left - 16),
-      top: Math.max(0, Math.min(...rs.map((r) => r.top)) - pr.top - lh * 1.2),
-      right: Math.min(pr.width, Math.max(...rs.map((r) => r.right)) - pr.left + 16),
-      bottom: Math.min(pr.height, Math.max(...rs.map((r) => r.bottom)) - pr.top + lh * 1.2),
-    };
-    // drawn afresh, sharp (200%), whatever the zoom on screen
-    const k = (2 * PT * s.w) / pr.width;
-    const w = Math.round((box.right - box.left) * k);
-    const h = Math.round((box.bottom - box.top) * k);
-    if (w < 8 || h < 8) return null;
-    const q = s.w / pr.width; // (points per pixel on screen)
-    const c = await drawPart(page, 2 * PT * Math.min(1, LONGEST / Math.max(w, h)), box.left * q, box.top * q, (box.right - box.left) * q, (box.bottom - box.top) * q);
-    return { data: c.toDataURL("image/png"), type: "image/png", name: `${tidy(name).replace(/[^\w .-]+/g, "").slice(0, 40) || "pdf"} page ${n}.png` };
-  } catch {
-    return null;
-  }
+// And words on a slide may well be about the graph or the formula beside them.
+// "must": your part itself is maths. "good": it's not, but there's something to see. "": words say it all.
+const POINTS = /\b(?:fig(?:ures?|s?\.)?|tables?|graphs?|charts?|plots?|diagrams?|curves?|pictures?|images?|shown)\b/i;
+function wantsPicture(range) {
+  const s = slots[pageOf(range.startContainer) - 1];
+  const q = range.toString();
+  if (!s) return "";
+  if (mathy(q)) return "must";
+  const seen = (s.figs || []).filter(({ fig: f }) => f.kind !== "page");
+  if (s.w > 1.15 * s.h) return seen.length || MATHY.test(s.text) ? "good" : "";
+  // (a page of a book, a paper: it's in the table, or it names the figure)
+  const [r, p] = [range.getBoundingClientRect(), s.div.getBoundingClientRect()];
+  const [x, y] = [((r.left + r.right) / 2 - p.left) / p.width, ((r.top + r.bottom) / 2 - p.top) / p.height];
+  return seen.length && (POINTS.test(q) || seen.some(({ fig: f }) => x > f.left && x < f.right && y > f.top && y < f.bottom)) ? "good" : "";
+}
+// The whole slide, your part in a green frame. On a page of a book your part is on top too, sharp.
+async function drawLine(range) {
+  const s = slots[pageOf(range.startContainer) - 1];
+  if (!s) return null;
+  const pr = s.div.getBoundingClientRect();
+  const rs = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0 && r.bottom > pr.top && r.top < pr.bottom);
+  if (!rs.length) return null;
+  const how = s.w > 1.15 * s.h ? "slide" : "both";
+  // (room above and below for fractions and exponents)
+  const lh = Math.max(...rs.map((r) => r.height)) * (how === "slide" ? 0.35 : 1.2);
+  const box = {
+    left: Math.max(0, (Math.min(...rs.map((r) => r.left)) - pr.left - 12) / pr.width),
+    top: Math.max(0, (Math.min(...rs.map((r) => r.top)) - pr.top - lh) / pr.height),
+    right: Math.min(1, (Math.max(...rs.map((r) => r.right)) - pr.left + 12) / pr.width),
+    bottom: Math.min(1, (Math.max(...rs.map((r) => r.bottom)) - pr.top + lh) / pr.height),
+  };
+  const { all } = await drawOn({ s, ...box }, how);
+  return { all, how, name: `${tidy(name).replace(/[^\w .-]+/g, "").slice(0, 40) || "pdf"} page ${s.n}.png` };
 }
 const tell = (what, words) => dispatchEvent(new CustomEvent("margin-pdf", { detail: { what, words } }));
 function startMargin() {
@@ -1363,7 +1425,13 @@ function startMargin() {
     ask: params.get("ask") || "", // (right-click → Ask Margin on a line in the browser's viewer)
     summary: !!params.get("summary"), // (right-click → Summarise there)
     bar: $("bar"), // (lies over the pages, and over their notes)
-    text: fullText,
+    get slides() {
+      return bookNow().slides;
+    },
+    read: readFor,
+    whereIs,
+    readAround,
+    jump,
     pageText: (n) => (slots[n - 1] && slots[n - 1].text) || "",
     pageEl: (n) => (slots[n - 1] && slots[n - 1].div) || null,
     noted: () => hintOff(), // (a note opened: the first-time line isn't needed any more)
@@ -1375,8 +1443,8 @@ function startMargin() {
     tint,
     look,
     math,
-    mathy,
-    snap,
+    wantsPicture,
+    drawLine,
     figureAt,
     sheetAt,
     roomAt,
