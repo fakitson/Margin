@@ -68,6 +68,7 @@ jobs:
           - e2e-open-tabs.mjs
           - e2e-no-address.mjs
           - e2e-two-tabs.mjs
+          - e2e-kept.mjs
           - e2e-vault.mjs
           - e2e-two-computers.mjs
           - e2e-languages.mjs
