@@ -101,6 +101,7 @@ function drawAnswer(t, el) {
   }
   t.parts.forEach((html, i) => {
     let unit = el.querySelector(`[${unitKey}="${t.key}:${i + 1}:assistant"]`);
+    if (t.apart && !i && /Line 40 /.test(t.parts[1])) return void (unit && unit.replaceWith(h('div', { style: `height:${unit.offsetHeight}px` })));
     if (!unit) {
       const text = RESPONSE
         ? h('div', { 'data-chatgpt-assistant-response': true }, h('h4', { class: 'sr-only' }, T.it), h('div', { 'data-response-body': true }))
@@ -263,6 +264,7 @@ const long = () => (longs++, Array.from({ length: 60 }, (_, i) => `<p>Line ${i +
 // slow answer. PAUSE: stops writing for 2.5 s half-way, its Stop button still up (PAUSE7: 7 s).
 // THINK: 12 s without a word, the line above it counting. HANG: never a word, and nothing moves.
 // STALL: stops half-way for good. (Stop stays up in all of them.)
+// APART: in two parts, and the first leaves the page once the second has pushed it far up.
 function answer(q) {
   const t = addTurn(q);
   const mine = asked(q);
@@ -270,7 +272,8 @@ function answer(q) {
     : /LONG/.test(mine) ? long()
     : /odd/i.test(mine) && !/simpl/i.test(mine) ? inl(EVEN).replace('BIG', big('b_n = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)'))
     : SIMPLY;
-  const full = /TWOPARTS/.test(mine) ? ['<p>First, a look at the coefficients.</p>', html] : [html];
+  t.apart = /APART/.test(mine);
+  const full = /TWOPARTS|APART/.test(mine) ? ['<p>First, a look at the coefficients.</p>', html] : [html];
   stopBtn = btn(T.stop);
   form.append(stopBtn);
   refresh();

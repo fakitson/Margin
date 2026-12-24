@@ -248,6 +248,11 @@ for (const kind of KINDS) {
   ok(whole(flat(three.text), 2) || (kind.renamed && /cut off part way/.test(three.err)), `...and so is the next one's, with nothing of the one before, when the page draws it anew and someone scrolls up meanwhile (${short(three)})`);
   const before = await T.sent();
   if (kind.site === "chatgpt") {
+    if (kind.layout === "shell" || kind.layout === "response") {
+      const apart = await T.ask("LONG APART please");
+      const text = flat(apart.text);
+      ok(!apart.err && /^First, a look at the coefficients\./.test(text) && whole(text.replace(/^First, a look at the coefficients\. /, ""), 1), `...its first part stays, also when the site takes it out of the page while the second grows (${text.slice(0, 50)}${short(apart)})`);
+    }
     const rich = await T.ask("RICH TWOPARTS show me the code");
     const md = await T.kept(rich.id);
     ok(!rich.err && /^First, a look at the coefficients\.\n\nHere is code/.test(md) && /Done here\.$/.test(md.trim()), `...an answer in two parts comes whole (${rich.err || JSON.stringify(md.slice(0, 60))})`);
