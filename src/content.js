@@ -690,6 +690,7 @@ var __marginMain = () => {
   const looseLine = (t) => String(t || "").replace(/[\s|$]/g, "");
 
   let domGen = 0;
+  let domGenAt = 0; // when it last changed
   const linesCache = new WeakMap();
   // Selected text, with math turned back into TeX instead of KaTeX's jumbled letters.
   // A selection that starts or ends inside a formula takes the whole formula.
@@ -6141,6 +6142,7 @@ ${followRule(note, turn.q)}`;
     // (what you type in the site's own box changes nothing about the chat: at most that box gets higher)
     if (boxSeen && boxSeen.isConnected && records.every((r) => boxSeen.contains(r.target))) return schedule();
     domGen++;
+    domGenAt = performance.now();
     // code that changed is read again (code it was put back with, too)
     if (records.length > 200) codeSeen.clear();
     else for (const pre of codeSeen.keys()) if (!pre.isConnected || records.some((r) => pre.contains(r.target) || [...r.addedNodes].some((n) => n.contains(pre)))) codeSeen.delete(pre);
