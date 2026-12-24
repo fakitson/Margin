@@ -53,7 +53,7 @@ const els = (msgs) => msgs.map((m) => (m.role === "user" ? U : A)(m.text));
 function world(copy = null) {
   const window = {};
   const w = { now: 1000, key: null, gen: 1, answers: [], mine: [], busy: new Set(), asked: 0 };
-  const box = vm.createContext({ window, console, setTimeout, clearTimeout, performance: { now: () => w.now }, Date: { now: () => 1.7e12 + w.now }, Node: { DOCUMENT_POSITION_FOLLOWING: 4 }, getComputedStyle: () => ({}), scrollY: 0 });
+  const box = vm.createContext({ window, console, setTimeout, clearTimeout, performance: { now: () => w.now }, Date: { now: () => 1.7e12 + w.now }, Node: { DOCUMENT_POSITION_FOLLOWING: 4 }, innerHeight: 900, document: { documentElement: { scrollHeight: 4000 }, querySelector: () => null }, getComputedStyle: () => ({}), scrollY: 0 });
   for (const f of ["context.js", "chat.js"]) vm.runInContext(src(f), box, { filename: f });
   const text = (l) => l.textContent;
   w.chat = window.MarginChat.create({
