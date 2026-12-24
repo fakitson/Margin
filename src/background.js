@@ -1113,7 +1113,7 @@ const PAGE_SCRIPT = {
     "https://claude.ai/*", "https://*.claude.ai/*", "https://chatgpt.com/*", "https://*.chatgpt.com/*", "https://gemini.google.com/*",
     ...SENSITIVE_HOSTS.flatMap((h) => [`https://${h}/*`, `https://*.${h}/*`]),
   ],
-  js: ["src/md.js", "src/layer.js", "src/place.js", "src/page.js"],
+  js: ["src/md.js", "src/words.js", "src/layer.js", "src/place.js", "src/page.js"],
   runAt: "document_idle",
   allFrames: false,
   persistAcrossSessions: true,

@@ -64,8 +64,7 @@ var __marginMain = () => {
   const PROSE_SEL = `p, ${CODE_SEL}, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex`;
   const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer
   const QUICK = ["Why?", "Explain simply", "Where's this from?"]; // quick questions in the question box: one short row (in a slim box the first two)
-  const JUST_ENTER = "Explain this."; // Enter without a question…
-  const MEANS_Q = "What does this mean here?"; // …about a word or two
+  const { JUST_ENTER, MEANS_Q, today, wantsMore, splitTitle } = globalThis.MarginWords;
   // Typing in Margin's own boxes stays there: the site must not see these events
   // (a paste reaches the page as a paste on <margin-notes>, which it may take for its own chat box).
   const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
@@ -2088,7 +2087,6 @@ var __marginMain = () => {
   // How every note starts. Written so the model answers like a tutor about the part you
   // picked, and never audits it: a side chat can't see the main chat, its files or tools,
   // and without this it tends to say "I can't verify that" instead of explaining.
-  const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
   // Claude Code on the web (claude.ai/code/…): the session is a coding agent with a repo.
   // Notes explain; anything that needs the repo goes to the session itself (Send to session).
   const inCode = () => site.name === "claude" && /^\/code(\/|$)/.test(location.pathname);
@@ -2133,94 +2131,8 @@ var __marginMain = () => {
     `Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what; if it's a step in a derivation, proof or method, show how it follows from the step before. Don't repeat my line or my question back. ${mathRule()} No preamble and no recap.`,
     `Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words); if it's a step in a derivation, proof or method, show how it follows from the step before. Don't repeat my line or my question back. ${mathRule()} No preamble and no recap.`,
   ].map((r) => `${r} ${FRESH} ${TITLE_ASK}`);
-  const FRESH_TITLE = 'Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)';
-  const FOLLOW_BY_LEN = ["One or two sentences (a few short lines for a step in a derivation, proof or calculation), unless I'm asking for more.", "As short as this question allows.", "Explain it thoroughly, step by step."];
-  // "More detail" is more, however short your notes are set: a Brief note opens up into a proper
-  // explanation, the others go through it step by step.
-  const WANTS_MORE = /^(?:(?:can you |please |pls )?(?:(?:give me|go into|in|with|some|a bit) )*more details?|explain (?:(?:it|this|that) )?in (?:more )?detail|(?:go )?deeper|longer|elaborate|expand(?: on (?:it|this|that))?|(?:tell me |say )?more)(?: please| pls)?[.!?]*$/i;
-  const MORE_BY_LEN = [
-    "Go deeper than before: the steps and the why, with a small example if it helps, up to about 150 words.",
-    "Go through it step by step, with a small example if it helps, up to about 300 words.",
-    "Go through it step by step, with a small example if it helps, up to about 300 words.",
-  ];
   const lenOf = (note) => (note && Number.isInteger(note.len) && note.len >= 0 && note.len <= 2 ? note.len : defaultLen);
   const RULES_MARK = "{{MARGIN_RULES}}";
-  // Take the "Note title: …" line off an answer. While it streams, a last line that is still
-  // on its way to becoming one ("Note ti") is held back too, so it never flashes up.
-  const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
-  const SUBJECT_LINE = /^[\s>*_#-]*subject\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
-  const IMPORTANCE_LINE = /^[\s>*_#-]*importance\s*[*_]*\s*[:：]\s*[*_"]*\s*(key|useful|detail)\b.*$/i;
-  const TOPIC_LINE = /^[\s>*_#-]*topic\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
-  function splitTitle(text, streaming) {
-    const lines = String(text || "").replace(/\s+$/, "").split("\n");
-    // the "Importance: …" line, a few lines from the end (while streaming: held back as it comes)
-    let importance = "";
-    let held = false; // a line on its way, held back while it streams
-    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 6; i--) {
-      const m = lines[i].match(IMPORTANCE_LINE);
-      if (m) {
-        importance = m[1].toLowerCase();
-        lines.splice(i, 1);
-        break;
-      }
-    }
-    if (!importance && streaming && lines.length > 1) {
-      const tail = lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").replace(/\s+/g, " ").toLowerCase();
-      if (tail && ("importance:".startsWith(tail) || /^importance\s*[:：]/.test(tail))) [held] = [true, lines.pop()];
-    }
-    // the "Topic: …" line (what in the subject this is about), the same way
-    let topic = "";
-    for (let i = lines.length - 1; i > 0 && i >= lines.length - 6; i--) {
-      const m = lines[i].match(TOPIC_LINE);
-      if (m) {
-        topic = bare(m[1]).slice(0, 40);
-        lines.splice(i, 1);
-        break;
-      }
-    }
-    if (!topic && streaming && lines.length > 1) {
-      const tail = lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").replace(/\s+/g, " ").toLowerCase();
-      if (tail && ("topic:".startsWith(tail) || /^topic\s*[:：]/.test(tail))) [held] = [true, lines.pop()];
-    }
-    if (topic) topic = topic[0].toUpperCase() + topic.slice(1);
-    let title = "";
-    let subject = "";
-    let cut = !!(importance || topic || held);
-    let at = -1; // where the title line was
-    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 4; i--) {
-      const m = lines[i].match(TITLE_LINE);
-      if (m) {
-        title = m[1];
-        lines.splice(i, 1);
-        cut = true;
-        at = i;
-        break;
-      }
-    }
-    const tailOf = () => lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").replace(/\s+/g, " ").toLowerCase();
-    if (!cut && streaming && lines.length > 1 && tailOf() && "note title:".startsWith(tailOf())) {
-      lines.pop();
-      cut = true;
-    }
-    // the "Subject: …" line right before the title (while streaming: the last line, until the title comes)
-    let j = at >= 0 ? at - 1 : streaming ? lines.length - 1 : -1;
-    while (j > 0 && !lines[j].trim()) j--;
-    const sm = j > 0 && lines[j].match(SUBJECT_LINE);
-    if (sm) {
-      subject = at >= 0 ? bare(sm[1]).replace(/[\\/:*?"<>|#\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "";
-      lines.splice(j, 1);
-      cut = true;
-    } else if (at < 0 && streaming && lines.length > 1 && tailOf() && "subject:".startsWith(tailOf())) {
-      lines.pop();
-      cut = true;
-    }
-    if (cut) while (lines.length && /^\s*(?:[-*_]\s*)*$/.test(lines[lines.length - 1])) lines.pop(); // blank lines and a --- rule before it
-    title = bare(title).slice(0, 70);
-    if (wordsIn(title) < 2) title = ""; // one bare word says nothing: keep the note's last good title
-    if (title) title = title[0].toUpperCase() + title.slice(1);
-    if (subject) subject = subject[0].toUpperCase() + subject.slice(1);
-    return { body: cut ? lines.join("\n") : String(text || ""), title, subject, importance, topic };
-  }
   function takeTitle(note, turn, streaming) {
     const { body, title, subject, importance, topic } = splitTitle(turn.a, streaming);
     turn.a = body;
@@ -2237,7 +2149,7 @@ var __marginMain = () => {
     return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
   }
   // (One answer style for every note: the length slider says how long.)
-  const followRule = (note, q) => `(Still about the same part. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenOf(note)]}${OWN_Q.has(norm(q)) ? " Stay in the language of your last answer." : ""} ${FRESH_TITLE}`;
+  const followRule = (note, q) => globalThis.MarginWords.followRule(q, { len: lenOf(note), ours: OWN_Q.has(norm(q)) });
   // "Test me" (Study mode): active recall in the note itself. One tap and the AI asks you one
   // multiple-choice question about this part; tap an answer and the note turns green (Got it)
   // or red (Focus) at once, with a line on why. (Typing an answer works too: the AI checks it.)

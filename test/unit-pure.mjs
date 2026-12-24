@@ -61,7 +61,7 @@ function cut(name, src = content) {
   throw new Error(`unbalanced ${name}`);
 }
 const cs = vm.createContext({ URLSearchParams });
-vm.runInContext(`${read("src/md.js")}\nconst { dir, wordsIn, bare, composing, codeIn, asCode } = MarginMd;`, cs);
+vm.runInContext(`${read("src/md.js")}\n${read("src/words.js")}\nconst { dir, wordsIn, bare, composing, codeIn, asCode } = MarginMd;`, cs);
 vm.runInContext(`const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
 ${cut("quizStep")}
 ${cut("subjectStep")}
@@ -218,15 +218,20 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
 
 // The Topic line rides along with the first answer (like Subject): taken off, never shown
 {
-  const lines = ["TITLE_LINE", "SUBJECT_LINE", "IMPORTANCE_LINE", "TOPIC_LINE"].map((k) => (content.match(new RegExp(`const ${k} = .*;`)) || [""])[0]).join("\n");
-  vm.runInContext(`${lines}\n${cut("splitTitle")}`, cs);
-  const split = (t, streaming) => vm.runInContext(`splitTitle(${JSON.stringify(t)}, ${!!streaming})`, cs);
+  const split = (t, ...how) => vm.runInContext(`MarginWords.splitTitle(${[t, ...how].map((x) => JSON.stringify(x)).join()})`, cs);
   const r = split("The answer.\n\nImportance: key\nTopic: double integrals\nSubject: Calculus\nNote title: Swapping the order of integration");
   ok(r.body === "The answer." && r.topic === "Double integrals" && r.subject === "Calculus" && r.importance === "key" && r.title === "Swapping the order of integration", "splitTitle: the Topic line is read and taken off the answer", JSON.stringify(r));
   const r2 = split("The answer.\n\n**Topic:** Bending moment\nNote title: Why it's negative");
   ok(r2.body === "The answer." && r2.topic === "Bending moment", "splitTitle: ...in bold, or without a subject", JSON.stringify(r2));
   ok(split("The answer.\n\nTop", true).body === "The answer." && split("The answer.\n\nTopic: Double int", true).body === "The answer.", "splitTitle: while it streams, a Topic line on its way is held back");
   ok(split("Topics in this course are many.\nNext line.").body === "Topics in this course are many.\nNext line." && split("One line.").topic === "", "splitTitle: no Topic line, nothing taken");
+  const web = (t, streaming = false) => split(t, streaming, false); // (on a website, without Study mode's lines)
+  const a = web("The answer.\n\nNote title: Why rates rise\nSubject: Economics");
+  const b = web("The answer.\n\nSubject: Economics");
+  ok([a, b].every((x) => x.body === "The answer." && x.subject === "Economics") && a.title === "Why rates rise", "splitTitle: the Subject line after the title, or without one, is taken too", [a, b]);
+  const mail = "Subject: See you Friday\nHi Tom,\nsee you at 3.\n\nNote title: A mail to Tom";
+  ok(web(mail).body === "Subject: See you Friday\nHi Tom,\nsee you at 3." && web(mail).subject === "", "splitTitle: a mail it wrote for you keeps its own Subject line", web(mail));
+  ok(web("It covers two things.\nTopic: heat").body.endsWith("Topic: heat") && web("The answer.\n\nNote title: Why rates rise\nSubj", true).body === "The answer.", "splitTitle: on a website only what was asked for is taken");
 }
 
 // Test me's first question on a new note starts at your level for its subject
@@ -276,7 +281,13 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   const all = JSON.parse(read("manifest.json")).content_scripts.map((c) => c.js).filter((js) => js.includes("src/content.js"));
   const before = (js) => js.indexOf("src/md.js") >= 0 && js.indexOf("src/md.js") < js.indexOf("src/ui-css.js") && js.indexOf("src/md.js") < js.indexOf("src/content.js");
   ok(all.length === 3 && all.every(before), "answers: every chat site loads src/md.js first");
-  ok(/js: \["src\/md\.js", "src\/layer\.js", "src\/place\.js", "src\/page\.js"\]/.test(read("src/background.js")), "answers: ...and so does every website");
+  const web = (/js: \[(.*"src\/page\.js")\]/.exec(read("src/background.js")) || ["", ""])[1].replace(/"/g, "").split(", ");
+  ok(web[0] === "src/md.js" && web.at(-1) === "src/page.js", "answers: ...and so does every website", web);
+  // (what a file makes, "globalThis.MarginWords = …", is there before the file that uses it)
+  const made = Object.fromEntries(fs.readdirSync(path.join(here, "../src")).filter((f) => f.endsWith(".js")).flatMap((f) => [...read(`src/${f}`).matchAll(/\b(?:globalThis|window|self)\.(Margin\w+) \+?= /g)].map((m) => [m[1], `src/${f}`])));
+  const late = [...all, web].flatMap((js) => js.flatMap((f, i) => (f.startsWith("src/") ? [...new Set(read(f).match(/\bMargin[A-Z]\w+/g) || [])].filter((n) => made[n] && made[n] !== f && js.includes(made[n]) && js.indexOf(made[n]) > i).map((n) => `${f}: ${n}`) : [])));
+  const gone = web.flatMap((f) => [...new Set(read(f).match(/\bglobalThis\.(Margin[A-Z]\w+)/g) || [])].map((n) => n.slice(11)).filter((n) => made[n] && !web.includes(made[n])));
+  ok(Object.keys(made).length > 8 && !late.length && !gone.length, "every part of Margin is loaded before the parts that use it", { late, gone });
   // (and what of the site lies over its text is asked of one file too: src/layer.js)
   ok(all.every((js) => js.indexOf("src/layer.js") >= 0 && js.indexOf("src/layer.js") < js.indexOf("src/content.js")), "under a site's header and dialogs: every chat site loads src/layer.js before what uses it");
   const own = ["src/content.js", "src/page.js", "src/welcome.js", "src/notebook.js", "src/sheet.js", "src/share.js"].filter((f) => !/MarginMd/.test(read(f)) || /renderToString|<strong>\$1/.test(read(f)));
@@ -326,23 +337,17 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   ok(!open.length, `tests: no test browser can reach a real site${open.length ? ` (${open})` : ""}`);
 }
 
-// How long answers are: the same follow-up rules in chats and on websites (src/page.js keeps its
-// own copy), Brief unless you say otherwise, and "More detail" always gives more.
+// How long answers are: the same follow-up rules in chats and on websites (src/words.js), Brief
+// unless you say otherwise, and "More detail" always gives more.
 {
-  const rules = (f) => {
-    const t = read(f);
-    const i = t.indexOf("const FOLLOW_BY_LEN = ");
-    const j = t.indexOf("];", t.indexOf("const MORE_BY_LEN = ", i)) + 2;
-    return i < 0 || j < 2 ? null : vm.runInNewContext(`${t.slice(i, j)}\n({ FOLLOW_BY_LEN, WANTS_MORE, MORE_BY_LEN })`);
-  };
-  const chat = rules("src/content.js");
-  const web = rules("src/page.js");
-  ok(chat && web && String(chat.WANTS_MORE) === String(web.WANTS_MORE) && JSON.stringify([chat.FOLLOW_BY_LEN, chat.MORE_BY_LEN]) === JSON.stringify([web.FOLLOW_BY_LEN, web.MORE_BY_LEN]), "answer length: website notes and chat notes follow up by the same rules");
+  const chat = vm.runInContext("MarginWords", cs);
+  const own = ["src/content.js", "src/page.js"].filter((f) => !/MarginWords\.followRule\(/.test(read(f)) || /unless I'm asking for more|Go deeper than before/.test(read(f)));
+  ok(!own.length, "answer length: website notes and chat notes follow up by the same rules", own);
   const start = (f) => (read(f).match(/let defaultLen = (\d)/) || [])[1];
   ok(start("src/content.js") === "0" && start("src/page.js") === "0", "answer length: Brief unless you say otherwise, in chats and on websites", [start("src/content.js"), start("src/page.js")]);
   const more = ["More detail", "more details please", "can you go into more detail?", "Explain in more detail", "explain it in detail", "Go deeper", "elaborate", "expand on this", "Tell me more", "more"];
   const not = ["Why?", "Explain more simply", "Is that true?", "What are the details of the loan?", "Why is there more pressure?", "Is a longer beam weaker?", "How do I expand this?"];
-  const wrong = [...more.filter((q) => !chat.WANTS_MORE.test(q)), ...not.filter((q) => chat.WANTS_MORE.test(q))];
+  const wrong = [...more.filter((q) => !chat.wantsMore(q)), ...not.filter((q) => chat.wantsMore(q))];
   ok(!wrong.length, "answer length: asking for more detail is recognised, a normal question isn't mistaken for it", wrong);
   ok(/One or two sentences/.test(chat.FOLLOW_BY_LEN[0]) && chat.MORE_BY_LEN.every((r) => !/One or two sentences/.test(r) && /up to about \d{3} words/.test(r)), "answer length: with Brief notes, More detail isn't held to a sentence or two");
 }

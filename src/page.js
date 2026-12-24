@@ -395,31 +395,8 @@ ${globalThis.MarginMd.css}
         for (const n of notes) if (FORMULAS.test(n.quote || "") || n.turns.some((t) => FORMULAS.test(t.a || ""))) render(n);
       });
   }
-  // "Subject: …" and "Note title: …" on the answer's last lines sort and name the note (and are
-  // taken off the answer). While it streams, a last line on its way to becoming one is held back.
-  const TITLE_LINE = /^[\s>*_#-]*note\s*title\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
-  const SUBJECT_LINE = /^[\s>*_#-]*subject\s*[*_]*\s*[:：]\s*[*_]*\s*(.*?)[\s*_]*$/i;
-  function splitTitle(text, streaming) {
-    const lines = String(text || "").replace(/\s+$/, "").split("\n");
-    let title = "";
-    let subject = "";
-    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 5; i--) {
-      const t = !title && lines[i].match(TITLE_LINE);
-      const s = !subject && !t && lines[i].match(SUBJECT_LINE);
-      if (t) title = t[1] || " ";
-      if (s) subject = s[1] || " ";
-      if (t || s) lines.splice(i, 1);
-    }
-    if (streaming && lines.length > 1) {
-      const tail = lines[lines.length - 1].replace(/^[\s>*_#-]+/, "").toLowerCase();
-      if (tail && ("note title:".startsWith(tail) || "subject:".startsWith(tail))) lines.pop();
-    }
-    while (lines.length && /^\s*(?:[-*_]\s*)*$/.test(lines[lines.length - 1])) lines.pop();
-    title = bare(title).slice(0, 70);
-    if (wordsIn(title) < 2) title = "";
-    subject = bare(subject).replace(/[\\/:*?"<>|#\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
-    return { body: lines.join("\n"), title: title && title[0].toUpperCase() + title.slice(1), subject: subject && subject[0].toUpperCase() + subject.slice(1) };
-  }
+  const { JUST_ENTER, MEANS_Q, today, wantsMore } = globalThis.MarginWords;
+  const splitTitle = (text, streaming) => globalThis.MarginWords.splitTitle(text, streaming, false);
 
   // ---------- what the question is about ----------
   const BLOCKY = /^(block|list-item|table-cell|flex|grid|flow-root|table)$/;
@@ -650,7 +627,6 @@ ${globalThis.MarginMd.css}
   };
 
   // ---------- the question, as the assistant sees it ----------
-  const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
   const TITLE_ASK = 'Last, on its own final line, write "Note title:" (that label in English, just like that) and a 2 to 6 word title naming what you explained, so it makes sense on its own in a list of notes.';
   // A note's subject ("Economics", "Cooking") sorts it in your backup folder, next to your chat
   // notes; subjects you already have are offered first, so the same field keeps the same name.
@@ -858,15 +834,7 @@ ${globalThis.MarginMd.css}
       `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
-  // The same follow-ups as the chat notes (src/content.js; a unit check keeps them in step)
-  const FOLLOW_BY_LEN = ["One or two sentences (a few short lines for a step in a derivation, proof or calculation), unless I'm asking for more.", "As short as this question allows.", "Explain it thoroughly, step by step."];
-  const WANTS_MORE = /^(?:(?:can you |please |pls )?(?:(?:give me|go into|in|with|some|a bit) )*more details?|explain (?:(?:it|this|that) )?in (?:more )?detail|(?:go )?deeper|longer|elaborate|expand(?: on (?:it|this|that))?|(?:tell me |say )?more)(?: please| pls)?[.!?]*$/i;
-  const MORE_BY_LEN = [
-    "Go deeper than before: the steps and the why, with a small example if it helps, up to about 150 words.",
-    "Go through it step by step, with a small example if it helps, up to about 300 words.",
-    "Go through it step by step, with a small example if it helps, up to about 300 words.",
-  ];
-  const followRule = (note, q) => `(Still about the same ${note && note.kind === "picture" ? "picture" : "part"}. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenNow()]}${OWN_Q.has(norm(q)) ? " Stay in the language of your last answer." : ""} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
+  const followRule = (note, q) => globalThis.MarginWords.followRule(q, { about: note && note.kind === "picture" ? "picture" : "part", len: lenNow(), ours: OWN_Q.has(norm(q)) });
 
   // ---------- asking (through Margin's background part) ----------
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
@@ -941,7 +909,6 @@ ${globalThis.MarginMd.css}
   // A word or short term you picked (double-click selects one): most often you just want to know
   // what it means, here, on this page
   const isTerm = (note) => note.kind !== "summary" && note.kind !== "picture" && wordsIn(note.quote) <= 4 && norm(note.quote).length <= 40;
-  const MEANS_Q = "What does this mean here?";
   const FACT_Q = "Is that true? What's the evidence, and is anything one-sided or missing?";
   // A picture: Enter on its own already asks the useful thing (a photo: what it is and what to
   // notice; a chart: what it shows and the takeaway), so the buttons are only the two next most
@@ -957,7 +924,6 @@ ${globalThis.MarginMd.css}
   const asksOf = (note, word) =>
     note.kind === "summary" ? [] : note.kind === "picture" ? (chartLike(note.pic) ? CHART_ASKS : PIC_ASKS) : word ? [LINE_ASKS[0], LINE_ASKS[2]] : isTerm(note) ? TERM_ASKS : LINE_ASKS; // (word: "What does “…” mean?" comes first)
   const BACKGROUND_Q = "Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
-  const JUST_ENTER = "Explain this.";
   // The questions Margin wrote, that you tap or send with just Enter, are in English: that says
   // nothing about your language. They're answered in the page's.
   const OWN_Q = new Set([JUST_ENTER, "Simpler", "More detail", PIC_Q, CHART_Q, BACKGROUND_Q, ...[CHART_ASKS, PIC_ASKS, LINE_ASKS, TERM_ASKS].flat().map(([q]) => q)]);
@@ -1200,7 +1166,7 @@ ${globalThis.MarginMd.css}
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
           : !note.busy && !note.error && last.a
-            ? `<div class="more">${[["Simpler", "Simpler"], note.turns.some((t) => WANTS_MORE.test(norm(t.q))) || lenNow() === 2 ? [BACKGROUND_Q, "Background"] : ["More detail", "More detail"], pic ? [READ_Q, "Read the text"] : [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
+            ? `<div class="more">${[["Simpler", "Simpler"], note.turns.some((t) => wantsMore(t.q)) || lenNow() === 2 ? [BACKGROUND_Q, "Background"] : ["More detail", "More detail"], pic ? [READ_Q, "Read the text"] : [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
             : ""
       }`;
     if (!asking && card.classList.contains("asking")) card.style.setProperty("--least", `${card.offsetHeight}px`); // (the question box becomes the note, and keeps its room for the answer)
