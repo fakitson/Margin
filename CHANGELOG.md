@@ -4,6 +4,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 ## Next release
 
+- **Keep asking.** Type your next question while an answer is still coming. It goes out by itself.
 - **Formulas always look right,** also when the AI writes them sloppily. Chemistry too.
 - **Notes stay out of the way.** The site's menus, pop-ups and header lie over them. Open or close a sidebar: notes move along.
 - **Long chats stay quick,** also when you type in the chat's own box.

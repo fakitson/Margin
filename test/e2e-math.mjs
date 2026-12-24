@@ -412,8 +412,7 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
     const st = await page.evaluate(() => {
       const r = document.querySelector("margin-notes").shadowRoot;
       const a = r.querySelector(".card .a");
-      const input = r.querySelector(".card .foot input");
-      return { errs: a ? a.querySelectorAll(".katex-error").length : 0, done: !!(input && !input.disabled && a && a.querySelectorAll("[data-tex]").length) };
+      return { errs: a ? a.querySelectorAll(".katex-error").length : 0, done: !!(a && !a.closest(".busy") && a.querySelectorAll("[data-tex]").length) };
     });
     streamBad += st.errs;
     if (st.done) break;
@@ -510,10 +509,9 @@ const DISPLAY_TEX = "b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac
     for (const until = Date.now() + 40000; Date.now() < until; await page.waitForTimeout(60)) {
       const now = await card.evaluate((c) => {
         const a = c.querySelector(".a:last-of-type") || c.querySelector(".a");
-        const input = c.querySelector(".foot input");
         const t = a ? a.cloneNode(true) : document.createElement("div");
         t.querySelectorAll("[data-tex]").forEach((k) => k.replaceWith("◆"));
-        return { text: t.textContent, done: !!(a && input && !input.disabled && a.querySelector("[data-tex]")) };
+        return { text: t.textContent, done: !!(a && !c.matches(".busy") && a.querySelector("[data-tex]")) };
       }).catch(() => null);
       if (now && /\\[a-z]|\[\s*$/.test(now.text)) raw = raw || now.text;
       if (now && now.done) break;

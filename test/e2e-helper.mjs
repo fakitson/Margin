@@ -133,7 +133,7 @@ async function open(name) {
       }
       const st = await card
         // (the waiting words above the shimmer lines aren't the answer)
-        .evaluate((c) => ({ text: ((a) => (a && !a.querySelector(".skel") ? a.innerText : ""))(c.querySelector(".a")), err: (c.querySelector(".err") || {}).innerText || "", open: !!c.querySelector(".foot input") && !c.querySelector(".foot input").disabled }))
+        .evaluate((c) => ({ text: ((a) => (a && !a.querySelector(".skel") ? a.innerText : ""))(c.querySelector(".a")), err: (c.querySelector(".err") || {}).innerText || "", open: c.matches(":not(.busy):has(.turns)") }))
         .catch(() => ({}));
       if (!first && st.text && st.text.trim()) {
         first = Date.now() - t0;
@@ -221,7 +221,7 @@ for (const name of ["chatgpt", "gemini"]) {
   const said = {}; // what each note says while it waits, by its question
   const end = Date.now() + 90000;
   while (Date.now() < end) {
-    states = await S(".card:not(.composer)").evaluateAll((cs, n) => cs.slice(n).map((c) => ({ q: (c.querySelector(".title").innerText.match(/question (\d)/) || [])[1], say: (c.querySelector(".turns .say > span:not(.out)") || {}).textContent || "", text: ((c.querySelector(".a:not(:has(.skel))") || {}).innerText || "").trim(), err: (c.querySelector(".err") || {}).innerText || "", done: !!c.querySelector(".foot input") && !c.querySelector(".foot input").disabled })), before);
+    states = await S(".card:not(.composer)").evaluateAll((cs, n) => cs.slice(n).map((c) => ({ q: (c.querySelector(".title").innerText.match(/question (\d)/) || [])[1], say: (c.querySelector(".turns .say > span:not(.out)") || {}).textContent || "", text: ((c.querySelector(".a:not(:has(.skel))") || {}).innerText || "").trim(), err: (c.querySelector(".err") || {}).innerText || "", done: c.matches(":not(.busy):has(.turns)") })), before);
     for (const x of states) if (x.q && x.say && (said[x.q] ||= []).at(-1) !== x.say) said[x.q].push(x.say);
     if (states.length >= 4 && states.every((x) => x.err || (x.done && x.text))) break;
     await page.waitForTimeout(100);

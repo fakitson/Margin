@@ -88,7 +88,7 @@ ok(/\[a picture I attached\]/.test(sentQ) && /you can't see that picture or file
 ok((await page.locator(R('div[data-user-message-bubble]')).count()) === 1, "main chat untouched");
 const focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
 ok(focused !== "IFRAME", `keyboard focus came back to the page (${focused})`);
-await page.waitForFunction(() => !document.querySelector("margin-notes").shadowRoot.querySelector(".card .foot input").disabled, null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
+await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy):has(.turns)"), null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
 await S(".card .foot input").click();
 await page.keyboard.type("Explain more simply");
 await page.keyboard.press("Enter");

@@ -226,15 +226,15 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .card:is(.folded, .tight):not(.folding) .title { display: block; white-space: nowrap; }
 /* the buttons come over the end of the title when you point at the note, so at rest the title has the whole width */
 .hbs { position: absolute; top: 12px; right: 10px; display: flex; gap: 1px; padding-left: 28px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--paper) 26px); opacity: 0; transition: opacity .18s ease; }
-.card:hover .hbs, .card:focus-within .hbs, .asking .hbs { opacity: 1; }
+.card:hover .hbs, .hbs:focus-within, .asking .hbs { opacity: 1; }
 .title[dir="rtl"] ~ .hbs { left: 10px; right: auto; flex-direction: row-reverse; padding: 0 28px 0 0; background: linear-gradient(-90deg, transparent, var(--paper) 26px); } /* (its end is on the left) */
 /* (in a slim note they stand closer together, so more of the question stays readable beside them) */
 .card.slim .hbs { gap: 0; padding-inline: 20px 0; }
 .card.slim .title[dir="rtl"] ~ .hbs { padding-inline: 0 20px; }
 .card.slim .hbs .hb { width: 22px; }
 .pinned .head .title { padding-inline-end: 24px; }
-.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding: 0; }
-.pinned:not(:hover):not(:focus-within) .hbs .hb:not(.on) { display: none; }
+.pinned:not(:hover) .hbs:not(:focus-within) { opacity: 1; background: none; padding: 0; }
+.pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { display: none; }
 .hb { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); flex: none; pointer-events: auto; transition: background .15s ease, color .15s ease; }
 .hb:hover { color: var(--ink); background: var(--chip); }
 .hb.on { color: var(--focus); }
@@ -289,13 +289,11 @@ ${globalThis.MarginMd.css}
 .err :is(button, a) { font-size: 12px; color: var(--muted); text-decoration: none; }
 .err [data-act="retry"] { color: var(--focus); font-weight: 600; }
 .err :is(button, a):hover { text-decoration: underline; }
-.foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 16px 14px; }
+.foot { flex: none; padding: 0 16px 14px; }
 .field { flex: 1; min-width: 0; display: flex; align-items: center; height: 34px; border-radius: 17px; background: var(--chip); padding: 0 5px 0 14px; transition: box-shadow .2s ease, background .2s ease; }
 .field:focus-within, .asking .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
 .field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; outline: none; text-overflow: ellipsis; }
 .field input::placeholder { color: var(--faint); }
-/* (while an answer is on its way: there, but not yet) */
-.card.busy .field { opacity: .6; }
 .go { transition: opacity .18s ease, filter .15s ease; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; }
 .go:hover { filter: brightness(1.06); }
 /* (under an answer, the arrow comes once there's something to send) */
@@ -355,7 +353,7 @@ ${globalThis.MarginMd.css}
   // puts it into its own space (the page can't see it) and hands over its style and fonts as data,
   // so the page never loads Margin's files. Until then (or if it can't), a formula shows as its TeX.
   let mathState = ""; // "" · "loading" · "ready" · "failed"
-  const { md, line, show, tex, problem, dir, wordsIn, lengthOf, bare, composing, copying, copyNote, asCode, codeIn } = globalThis.MarginMd;
+  const { md, line, show, tex, problem, dir, wordsIn, lengthOf, bare, composing, copying, copyNote, asCode, codeIn, queue, redraw, readsOn, keepPlace, atEnd, ownScroll } = globalThis.MarginMd;
   copying(shadow, hear); // (what you copy out of a note pastes the way it reads)
   const typeset = (t, display, as) => {
     if (!window.katex && !mathState) setTimeout(loadMath);
@@ -979,7 +977,8 @@ ${globalThis.MarginMd.css}
       .catch(() => {});
   }
   const running = new Map(); // the notes whose answer is on its way (id → note), also those of a page you've gone on from
-  async function run(note, q, extra, best = "") {
+  const dropped = new WeakSet(); // (you deleted them)
+  async function run(note, q, extra, best = "", letGo = hold(note.id)) {
     running.set(note.id, note);
     const first = note.turns.length === 0;
     if (first && !note.session) joinSession(note);
@@ -991,8 +990,7 @@ ${globalThis.MarginMd.css}
     note.unfinished = Date.now(); // (your question is kept, also when you leave before its answer is here: resume)
     note.reqId = note.reqId || uid();
     render(note);
-    write();
-    const letGo = hold(note.id);
+    file(note);
     // A picture note: the picture itself goes along (usually ready by now: it's fetched while
     // you type). A follow-up in the same claude.ai chat doesn't upload it again; it's there
     // in case that chat is gone and the question has to start over.
@@ -1045,11 +1043,19 @@ ${globalThis.MarginMd.css}
     delete note.reqId;
     if (!note.error) delete note.unfinished;
     else if (!stranded.has(note.id)) note.unfinished = UP_TO_YOU; // (offline: it still comes)
+    // the next question that waits, straight away (you keep your place in the note, unless you're at its end)
+    if (note.queue && !note.error && !dropped.has(note)) {
+      const rec = cards.get(note.id);
+      if (rec) rec.follow = atEnd(rec.card, growing(rec));
+      return run(note, queue.take(note), undefined, "", letGo);
+    }
     running.delete(note.id);
     render(note);
-    await (notes.includes(note) ? write() : saveApart(note));
+    await file(note);
     letGo();
   }
+  const file = (note) => (notes.includes(note) ? write() : saveApart(note));
+  const goOn = (note) => note.queue && !note.busy && !note.error && run(note, queue.take(note));
   // (had: what had arrived of the answer before, kept if this doesn't work either)
   function askAgain(note, had) {
     const t = note.turns.pop();
@@ -1089,7 +1095,13 @@ ${globalThis.MarginMd.css}
     if (!still()) return;
     const now = ((r[key] || {}).notes || []).find((n) => n.id === note.id);
     note.busy = false;
-    if (now && !now.unfinished) return render(Object.assign(note, now, { folded: note.folded, unfinished: undefined, reqId: undefined }));
+    if (now && !now.unfinished) {
+      const waits = note.queue;
+      Object.assign(note, { queue: undefined }, now, { folded: note.folded, unfinished: undefined, reqId: undefined });
+      queue.keep(note, waits);
+      render(note);
+      return void goOn(note);
+    }
     if (!inTime(note)) return render(Object.assign(note, { turns: now ? now.turns : note.turns, error: cutOff(now || note) }));
     await askAgain(note, had);
   }
@@ -1138,7 +1150,7 @@ ${globalThis.MarginMd.css}
       card.className = `card ${note.turns.length ? "away" : "box"}`; // (a note from before shows once it has its place)
       card.setAttribute("role", "dialog");
       root.append(card);
-      rec = Object.assign(rec || {}, { card });
+      rec = Object.assign(rec || {}, { card, follow: !!note.busy });
       cards.set(note.id, rec);
       bind(note, rec);
     }
@@ -1151,16 +1163,13 @@ ${globalThis.MarginMd.css}
         if (a && text) show(a, text);
         else if (a && !a.querySelector(".skel")) a.innerHTML = meanwhile.html(last);
       });
-      if (rec.follow) keepPlace(rec);
+      if (rec.follow) keepPlace(card, true);
       return;
     }
     const asking = !note.turns.length; // the question box, before anything is asked
     const pic = note.kind === "picture";
     const title = note.title || (note.turns[0] && note.turns[0].q) || (pic ? "Ask about this picture" : "Ask Margin");
     card.setAttribute("aria-label", title);
-    const typed = card.querySelector(".field input");
-    const keep = typed ? typed.value : "";
-    const focused = typed && shadow.activeElement === typed;
     const readTo = (card.querySelector(".body") || {}).scrollTop || 0;
     const quote = pic || note.kind === "summary" ? "" : `<div class="quote"${dir(note.quote)}>${quoteHtml(note.quote)}</div>`;
     const word = asking && rec.word ? rec.word.quote : "";
@@ -1186,7 +1195,7 @@ ${globalThis.MarginMd.css}
         ${note.error ? errorHtml(note) : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">Margin couldn't send the picture itself, so this answer comes from its description, caption and the page around it.</div>` : ""}
       </div>`}
-      <div class="foot"><div class="field"><input dir="auto" data-wide="${asking ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}" `}${note.busy ? "disabled" : ""}><button class="go" data-act="send" aria-label="Ask" ${note.busy ? "disabled" : ""}>${ICON.up}</button></div></div>
+      <div class="foot"><div class="queue">${queue.html(note)}</div><div class="field"><input dir="auto" data-wide="${asking ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div></div>
       ${
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
@@ -1200,16 +1209,12 @@ ${globalThis.MarginMd.css}
       card.classList.toggle("asking", asking);
       card.classList.toggle("busy", !!note.busy);
       card.classList.toggle("on", asking || note.id === focusedId);
-      card.innerHTML = html;
+      redraw(card, html);
       hintFor(card);
     });
     if (pic) paintThumb(note, card);
-    const input = card.querySelector(".field input");
-    input.value = keep;
-    if (asking || focused) input.focus({ preventScroll: true });
-    if (note.busy && note.turns.length > 1 && rec.seen !== note.turns.length) rec.follow = true;
-    rec.seen = note.turns.length;
-    keepPlace(rec, readTo);
+    if (asking) card.querySelector(".field input").focus({ preventScroll: true });
+    keepPlace(card, rec.follow, readTo);
     if (note.id === big.id) big.ready();
   }
   // A note grows and shrinks smoothly to what's in it (and the notes below it keep up, see sizes).
@@ -1248,13 +1253,14 @@ ${globalThis.MarginMd.css}
     } else sizes.observe(card); // (a new note: layout measures it once it knows its width)
     layoutSoon();
   }
-  // After a follow-up, its question moves to the top of the note as the answer fills in below it, and
-  // stays there to read from. Otherwise, and once you've scrolled yourself, you keep your place.
-  function keepPlace(rec, readTo) {
-    const body = rec.card.querySelector(".body");
-    if (!body) return;
-    const q = rec.follow && [...body.querySelectorAll(".turns .q")].pop();
-    body.scrollTop = q ? q.offsetTop - body.offsetTop - 2 : readTo;
+  const growing = (rec) => (rec.growing && rec.growing.playState === "running" ? rec.goal - rec.card.offsetHeight : 0); // (how much higher it's still getting)
+  // The questions that wait, above the field
+  function showQueue(note) {
+    const rec = cards.get(note.id);
+    const end = !rec.follow && atEnd(rec.card, growing(rec));
+    grow(rec, () => (rec.card.querySelector(".queue").innerHTML = queue.html(note)));
+    if (end) keepPlace(rec.card, false, 1e6);
+    write();
   }
   const modelName = (m) => {
     const x = String(m || "").match(/(opus|sonnet|haiku)[-_ ]?(\d+)(?:[-_.](\d{1,2}))?(?!\d)/i);
@@ -1263,17 +1269,27 @@ ${globalThis.MarginMd.css}
 
   function bind(note, rec) {
     const { card } = rec;
+    const field = () => card.querySelector(".field input");
+    // asked now, or once the answer that's on its way is here (queue)
     const ask = (q) => {
       q = norm(q);
-      if (note.busy) return;
-      const field = card.querySelector(".field input");
-      if (field) field.value = "";
-      if (!note.turns.length || q) focusOn(note, true);
-      if (!note.turns.length) {
-        run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : JUST_ENTER));
-        return;
+      const first = !note.turns.length;
+      if (!q && !first) return;
+      if (first) field().value = "";
+      if (note.busy || note.queue) {
+        queue.add(note, q);
+        if (note.busy) return showQueue(note);
+        q = queue.take(note); // (the one before them got no answer: now the first that waits)
       }
-      if (q) run(note, q);
+      focusOn(note, true);
+      rec.follow = true;
+      run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : JUST_ENTER));
+    };
+    const askTyped = () => {
+      const q = field().value;
+      field().value = "";
+      ask(q);
+      field().focus({ preventScroll: true }); // (you can type the next one right away)
     };
     card.addEventListener("click", (e) => {
       const b = e.target.closest("[data-act], [data-q], [data-word]");
@@ -1287,7 +1303,13 @@ ${globalThis.MarginMd.css}
         return ask(MEANS_Q);
       }
       const act = b.dataset.act;
-      if (act === "send") return ask(card.querySelector(".field input").value);
+      if (act === "send") return askTyped();
+      if (act === "unqueue") {
+        // one that waits, back in the field, before what's there
+        field().value = [queue.take(note, Number(b.dataset.i)), norm(field().value)].filter(Boolean).join(" ");
+        showQueue(note);
+        return field().focus({ preventScroll: true });
+      }
       if (act === "expand") return note.id === big.id ? big.press() : big.open(note.id, card);
       if (note.id === big.id && act === "fold") return;
       if (act === "fold" && (opens() || performance.now() - rec.openedAt < 500)) return; // (the press that opened it doesn't fold it too)
@@ -1325,12 +1347,14 @@ ${globalThis.MarginMd.css}
       if (!e.target.matches(".field input") || composing(e)) return;
       if (e.key === "Enter") {
         e.preventDefault();
-        ask(e.target.value);
+        askTyped();
+      } else if (e.key !== "Escape" && !readsOn(e)) return;
+      // (an empty question box never keeps you from reading on: these keys close it and scroll the page)
+      else if (!note.turns.length) remove(note);
+      else if (note.id !== big.id) {
+        e.target.blur();
+        if (e.key === "Escape") leave();
       }
-      if (note.turns.length) return e.key === "Escape" && leave();
-      if (e.key === "Escape") return remove(note);
-      // an empty box never keeps you from reading on: these keys close it and scroll the page
-      else if (!e.target.value && !e.ctrlKey && !e.metaKey && !e.altKey && [" ", "PageDown", "PageUp", "ArrowDown", "ArrowUp"].includes(e.key)) remove(note);
     });
     // …nor from copying the word you double-clicked
     card.addEventListener("copy", (e) => {
@@ -1339,7 +1363,7 @@ ${globalThis.MarginMd.css}
       e.preventDefault();
       remove(note);
     });
-    for (const t of ["wheel", "touchmove"]) card.addEventListener(t, () => (rec.follow = false), { passive: true });
+    ownScroll(card, () => (rec.follow = false));
     // only its title was showing, for want of room: it opens, right beside its line (with its line
     // out of sight the note would be too: then it opens where it is)
     const opens = () => {
@@ -1473,19 +1497,22 @@ ${globalThis.MarginMd.css}
     if (i < 0) return;
     takeOff(note);
     if (!note.turns.length) return; // a question box you closed: nothing to undo
+    dropped.add(note);
     if (filed && note.url === shownFor) filed.delete(note.id), save();
     else saveApart(note, "gone");
     const key = keyOf(note);
     if (note.session) chrome.runtime.sendMessage({ type: "session-unnote", key, id: note.id }).catch(() => {}); // (out of its session too)
     clearTimeout(undoTimer);
     toast("Note deleted", 5000, "Undo", () => {
-      note.busy = false;
+      dropped.delete(note);
+      note.busy = running.has(note.id);
       if (!ownPage(note)) saveApart(note, "back"); // (you've gone on to another page)
       else {
         notes.splice(Math.min(i, notes.length), 0, note);
         anchor(note);
         render(note);
         save();
+        goOn(note);
       }
       if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
     });
@@ -1579,7 +1606,7 @@ ${globalThis.MarginMd.css}
   function take(rec) {
     const had = filed;
     let again = false;
-    filed = new Map(((rec || {}).notes || []).filter((n) => n && n.id && Array.isArray(n.turns) && n.turns.length).map((n) => [n.id, n]));
+    filed = new Map(((rec || {}).notes || []).filter((n) => n && n.id && Array.isArray(n.turns) && n.turns.length).map((n) => [n.id, queue.tidy(n)]));
     for (const n of notes.filter((x) => x.url === shownFor && x.turns.length)) {
       const t = filed.get(n.id);
       if (!t && had && had.has(n.id)) {
@@ -1587,16 +1614,20 @@ ${globalThis.MarginMd.css}
         if (rec && Math.abs((rec.updated || 0) - (wrote.get(n.id) || 0)) < 1000) again = true;
         else takeOff(n);
       }
-      if (!t || n.busy) continue;
+      const on = n.busy && elsewhere.has(n.id) && t && t.turns.length > n.turns.length; // (the other tab is at its next question)
+      if (!t || (n.busy && !on)) continue;
       if (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length) again = true; // (this tab has the answer)
       else {
         const same = words(t) === words(n);
+        const waits = n.queue;
         for (const k of Object.keys(n)) if (!(k in t) && !OWN.includes(k)) delete n[k];
         for (const k of Object.keys(t)) if (!OWN.includes(k) && !(same && k === "turns")) n[k] = t[k];
+        queue.keep(n, waits);
         if (same) continue;
         n.error = null;
-        if (inTime(n)) resume(n);
+        if (inTime(n) && !on) resume(n);
         render(n);
+        goOn(n);
       }
     }
     if (again) save();

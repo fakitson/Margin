@@ -172,7 +172,7 @@ const look = () =>
   });
 const rectOf = (sel) => page.evaluate((s) => (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(document.querySelector(s).getBoundingClientRect()), sel);
 const S = (sel) => page.locator("margin-page").locator(sel);
-const answered = () => page.waitForFunction(() => ![...document.querySelector("margin-page").shadowRoot.querySelectorAll(".field input")].some((i) => i.disabled), null, { timeout: 15000 });
+const answered = () => page.waitForFunction(() => !document.querySelector("margin-page").shadowRoot.querySelector(".card.busy"), null, { timeout: 15000 });
 const ask = async (q = "") => {
   if (q) await page.keyboard.type(q);
   await page.keyboard.press("Enter");
@@ -886,7 +886,7 @@ await clearAll();
   const n0 = bodies.length;
   await goOn("/wiki/Tide_pool", 0);
   await pause(400);
-  const mid = await S(".card:has(.turns)").evaluateAll((all) => all.filter((c) => c.querySelector(".field input").disabled).length);
+  const mid = await S(".card.busy:has(.turns)").count();
   await pause(1500);
   wait = 0;
   const done = (await look()).notes;

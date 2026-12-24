@@ -7,8 +7,9 @@
 - **Very long chats** stay quick: typing, scrolling, asking.
 - **Half an answer** is never lost. On a website, one that breaks off is asked for again.
 - **Copy a word** in a chat: double-click it, Ctrl+C.
+- **Keep asking:** type your next question while an answer is still coming. It waits in line, faint, above the field.
 
-**Checked:** all 46 test suites pass, the ones that depend on letter widths also with GitHub's kind of font.
+**Checked:** all 47 test suites pass, the ones that depend on letter widths also with GitHub's kind of font.
 
 **Not checked:** the real claude.ai, chatgpt.com and gemini.google.com ([#35](https://github.com/fakitson/margin/issues/35)).
 

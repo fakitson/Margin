@@ -1,0 +1,418 @@
+// Your next question while an answer is still coming (mocked, offline), in a chat and on a website: you
+// ask, the cursor stays in the note, and you type on. Enter: the question waits above the field and goes
+// out by itself once the answer is here. What you're typing is never touched, and where you read stays.
+// Run: node test/e2e-next-question.mjs
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import https from "node:https";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const src = process.env.MARGIN_EXT || path.join(here, ".."); // MARGIN_EXT: test another build of the extension
+// (a copy of Margin with "every website" already allowed: a test can't click the browser's own prompt)
+const ext = fs.mkdtempSync(path.join(os.tmpdir(), "margin-next-ext-"));
+for (const f of ["src", "vendor", "icons"]) fs.cpSync(path.join(src, f), path.join(ext, f), { recursive: true });
+const manifest = JSON.parse(fs.readFileSync(path.join(src, "manifest.json"), "utf8"));
+manifest.host_permissions = manifest.optional_host_permissions;
+fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest));
+
+let bad = 0;
+const ok = (cond, msg, extra) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${msg}${!cond && extra !== undefined ? "  -> " + JSON.stringify(extra).slice(0, 900) : ""}`);
+  if (!cond) bad++;
+};
+
+// ---------- claude.ai and a website, both from this computer. Claude answers when the test says so ----------
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-next-cert-"));
+execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=claude.ai"], { stdio: "ignore" });
+const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+const read = (f) => fs.readFileSync(path.join(here, f));
+const asked = []; // every question that got to Claude, oldest first
+let seen = 0; // how many of them this test has dealt with
+const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
+  const { pathname: p } = new URL(req.url, "https://x");
+  const send = (type, body, code = 200) => (res.writeHead(code, { "content-type": type }), res.end(body));
+  const json = (obj, code) => send("application/json", JSON.stringify(obj), code);
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", () => {
+    if (!(req.headers.host || "").startsWith("claude.ai")) return send("text/html; charset=utf-8", read("mock-wiki.html"));
+    if (p.startsWith("/__mock/")) return send(p.endsWith(".css") ? "text/css" : "text/javascript", fs.readFileSync(path.join(src, "vendor/katex", path.basename(p))));
+    if (p === "/api/organizations") return json([{ uuid: "org-1", capabilities: ["chat"] }]);
+    if (p.endsWith("/chat_conversations")) return json(req.method === "GET" ? [] : { uuid: JSON.parse(raw).uuid, name: JSON.parse(raw).name, is_temporary: true });
+    if (!p.endsWith("/completion")) return p.startsWith("/api/") ? json({}) : send("text/html; charset=utf-8", read("mock-claude.html"));
+    const { prompt } = JSON.parse(raw);
+    let begun = false;
+    const say = (text) => {
+      if (!begun) {
+        begun = true;
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(event("message_start", { message: { uuid: `a-${Date.now()}-${asked.length}`, model: "claude-haiku-5-5" } }));
+      }
+      res.write(event("content_block_delta", { index: 0, delta: { type: "text_delta", text } }));
+    };
+    asked.push({
+      prompt,
+      say,
+      done: (text = "") => (say(`${text}\n\nSubject: Beams\nNote title: The wall`), res.end(event("message_stop", {}))),
+      limit: () => json({ type: "error", error: { type: "rate_limit_error", message: "You've reached your message limit." } }, 429),
+    });
+  });
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const to = `127.0.0.1:${server.address().port}`;
+const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-next-")), {
+  channel: "chromium",
+  headless: true,
+  viewport: { width: 1440, height: 900 },
+  ignoreHTTPSErrors: true,
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP claude.ai:443 ${to},MAP wiki.example:443 ${to},MAP * ~NOTFOUND`],
+});
+const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+await sw.evaluate(() => chrome.storage.local.set({ welcomed: true, onboarded: true, web: true }));
+await new Promise((r) => setTimeout(r, 800));
+for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
+for (let i = 0; i < 40 && !(await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length)); i++) await new Promise((r) => setTimeout(r, 100));
+
+const errors = [];
+let page = null;
+async function tab() {
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(8000);
+  p.on("pageerror", (e) => errors.push(e.message));
+  return p;
+}
+const wait = (ms) => page.waitForTimeout(ms);
+const until = async (test, ms = 6000) => {
+  const t0 = Date.now();
+  let v = await test();
+  while (!v && Date.now() - t0 < ms) await wait(30), (v = await test());
+  return v;
+};
+// The next question that gets to Claude (null: none did)
+async function next(ms = 6000) {
+  await until(() => asked.length > seen, ms);
+  return asked[seen] ? asked[seen++] : null;
+}
+let host = "margin-notes"; // (on a website: margin-page)
+const S = (sel, o) => page.locator(host).locator(sel, o);
+const where = { "margin-notes": { url: "https://claude.ai/chat/66666666-2222-4333-8444-555555555555", lines: ".font-claude-response > p", name: "chat" }, "margin-page": { url: "https://wiki.example/wiki/Tide_pool", lines: "p", name: "website" } };
+
+// The note you're on, as you see it
+const look = (n = 0, on = page) =>
+  on.evaluate(
+    ([host, n]) => {
+      const r = document.querySelector(host).shadowRoot;
+      const c = [...r.querySelectorAll(".card:has(.turns)")].filter((c) => !c.matches(".stand"))[n];
+      if (!c) return null;
+      const field = c.querySelector(".foot input");
+      const seen = (e) => !!e && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      const site = document.querySelector("[contenteditable]");
+      return {
+        turns: [...c.querySelectorAll(".turns > .a")].map((a) => [(a.previousElementSibling && a.previousElementSibling.matches(".q") ? a.previousElementSibling : c.querySelector(".title")).textContent.trim(), a.querySelector(".skel") ? "…" : a.textContent.trim()]),
+        waits: [...c.querySelectorAll(".queue > *")].filter(seen).map((e) => e.textContent.trim()),
+        field: field.value,
+        here: r.activeElement === field, // the cursor is in it
+        busy: c.classList.contains("busy"),
+        err: seen(c.querySelector(".err")) ? c.querySelector(".err").innerText.replace(/\s+/g, " ").trim() : "",
+        buttons: [...c.querySelectorAll(".hbs .hb")].filter(seen).length,
+        site: site ? site.textContent : "",
+      };
+    },
+    [host, n]
+  );
+const until2 = async (test, ms) => ((await until(async () => ((await look()) || 0) && test(await look()), ms)), look());
+// Double-click the n-th paragraph, type a question, Enter
+async function askLine(n, q, on = page) {
+  const at = await on.evaluate(
+    ([sel, n]) => {
+      const p = [...document.querySelectorAll(sel)].filter((p) => p.innerText.length > 60)[n];
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      const b = r.getClientRects()[0];
+      return { x: b.left + 60, y: b.top + b.height / 2 };
+    },
+    [where[host].lines, n]
+  );
+  await on.mouse.move(at.x, at.y, { steps: 3 });
+  await wait(120);
+  await on.mouse.dblclick(at.x, at.y);
+  await wait(250);
+  await on.keyboard.type(q);
+  await on.keyboard.press("Enter");
+  await on.mouse.move(700, 880); // (out of the way: what a note shows by itself)
+}
+async function open(h) {
+  host = h;
+  const { url, name } = where[h];
+  await page.goto("about:blank");
+  await sw.evaluate(() => chrome.storage.local.get(null).then((all) => chrome.storage.local.remove(Object.keys(all).filter((k) => /^margin(:|-web:)/.test(k)))));
+  await page.goto(url);
+  await page.waitForFunction((h) => !!document.querySelector(h), h);
+  if (h === "margin-notes") await page.waitForSelector(".font-claude-response .katex");
+  await wait(700);
+  await page.bringToFront();
+  return name;
+}
+const has = (it, q) => !!it && it.prompt.includes(q);
+
+page = await tab();
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  // 1) You ask, and type on: it's the note you're writing in
+  await askLine(0, "Why one?");
+  const a1 = await next();
+  await page.keyboard.type("and the slope");
+  let l = await look();
+  ok(l.busy && l.field === "and the slope" && l.here && l.site === "", `${name}: you've asked; what you type now lands in the note, while its answer is on the way`, l);
+  ok(!l.buttons, `${name}: ...and the note stays calm: its buttons come when you point at it, not because the cursor is in it`, l.buttons);
+
+  // 2) The answer arrives and ends while you're in the middle of typing: nothing happens to that
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
+  a1.say("Because the wall ");
+  await until2((l) => /Because the wall/.test(l.turns[0][1]));
+  a1.done("holds the beam.");
+  await until2((l) => !l.busy);
+  await page.keyboard.type("whole ");
+  l = await look();
+  ok(!l.busy && l.field === "and the whole slope" && l.here, `${name}: the answer ends while you type: your words and your place in them stay`, l);
+  await page.keyboard.press("Enter");
+  const a2 = await next();
+  l = await look();
+  ok(has(a2, "and the whole slope") && l.field === "" && l.here && l.turns.length === 2, `${name}: ...Enter asks it, and the cursor is there for the next one`, l);
+
+  // 3) Enter while an answer is on its way: the question waits its turn
+  await page.evaluate((h) => (document.querySelector(h).shadowRoot.querySelector(".card.busy .turns .skel").mine = true), h);
+  await page.keyboard.type("first next?");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("second next?");
+  await page.keyboard.press("Enter");
+  await wait(400);
+  l = await look();
+  ok(l.waits.join("|") === "first next?|second next?" && l.field === "" && l.here && l.turns.length === 2 && asked.length === seen, `${name}: Enter during an answer: the questions wait above the field, and nothing is sent yet`, { l, sent: asked.length - seen });
+  const kept = await page.evaluate((h) => {
+    const c = document.querySelector(h).shadowRoot.querySelector(".card.busy");
+    const q = c.querySelector(".queue");
+    const [a, b, f] = [c, q, c.querySelector(".field")].map((e) => e && e.getBoundingClientRect());
+    return { same: !!(c.querySelector(".turns .skel") || {}).mine, inside: !!q && b.left >= a.left && b.right <= a.right && b.bottom <= f.top + 1 && f.bottom <= a.bottom, faint: !!q && getComputedStyle(q.firstElementChild).opacity < 0.8, at: [a, b, f].map((r) => r && [r.left, r.top, r.right, r.bottom].map(Math.round)), css: c.className };
+  }, h);
+  ok(kept.same && kept.inside && kept.faint, `${name}: ...faint, just above the field, and the three dots go on turning`, kept);
+
+  // 4) Press one to change it
+  await S(".queue > *").nth(1).click().catch(() => {});
+  l = await look();
+  ok(l.waits.join("|") === "first next?" && l.field === "second next?" && l.here, `${name}: press one that waits: it's back in the field`, l);
+  await page.keyboard.press("End");
+  await page.keyboard.type(" (changed)");
+  await page.keyboard.press("Enter");
+  await page.mouse.move(700, 880);
+
+  // 5) The answer is here: the next one goes out by itself, without a blink in between
+  await page.evaluate((h) => {
+    const r = document.querySelector(h).shadowRoot;
+    window.__idle = 0;
+    const each = () => ((window.__idle += r.querySelector(".card.busy") ? 0 : 1), (window.__watch = requestAnimationFrame(each)));
+    each();
+  }, h);
+  a2.done("So is the slope.");
+  const a3 = await next();
+  await wait(300);
+  l = await look();
+  const idle = await page.evaluate(() => (cancelAnimationFrame(window.__watch), window.__idle));
+  ok(has(a3, "first next?") && !has(a3, "second next?") && l.busy && l.turns.length === 3 && l.turns[1][1] === "So is the slope." && l.turns[2].join() === "first next?,…" && l.waits.join("|") === "second next? (changed)", `${name}: the answer is here: the next question goes out by itself`, { l, sent: a3 && a3.prompt.slice(-300) });
+  ok(idle === 0, `${name}: ...straight on, without the note looking finished in between`, idle);
+  if (a3) a3.done("Third answer.");
+  const a4 = await next();
+  if (a4) a4.done("Fourth answer.");
+  l = await until2((l) => !l.busy);
+  ok(has(a4, "second next? (changed)") && !l.waits.length && !l.err && l.here && l.turns.slice(2).map((t) => t.join(": ")).join(" / ") === "first next?: Third answer. / second next? (changed): Fourth answer.", `${name}: ...one after the other, each with its own answer`, l);
+
+  // 6) The answer doesn't come: what waits stays, and goes on once it's there after all
+  await page.keyboard.type("third?");
+  await page.keyboard.press("Enter");
+  const a5 = await next();
+  await page.keyboard.type("after that?");
+  await page.keyboard.press("Enter");
+  if (a5) a5.limit();
+  l = await until2((l) => l.err);
+  await wait(500);
+  ok(/limit/i.test(l.err) && l.waits.join() === "after that?" && asked.length === seen, `${name}: no answer (your limit): the question behind it waits on`, { l, sent: asked.length - seen });
+  await S('.err [data-act="retry"]').click().catch(() => {});
+  const a6 = await next();
+  if (a6) a6.done("Sixth answer.");
+  const a7 = await next();
+  if (a7) a7.done("Seventh answer.");
+  l = await until2((l) => !l.busy && l.turns.length === 6);
+  ok(has(a6, "third?") && has(a7, "after that?") && !l.err && !l.waits.length && l.turns.at(-1).join(": ") === "after that?: Seventh answer.", `${name}: ...Try again, and it goes on from there`, l);
+
+  // 7) You reload the page: both still come
+  await wait(400); // (the note is done growing: Playwright scrolls the page to reach a field that moves)
+  await S(".foot input").first().click();
+  await page.keyboard.type("before the reload?");
+  await page.keyboard.press("Enter");
+  let a8 = await next();
+  await page.keyboard.type("and behind it?");
+  await page.keyboard.press("Enter");
+  await wait(100);
+  await page.reload();
+  await page.waitForFunction((h) => !!document.querySelector(h)?.shadowRoot.querySelector(".card.busy"), h).catch(() => {});
+  await page.bringToFront();
+  if (h === "margin-notes") a8 = await next(12000); // (on a website, Margin's background is still at it)
+  l = await until2((l) => l.waits.length);
+  ok(has(a8, "before the reload?") && l && l.busy && l.waits.join() === "and behind it?", `${name}: after a reload the answer still comes, and the question behind it waits`, l);
+  if (a8) a8.done("Eighth answer.");
+  const a9 = await next();
+  if (a9) a9.done("Ninth answer.");
+  l = await until2((l) => !l.busy && !l.waits.length);
+  ok(has(a9, "and behind it?") && l.turns.slice(-2).map((t) => t.join(": ")).join(" / ") === "before the reload?: Eighth answer. / and behind it?: Ninth answer.", `${name}: ...and then goes out`, l && l.turns.slice(-2));
+
+  // 8) The cursor in an empty field never keeps you from reading on: Page Down scrolls the page
+  await askLine(1, "Why two?");
+  const b1 = await next();
+  const far = () => page.evaluate(() => Math.round([...document.querySelectorAll("*")].reduce((n, e) => n + e.scrollTop, 0)));
+  const was = await far();
+  const cursor = await page.evaluate((h) => ((a) => !!a && a.matches(".card.busy .foot input"))(document.querySelector(h).shadowRoot.activeElement), h);
+  await page.keyboard.press("PageDown");
+  await wait(600);
+  const down = await far();
+  ok(cursor && down > was + 100, `${name}: the cursor is in the note, and Page Down still scrolls the page (${was} → ${down})`, { cursor });
+  if (b1) b1.done("Because of two.");
+  await wait(600);
+}
+
+// ---------- only in chats ----------
+await open("margin-notes");
+{
+  // A long answer: where you read stays where it is when it ends
+  await askLine(0, "Tell me all of it");
+  const a = await next();
+  const long = Array.from({ length: 24 }, (_, i) => `Point ${i + 1}: the moment is largest at the wall, and it falls to zero at the free end.`).join("\n\n");
+  a.say(long);
+  await until2((l) => /Point 24/.test(l.turns[0][1]));
+  await wait(400);
+  const body = S(".card.busy .body");
+  const b = await body.boundingBox();
+  await page.mouse.move(b.x + 100, b.y + 80);
+  await page.mouse.wheel(0, -4000);
+  await wait(200);
+  await page.mouse.wheel(0, 120);
+  await wait(300);
+  const top = () => S(".card .body").first().evaluate((e) => Math.round(e.scrollTop));
+  const was = await top();
+  a.done("\n\nThat's all.");
+  await until2((l) => !l.busy);
+  await wait(500);
+  const now = await top();
+  ok(was > 20 && was < 300 && Math.abs(now - was) < 3, `chat: you're reading the start of a long answer: it ends, and you stay where you are (${was} → ${now})`);
+  // ...and so do you when the question behind it goes out
+  await S(".foot input").first().click();
+  await page.keyboard.type("one more?");
+  await page.keyboard.press("Enter");
+  const c = await next();
+  c.say(long);
+  await until2((l) => l.turns.length === 2 && /Point 24/.test(l.turns[1][1]));
+  await page.keyboard.type("and then?");
+  await page.keyboard.press("Enter");
+  await page.mouse.move(b.x + 100, b.y + 80);
+  await page.mouse.wheel(0, -200);
+  await wait(300);
+  const mid = await top();
+  c.done("");
+  const d = await next();
+  await wait(500);
+  const then = await top();
+  ok(has(d, "and then?") && mid > 300 && Math.abs(then - mid) < 3, `chat: ...also when the next question goes out by itself (${mid} → ${then})`);
+  if (d) d.done("Then nothing.");
+  await wait(400);
+}
+{
+  // Off to another chat and back: it goes on there
+  await open("margin-notes");
+  await askLine(0, "Why here?");
+  const a = await next();
+  await page.keyboard.type("and next?");
+  await page.keyboard.press("Enter");
+  await wait(100);
+  const [from, off] = [where[host].url, "/chat/77777777-2222-4333-8444-555555555555"];
+  await page.evaluate((u) => { history.pushState({}, "", u); }, off); // prettier-ignore
+  await wait(1500);
+  a.done("Because it's here.");
+  await wait(800);
+  const sent = asked.length - seen;
+  await page.evaluate((u) => { history.pushState({}, "", u); }, from); // prettier-ignore
+  const b = await next(9000);
+  if (b) b.done("Next answer.");
+  const l = await until2((l) => l && !l.busy && l.turns.length === 2, 9000);
+  ok(sent === 0 && has(b, "and next?") && l && !l.waits.length && l.turns.map((t) => t.join(": ")).join(" / ") === "Why here?: Because it's here. / and next?: Next answer.", "chat: you go to another chat and come back: the question behind it goes out then", { sent, l });
+}
+for (const h of ["margin-notes", "margin-page"]) {
+  // The same page in a second tab: the question goes out once
+  const name = await open(h);
+  await askLine(0, "Why twice?");
+  const a = await next();
+  await page.keyboard.type("only once?");
+  await page.keyboard.press("Enter");
+  await wait(500);
+  const two = await tab();
+  await two.goto(where[h].url);
+  await two.waitForFunction((h) => !!document.querySelector(h)?.shadowRoot.querySelector(".card"), h).catch(() => {});
+  await two.waitForTimeout(600);
+  a.done("Because of the test.");
+  const b = await next();
+  if (b) b.done("Once.");
+  await wait(2500);
+  const [l, m] = [await look(), await look(0, two)];
+  const good = (l) => l && !l.busy && !l.err && !l.waits.length && l.turns.map((t) => t.join(": ")).join(" / ") === "Why twice?: Because of the test. / only once?: Once.";
+  ok(has(b, "only once?") && asked.length === seen && good(l) && good(m), `${name}: open in two tabs: it's asked once, and both have the answers`, { sent: asked.length - seen, l, m });
+  await two.close();
+}
+{
+  // Writing Japanese: the answer ends while a word is still being put together
+  await open("margin-notes");
+  await askLine(0, "Why now?");
+  const a = await next();
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+  a.done("Because.");
+  await until2((l) => !l.busy);
+  await wait(300);
+  await cdp.send("Input.imeSetComposition", { text: "にほ", selectionStart: 2, selectionEnd: 2 });
+  await cdp.send("Input.insertText", { text: "日本" });
+  const l = await look();
+  ok(l.field === "日本" && l.here, "chat: the answer ends in the middle of a Japanese word: the word goes on", l);
+}
+{
+  // "Test me": what you type while the test question is on its way is for that question
+  await sw.evaluate(() => chrome.storage.local.set({ studyMode: true }));
+  await open("margin-notes");
+  await askLine(0, "Why test?");
+  const a = await next();
+  a.done("Because the wall holds the beam, so there is no deflection and no slope there, and both constants of integration have to vanish.");
+  await until2((l) => !l.busy);
+  await wait(500);
+  await S('[data-act="quiz"]').first().click();
+  const q = await next();
+  await page.keyboard.type("zero");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  const l = await look();
+  ok(l.busy && l.field === "zero" && l.here && !l.waits.length && asked.length === seen, "chat: Test me: the cursor is ready for your answer, and Enter waits until the question is there", { l, sent: asked.length - seen });
+  if (q) q.done("What is the slope at the wall?");
+  await until2((l) => !l.busy);
+  await page.keyboard.press("Enter");
+  const c = await next();
+  ok(has(c, "zero"), "chat: ...then it's your answer", c && c.prompt.slice(-300));
+  if (c) c.done("Right. The wall holds it.");
+  await wait(400);
+  await sw.evaluate(() => chrome.storage.local.remove("studyMode"));
+}
+ok(!errors.length, "no errors on any page", errors);
+
+await ctx.close();
+server.close();
+for (const d of [ext, tmp]) fs.rmSync(d, { recursive: true, force: true });
+process.exit(bad ? 1 : 0);

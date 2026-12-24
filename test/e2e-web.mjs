@@ -274,6 +274,7 @@ page.on("console", (m) => /error/i.test(m.type()) && console.log("CONSOLE", m.te
 page.on("pageerror", (e) => console.log("PAGEERR", e.message));
 await page.goto("https://news.example/2026/12/rates?utm_source=secret#comments");
 const M = (sel) => page.locator("margin-page").locator(sel);
+const done = (card) => card.and(M(".card:not(.busy)")).locator(".turns").waitFor({ timeout: 10000 }).catch(() => {}); // (its answer is all there)
 await page.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 }).catch(() => {});
 ok((await page.locator("margin-page").count()) === 1, "Margin is on the news site (every website is on)");
 
@@ -469,7 +470,7 @@ ok(/Write in the language of the page, even though these instructions are in Eng
   const asked = async (n) => {
     for (let i = 0; i < 40 && (bodies.length <= n || !/My question about that part: What does this mean here\?/.test(bodies[bodies.length - 1].prompt)); i++) await page.waitForTimeout(250);
     const { prompt } = bodies[bodies.length - 1];
-    await M(".card .field input:not([disabled])").last().waitFor({ timeout: 10000 }).catch(() => {});
+    await M(".card:not(.busy) .turns").last().waitFor({ timeout: 10000 }).catch(() => {});
     return (prompt.match(/<the_part_i_mean>\n([\s\S]*?)\n<\/the_part_i_mean>/) || [])[1] + (/My question about that part: What does this mean here\?/.test(prompt) ? "?" : "");
   };
   const pt = await page.evaluate(() => {
@@ -694,7 +695,7 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   const sent = bodies.length;
   await card.hover();
   await card.locator('.more button:has-text("Background")').click();
-  await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(() => {});
+  await done(card);
   ok(bodies.length === sent + 1 && /what led up to it/.test(bodies[bodies.length - 1].prompt), "Background: one tap asks what's behind it");
   ok((await page.locator("margin-page").locator('[data-act="examples"], [data-act="quiz"]').count()) === 0, "no Examples or Test me on website notes");
   // Study mode: the popup on this page offers its study sheet; the sheet sorts the notes, tested ones by their last result
@@ -1350,7 +1351,7 @@ async function pictureTests() {
   for (let i = 0; i < 40 && bodies.length === sent; i++) await page.waitForTimeout(250);
   const tb = bodies[sent] || { prompt: "" };
   ok(tb.prompt.includes("[Picture: Fishing boats in the old harbour at dusk — The old harbour at dusk, 1932.]") && tb.prompt.includes("⟦fish stocks collapsed⟧") && !(tb.files || []).length, "highlighted text: the page's pictures are named where they sit, and no picture is sent");
-  await M(".card").last().locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(() => {});
+  await done(M(".card").last());
 
   // a reload: the picture's note is back beside its picture
   await page.waitForTimeout(500);
@@ -1414,7 +1415,7 @@ async function pictureTests() {
     const { card } = await openPicture("#photo");
     await card.locator(".field input").press("Enter");
     await card.locator('.a:has-text("Via the helper tab")').waitFor({ timeout: 60000 }).catch(diag(card));
-    await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(diag(card));
+    await done(card);
     ok((await card.locator(".nopic").count()) === 1 && (await card.locator(".err").count()) === 0, "no upload works: the answer still arrives, and the note says it couldn't send the picture itself");
     await card.locator('[data-act="del"]').click();
   }
@@ -1428,7 +1429,7 @@ async function pictureTests() {
     const { card } = await openPicture("#photo");
     await card.locator(".field input").press("Enter");
     await card.locator('.a:has-text("I can see the picture you pasted")').waitFor({ timeout: 60000 }).catch(diag(card));
-    await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(diag(card));
+    await done(card);
     const t =await card.locator(".a").innerText().catch(() => "");
     ok(/I can see the picture you pasted \(image\/(png|jpeg)\)/.test(t) && (await card.locator(".nopic").count()) === 0, `ChatGPT: the picture is pasted into its chat box and goes with the question once it's ready (${t.slice(0, 80)})`);
   }
@@ -1446,7 +1447,7 @@ async function pictureTests() {
     const { card } = await openPicture("#photo");
     await card.locator(".field input").press("Enter");
     await card.locator('.a:has-text("I can see the picture you pasted")').waitFor({ timeout: 60000 }).catch(diag(card));
-    await card.locator(".field input:not([disabled])").waitFor({ timeout: 10000 }).catch(diag(card));
+    await done(card);
     const t = await card.locator(".a").innerText().catch(() => "");
     await page.waitForTimeout(2500); // (a second copy, put in late, would show up by now)
     const left = await Promise.all(ctx.pages().filter((p) => p.url().includes("chatgpt.com")).map((p) => p.evaluate(() => (window.__slowPaste ? window.__attached.length : -1)).catch(() => -1)));

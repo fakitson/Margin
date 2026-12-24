@@ -141,6 +141,7 @@ async function open({ web, width, chat = "11111111" }) {
               wide: t ? t.getBoundingClientRect().width : 0,
               inside: !!b && b.getClientRects().length > 0, // (more than its title is there)
               left2: b ? b.scrollHeight - b.clientHeight - b.scrollTop : 0,
+              asked: ((q) => (q && b ? { at: q.getBoundingClientRect().top - b.getBoundingClientRect().top } : null))([...c.querySelectorAll(".turns > .q")].pop()), // (your last question, below the top of the text you see)
               read: b ? b.scrollTop : 0,
             };
           });
@@ -267,7 +268,7 @@ for (const { name, web, width, lower, upper, other } of [
   const back = await film(() => title.click(), 700);
   ok(back.every((f) => f.cards.every((c) => !c.bar)), `${name}: opening a folded note: no scrollbar while it opens`, back.filter((f) => f.cards.some((c) => c.bar)).length);
 
-  // a long one scrolls inside its note: you follow its end, or stay where you scroll to
+  // a long one scrolls inside its note: you read it from its start, or stay where you scroll to
   how = "long";
   const field = S(".card.focus .foot input, .card.on .foot input").first();
   await field.click();
@@ -280,7 +281,8 @@ for (const { name, web, width, lower, upper, other } of [
   const busy = long.map((f) => f.cards.find((c) => c.busy)).filter(Boolean);
   const wide = new Set(busy.filter((c) => c.wide).map((c) => Math.round(c.wide)));
   ok(busy.some((c) => c.bar) && wide.size === 1, `${name}: a long answer gets a scrollbar beside its text, which doesn't wrap anew`, { bar: busy.some((c) => c.bar), widths: [...wide] });
-  if (!web) ok(busy.slice(-20).every((c) => c.left2 < 60), `${name}: while it arrives you see its last lines`, busy.slice(-20).map((c) => Math.round(c.left2)));
+  const read = busy.filter((c) => c.bar && c.asked && c.left2 > 60); // (as high as it gets, with more below)
+  ok(read.length > 10 && read.every((c) => Math.abs(c.asked.at) < 12), `${name}: your question stays at the top while its answer fills in below, so you read from the start`, [read.length, read.map((c) => Math.round(c.asked.at)).filter((v) => Math.abs(v) >= 12).slice(0, 20)]);
 
   // the cursor is back in the note's empty field after a follow-up: the next line is still a double-click away
   await dbl(upper);

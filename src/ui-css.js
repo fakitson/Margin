@@ -150,7 +150,7 @@ svg.wires .mk.on .u { opacity: .56; }
   position: absolute; top: 12px; right: 10px; display: flex; gap: 1px; padding-left: 28px; pointer-events: none;
   background: linear-gradient(90deg, transparent, var(--card-bg) 26px); opacity: 0; transition: opacity .18s ease;
 }
-.card:hover .hbs, .card:focus-within .hbs { opacity: 1; }
+.card:hover .hbs, .hbs:focus-within { opacity: 1; }
 .hbs .hb { pointer-events: auto; } /* (the fade itself lets clicks through to the title) */
 .title[dir="rtl"] ~ .hbs { left: 10px; right: auto; flex-direction: row-reverse; padding: 0 28px 0 0; background: linear-gradient(-90deg, transparent, var(--card-bg) 26px); } /* (its end is on the left) */
 /* (in a slim note they stand closer together, so more of the question stays readable beside them) */
@@ -162,8 +162,8 @@ svg.wires .mk.on .u { opacity: .56; }
 /* a pinned note shows its lit pin at rest, and nothing else: its title always leaves room for the
    pin (so nothing reflows on hover), and at rest there's no fade over the end of the title */
 .card.pinned .title { padding-inline-end: 24px; }
-.card.pinned:not(:hover):not(:focus-within) .hbs { opacity: 1; background: none; padding: 0; }
-.card.pinned:not(:hover):not(:focus-within) .hbs .hb:not(.on) { display: none; }
+.card.pinned:not(:hover) .hbs:not(:focus-within) { opacity: 1; background: none; padding: 0; }
+.card.pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { display: none; }
 .hb {
   flex: none; border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
   font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center;
@@ -246,7 +246,7 @@ ${window.MarginMd.css}
   .root.nocolors.noquiz.nocards .card .tail { flex: 1 1 28px; flex-flow: row-reverse wrap; gap: 8px 2px; height: 28px; overflow: clip; overflow-clip-margin: 3px; }
   .root.nocolors.noquiz.nocards .card .tail > a { order: 1; }
   .root.nocolors.noquiz.nocards .card .tail > .meta { order: 2; }
-  .root.nocolors.noquiz.nocards .card:is(:hover, :focus-within) .tail { opacity: 1; }
+  .root.nocolors.noquiz.nocards .card:hover .tail, .root.nocolors.noquiz.nocards .tail:focus-within { opacity: 1; }
 }
 .meta { display: inline-flex; align-items: center; gap: 0 5px; margin-right: 4px; font-size: 11.5px; line-height: 20px; color: var(--quiet); letter-spacing: 0; white-space: nowrap; }
 .ghost { height: 38px; } /* = .lv-row (12 + 26) */
@@ -359,16 +359,13 @@ ${window.MarginMd.css}
 @keyframes blink { 50% { opacity: .2; } }
 
 /* follow-up: one rounded field, send arrow inside, then ↗ and copy */
-.foot { flex: none; display: flex; align-items: center; padding: 0 16px 14px; }
+.foot { flex: none; padding: 0 16px 14px; }
 .field { flex: 1; min-width: 0; position: relative; display: flex; align-items: flex-end; background: var(--chip); border-radius: 17px; transition: box-shadow .2s ease, background .2s ease; }
 .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
 .foot input, .compose textarea {
   flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); outline: none;
   font: inherit; font-size: 13px; line-height: 18px; padding: 8px 36px 8px 14px; resize: none;
 }
-.foot input:disabled { cursor: default; }
-/* (while an answer is on its way: there, but not yet) */
-.card.busy .field { opacity: .6; }
 .foot input::placeholder, .compose textarea::placeholder { color: var(--faint); }
 .go {
   position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;

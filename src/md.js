@@ -2028,6 +2028,15 @@ ${swirlPath()}
   .say > span { animation: none; }
   .say i { display: none; }
 }
+/* Your next questions, until it's their turn: faint, just above the field (see queue) */
+.queue { max-height: 100px; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 4px; padding: 0 14px 9px; }
+.queue:empty { display: none; }
+.queue > button {
+  flex: none; border: 0; padding: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 20px; text-align: start; cursor: pointer;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .5; transition: opacity .15s ease;
+}
+.queue > button:is(:hover, :focus-visible) { opacity: .85; }
+.card.big .queue > button { font-size: 14.5px; line-height: 23px; }
 /* A note, big (see bigNote): in the middle of the screen over a soft shade, in bigger type. It's for
    reading: the line it's about on top, and one button, which puts it back. */
 .big-shade { position: fixed; inset: 0; z-index: 2147482990; pointer-events: auto; background: rgba(0,0,0,.26); animation: shade-in .24s ease; transition: opacity .2s ease; }
@@ -2172,7 +2181,8 @@ ${swirlPath()}
         if (at === stops[e.shiftKey ? 0 : stops.length - 1]) stops[e.shiftKey ? stops.length - 1 : 0].focus(), e.preventDefault(); // (round and round in it)
         return;
       }
-      if (!(e.key in DOWN) || at.matches("input, textarea") || (e.key === " " && at.matches("button, a"))) return;
+      if (readsOn(e)) body.focus({ preventScroll: true });
+      else if (!(e.key in DOWN) || at.matches("input, textarea") || (e.key === " " && at.matches("button, a"))) return;
       if (DOWN[e.key] && !e.shiftKey ? body.scrollTop + body.clientHeight >= body.scrollHeight - 1 : body.scrollTop < 1) e.preventDefault();
     };
     const wheel = (e) => {
@@ -2190,9 +2200,9 @@ ${swirlPath()}
     function ready() {
       const body = now && bodyOf(now.card);
       const at = now && now.card.getRootNode().activeElement;
-      if (!body || (at && at !== now.card && now.card.contains(at))) return;
+      if (!body) return;
       body.tabIndex = -1;
-      body.focus({ preventScroll: true });
+      if (!at || at === now.card || !now.card.contains(at)) body.focus({ preventScroll: true });
     }
 
     function open(id, card) {
@@ -2200,7 +2210,7 @@ ${swirlPath()}
       const r = seat(card);
       const moves = !still() && r.width > 0;
       const at = card.getRootNode().activeElement;
-      const keyed = !!at && card.contains(at) && at.matches(":focus-visible");
+      const keyed = !!at && card.contains(at) && at.matches("button:focus-visible");
       const was = moves && trace(card, r);
       // Where you are in it: the passage at the top of what you see. (At the end of an answer that has
       // just come in, you'll want to read it from its start.)
@@ -2268,8 +2278,7 @@ ${swirlPath()}
       }
       stand.replaceWith(card);
       draw(id);
-      // (where you were in it before; or at the end, if there's something new)
-      if (bodyOf(card)) bodyOf(card).scrollTop = card.querySelectorAll(".turns > *").length === turns ? y : 1e6;
+      keepPlace(card, card.querySelectorAll(".turns > *").length !== turns, y); // (where you were in it before; or at what's new)
       if (then) then();
       if (quick) return;
       const button = keyed && card.querySelector('[data-act="expand"]');
@@ -2297,6 +2306,80 @@ ${swirlPath()}
       ready,
     };
   }
+  // ---------- your next question ----------
+  // You can ask on while an answer is still coming: the question waits above the field (note.queue)
+  // and goes out by itself once the answer is here. Press it to change it. In chats and on websites.
+  const typedHere = new WeakSet(); // (another tab with the same note may have others)
+  const queue = {
+    add(note, q) {
+      const x = { q };
+      typedHere.add(x);
+      note.queue = [...(note.queue || []), x];
+    },
+    take(note, i = 0) {
+      const { q } = note.queue[i];
+      note.queue = note.queue.filter((x, k) => k !== i);
+      if (!note.queue.length) delete note.queue;
+      return q;
+    },
+    // (from storage: an odd one must never keep the note off the page)
+    tidy(note) {
+      const good = Array.isArray(note.queue) ? note.queue.filter((x) => x && typeof x.q === "string") : [];
+      if (good.length) note.queue = good;
+      else delete note.queue;
+      return note;
+    },
+    // the note as another tab has it now (was: the queue it had here): what you typed here still waits
+    keep(note, was) {
+      const mine = (was || []).filter((x) => typedHere.has(x) && !(note.queue || []).some((y) => y.q === x.q));
+      if (mine.length) note.queue = [...(note.queue || []), ...mine];
+    },
+    html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
+  };
+  // Draws a note anew around its field: what you're typing there goes on as if nothing had happened
+  // (your words, the cursor, a character you're still choosing). Gives back the field.
+  function redraw(card, html) {
+    const t = card.ownerDocument.createElement("template");
+    t.innerHTML = html;
+    const foot = card.querySelector(":scope > .foot");
+    const next = t.content.querySelector(".foot");
+    if (!foot) card.replaceChildren(t.content);
+    else {
+      const [was, now] = [foot, next].map((f) => f.querySelector("input"));
+      for (const { name } of [...was.attributes]) if (!now.hasAttribute(name)) was.removeAttribute(name);
+      for (const { name, value } of now.attributes) if (was.getAttribute(name) !== value) was.setAttribute(name, value);
+      foot.querySelector(".queue").replaceWith(next.querySelector(".queue"));
+      const parts = [...t.content.children];
+      const at = parts.indexOf(next);
+      for (const el of [...card.children]) if (el !== foot) el.remove();
+      foot.before(...parts.slice(0, at));
+      foot.after(...parts.slice(at + 1));
+    }
+    return card.querySelector(".foot input");
+  }
+  // The keys that scroll do that from an empty field too: the cursor being there never keeps you from reading on
+  const READ_ON = [" ", "PageDown", "PageUp", "ArrowDown", "ArrowUp"];
+  const readsOn = (e) => {
+    const at = e.composedPath()[0];
+    return READ_ON.includes(e.key) && at.matches("input, textarea") && !at.value && !e.ctrlKey && !e.metaKey && !e.altKey;
+  };
+  // Where you are in a note. follow: your last question goes to the top as its answer fills in below,
+  // and stays there to read from. Otherwise, and once you scroll yourself (ownScroll), you keep your place.
+  function keepPlace(card, follow, readTo) {
+    const body = card.querySelector(".body");
+    const q = body && follow && [...body.querySelectorAll(".turns > .q")].pop();
+    if (body) body.scrollTop = q ? q.offsetTop - body.offsetTop - 2 : readTo || 0;
+  }
+  const atEnd = (card, grows = 0) => {
+    const body = card.querySelector(".body"); // (grows: how much higher it's still getting)
+    return !body || body.scrollHeight - body.scrollTop - body.clientHeight - grows < 40;
+  };
+  function ownScroll(card, fn) {
+    for (const t of ["wheel", "touchmove"]) card.addEventListener(t, fn, { passive: true });
+    card.addEventListener("pointerdown", (e) => e.target.matches(".body") && e.offsetX >= e.target.clientWidth && fn()); // (its scrollbar)
+    card.addEventListener("keydown", (e) => !e.target.matches("input") && /^(Page|Arrow|Home|End| )/.test(e.key) && fn());
+  }
+
   // Margin's own pages (your notes, the study sheet, sharing): the same looks, and the page's own rules
   // win; and what you copy there pastes as from a note
   function dress(doc) {
@@ -2312,5 +2395,5 @@ ${swirlPath()}
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, readsOn, keepPlace, atEnd, ownScroll };
 })();

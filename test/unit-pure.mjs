@@ -596,6 +596,22 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const plainOne = SN.parse("A long first paragraph that is really part of the notes.\n\nAnd another one.\n\n## Key ideas\n- Two.");
   ok(plainOne.text.startsWith("A long first paragraph") && plainOne.subject === "", "session notes: ...but a real first paragraph stays, and no subject is no subject");
   ok(SN.markdown({ name: "Beams revision" }, { text: "## Key ideas\n- One.", engine: "claude" }, "7 December 2026") === "# Beams revision\n\n_Session notes · 7 December 2026 · written by Claude_\n\n## Key ideas\n- One.\n", "session notes: as a Markdown file: the session's name, when, who wrote them");
+  {
+    // the questions that wait while an answer is coming
+    const { queue } = MarginMd;
+    const n = {};
+    for (const q of ["one", "two <b>", "three"]) queue.add(n, q);
+    const html = queue.html(n);
+    ok(queue.take(n, 1) === "two <b>" && n.queue.map((x) => x.q).join() === "one,three" && /two &lt;b&gt;/.test(html), "the next questions: taken out by their place, and shown as plain text", { n, html });
+    const was = n.queue;
+    const t = { queue: [{ q: "one" }, { q: "from the other tab" }] };
+    queue.keep(t, was);
+    ok(t.queue.map((x) => x.q).join() === "one,from the other tab,three", "...another tab's news: what you typed here still waits, and nothing twice", t.queue);
+    queue.keep(t, [{ q: "read from storage" }]);
+    ok(t.queue.length === 3, "...and what this tab only had from storage isn't put back", t.queue);
+    ok(queue.take(n) === "one" && queue.take(n) === "three" && !("queue" in n), "...none left: the note is as it was before", n);
+    ok([null, {}, [], [{}], [null], "x"].every((q) => !("queue" in queue.tidy({ queue: q }))) && queue.tidy({ queue: [{ q: "ok" }, 5] }).queue.length === 1, "...odd ones in storage never keep a note off the page");
+  }
   const html = MarginMd.md("# A\n## B\n### C", { levels: true });
   ok(html === "<h3>A</h3><h3>B</h3><h4>C</h4>" && MarginMd.md("## B") === "<h4>B</h4>", "session notes: their headings show as sections (answers keep small ones)", html);
   const sf = F.sessionFolders(
