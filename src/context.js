@@ -86,7 +86,10 @@ window.MarginContext = (() => {
     return best;
   }
   // (a copy fetched while the answer was being written has the first part of it)
-  const cutShort = (copy, page) => lettersOf(copy).length < lettersOf(page).length * 0.7;
+  const cutShort = (copy, page) => {
+    const [c, p] = [lettersOf(copy), lettersOf(page)];
+    return c.length < p.length * 0.7 && p.includes(c.slice(-30));
+  };
   const has = (all, here, k) => {
     const i = indexIn(all, here, k);
     return i >= 0 && !cutShort(all[i], here[k]);
@@ -121,9 +124,10 @@ window.MarginContext = (() => {
   // The page holds only the messages near the screen. known: those it has shown so far, in order; each
   // knows the one right after it (then), so a hole is seen as one, and how far down the chat it was
   // (pos). now: those in the page at this moment (near(i): is now[i + 1] right after now[i]?).
-  // same(a, b): is it the same message? sure(m): can no other one read like it?
-  // Returns all of them, in order.
-  function stitch(known, now, same, { near = () => true, sure = () => true } = {}) {
+  // same(a, b): do they read the same? reach(m): how far from where it was it can be and still be the
+  // same one ("Go on" is said more than once). Returns all of them, in order.
+  function stitch(known, now, same, { near = () => true, reach = () => Infinity } = {}) {
+    const close = (k, w) => Math.abs(k.pos - w.pos) <= reach(w);
     const at = new Map(now.map((w, j) => [w, j]));
     const merge = (K, W, left, right) => {
       if (!W.length) return K;
@@ -133,14 +137,14 @@ window.MarginContext = (() => {
       const wr = !!right && near(at.get(W.at(-1)));
       const kl = !!left && left.k.then === K[0];
       const kr = !!right && K.at(-1).then === right.k;
-      let run = null; // the longest run they share ("Go on" alone is no proof, unless it's in the same place)
+      let run = null; // the longest run they share
       for (let i = 0; i < K.length; i++)
         for (let j = 0; j < W.length; j++) {
           if (!same(K[i], W[j]) || (i && j && same(K[i - 1], W[j - 1]))) continue;
           let n = 1;
           while (i + n < K.length && j + n < W.length && same(K[i + n], W[j + n])) n++;
           if (run && n < run.n) continue;
-          if (W.slice(j, j + n).some(sure) || Math.abs(K[i].pos - W[j].pos) < 60 || (!i && !j && wl && kl) || (i + n === K.length && j + n === W.length && wr && kr)) run = { i, j, n };
+          if (W.slice(j, j + n).some((w, x) => close(K[i + x], w)) || (!i && !j && wl && kl) || (i + n === K.length && j + n === W.length && wr && kr)) run = { i, j, n };
         }
       if (run) {
         const { i, j, n } = run;
@@ -173,11 +177,11 @@ window.MarginContext = (() => {
     let out = merge(known, now, null, null);
     // (the page has it right: one that had been put in the wrong place after such a jump, or stands
     // between two that are next to each other, goes)
-    const fresh = out.filter((m) => now.includes(m) && sure(m));
+    const fresh = out.filter((m) => now.includes(m));
     let on = -1; // the last one of the page's before m
     out = out.filter((m) => {
       if (at.has(m)) return (on = at.get(m)), true;
-      return !(on >= 0 && on + 1 < now.length && near(on)) && !fresh.some((f) => same(m, f));
+      return !(on >= 0 && on + 1 < now.length && near(on)) && !fresh.some((f) => same(m, f) && close(m, f));
     });
     const place = [];
     for (const m of out) if (at.has(m)) place[at.get(m)] = m;

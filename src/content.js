@@ -560,7 +560,8 @@ var __marginMain = () => {
     const kindOf = (el) => {
       const same = under(under(kinds, el.tagName), el.className);
       const style = el.getAttribute("style");
-      if (!same.has(style)) same.set(style, getComputedStyle(el).display);
+      // (code that has left the page: by what it is)
+      if (!same.has(style)) same.set(style, el.isConnected ? getComputedStyle(el).display : /^(DIV|P|LI|TR|PRE)$/.test(el.tagName) ? "block" : "inline");
       return same.get(style);
     };
     const newLine = () => void (text && !text.endsWith("\n") && (text += "\n"));
@@ -672,7 +673,6 @@ var __marginMain = () => {
   const looseLine = (t) => String(t || "").replace(/[\s|$]/g, "");
 
   let domGen = 0;
-  let domGenAt = 0; // when it last changed
   const linesCache = new WeakMap();
   // Selected text, with math turned back into TeX instead of KaTeX's jumbled letters.
   // A selection that starts or ends inside a formula takes the whole formula.
@@ -1827,7 +1827,7 @@ var __marginMain = () => {
     // Started just after the box is on screen: reading a long chat must not hold the box up.
     afterPaint(() => {
       if (retired) return;
-      prepare(msg);
+      chat.prepare(msg);
       if (site.name === "claude" && API && API.warm && !viaHelper({}) && isChatId(convKey)) {
         API.getOrgId().catch(() => {});
         ensureSideConversation().catch(() => {});
@@ -2538,223 +2538,20 @@ var __marginMain = () => {
     const x = String(m || "").match(/(opus|sonnet|haiku)[-_ ]?(\d+)(?:[-_.](\d{1,2}))?(?![\d])/i);
     return x ? `${x[1][0].toUpperCase()}${x[1].slice(1).toLowerCase()} ${x[2]}${x[3] ? `.${x[3]}` : ""}` : "";
   };
-  const MARK = "  ← THE ANSWER MY QUESTION IS ABOUT";
+  // What the AI gets of the chat: all of it while it fits, else what the answer needs. chat.js reads
+  // it (the site's own copy, and what this page has shown), context.js picks.
+  const C = window.MarginContext;
   const CAP = site.usesHelper ? 60000 : 120000; // characters of conversation sent along
-
-  function domTranscript() {
-    const users = site.userMessages().filter((u, _, all) => !host.contains(u) && !all.some((o) => o !== u && o.contains(u)));
-    const asst = site.assistantMessages();
-    const items = [...asst.map((el) => ({ role: "assistant", el })), ...users.filter((u) => !asst.some((a) => a.contains(u) || u.contains(a))).map((el) => ({ role: "user", el }))];
-    items.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-    // text is read only when needed (it's the slow part, and claude.ai's own copy usually wins)
-    return items.map(({ role, el }) => ({
-      role,
-      el,
-      get text() {
-        if (this._t == null) this._t = role === "assistant" ? linesOf(el).map((l) => (l.matches("pre") ? codeText(l) : (l.matches("li") ? "- " : "") + lineText(l))).join("\n\n") : (el.innerText || el.textContent || "").trim();
-        return this._t;
-      },
-      // pictures you put in your message: the AI is told they were there (it can't see them
-      // this way), so it doesn't guess what was in them
-      get pictures() {
-        if (role !== "user") return 0;
-        const turn = el.closest('[data-message-author-role="user"], user-query, [data-testid^="conversation-turn"]') || el;
-        return [...turn.querySelectorAll("img")].filter((i) => !host.contains(i) && Math.max(i.naturalWidth || 0, i.width || 0) >= 48).length;
-      },
-    }));
-  }
-
-  // Where the line you asked about is in a message's text, or -1. The text is the site's own
-  // Markdown (**bold**, $math$, list marks) and your line is plain text off the page, so both are
-  // compared without those marks; if the start doesn't match (math reads differently), a stretch
-  // from the middle of your line is tried.
-  function quoteAt(text, quote) {
-    const t = String(text || "");
-    const q = String(codeIn(quote) ?? (quote || ""));
-    if (!t || q.length < 4) return -1;
-    const exact = t.indexOf(q.slice(0, 60));
-    if (exact >= 0) return exact;
-    const MARKS = /[*_`$\\#>~|]/;
-    let plain = "";
-    const at = [];
-    for (let i = 0; i < t.length; i++) {
-      const c = t[i];
-      if (MARKS.test(c)) continue;
-      if (/\s/.test(c)) {
-        if (!plain || plain.endsWith(" ")) continue;
-        plain += " ";
-      } else plain += c.toLowerCase();
-      at.push(i);
-    }
-    const pq = q.replace(/[*_`$\\#>~|]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-    const tries = [pq.slice(0, 40), pq.length > 70 ? pq.slice(Math.floor(pq.length / 2) - 15, Math.floor(pq.length / 2) + 15) : ""];
-    for (const k of tries) {
-      if (k.length < 12) continue;
-      const i = plain.indexOf(k);
-      if (i >= 0) return at[i];
-    }
-    return -1;
-  }
-  // The conversation as Markdown. Too long? Keep the start, the marked answer,
-  // and as much around it as fits.
-  // focus: the line you asked about. If the answer it's in is too long to send whole, its start
-  // and the part around that line are kept. Messages that don't fit are still outlined in a line
-  // each (what you asked, how each answer began), so the note knows what came up.
-  function transcriptMd(msgs, mark, cap, focus) {
-    const parts = msgs.map((m, i) => {
-      let t = `## ${m.role === "user" ? "Me" : "You"}${i === mark ? MARK : ""}\n\n${m.text}`;
-      for (const f of m.files || []) t += `\n\n[file I attached: ${f.name}]\n${f.text}`;
-      for (const f of m.media || []) t += `\n\n[${f.kind} I attached: ${f.name}]`;
-      if (m.pictures) t += `\n\n[${m.pictures === 1 ? "a picture" : `${m.pictures} pictures`} I attached]`;
-      return t;
-    });
-    const total = parts.reduce((a, t) => a + t.length + 2, 0);
-    if (total <= cap) return parts.join("\n\n");
-    const cut = (t, n) => (t.length > n ? `${t.slice(0, n)}\n[…]` : t);
-    // the marked answer, too long: its start, then the part around your line
-    const cutMarked = (t, n) => {
-      if (t.length <= n) return t;
-      const at = focus ? quoteAt(t, focus) : -1;
-      if (at < 0 || at < n * 0.6) return cut(t, n);
-      const head = Math.floor(n * 0.3);
-      const from = Math.max(head, at - Math.floor(n * 0.35));
-      const to = Math.min(t.length, from + (n - head));
-      return `${t.slice(0, head)}\n[…]\n${t.slice(from, to)}${to < t.length ? "\n[…]" : ""}`;
-    };
-    const keep = new Map();
-    const budget = cap * 0.9; // the rest: a one-line outline of what's left out
-    let used = 0;
-    const take = (i, n) => {
-      if (i < 0 || i >= parts.length || keep.has(i)) return true;
-      const t = i === mark ? cutMarked(parts[i], n) : cut(parts[i], n);
-      if (used + t.length > budget) return false;
-      keep.set(i, t);
-      used += t.length + 2;
-      return true;
-    };
-    take(mark, cap * 0.45);
-    take(0, cap * 0.15);
-    for (let d = 1; d < parts.length; d++) {
-      const a = take(mark - d, cap * 0.2);
-      const b = take(mark + d, cap * 0.2);
-      if (!a && !b) break;
-    }
-    // one line per message left out: your questions in full (they're short and say what the chat
-    // was about), the answers by how they began; the nearest first if even that doesn't fit
-    const firstLine = (t) => norm(String(t || "").split("\n").find((l) => l.trim() && !/^```/.test(l.trim())) || "").replace(/^#+\s*/, "");
-    const lineOf = (i) => (msgs[i].role === "user" ? `- Me: ${trimTo(norm(msgs[i].text), 240)}` : `- You: ${trimTo(firstLine(msgs[i].text), 140)}`);
-    const outline = new Map();
-    const leftOut = parts.map((_, i) => i).filter((i) => !keep.has(i));
-    const gaps = leftOut.filter((i, k) => k === 0 || leftOut[k - 1] !== i - 1).length;
-    let room = cap - used - gaps * 50; // each gap's own "[… N messages left out; in short: …]"
-    const left = leftOut.sort((a, b) => Math.abs(a - mark) - Math.abs(b - mark));
-    const room0 = room;
-    for (const pass of ["user", "assistant"])
-      for (const i of left) {
-        if (msgs[i].role !== pass && !(pass === "assistant" && msgs[i].role !== "user")) continue;
-        const l = lineOf(i);
-        // your questions take up to 60% of the room, so how the answers began fits too
-        if (l.length + 1 > room || (pass === "user" && room - l.length - 1 < room0 * 0.4)) continue;
-        outline.set(i, l);
-        room -= l.length + 1;
-      }
-    const out = [];
-    let gap = [];
-    const flush = () => {
-      if (!gap.length) return;
-      const lines = gap.map((i) => outline.get(i)).filter(Boolean);
-      out.push(`[… ${gap.length} message${gap.length > 1 ? "s" : ""} left out${lines.length ? `; in short:\n${lines.join("\n")}\n…]` : " …]"}`);
-      gap = [];
-    };
-    for (let i = 0; i < parts.length; i++) {
-      if (keep.has(i)) {
-        flush();
-        out.push(keep.get(i));
-      } else gap.push(i);
-    }
-    flush();
-    return out.join("\n\n");
-  }
-
-  // Only classic claude.ai chats (/chat/<uuid>) can be read through claude.ai's chat API.
+  const chat = window.MarginChat.create({
+    site, host, linesOf, lineText, codeText, scrollerOf,
+    copy: { claude: API, chatgpt: window.MarginChatGPT }[site.name],
+    cap: CAP,
+    key: () => convKey,
+    gen: () => domGen,
+    moved: () => store.movedTo,
+  });
+  // Only chats with an id like this can be read from claude.ai itself.
   const isChatId = (k) => !!k && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k);
-  const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
-  const useApiCopy = () => site.name === "claude" && API && API.transcript && isChatId(convKey);
-  // The page's messages in a few characters: it changes when a message is added, edited,
-  // regenerated or still streaming, so the copies below know when they're out of date.
-  // (Reading every answer's text is slow on a long chat: kept until the page changes.)
-  let sigCache = { gen: -1, sig: "" };
-  function domSig() {
-    if (sigCache.gen === domGen) return sigCache.sig;
-    const a = site.assistantMessages();
-    let n = 0;
-    for (const m of a) n += (m.textContent || "").length;
-    sigCache = { gen: domGen, sig: `${a.length}:${site.userMessages().length}:${n}` };
-    return sigCache.sig;
-  }
-  // claude.ai's own copy of the chat (with the text of files you attached). Fetched again
-  // only when the page shows something new; otherwise the copy from before is reused.
-  let apiSeen = { key: null, sig: null };
-  function apiTranscript() {
-    const sig = domSig();
-    const age = apiSeen.key !== convKey ? 15000 : apiSeen.sig === sig ? 10 * 60e3 : 0;
-    apiSeen = { key: convKey, sig };
-    return API.transcript(convKey, age);
-  }
-  // The conversation, with the answer you asked about marked. waitMs: how long claude.ai's
-  // copy may take before the page's own copy is used instead (0: don't ask claude.ai).
-  async function conversationFor(msg, waitMs = 3000, api = null) {
-    if (!api && waitMs > 0 && useApiCopy()) api = apiTranscript();
-    const dom = domTranscript();
-    let msgs = dom;
-    let mark = dom.findIndex((m) => m.el === msg);
-    if (api) {
-      try {
-        const all = await within(api, waitMs);
-        const apiA = all.filter((m) => m.role === "assistant");
-        const domA = dom.filter((m) => m.role === "assistant").length;
-        const k = site.assistantMessages().indexOf(msg);
-        // the page may only show the latest messages; line the two up from the end
-        if (apiA.length && apiA.length >= domA && k >= 0) {
-          const target = apiA[apiA.length - domA + k];
-          if (target && target.text) {
-            msgs = all;
-            mark = all.indexOf(target);
-          }
-        }
-      } catch {
-        /* the page's own copy is good enough */
-      }
-    }
-    const doc = transcriptMd(msgs, mark, CAP);
-    // plain copies (the page's messages read their text lazily): kept to shrink the doc later
-    msgs = msgs.map((m) => ({ role: m.role, text: m.text, files: m.files, media: m.media, pictures: m.pictures }));
-    return { doc, msgs, mark, domCount: dom.length };
-  }
-  // Started when the question box opens, so pressing Enter sends at once.
-  let prepared = null; // { key, msg, sig, promise }
-  function prepare(msg) {
-    if (!msg) return null;
-    const sig = domSig();
-    if (prepared && prepared.key === convKey && prepared.msg === msg && prepared.sig === sig) return prepared.promise;
-    const api = useApiCopy() ? apiTranscript() : null; // the slow part, started right now
-    if (api) api.catch(() => {});
-    // the page is read a moment later, so the question box appears first
-    const promise = sleep(0).then(() => conversationFor(msg, 8000, api));
-    promise.catch(() => {});
-    prepared = { key: convKey, msg, sig, promise };
-    return promise;
-  }
-  // The conversation for a question you just asked: what was prepared, if it's ready in
-  // time and nothing changed since; otherwise the page's own copy, right away.
-  async function gather(msg) {
-    const p = prepare(msg);
-    try {
-      return await within(p, 3000);
-    } catch {
-      return conversationFor(msg, 0);
-    }
-  }
 
   // Where the line sits in its answer: the heading or step it's under and the lines just
   // around it, so a short line ("so $C_1 = 0$") means what it meant there.
@@ -2852,7 +2649,7 @@ var __marginMain = () => {
   }
 
   // Context lives in memory only (it can be big); after a reload it's rebuilt from the page.
-  const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, extra }
+  const contexts = new Map(); // note id -> { doc, inline, api, conv, cap, on, extra }
   function makeContext(note, conv, where = [], earlier = earlierNotes(note)) {
     const hard = foundHard(note);
     const asked = conv.msgs && conv.mark > 0 ? conv.msgs.slice(0, conv.mark).reverse().find((m) => m.role === "user") : null;
@@ -2870,18 +2667,18 @@ var __marginMain = () => {
     // the pictures and PDFs you uploaded up to that answer (claude.ai: they go along with the note)
     const media = [];
     for (const m of (conv.msgs || []).slice(0, conv.mark + 1)) for (const f of m.media || []) if (f.uuid && !media.some((x) => x.uuid === f.uuid)) media.push(f);
-    const c = { conv, cap: CAP, extra, q: note.turns[0].q, extraQuote: note.quote, files: media.slice(-10).map((f) => f.uuid) };
-    // a very long answer that got cut before your line: keep the part around your line instead
-    const q = String(note.quote || "");
-    const lost = q && conv.msgs && conv.mark >= 0 && quoteAt(conv.doc, q) < 0 && quoteAt((conv.msgs[conv.mark] || {}).text, q) >= 0;
-    setDoc(c, lost ? transcriptMd(conv.msgs, conv.mark, CAP, note.quote) : conv.doc);
+    const c = { conv, cap: C.roomFor(conv.msgs, CAP), extra, q: note.turns[0].q, files: media.slice(-10).map((f) => f.uuid) };
+    // (what a long chat is cut down to depends on what you ask, and about which words)
+    c.on = { quote: plainQuote(note), line: codeIn(note.quote) == null ? note.lineText : "", question: c.q, near: where };
+    setDoc(c);
     contexts.set(note.id, c);
     return c;
   }
+  const plainQuote = (note) => String(codeIn(note.quote) ?? (note.quote || ""));
   // Pictures you can't be shown here: say so, so the answer doesn't guess what was in them.
   const UNSEEN = "Where it says [picture I attached] or [file I attached] without its contents, you can't see that picture or file here. Use what the conversation says about it; only if my question is about something in it that the conversation doesn't describe, ask me in one sentence to describe that part.";
   const SEEN = "The pictures and files I attached in our conversation are attached to this message too, in the same order, so you can look at them.";
-  function setDoc(c, doc) {
+  function setDoc(c, doc = C.transcript(c.conv.msgs, c.conv.mark, c.cap, c.on)) {
     c.doc = doc;
     const unseen = /\[(an? )?(\d+ )?(picture|pictures|file) I attached(: [^\]\n]*)?\]/.test(doc);
     const sent = c.files && c.files.length && !c.noFiles;
@@ -2892,37 +2689,32 @@ var __marginMain = () => {
   // and what's around it stay). False once it can't shrink any more.
   function shrink(c) {
     if (c.minimal) return false;
-    const cap = Math.floor(c.cap / 3);
-    if (cap < 3000 || !c.conv || !c.conv.msgs) {
+    c.cap = Math.floor(c.cap / 3);
+    if (c.cap < 3000) {
       // last step: just the part of the answer around your line, so the note still answers
-      const marked = (c.conv && c.conv.msgs && c.conv.msgs[c.conv.mark]) || null;
-      const text = String((marked && marked.text) || "");
-      const at = Math.max(0, text.indexOf(String((codeIn(c.extraQuote) ?? c.extraQuote) || "").slice(0, 40)));
+      const text = (c.conv.msgs[c.conv.mark] || {}).text || "";
+      const at = Math.max(0, C.quoteAt(text, c.on.quote));
       const from = Math.max(0, at - 1500);
       const bit = text ? `${from ? "[…]\n" : ""}${text.slice(from, at + 1500)}${at + 1500 < text.length ? "\n[…]" : ""}` : "";
       c.minimal = true;
-      c.cap = 3000;
-      setDoc(c, `[The conversation is very long; only the part of the answer around my line is included.]\n\n## You${MARK}\n\n${bit}`);
-      return true;
-    }
-    c.cap = cap;
-    setDoc(c, transcriptMd(c.conv.msgs, c.conv.mark, cap, c.extraQuote));
+      setDoc(c, `[The conversation is very long; only the part of the answer around my line is included.]\n\n## You${C.MARK}\n\n${bit}`);
+    } else setDoc(c);
     return true;
   }
   async function contextOf(note) {
     if (contexts.has(note.id)) return contexts.get(note.id);
     const a = findAnchor(note);
     const msg = a && msgOf(a);
-    if (msg && msg !== a) return makeContext(note, await conversationFor(msg), whereOf(a, msg, note.quote, note.part));
-    return makeContext(note, { doc: `## You${MARK}\n\n${note.quote}`, msgs: [{ role: "assistant", text: note.quote }], mark: 0 });
+    if (msg && msg !== a) return makeContext(note, await chat.conversation(msg), whereOf(a, msg, note.quote, note.part));
+    // (its line isn't on the page right now, which shows a part of the chat: by its words, in all that's known of it)
+    const q = plainQuote(note);
+    return makeContext(note, (await chat.find(note.lineText || q, q)) || { msgs: [{ role: "assistant", text: note.quote }], mark: 0 });
   }
   // What happened in the main chat since this note last looked. Counted as seen only once
   // the answer arrives, so Try again still sends it.
-  function newSince(note) {
-    const dom = domTranscript();
-    if (!note.domCount || dom.length <= note.domCount) return { text: "", count: note.domCount };
-    const fresh = dom.slice(note.domCount);
-    return { text: `(Our main conversation has continued since I first asked. The new messages:)\n<new_messages>\n${transcriptMd(fresh, -1, 30000)}\n</new_messages>\n\n`, count: dom.length };
+  async function newSince(note) {
+    const { msgs, heard } = await chat.since(note.heard).catch(() => ({ msgs: [] }));
+    return { heard, text: msgs.length ? `(Our main conversation has continued since I first asked. The new messages:)\n<new_messages>\n${C.transcript(msgs, -1, 30000)}\n</new_messages>\n\n` : "" };
   }
 
   // One side chat per main chat, even when two questions are asked at once.
@@ -3108,8 +2900,8 @@ var __marginMain = () => {
     if (at.typing) typeIn(note);
     // the side chat is set up at the same time as the conversation is gathered
     if (site.name === "claude" && API && !viaHelper(note)) ensureSideConversation().catch(() => {});
-    const conv = await gather(at.msg);
-    note.domCount = conv.domCount;
+    const conv = await chat.gather(at.msg);
+    note.heard = conv.heard;
     makeContext(note, conv, where, earlier);
     saveSoon();
     await runTurn(note);
@@ -3270,26 +3062,15 @@ var __marginMain = () => {
     softWarmAt = Date.now();
     window.MarginHelper.warm(helperProject(), true);
   }
-  // claude.ai: pointing at a line gets your organization and claude.ai's copy of the chat
-  // now, so a quick question (one click on "Why?") doesn't wait for them after you ask.
-  // Only reads. The chat is fetched again only once it has changed, and not while an answer
-  // is still arriving in it (the page must stay the same for a moment). The side chat is
-  // still only made when you open the question box.
+  // claude.ai, ChatGPT: pointing at a line gets the site's copy of the chat now (claude.ai: and your
+  // organization), so a quick question (one click on "Why?") doesn't wait for them after you ask.
+  // Only reads. The side chat is still only made when you open the question box.
   let apiWarmAt = 0;
-  let apiWarmTimer = 0;
   function warmApi() {
-    if (site.name !== "claude" || !API || !API.getOrgId || viaHelper({}) || !isChatId(convKey) || Date.now() - apiWarmAt < 2000) return;
+    if ((site.name === "claude" && viaHelper({})) || Date.now() - apiWarmAt < 2000) return;
     apiWarmAt = Date.now();
-    API.getOrgId().catch(() => {});
-    if (!useApiCopy()) return;
-    const key = convKey;
-    const sig = domSig();
-    if (apiSeen.key === key && apiSeen.sig === sig) return; // this version of the chat is already here
-    clearTimeout(apiWarmTimer);
-    const still = performance.now() - domGenAt; // (how long the page has been the same)
-    apiWarmTimer = setTimeout(() => {
-      if (convKey === key && domSig() === sig) apiTranscript().catch(() => {});
-    }, Math.max(0, 250 - still));
+    if (site.name === "claude" && API && isChatId(convKey)) API.getOrgId().catch(() => {});
+    chat.warm();
   }
   function explainHelper() {
     if (helperExplained || !site.usesHelper) return;
@@ -3468,7 +3249,7 @@ var __marginMain = () => {
       takeTitle(note, turn, true);
       renderNote(note, true);
     };
-    const since = first ? null : newSince(note);
+    const since = first ? null : await newSince(note);
     try {
       if (offline()) throw Object.assign(new Error("offline"), { offline: true });
       // answers you tapped (marked here, never sent): the AI hears of them with your next question
@@ -3539,7 +3320,7 @@ ${followRule(note, turn.q)}`;
           if (inflight.get(note.id) === ctl) inflight.delete(note.id);
         }
       }
-      if (since) note.domCount = since.count; // the new main-chat messages reached the note
+      if (since && since.heard) note.heard = since.heard; // the new main-chat messages reached the note
       for (const t of note.turns) if (t.local) t.told = true;
     } catch (e) {
       takeTitle(note, turn);
@@ -3577,7 +3358,7 @@ ${followRule(note, turn.q)}`;
   // waits is asked from there (resume).
   async function finishedElsewhere(note, key) {
     if (!key) return;
-    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, domCount: note.domCount, chatUrl: note.chatUrl, viaHelper: note.viaHelper, unfinished: note.unfinished, reqId: note.reqId, busy: false, error: note.error, same: note.same, level: note.level, tests: note.tests, gotAt: note.gotAt };
+    const done = { turns: note.turns, title: note.title, lastUuid: note.lastUuid, convId: note.convId, heard: note.heard, chatUrl: note.chatUrl, viaHelper: note.viaHelper, unfinished: note.unfinished, reqId: note.reqId, busy: false, error: note.error, same: note.same, level: note.level, tests: note.tests, gotAt: note.gotAt };
     const here = convKey === key && byId(note.id);
     if (here) {
       Object.assign(here, done);
@@ -5659,6 +5440,7 @@ ${followRule(note, turn.q)}`;
     if (retired || held) return;
     if (!alive()) return retire();
     mount();
+    chat.watch();
     root.classList.toggle("dark", site.isDark());
     LAYER.forget(); // the site may repaint its surfaces (theme, new layout)
     // the site re-rendered or dropped the line under the mouse (a virtualised list): no
@@ -6176,7 +5958,6 @@ ${followRule(note, turn.q)}`;
     // (what you type in the site's own box changes nothing about the chat: at most that box gets higher)
     if (boxSeen && boxSeen.isConnected && records.every((r) => boxSeen.contains(r.target))) return schedule();
     domGen++;
-    domGenAt = performance.now();
     // code that changed is read again (code it was put back with, too)
     if (records.length > 200) codeSeen.clear();
     else for (const pre of codeSeen.keys()) if (!pre.isConnected || records.some((r) => pre.contains(r.target) || [...r.addedNodes].some((n) => n.contains(pre)))) codeSeen.delete(pre);
@@ -6599,7 +6380,7 @@ ${followRule(note, turn.q)}`;
       store.notes.forEach((n) => renderNote(n));
       reviseIfAsked(k);
       jumpIfAsked(k);
-      if (!document.hidden && useApiCopy() && !viaHelper({})) setTimeout(() => !retired && API.getOrgId().catch(() => {}), 800); // (your first question doesn't wait for it)
+      if (!document.hidden && site.name === "claude" && API && isChatId(k) && !viaHelper({})) setTimeout(() => !retired && API.getOrgId().catch(() => {}), 800); // (your first question doesn't wait for it)
     }
     if (bar) bar.update();
     schedule();

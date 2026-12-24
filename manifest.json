@@ -66,6 +66,8 @@
         "src/study.js",
         "src/usage.js",
         "src/sessions.js",
+        "src/context.js",
+        "src/chat.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
@@ -85,6 +87,9 @@
         "src/study.js",
         "src/usage.js",
         "src/sessions.js",
+        "src/context.js",
+        "src/chatgpt-api.js",
+        "src/chat.js",
         "src/content.js"
       ],
       "run_at": "document_idle"
@@ -104,6 +109,8 @@
         "src/study.js",
         "src/usage.js",
         "src/sessions.js",
+        "src/context.js",
+        "src/chat.js",
         "src/content.js"
       ],
       "run_at": "document_idle"

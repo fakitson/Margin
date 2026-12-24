@@ -23,18 +23,20 @@
     let shown = { key: null, list: [], now: [], answers: [], mine: [], before: new Map() };
     const messageOf = new WeakMap(); // an element -> its message
 
+    const ASIDE = ".sr-only, .cdk-visually-hidden"; // "You said:", for screen readers
     const texts = new WeakMap(); // an element -> { size, text }
     function textOf(role, el) {
       const size = (el.textContent || "").length;
       const was = texts.get(el);
       if (was && was.size === size) return was.text;
       let text = "";
-      if (role === "assistant") text = linesOf(el).map((l) => (l.matches("pre") ? codeText(l) : (l.matches("li") ? "- " : "") + lineText(l))).join("\n\n");
-      else if (el.isConnected) text = (el.innerText || el.textContent || "").trim();
+      if (role === "assistant") text = linesOf(el).filter((l) => !l.closest(ASIDE)).map((l) => (l.matches("pre") ? codeText(l) : (l.matches("li") ? "- " : "") + lineText(l))).join("\n\n");
       else {
-        const c = el.cloneNode(true); // (no longer drawn: its lines are its blocks)
-        c.querySelectorAll("p, div, li, br").forEach((b) => b.after("\n"));
-        text = c.textContent.replace(/\n{3,}/g, "\n\n").trim();
+        // (read the same whether it's still in the page or not: its lines are its blocks)
+        const c = el.cloneNode(true);
+        c.querySelectorAll(`${ASIDE}, button, [role="button"], svg, style`).forEach((b) => b.remove());
+        c.querySelectorAll("p, div, li, br, pre, h1, h2, h3, h4").forEach((b) => b.after("\n"));
+        text = c.textContent.replace(/[^\S\n]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
       }
       texts.set(el, { size, text });
       return text;
@@ -62,12 +64,18 @@
     }
     const same = (a, b) => a.el === b.el || (a.role === b.role && (a.ids.length && b.ids.length ? a.ids.some((id) => b.ids.includes(id)) : !!lookOf(a) && lookOf(a) === lookOf(b)));
 
-    // The messages so far. Called whenever the page changed (cheap while the same ones are in it).
+    // Called on every change of the page: other answers in it, or a while since the last look?
+    let checked = { key: null, answers: null, at: 0 };
+    function watch() {
+      if (checked.key !== key() || checked.answers !== site.assistantMessages() || performance.now() - checked.at > 1000) seen();
+    }
+    // The messages so far
     function seen() {
       const k = key();
       const answers = site.assistantMessages();
       const mine = site.userMessages();
       const alike = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+      checked = { key: k, answers, at: performance.now() };
       if (shown.key === k && alike(answers, shown.answers) && alike(mine, shown.mine)) return shown.list;
       if (site.convKey() !== k && shown.key === k) return shown.list; // (you're on your way to another chat)
       // Another chat: for a moment the page still shows the one before it, which isn't part of this one
@@ -87,7 +95,7 @@
         .sort((x, y) => (x.end > x.pos && y.end > y.pos && Math.round(x.pos - y.pos)) || (x.el.compareDocumentPosition(y.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
       const list = C.stitch(shown.list, now, same, {
         near: (i) => !!now[i + 1] && now[i + 1].pos - now[i].end < 1200, // (more room between them: others are missing there)
-        sure: (m) => m.ids.length > 0 || lookOf(m).length > 40,
+        reach: (m) => (m.ids.length || lookOf(m).length > 40 ? Infinity : lookOf(m).length > 12 ? 2000 : 60),
       });
       for (const m of list) if (m.el) messageOf.set(m.el, m);
       const left = shown.now.filter((m) => m.el && !m.el.isConnected);
@@ -119,6 +127,7 @@
         return m.el ? picturesIn(m.role, m.el) : m.pictures;
       },
     });
+    const plainly = (m) => ({ role: m.role, text: m.text || "", files: m.files, media: m.media, pictures: m.pictures, gap: m.gap });
     const here = () => seen().map((m, i, all) => reading(m, i > 0 && all[i - 1].then !== m));
 
     // ---------- the site's own copy ----------
@@ -158,7 +167,8 @@
       const { msgs, mark } = all ? C.join(all, known, at) : { msgs: known, mark: at };
       // Does it go on above the first one? (The sites open a long chat at its end, and load the last ten or so.)
       const begins = all ? all.whole !== false : !(known[0] && known[0].of.pos > 1200) && known.filter((m) => m.role === "user").length < 10;
-      const list = msgs.map((m, i) => ({ role: m.role, text: m.text || "", files: m.files, media: m.media, pictures: m.pictures, gap: m.gap || (!i && !begins) }));
+      const list = msgs.map(plainly);
+      if (!begins && list[0]) list[0].gap = true;
       // A long one is read for what's in it now, a bit at a time, so the page isn't held up
       if (C.sizeOf(list) > cap) {
         let t = performance.now();
@@ -202,10 +212,10 @@
       }
       return null;
     }
-    // What was said since a note last heard of the chat: { msgs, heard }, or null (nothing, or it can't be told).
+    // What was said since a note last heard of the chat: { msgs, heard }. (None, too, when it can't be told.)
     async function since(heard) {
-      if (!heard) return null;
       let msgs = here();
+      if (!heard) return { msgs: [], heard: C.heardOf(msgs) }; // (a note from before Margin kept that)
       let news = C.since(msgs, heard);
       if ((!news || news.some((m) => m.gap)) && hasCopy()) {
         const all = await fetchCopy(15000, 1500);
@@ -213,12 +223,13 @@
         const more = whole && C.since(whole, heard);
         if (more) (msgs = whole), (news = more);
       }
-      return news && news.length ? { msgs: news.map((m) => ({ role: m.role, text: m.text || "", files: m.files, media: m.media, pictures: m.pictures, gap: m.gap })), heard: C.heardOf(msgs) } : null;
+      if (!news || !news.length) return { msgs: [], heard };
+      return { msgs: news.map(plainly), heard: C.heardOf(msgs) };
     }
     // You point at a line: the site's copy is fetched now, so a quick question doesn't wait for it.
     const warm = () => void (hasCopy() && fetchCopy(COPY_MS, 0));
 
-    return { seen, conversation, prepare, gather, find, since, warm };
+    return { watch, conversation, prepare, gather, find, since, warm };
   }
 
   window.MarginChat = { create };
