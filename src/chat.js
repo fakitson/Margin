@@ -126,8 +126,8 @@
     // tells. Gemini leaves none: it opens a chat with its last ten or so.)
     const away = (m) => !!m && !(m.el && m.el.isConnected);
     function whole() {
-      const list = seen();
-      const { now, answers, above, below, least } = shown;
+      watch(); // (asked for in every frame, so it isn't read anew each time)
+      const { list, now, answers, above, below, least } = shown;
       if (!now.length) return false;
       const some = innerHeight + 200;
       // (a list known to hold a part only. Asked for every note, all the time: never look through the whole page here)
