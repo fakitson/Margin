@@ -1106,12 +1106,44 @@
       let away = 0; // since when what was read so far isn't in the page
       let wentAt = 0;
       const end = askedAt + READ_MS;
+      // An answer can come in parts, and the site keeps only those near the screen in the page: the
+      // parts read before are remembered. here: the ones in the page now. "" while the newest part
+      // isn't (see "away" below).
+      let parts = [];
+      const letters = (s) => s.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 40);
+      const placeOf = (p) => {
+        const at = parts.findIndex((k) => k.el === p.el);
+        if (at >= 0) return at;
+        const a = letters(p.text);
+        return parts.findIndex((k) => {
+          const b = letters(k.text);
+          return !k.el.isConnected && !!a && !!b && (a.startsWith(b) || b.startsWith(a)); // made anew
+        });
+      };
+      const whole = (here) => {
+        if (!here.length) return "";
+        const end = placeOf(here[here.length - 1]);
+        const after = end < 0 ? [] : parts.slice(end + 1);
+        // (still not there a moment after going to the chat's end: the site took it back)
+        const lookedFor = away && wentAt > away && Date.now() - wentAt > 1500;
+        if (after.length && after.every((k) => !k.el.isConnected) && !lookedFor) return "";
+        const before = parts.slice(0, Math.max(0, placeOf(here[0]))).filter((k) => !k.el.isConnected);
+        if (before.some((k) => !k.out)) {
+          // gone while it was out of sight, above the screen: still part of the answer. Gone from
+          // in front of you: the site took it back.
+          const box = scrollers(here[0].el)[0];
+          const top = box && box !== document.scrollingElement ? box.getBoundingClientRect().top : 0;
+          if (here[0].el.getBoundingClientRect().top < top) for (const k of before) k.out = true;
+        }
+        parts = [...before.filter((k) => k.out), ...here];
+        return parts.map((p) => p.text).join("\n\n");
+      };
       for (;;) {
         frame();
         const ts = targets();
         const now = Date.now();
         lastRead = now;
-        const text = ts.map(mdOf).filter(Boolean).join("\n\n");
+        const text = whole(ts.map((el) => ({ el, text: mdOf(el) })).filter((p) => p.text));
         if (text && text !== last) {
           last = text;
           changedAt = now;
