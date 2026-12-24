@@ -7,6 +7,8 @@ Thanks for helping! Margin stays small on purpose: double-click a line, get a sh
 1. Clone the repo and load the folder as an unpacked extension (`chrome://extensions` → Developer mode → Load unpacked).
 2. Edit, then click ↻ on Margin. Chats and pages that are open get the new code by themselves.
 
+First time on your own computer? [docs/WORK_LOCALLY.md](docs/WORK_LOCALLY.md) sets it all up in one line.
+
 ## Where things are
 
 | File | What it does |
