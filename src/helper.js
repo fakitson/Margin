@@ -332,8 +332,9 @@
     const UI = '.sr-only, .visually-hidden, .cdk-visually-hidden, [role="toolbar"], [role="menu"], [role="tooltip"], sup[data-turn-source-index], [data-testid*="citation" i], [class*="citation" i], [class*="source-chip" i]';
     const THOUGHTS = /(^|\s)(thoughts?|thinking|reasoning)([-_\s]|$)/i;
     const SAID = /^(chatgpt|gemini|claude|you)( said)?:?$/i;
-    // thinking/reasoning sections (but never a wrapper that also holds the answer itself)
-    const thoughtsName = (n) => THOUGHTS.test(n.tagName.toLowerCase().replace(/-/g, " ")) || THOUGHTS.test(n.getAttribute("class") || "") || THOUGHTS.test(n.getAttribute("data-testid") || "");
+    // thinking/reasoning sections (but never a wrapper that also holds the answer itself), and
+    // Claude's rows about its thinking and searches between the parts of an answer
+    const thoughtsName = (n) => THOUGHTS.test(n.tagName.toLowerCase().replace(/-/g, " ")) || THOUGHTS.test(n.getAttribute("class") || "") || THOUGHTS.test(n.getAttribute("data-testid") || "") || n.getAttribute("data-cds") === "TurnStatus";
     const isThoughts = (n) => thoughtsName(n) && !n.querySelector(SITE.body);
     const hiddenEl = (n) => {
       if (!n.isConnected) return false; // (not on a page: nothing to measure)

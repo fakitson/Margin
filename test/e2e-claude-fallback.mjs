@@ -15,6 +15,7 @@ const ext = path.resolve(here, "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-cl-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=claude.ai"], { stdio: "ignore" });
 const hits = [];
+let newChat = null; // the page a new chat gets (below)
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://claude.ai").pathname;
   hits.push(`${req.method} ${req.url}`);
@@ -29,7 +30,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   if (p.endsWith("/completion")) return json(400, { error: { message: "unknown field" } }); // the API "changed"
   if (p.startsWith("/api/")) return json(200, {});
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(fs.readFileSync(path.join(here, "mock-claude.html")));
+  res.end((p === "/new" && newChat) || fs.readFileSync(path.join(here, "mock-claude.html")));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-cl-")), {
@@ -65,5 +66,46 @@ await S('.card .a:has-text("Via the helper tab")').waitFor({ timeout: 40000 });
 ok(hits.some((h) => h.includes("/completion")), "tried claude.ai's API first");
 ok(ctx.pages().some((p) => p.url().includes("/new")), "then asked in a background claude.ai tab");
 ok((await S(".card .err").count()) === 0, "no error shown to you; the answer just arrived");
+
+// claude.ai's page since autumn 2026 (mock-live.html), as an empty chat. Each question gets an answer
+// longer than the screen, with folded rows about Claude's thinking and its search in it.
+const inPage = () => {
+  const say = live.say;
+  live.say = (q) => {
+    const n = live.chat.length + 1;
+    return say(q, [`Answer ${n}: it's the sign convention.`, ...Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of answer ${n}.`), `The end of answer ${n}.`].join("\n\n"), { ms: 10, step: 60 });
+  };
+  const row = (says, folded) => {
+    const el = document.createElement("div");
+    el.setAttribute("data-cds", "TurnStatus");
+    el.innerHTML = `<span>${says}</span><div hidden>${folded}</div>`;
+    return el;
+  };
+  new MutationObserver(() => {
+    for (const a of document.querySelectorAll('[data-cds="AssistantMessage"]:not(:has([data-cds="TurnStatus"]))'))
+      a.prepend(row("Thought for 8s", "<p>The student wants to know about the sign.</p>"), row("Searched the web", '<a href="https://example.com/beams">Beams</a>'));
+  }).observe(document.body, { childList: true, subtree: true });
+};
+newChat = fs
+  .readFileSync(path.join(here, "mock-live.html"), "utf8")
+  .replace("<body>", "<body><script>window.__live = { n: 0 }</script>")
+  .replace("</body>", () => `<script>(${inPage})()</script></body>`);
+const first = await S(".card[data-id]").getAttribute("data-id");
+await page.locator(".font-claude-response p").first().dblclick({ position: { x: 80, y: 14 } });
+await S(".compose textarea").waitFor();
+await page.keyboard.type("And why is that?");
+await page.keyboard.press("Enter");
+const note = S(`.card[data-id]:not([data-id="${first}"])`);
+// what the note says once answer n is done, and whether that's all of it
+const answer = async (n) => {
+  await note.locator(`.turns > .a:has-text("Answer ${n}")`).waitFor({ timeout: 40000 }).catch(() => {});
+  await S(".card.busy").waitFor({ state: "detached", timeout: 40000 }).catch(() => {});
+  const said = (await note.locator(".turns > .a").last().innerText()).replace(/\s+/g, " ").trim();
+  const lines = [`Answer ${n}: it's the sign convention.`, ...Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of answer ${n}.`), `The end of answer ${n}.`];
+  return { said, whole: lines.every((l) => said.includes(l)) };
+};
+const one = await answer(1);
+ok(one.whole, `the new claude.ai page: the whole answer is there (…${one.said.slice(-40)})`);
+ok(one.said.startsWith("Answer 1") && !/Thought for|student|Searched|example\.com/.test(one.said), `...and nothing else, like "Thought for 8s" or "Searched the web" (${one.said.slice(0, 60)}…)`);
 await ctx.close();
 server.close();
