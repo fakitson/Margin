@@ -1821,6 +1821,8 @@ var __marginMain = () => {
     resuming.set(note.id, me);
     const still = () => !retired && convKey === key && byId(note.id) === note && note.busy && resuming.get(note.id) === me;
     await seen();
+    // Just asked in another tab: its question is saved a moment before the lock is there
+    await sleep(Math.min(1000, Math.max(0, note.unfinished + 1000 - Date.now())));
     await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
     if (!still()) return;
     const saved = await load(key).catch(() => null);
