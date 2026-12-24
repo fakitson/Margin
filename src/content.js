@@ -877,6 +877,7 @@ var __marginMain = () => {
     if (!["open", "folded", "min"].includes(n.state)) n.state = "open";
     if (!["dock", "free", "pin"].includes(n.mode)) n.mode = "dock";
     if (n.level && !LEVEL_IDS.includes(n.level)) delete n.level;
+    if (n.near && !Array.isArray(n.near)) delete n.near;
     if (n.mode === "free" && !n.off) n.mode = "dock";
     if (n.mode === "pin" && !n.scr) n.mode = "dock";
     if (typeof n.quote !== "string") n.quote = String(n.lineText || "");
@@ -982,7 +983,8 @@ var __marginMain = () => {
     if (s.trash && s.trash.length) data.trash = s.trash.map(forStore);
     // what the chat is called and where it is, for Export (kept from earlier saves when saving another chat)
     const shown = s === store; // (else you may be back in it, but this isn't what's on the page: it's told of it like any other tab)
-    if (shown) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0], updated: Date.now() });
+    if (shown) s.updated = Date.now();
+    if (shown && site.convKey() === key) Object.assign(s, { chatTitle: site.title(), url: location.href.split("#")[0] }); // (else the page is at another chat already)
     if (s.chatTitle) Object.assign(data, { chatTitle: s.chatTitle, url: s.url || null, updated: s.updated || 0 });
     try {
       if (shown) {
@@ -6764,6 +6766,7 @@ ${followRule(note, turn.q)}`;
     });
     store.trash = keepTrash([...cut, ...trash.filter((n) => !byId(n.id) && !cut.some((x) => x.id === n.id))]);
     if (rec && !store.sideConvId) for (const k of ["sideConvId", "sideProject", "sideSlot"]) if (rec[k]) store[k] = rec[k];
+    if (rec && !store.chatTitle) Object.assign(store, { chatTitle: rec.chatTitle, url: rec.url });
     loading = null; // (all of it is here, so now it can be saved)
     if (again) saveSoon();
     for (const n of fresh)

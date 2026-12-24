@@ -348,6 +348,32 @@ const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" &&
   ok(kept(v) && has(v, "Q8") && v.notes.length === 5, "...and when you ask, all of them are saved, it too, and Recently deleted", names(v));
   await p.close();
 }
+{
+  await put(24, { ...two(), url: url(24) });
+  const p = await open(url(24));
+  await until(p, (l) => l.notes.length === 2);
+  await p.evaluate((next) => {
+    document.querySelector("margin-notes").shadowRoot.querySelector('.card[data-id="a"] [data-act="fold"]').click();
+    history.pushState(null, "", next);
+    document.title = "Another chat";
+  }, `/chat/${chat(25)}`);
+  const v = await stored(24, (v) => (v.notes || []).some((n) => n.state === "folded"), 2000);
+  ok(kept(v) && v.notes[0].state === "folded" && v.chatTitle === "Beams" && v.url === url(24), "you change a note and go on to another chat at once: it's saved, and the chat keeps its own name and address", { ...names(v), title: v.chatTitle, url: v.url });
+  await p.close();
+}
+{
+  await put(26, { ...two(), notes: [note("a", 1, { near: { a: 1 } }), note("b", 5)] });
+  const p = await open(url(26));
+  await until(p, (l) => l.notes.length === 2);
+  await pause(500);
+  const at = await p.evaluate(() => {
+    const lines = document.querySelectorAll(".font-claude-response > *");
+    const cards = document.querySelector("margin-notes").shadowRoot;
+    return [["a", 1], ["b", 5]].map(([id, i]) => Math.round(cards.querySelector(`.card[data-id="${id}"]`).getBoundingClientRect().top - lines[i].getBoundingClientRect().top));
+  });
+  ok(at.every((d) => Math.abs(d) < 60), "a note with something odd in where it belongs doesn't keep the chat's notes from their lines", at);
+  await p.close();
+}
 
 // ---- what you do between Enter and the moment the question goes out (claude.ai's copy of a long chat takes a while) ----
 {
