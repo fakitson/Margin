@@ -198,6 +198,14 @@ const { MARK } = C;
   ok(about("The midspan moment is $M = \\frac{PL}{4}$.", "How much is that for my beam?").includes("12 kN at midspan"), "...and so do the numbers you gave");
   ok(about("Then call `clip_rows(result, 5)` to finish.", "What does this do?").includes("def clip_rows(m, limit):"), "...and the function that line uses");
   ok(a.includes("part 55") && /number 0\b/.test(a), "...with the messages around it and how the chat began");
+  // what you said at the start and what you asked to keep to (no word of it is in the line you ask about)
+  const said = msgs.map((m, i) => (i === 1 ? ai("Got it: a miss costs sixty times as much as a false alarm, so we count euros.") : i === 40 ? me("One thing: here a moment counts as positive when it bends the beam down. Please stick to that.") : m));
+  const b = C.transcript(said, 113, 24000, { quote: "The midspan moment is $M = \\frac{PL}{4}$.", line: "The midspan moment is $M = \\frac{PL}{4}$.", question: "why is this moment positive?" });
+  ok(b.includes("sixty times as much") && b.includes("counts as positive when"), "...what was settled at the start, and what you asked to keep to", b.length);
+  // a short answer goes along whole, with the short question it was to
+  const part = msgs.map((m, i) => (i === 30 ? me("How stiff is it?") : i === 31 ? ai(`Here's how $\\kappa$ enters.\n\n${"The bending part comes first. ".repeat(12)}\n\n- so it's 0.02 for steel`) : m));
+  const c = C.transcript(part, 113, 24000, { quote: "Since κ is about 0.02 here, we can drop the shear term.", line: "Since κ is about 0.02 here, we can drop the shear term.", question: "what is kappa again?" });
+  ok(c.includes("How stiff is it?") && c.includes("so it's 0.02 for steel"), "...a short answer whole, with your question it was to");
   const wide = msgs.map((m) => ({ ...m, text: "这一步我们先计算弯矩,然后再代入边界条件得到常数。".repeat(20) }));
   ok(C.roomFor(wide, 60000) < 24000 && C.roomFor(msgs, 60000) > 58000, "a chat in Chinese gets less characters: they take more room", [C.roomFor(wide, 60000), C.roomFor(msgs, 60000)]);
 }

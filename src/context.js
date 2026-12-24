@@ -433,17 +433,26 @@ window.MarginContext = (() => {
       start(asked, cap * 0.12);
       start(mark + 1, cap * 0.08);
     }
+    // how the chat began: that's where you said what it's about
+    const score = new Map(); // message -> how much it's about what you ask
     start(0, cap * 0.12);
+    for (let i = 1, room = cap * 0.06; !msgs[0].gap && i < mark && (room -= full[i].length) > 0 && add(i, 0, full[i].length); i++);
     if (mark >= 0) {
       // from anywhere: what's about the same things
       const near = at < 0 ? full[mark].slice(0, 800) : full[mark].slice(Math.max(0, at - 500), at + line.length + 300);
       const list = full.flatMap((t, i) => read(t).map((p) => ({ i, role: msgs[i].role, ...p })));
       const found = about(list, [{ text: `${near}\n${(on.near || []).join("\n")}\n${asked >= 0 ? trimTo(full[asked], 600) : ""}`, w: 0.45 }, { text: line, w: 0.8 }, { text: on.quote || "", w: 1 }, { text: on.question || "", w: 1.2 }], mark);
+      for (const { p, s } of found) if (!score.has(p.i)) score.set(p.i, s);
+      const others = found.filter(({ p }) => p.i !== mark && p.i !== asked);
       const enough = used + cap * 0.34;
       const per = new Map();
-      for (const { p, s } of found) {
-        if (s < found[0].s * 0.22 || used > enough) break;
-        if ((per.get(p.i) || 0) < 4 && add(p.i, p.from, p.to)) per.set(p.i, (per.get(p.i) || 0) + 1);
+      for (const { p, s } of others) {
+        if (s < others[0].s * 0.2 || used > enough) break;
+        if ((per.get(p.i) || 0) >= 4) continue;
+        // (a short message goes along whole, and so does the short question an answer was to)
+        const whole = full[p.i].length < 1800;
+        if (add(p.i, whole ? 0 : p.from, whole ? full[p.i].length : p.to)) per.set(p.i, (per.get(p.i) || 0) + 1);
+        if (p.role !== "user" && p.i && full[p.i - 1].length < 400) add(p.i - 1, 0, full[p.i - 1].length);
       }
       // the messages around it, the nearest first: two before for one after
       let [b, a] = [mark - 1, mark + 1];
@@ -454,7 +463,8 @@ window.MarginContext = (() => {
       }
     } else for (let i = msgs.length - 1; start(i, cap * 0.3); i--);
     // One line on each message left out: your questions in full (they're short and say what the chat
-    // was about), the answers by how they began; the nearest first if even that doesn't fit
+    // was about), the answers by how they began. If even that doesn't fit: your questions that have most
+    // to do with this one first, and the answers nearest to it
     const firstLine = (t) => norm(String(t || "").split("\n").find((l) => l.trim() && !/^```/.test(l.trim())) || "").replace(/^#+\s*/, "");
     const lineOf = (i) => (msgs[i].role === "user" ? `- Me: ${trimTo(norm(msgs[i].text), 240)}` : `- You: ${trimTo(firstLine(msgs[i].text), 140)}`);
     const outline = new Map();
@@ -462,8 +472,9 @@ window.MarginContext = (() => {
     let room = cap - used - left.filter((i, k) => !k || left[k - 1] !== i - 1).length * 50; // (each gap says "[… N messages left out; in short: …]")
     const least = room * 0.4; // (your questions leave that much for how the answers began)
     left.sort((x, y) => Math.abs(x - mark) - Math.abs(y - mark));
+    const byScore = [...left].sort((x, y) => (score.get(y) || 0) - (score.get(x) || 0));
     for (const mine of [true, false])
-      for (const i of left) {
+      for (const i of mine ? byScore : left) {
         if ((msgs[i].role === "user") !== mine) continue;
         const l = lineOf(i);
         if (l.length + 1 > room || (mine && room - l.length - 1 < least)) continue;
