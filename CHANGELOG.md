@@ -11,6 +11,8 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Half an answer is never lost.** On a website, one that breaks off is asked for again.
 - **Copy a word in a chat:** double-click it, Ctrl+C.
 - **Links to Margin's website work.**
+- **Notes catch mistakes.** Ask about a step: a wrong one is corrected first, a right one isn't doubted.
+- **Brief has room for a step.** Why a step in a derivation follows gets the few lines it needs.
 
 ## v1.3.1
 

@@ -341,7 +341,8 @@ ok(refusedFiles.length === 1 && JSON.stringify((bodies[1] || {}).files || []) ==
   const hard = (String(sent0.prompt || "").match(/<what_i_have_found_hard>([\s\S]*?)<\/what_i_have_found_hard>/) || [])[1] || "";
   ok(/Integration by parts \(Calculus\): I said I didn't get it, I asked 2 more questions/.test(hard) && !/Easy thing/.test(hard) && /otherwise ignore this list/.test(hard), "memory: the note knows what you found hard in your other chats (not what you got)", hard);
   await forget(ctx.serviceWorkers().find((w) => /\/src\/background\.js$/.test(w.url())), "margin:chatgpt:other-chat");
-  ok(/Start with the answer/.test(p1) && /language my question is in/.test(sent0.prompt) && /never mention being an AI/.test(p1) && /don't hedge or second-guess/.test(p1), "answers first, in your language, without hedging or AI talk");
+  ok(/Start with the answer/.test(p1) && /language my question is in/.test(sent0.prompt) && /never mention being an AI/.test(p1) && /don't say you can't verify it/.test(p1) && /no hedging/.test(p1), "answers first, in your language, without hedging or AI talk");
+  ok(/Check the part I'm asking about yourself/.test(p1) && /actually wrong[^.]*start by saying so[^.]*correction/.test(p1) && /don't invent problems/.test(p1) && !/Stand by that answer/.test(p1), "the note checks the step you asked about: a real mistake is corrected first, a right answer isn't doubted");
   ok(/the language of our conversation, even though these instructions are in English/.test(p1) && !/even though/.test(sent0.prompt), "a question you only tapped is in English: its answer is in the language of your chat all the same");
   ok(p1.trimEnd().split("\n").slice(-1)[0].includes('"Note title:"') && !/<my_earlier_notes>/.test(String(sent0.prompt)), "the title request stays last; the first note has no earlier notes");
 }

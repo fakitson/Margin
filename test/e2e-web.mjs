@@ -933,7 +933,7 @@ await chat.keyboard.type("what does this mean");
 await chat.keyboard.press("Enter");
 await C(".card .a").first().waitFor({ timeout: 20000 });
 await chat.waitForTimeout(800);
-ok(bodies.length > before && /one or two short sentences, under 40 words/.test(bodies[bodies.length - 1].prompt), "chat notes: brief answers, unless you say otherwise");
+ok(bodies.length > before && /one or two short sentences, under 40 words/.test(bodies[bodies.length - 1].prompt) && /step in a derivation, proof or calculation[^.]*up to about 80 words/.test(bodies[bodies.length - 1].prompt), "chat notes: brief answers, unless you say otherwise (a derivation step gets the few lines it needs)");
 ok((await C(".card .lv-row").count()) === 0 || !(await C(".card .lv-row").first().isVisible()), "no Study mode: no red/amber/green row under the answer");
 await shot(chat, "7-chat-plain");
 await chat.close();

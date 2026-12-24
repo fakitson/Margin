@@ -662,7 +662,7 @@ ${globalThis.MarginMd.css}
     return `${last ? "Last, on its own final line" : "Just before that title line, on its own line"}, write "Subject:" and the school subject or broad field this belongs to, 1 to 3 words (for example "Economics", "Biology", "Cooking").${known.length ? ` If it fits one of these, use exactly that name: ${known.join("; ")}.` : ""}`;
   };
   const RULES = [
-    "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. No preamble.",
+    "Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. If I'm asking about a step in a derivation, proof or calculation, use the few short lines it takes to show why it follows from the step before (up to about 80 words), and no more. No preamble.",
     "Answer like a note in the margin: as short as the question allows. Explain the why, not just the what. No preamble and no recap.",
     "Explain it thoroughly, step by step, with a small example if it helps (up to about 300 words). No preamble and no recap.",
   ];
@@ -859,7 +859,7 @@ ${globalThis.MarginMd.css}
     ].join("\n\n");
   }
   // The same follow-ups as the chat notes (src/content.js; a unit check keeps them in step)
-  const FOLLOW_BY_LEN = ["One or two sentences, unless I'm asking for more.", "As short as this question allows.", "Explain it thoroughly, step by step."];
+  const FOLLOW_BY_LEN = ["One or two sentences (a few short lines for a step in a derivation, proof or calculation), unless I'm asking for more.", "As short as this question allows.", "Explain it thoroughly, step by step."];
   const WANTS_MORE = /^(?:(?:can you |please |pls )?(?:(?:give me|go into|in|with|some|a bit) )*more details?|explain (?:(?:it|this|that) )?in (?:more )?detail|(?:go )?deeper|longer|elaborate|expand(?: on (?:it|this|that))?|(?:tell me |say )?more)(?: please| pls)?[.!?]*$/i;
   const MORE_BY_LEN = [
     "Go deeper than before: the steps and the why, with a small example if it helps, up to about 150 words.",
