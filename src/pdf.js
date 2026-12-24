@@ -8,8 +8,9 @@
 // notes you Keep are saved; the rest go when you close the PDF.
 //
 // What leaves this page, and only when you ask: the line you picked, the text of the PDF
-// around it, the PDF's name, and (for a line of maths) a picture of that part of the page. The
-// PDF itself is fetched from where it is, by your browser, with your login: it isn't uploaded.
+// around it, the PDF's name, and a picture of that part of the page (a line of maths, or the
+// graph, table or picture you asked about). The PDF itself is fetched from where it is, by your
+// browser, with your login: it isn't uploaded.
 
 // First of all, while the rest still loads: two fingers on the touchpad, or Ctrl and the wheel, zoom the
 // PDF. Left to the browser, they magnify this whole page like a photo, its bar and Margin's notes too, and
@@ -28,6 +29,7 @@ addEventListener(
   { capture: true, passive: false }
 );
 
+const finder = import("./figures.js"); // (finds the pictures, graphs and tables on a page)
 const VENDOR = chrome.runtime.getURL("vendor/pdfjs/");
 const pdfjs = await import("../vendor/pdfjs/pdf.min.mjs").catch(() => null); // (null: a browser too old for it)
 if (pdfjs) pdfjs.GlobalWorkerOptions.workerSrc = `${VENDOR}pdf.worker.min.mjs`;
@@ -67,7 +69,7 @@ const browser = (() => {
 })();
 
 let doc = null;
-let slots = []; // one per page: { n, div, w, h (points), page, canvas, k, part, small, text, layer }
+let slots = []; // one per page: { n, div, w, h (points), page, canvas, k, part, small, text, layer, figs }
 let scale = PT; // CSS pixels per PDF point, as the pages are laid out (while you zoom they're stretched from there: view)
 let fitting = true; // the zoom follows the window until you zoom yourself
 let name = "";
@@ -393,6 +395,7 @@ async function draw(job) {
     const shown = [s.small, s.canvas, s.part && s.part.canvas].filter(Boolean);
     if (shown.some((c, i) => s.div.children[i] !== c)) s.div.prepend(...shown);
     s.tries = 0;
+    if (!small) lookFor(s, (job.task._internalRenderTask || {}).operatorList);
     if (small && !near(s)) page.cleanup();
     makeRoom();
   } catch (e) {
@@ -446,6 +449,7 @@ function words(s) {
 async function makeWords(s) {
   const page = s.page || (s.page = await doc.getPage(s.n));
   const content = await page.getTextContent();
+  if (near(s) || s.looking) s.items = content.items; // (lookFor needs them in a moment)
   s.text = content.items
     .map((i) => (i.str || "") + (i.hasEOL ? "\n" : ""))
     .join("")
@@ -539,6 +543,141 @@ function watch() {
     { rootMargin: "100% 0px" }
   );
   for (const s of slots) io.observe(s.div);
+}
+
+// ---------- its pictures, graphs and tables ----------
+// Once a page is drawn, figures.js looks at how: what's a graph, a table, a picture? Each gets a box over
+// it, kept as parts of its page, so it holds at any zoom. You only see it as a soft frame, while you point
+// at it or it has a note. (page.js has the small "Ask" in its corner.)
+async function lookFor(s, ops) {
+  if (s.figs || s.looking) return;
+  s.looking = true;
+  const mine = doc;
+  let found = [];
+  try {
+    const { figuresOn } = await finder;
+    await words(s);
+    // (a little at a time: a map can have a hundred thousand lines)
+    let since = performance.now();
+    const breathe = async () => {
+      if (performance.now() - since < 8) return;
+      await new Promise((r) => spareTime(r, { timeout: 500 }));
+      since = performance.now();
+    };
+    const items = s.items || (await s.page.getTextContent()).items;
+    found = await figuresOn(ops || (await s.page.getOperatorList()), pdfjs.OPS, s.page.getViewport({ scale: 1 }), items, breathe);
+  } catch {}
+  s.looking = false;
+  s.items = null;
+  if (doc !== mine) return;
+  s.figs = found.map((f) => figure(s, [f.l, f.t, f.r, f.b], f));
+  tell("figures");
+}
+// The box of one, { s, left, top, right, bottom, kind, caption, words } in its .fig (one that has a note
+// from before is there already)
+function figure(s, box, { kind, caption = "", words = "" } = {}) {
+  if (!s.over) s.div.append((s.over = Object.assign(document.createElement("div"), { className: "figs" })));
+  const [left, top, right, bottom] = box;
+  let el = [...s.over.children].find((x) => box.every((v, i) => Math.abs(v - [x.fig.left, x.fig.top, x.fig.right, x.fig.bottom][i]) < 0.012));
+  if (!el) {
+    el = Object.assign(document.createElement("div"), { className: "fig", fig: { s, left, top, right, bottom, kind: "picture", caption: "", words: "" } });
+    el.style.cssText = `left:${100 * left}%;top:${100 * top}%;width:${100 * (right - left)}%;height:${100 * (bottom - top)}%`;
+    s.over.append(el);
+  }
+  if (kind) Object.assign(el.fig, { kind, caption, words });
+  return el;
+}
+const figOf = (range) => (range.startContainer.className === "figs" && range.startContainer.childNodes[range.startOffset]) || null;
+const sizeOf = ({ left, top, right, bottom }) => (right - left) * (bottom - top);
+// The page at a spot of the window, and where on it, as parts of it
+function spotOf(x, y) {
+  for (const s of nearSet) {
+    const r = s.div.getBoundingClientRect();
+    if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return { s, x: (x - r.left) / r.width, y: (y - r.top) / r.height, tall: r.height };
+  }
+  return null;
+}
+// What you point at: the picture, graph or table there (null: none)
+function figureAt(x, y) {
+  const p = spotOf(x, y);
+  const on = ((p && p.s.figs) || []).filter(({ fig: f }) => p.x >= f.left && p.x <= f.right && p.y >= f.top && p.y <= f.bottom);
+  return on.sort((a, b) => sizeOf(a.fig) - sizeOf(b.fig))[0] || null;
+}
+// The whole page, for a spot with nothing on it (null: that's just beside some words)
+function sheetAt(x, y) {
+  const p = spotOf(x, y);
+  if (!p || !p.s.layer) return null;
+  const [dx, dy] = [14 / (p.s.w * scale), 9 / p.tall];
+  if (bitsOf(p.s.layer).some(([left, right, top, bottom]) => p.x > left - dx && p.x < right + dx && p.y > top - dy && p.y < bottom + dy)) return null;
+  return figure(p.s, [0, 0, 1, 1], { kind: "page", words: p.s.text });
+}
+// Is there room for a button there: no words, and no other figure than el? (a box in the window)
+function roomAt(x1, y1, x2, y2, el) {
+  const { s } = el.fig;
+  const r = s.div.getBoundingClientRect();
+  const [l, t, right, b] = [(x1 - r.left) / r.width, (y1 - r.top) / r.height, (x2 - r.left) / r.width, (y2 - r.top) / r.height];
+  const there = [...bitsOf(s.layer), ...(s.figs || []).filter((x) => x !== el).map(({ fig: f }) => [f.left, f.right, f.top, f.bottom])];
+  return !there.some(([a, c, d, e]) => a < right && c > l && d < b && e > t);
+}
+// One a note is about (it keeps its page and its box)
+const figureOf = ({ page, box }) => (slots[page - 1] && box ? figure(slots[page - 1], box) : null);
+// …drawn afresh, sharp, for the AI to look at. On a slide the whole slide goes along under it, with a frame
+// around the one you mean: an arrow often comes from somewhere else on the slide. → { all, one: just the figure }
+const LONGEST = 1568;
+const shotOf = ({ fig: f }) => (f.s.w <= f.s.h ? "alone" : sizeOf(f) > 0.5 ? "slide" : "both"); // (a page in a book, a paper: alone)
+async function drawFigure(el) {
+  const { s, left, top, right, bottom } = el.fig;
+  const page = s.page || (s.page = await doc.getPage(s.n));
+  const [x, y, w, h] = [left * s.w, top * s.h, (right - left) * s.w, (bottom - top) * s.h];
+  const how = shotOf(el);
+  const k = how === "both" ? Math.min(1400 / s.w, 840 / s.h) : LONGEST / s.w;
+  const slide = how === "alone" ? null : await drawPart(page, k, 0, 0, s.w, s.h);
+  const gap = 28;
+  const q = how === "both" ? Math.min(4, LONGEST / w, (LONGEST - gap - slide.height) / h) : Math.min(4, LONGEST / Math.max(w, h));
+  const one = await drawPart(page, q, x, y, w, h);
+  if (!slide) return { all: one, one };
+  if (sizeOf(el.fig) < 0.98) {
+    const g = slide.getContext("2d");
+    Object.assign(g, { strokeStyle: "#00b140", lineWidth: 5 });
+    g.strokeRect(x * k - 4, y * k - 4, w * k + 8, h * k + 8);
+  }
+  if (how === "slide") return { all: slide, one };
+  const all = document.createElement("canvas");
+  all.width = Math.max(one.width, slide.width);
+  all.height = one.height + gap + slide.height;
+  const g = all.getContext("2d");
+  g.fillStyle = "#8c8c8c";
+  g.fillRect(0, 0, all.width, all.height);
+  g.drawImage(one, (all.width - one.width) >> 1, 0);
+  g.drawImage(slide, (all.width - slide.width) >> 1, one.height + gap);
+  return { all, one };
+}
+// (k: dots per point; x, y, w, h: which part, in points)
+async function drawPart(page, k, x, y, w, h) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * k));
+  c.height = Math.max(1, Math.round(h * k));
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvas: c, canvasContext: g, viewport: page.getViewport({ scale: k }), transform: [1, 0, 0, 1, -x * k, -y * k], background: "#fff" }).promise;
+  return c;
+}
+// …and as it's on your screen now, at once (null: it isn't drawn)
+const seenFigure = ({ fig: f }) => cut(f.s, [f.left, f.top, f.right, f.bottom]);
+function cut(s, box) {
+  // (zoomed in far, the sharp drawing is only of the part you see)
+  const { k, box: b = [0, 0] } = s.part || {};
+  const part = s.part && box[0] * s.w * k >= b[0] && box[1] * s.h * k >= b[1] && box[2] * s.w * k <= b[2] && box[3] * s.h * k <= b[3];
+  const canvas = part ? s.part.canvas : s.canvas;
+  if (!canvas) return null;
+  const q = part ? k : s.k;
+  const [x, y] = part ? b : [0, 0];
+  const c = document.createElement("canvas");
+  c.width = (box[2] - box[0]) * s.w * q;
+  c.height = (box[3] - box[1]) * s.h * q;
+  c.getContext("2d").drawImage(canvas, x - box[0] * s.w * q, y - box[1] * s.h * q);
+  return c;
 }
 
 // ---------- zoom ----------
@@ -1023,6 +1162,8 @@ function paragraph(node) {
 const boxes = new WeakMap(); // range -> [{ s, left, top, right, bottom, row, formula }]
 function linesIn(range) {
   if (boxes.has(range)) return boxes.get(range);
+  const f = (figOf(range) || {}).fig;
+  if (f) return [{ ...f, row: [f.left, f.right] }];
   const out = [];
   for (let n = pageOf(range.startContainer); n <= pageOf(range.endContainer); n++) {
     const s = slots[n - 1];
@@ -1090,8 +1231,16 @@ function column(range) {
 // The chats' soft tint behind the lines you asked about, a little stronger for the note you're on.
 const bands = new Map(); // range -> its bands
 function tint(marks, strong) {
-  for (const [range, els] of bands) if (!marks.has(range)) els.forEach((el) => el.remove()), bands.delete(range);
+  for (const [range, els] of bands) if (!marks.has(range)) els.forEach((el) => (el.fig ? el.classList.remove("noted", "on") : el.remove())), bands.delete(range);
+  const now = [...strong].map(figOf);
   for (const range of marks) {
+    const fig = figOf(range);
+    if (fig) {
+      bands.set(range, [fig]);
+      fig.classList.add("noted");
+      fig.classList.toggle("on", now.includes(fig));
+      continue;
+    }
     if (!bands.has(range)) {
       const els = linesIn(range).map((l) => {
         const el = document.createElement("div");
@@ -1113,42 +1262,37 @@ function look(range) {
   const at = (k, f) => f(...ls.map((l) => l[k]));
   const [padX, padY] = [3 / s.w, 3 / s.h]; // (3 points)
   const box = [at("left", Math.min) - padX, at("top", Math.min) - padY, at("right", Math.max) + padX, at("bottom", Math.max) + padY].map((v) => clamp(v, 0, 1));
-  // (zoomed in far, the sharp drawing is only of the part you see)
-  const { k, box: b = [0, 0] } = s.part || {};
-  const part = s.part && box[0] * s.w * k >= b[0] && box[1] * s.h * k >= b[1] && box[2] * s.w * k <= b[2] && box[3] * s.h * k <= b[3];
-  const canvas = part ? s.part.canvas : s.canvas;
-  if (!canvas) return null;
-  const q = part ? k : s.k;
-  const [x, y] = part ? b : [0, 0];
-  const c = document.createElement("canvas");
-  c.width = (box[2] - box[0]) * s.w * q;
-  c.height = (box[3] - box[1]) * s.h * q;
-  c.getContext("2d").drawImage(canvas, x - box[0] * s.w * q, y - box[1] * s.h * q);
-  return { src: c.toDataURL("image/png"), width: (box[2] - box[0]) * s.w };
+  const c = cut(s, box);
+  return c && { src: c.toDataURL("image/png"), width: (box[2] - box[0]) * s.w };
 }
 // Typesetting for formulas in answers, loaded once there is one.
 const load = (src) => new Promise((ok, no) => document.head.append(Object.assign(document.createElement("script"), { src, onload: ok, onerror: no })));
 const math = () => load("../vendor/katex/katex.min.js").then(() => load("../vendor/katex/contrib/mhchem.min.js"));
-// What stands at a line's height on its page (a second column, say): the thin line to its note goes behind it.
-const spots = new WeakMap(); // a page's words -> where each bit is, as parts of the page
-function beside(range, y) {
-  const el = range.startContainer.parentElement;
-  const layer = el && el.closest(".textLayer");
-  if (!layer) return [];
-  const p = layer.parentElement.getBoundingClientRect();
-  if (!spots.has(layer))
+const spots = new WeakMap(); // a page's words -> where each bit is, as parts of the page: [left, right, top, bottom]
+function bitsOf(layer) {
+  if (!spots.has(layer)) {
+    const p = layer.parentElement.getBoundingClientRect();
     spots.set(layer, [...layer.querySelectorAll("span")].map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => [(r.left - p.left) / p.width, (r.right - p.left) / p.width, (r.top - p.top) / p.height, (r.bottom - p.top) / p.height])); // prettier-ignore
+  }
+  return spots.get(layer);
+}
+// What stands at a line's height on its page (a second column, a graph): the thin line to its note goes behind it.
+function beside(range, y) {
+  const s = slots[pageOf(range.startContainer) - 1];
+  if (!s || !s.layer) return [];
+  const p = s.div.getBoundingClientRect();
   const at = (y - p.top) / p.height;
-  return spots.get(layer).filter(([, , top, bottom]) => top <= at && bottom >= at).map(([left, right]) => ({ left: p.left + left * p.width, right: p.left + right * p.width }));
+  const there = [...bitsOf(s.layer), ...(s.figs || []).map(({ fig: f }) => [f.left, f.right, f.top, f.bottom])];
+  return there.filter(([, , top, bottom]) => top <= at && bottom >= at).map(([left, right]) => ({ left: p.left + left * p.width, right: p.left + right * p.width }));
 }
 
 // ---------- Margin's notes on the PDF (page.js) ----------
 // page.js runs here as on any website, told what this PDF is: notes are kept under the PDF's
 // address (only the ones you Keep), and the AI reads the PDF's text, not this page's.
 let textReady = false;
-const fullText = () =>
+const fullText = (n = 0) => // (page n is there even without any words)
   slots
-    .map((s) => (s.text ? `[Page ${s.n}]\n${s.text}` : ""))
+    .map((s) => (s.text || s.n === n ? `[Page ${s.n}]\n${s.text}` : ""))
     .filter(Boolean)
     .join("\n\n");
 const pageOf = (node) => {
@@ -1187,15 +1331,8 @@ async function snap(range) {
     const w = Math.round((box.right - box.left) * k);
     const h = Math.round((box.bottom - box.top) * k);
     if (w < 8 || h < 8) return null;
-    const shrink = Math.min(1, 1568 / Math.max(w, h));
-    const c = document.createElement("canvas");
-    c.width = Math.round(w * shrink);
-    c.height = Math.round(h * shrink);
-    const g = c.getContext("2d");
-    g.fillStyle = "#fff";
-    g.fillRect(0, 0, c.width, c.height);
-    const vp = page.getViewport({ scale: 2 * PT * shrink });
-    await page.render({ canvas: c, canvasContext: g, viewport: vp, transform: [1, 0, 0, 1, -box.left * k * shrink, -box.top * k * shrink], background: "#fff" }).promise;
+    const q = s.w / pr.width; // (points per pixel on screen)
+    const c = await drawPart(page, 2 * PT * Math.min(1, LONGEST / Math.max(w, h)), box.left * q, box.top * q, (box.right - box.left) * q, (box.bottom - box.top) * q);
     return { data: c.toDataURL("image/png"), type: "image/png", name: `${tidy(name).replace(/[^\w .-]+/g, "").slice(0, 40) || "pdf"} page ${n}.png` };
   } catch {
     return null;
@@ -1240,13 +1377,20 @@ function startMargin() {
     math,
     mathy,
     snap,
+    figureAt,
+    sheetAt,
+    roomAt,
+    figureOf,
+    shotOf,
+    drawFigure,
+    seenFigure,
   };
   // (one after the other, as on a website)
   for (const src of ["md.js", "layer.js", "place.js", "page.js"]) document.body.append(Object.assign(document.createElement("script"), { src, async: false }));
 }
 
 // ---------- a quiet first-time line in the room for notes ----------
-// What to do here, until you've asked once. On a scan it says why there's nothing to highlight.
+// What to do here, until you've asked once. On a scan each time: there are no lines to double-click.
 let hintOn = false;
 let hintGone = false; // (a note is open there)
 chrome.storage.local.get("pdfAsked").then((r) => ((hintOn = !r.pdfAsked), place()), () => {});
@@ -1256,7 +1400,7 @@ function hint(left, k) {
   h.classList.toggle("scan", scan);
   h.style.left = `${Math.round(right + 28 - scrollX)}px`;
   h.style.width = `${Math.round(Math.min(300, document.documentElement.clientWidth - right - 28 - 12))}px`;
-  h.classList.toggle("on", !!doc && roomBeside(k) >= NOTE_ROOM_MIN - 1 && (scan || (hintOn && !hintGone)));
+  h.classList.toggle("on", !!doc && roomBeside(k) >= NOTE_ROOM_MIN - 1 && (scan || hintOn) && !hintGone);
 }
 function hintOff() {
   if (hintGone) return;

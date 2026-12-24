@@ -112,6 +112,13 @@
   }
   .band.on { background: rgba(217,119,87,.22); box-shadow: 0 1px rgba(217,119,87,.6); }
 
+  /* a graph, a table, a picture: a soft frame while you point at it, and while it has a note */
+  .figs { position: absolute; inset: 0; pointer-events: none; }
+  .fig { position: absolute; border-radius: 8px; box-shadow: inset 0 0 0 1.5px #d97757; opacity: 0; transition: opacity .14s ease; }
+  .fig.aim { opacity: .4; }
+  .fig.noted { opacity: .5; }
+  .fig.on { opacity: .85; }
+
   /* PDF.js's text layer: the page's words, invisible, over the drawing, so you can select them */
   .textLayer {
     color-scheme: only light; position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1;
@@ -184,7 +191,7 @@
 </header>
 <div class="progress" id="progress"></div>
 <main id="pages" aria-label="Pages"></main>
-<div class="hint" id="hint" data-margin-skip><div class="ask"><b>Double-click a line.</b><br>The answer appears here.<br><b>Keep</b> the ones you want.</div><div class="how"><b>This PDF is a scan.</b><br>No words to double-click, only pictures. Margin can't ask about those yet.</div></div>
+<div class="hint" id="hint" data-margin-skip><div class="ask"><b>Double-click a line, or a graph.</b><br>The answer appears here.<br><b>Keep</b> the ones you want.</div><div class="how"><b>This PDF is a scan.</b><br>Double-click a page to ask about it.</div></div>
 <section class="center" id="empty" hidden data-margin-skip>
   <div class="card">
     <img src="../icons/128.png" alt="">

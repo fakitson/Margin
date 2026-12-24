@@ -6,7 +6,7 @@
 // What leaves this page, and only when you ask: the line or text you asked about, the paragraph
 // around it, the page's text (with its pictures' descriptions and captions where they sit),
 // and the page's title and address (without the part after "?"). A picture itself goes only
-// when you ask about that picture (double-click it, or right-click it), never from a
+// when you ask about that picture ("Ask" in its corner, or a right-click), never from a
 // sign-in, bank or payment page. It goes to Margin's background part, which asks your own
 // logged-in assistant.
 //
@@ -45,6 +45,7 @@
   let offHere = false; // you said "not on this site"
   let auto = false; // "Ask Margin on every website" is on
   let chipOn = true; // the "Summarise" button beside an article's headline
+  let askOn = true; // the small "Ask" in the corner of a picture you point at
   let webOn = false; // "Margin on websites" (Settings): off = nothing of Margin on websites at all
   // Notes belong to the page they were made on: its address (url), and what tells pages with the
   // same address apart (at: src/place.js). Many sites go on to another page without loading one
@@ -59,14 +60,15 @@
   const ownPage = (n) => n.url === shownFor && (n.at === undefined ? !shownAt || sameTitle(n) : n.at === shownAt); // (undefined: made before Margin kept it)
   const readSettings = () =>
     chrome.storage.local
-      .get(["length", "pageOff", "everywhereActive", "summaryChip", "web"])
+      .get(["length", "pageOff", "everywhereActive", "summaryChip", "pictureAsk", "web"])
       .then((r) => {
         if (Number.isInteger(r.length)) defaultLen = r.length;
         offHere = !!(r.pageOff || {})[location.hostname];
         auto = !!r.everywhereActive;
         chipOn = r.summaryChip !== false;
+        askOn = r.pictureAsk !== false;
         webOn = r.web === true;
-        if (PDF) [webOn, auto, offHere] = [true, true, false]; // (Margin's own page: you opened the PDF here to ask)
+        if (PDF) [webOn, auto, offHere, askOn] = [true, true, false, true]; // (Margin's own page: you opened the PDF here to ask)
       })
       .catch(() => {});
   // ---------- a PDF in the browser's own viewer ----------
@@ -91,7 +93,7 @@
     if (area !== "local" || !alive()) return;
     const here = ch[`margin-web:${shownFor}`];
     if (here && !isOwn(here.newValue)) filed && webOn ? take(here.newValue) : (missed = true); // (not this tab's own save)
-    if (ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip) readSettings().then(() => placeChip());
+    if (ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip || ch.pictureAsk) readSettings().then(() => placeChip());
     if (ch.web) readSettings().then(applyWeb);
   });
   // Off: everything of Margin's leaves this page (your notes stay saved). On again: they come back.
@@ -102,6 +104,7 @@
       big.close({ quick: true });
       hidePill();
       hideChip();
+      pointAt(null);
       return;
     }
     if (!CHAT_HOST.test(location.hostname)) await loadNotes();
@@ -116,7 +119,7 @@
   host.style.cssText = `all:initial;position:absolute;top:0;left:0;width:0;height:0;z-index:${HOME};${PDF ? "--bar:48px;" : ""}`;
   const shadow = host.attachShadow({ mode: "open" });
   const root = document.createElement("div");
-  root.className = "root";
+  root.className = PDF ? "root inpdf" : "root";
   shadow.append(root);
   // Constructed style sheets: allowed even on pages whose security policy blocks <style>.
   const sheet = new CSSStyleSheet();
@@ -213,6 +216,18 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .sumchip:hover .no, .sumchip .no:focus-visible { width: 24px; margin-left: -4px; }
 .sumchip .no:hover { color: var(--ink); }
 
+/* "Ask" in the corner of the picture you point at: small, and gone when you leave */
+.askpic { position: absolute; z-index: 998; display: flex; align-items: center; height: 26px; border-radius: 999px; white-space: nowrap; background: color-mix(in srgb, var(--paper) 90%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); box-shadow: 0 0 0 .5px var(--line), 0 1px 5px rgba(0,0,0,.16); animation: ask-in .14s var(--ease) both; transition: opacity .12s ease, box-shadow .2s ease; }
+.askpic:hover { box-shadow: var(--shadow); }
+.askpic.out { opacity: 0; pointer-events: none; }
+.askpic .ask { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px 0 9px; border-radius: 999px; font-size: 12.5px; line-height: 16px; font-weight: 600; color: var(--focus); }
+.askpic .ask:hover { background: color-mix(in srgb, var(--focus) 10%, transparent); }
+.askpic .no { width: 0; height: 26px; overflow: hidden; border-radius: 0 999px 999px 0; color: var(--faint); display: grid; place-items: center; transition: width .18s var(--ease); }
+.askpic:hover .no, .askpic .no:focus-visible { width: 22px; margin-left: -4px; }
+.askpic .no:hover { color: var(--ink); }
+@keyframes ask-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+
 /* the thin line from a note to its text: quiet unless it's the note you're on */
 .wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .wires path { fill: none; stroke: var(--accent); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: .38; }
@@ -281,7 +296,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .dark .quote img { filter: invert(1); mix-blend-mode: screen; }
 /* beside its line, joined to it: no need to repeat the line in the note (one you moved or pinned says which line it's about) */
 .body .quote { margin: 1px 0 12px; }
-.card:not(.free, .pinned, .big) .body .quote { display: none; }
+.card:not(.free, .pinned, .big) :is(.body .quote, .pic, .pic-cap), .card.asking:not(.free) .body { display: none; }
 /* the question box: the line, then the field (the thing that matters), then quieter extras */
 .asking .head { padding: 15px 16px 0; }
 .asking .hbs { background: none; padding: 0; }
@@ -359,7 +374,7 @@ ${globalThis.MarginMd.css}
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 .toast button { color: var(--focus); font-weight: 650; }
-@media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .card.busy .turns > .a:last-child *::after { animation: none !important; } .ring { display: none; } .card, .pic canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pill, .askpic, .card, .card.box, .toast, .ring, .dot { animation: none; } .card.busy .turns > .a:last-child *::after { animation: none !important; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
 
   // ---------- small helpers ----------
@@ -750,7 +765,13 @@ ${globalThis.MarginMd.css}
   function pageAround(note) {
     let t;
     let at;
-    if (PDF) {
+    if (PDF && note.kind === "picture") {
+      // …and a picture where its page starts (a PDF's text doesn't say where on it a picture sits)
+      t = PDF.text(note.page);
+      const top = `[Page ${note.page}]`;
+      at = t.indexOf(top);
+      if (at >= 0) t = `${t.slice(0, at + top.length)}\n⟦the ${note.pic.is} I mean is on this page⟧${t.slice(at + top.length)}`;
+    } else if (PDF) {
       // the PDF's text, page by page; your line found on its page (its lines may break differently)
       t = PDF.text();
       const words = norm(asInPdf(note)).split(" ").filter(Boolean).slice(0, 60);
@@ -868,7 +889,32 @@ ${globalThis.MarginMd.css}
   const MATH_PIC_LINE = "A picture of that part of the page is attached too, because maths copies badly out of a PDF: read the formula from the picture.";
   const PIC_LINE = "The picture itself is attached to this message. Look at it closely and answer about what it actually shows.";
   const NO_PIC_LINE = "The picture itself couldn't be attached, so you can't see it. Say so in a few words, then answer as well as you can from its description, caption and the page around it.";
+  // (in a PDF: a graph, a table, a picture, or a whole slide; what's in the picture: drawFigure in pdf.js)
+  function picLines({ pic: { is, shot } }) {
+    if (!PDF) return [PIC_LINE, NO_PIC_LINE];
+    const what = /^(slide|page)$/.test(is) || shot === "alone" ? "It's attached to this message as a picture." : shot === "slide" ? `The slide it's on is attached to this message as a picture. The green frame around the ${is} is mine.` : `A picture is attached to this message: the ${is} at the top, and below it the whole slide it's on. The green frame around the ${is} there is mine.`;
+    return [`${what} Look at it closely and answer about what it actually shows. Marks on it (a circle, a box, an arrow, a highlight) are usually the lecturer pointing at what matters: take them into account.`, "It couldn't be attached as a picture, so you can't see it. Say so in a few words, then answer as well as you can from its words, its caption and the page it's on."];
+  }
+  function figurePrompt(note) {
+    const { is, caption, words } = note.pic;
+    const whole = /^(slide|page)$/.test(is);
+    const about = [caption && `Its caption: ${caption}`, words && `The words in it, row by row:\n${words}`].filter(Boolean);
+    return [
+      `I'm reading a PDF (lecture notes, slides or a paper) and have a question about ${whole ? `one ${is}` : `a ${is}`} in it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
+      "Everything you need is below. Don't comment on whether you can open the PDF. Use what it says plus what you know; if something in it looks wrong or misleading, say so in a sentence.",
+      `The PDF: "${note.pageTitle}"${/^https?:/.test(note.url || "") ? ` (${note.url})` : ""}`,
+      `<about_the_pdf>\n${pageFacts().join("\n")}\n</about_the_pdf>`,
+      `<the_pdf>\n${pageAround(note)}\n</the_pdf>`,
+      `That's the PDF's text, page by page, as it copies out of the PDF (formulas and tables may come out jumbled); the page with the ${is} I mean is marked ⟦like this⟧. Use the whole PDF to understand it, but answer about ${whole ? `that ${is}` : `the ${is}`}.`,
+      `It's ${whole ? "" : "on "}page ${note.page}.`,
+      ...(about.length ? [`<the_${is}>\n${about.join("\n")}\n</the_${is}>`] : []),
+      picLines(note)[note.noPicture ? 1 : 0],
+      `My question about the ${is}: ${note.turns[0].q}`,
+      `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+    ].join("\n\n");
+  }
   function picturePrompt(note) {
+    if (PDF) return figurePrompt(note);
     const p = note.pic || {};
     const about = [
       p.alt && `Its description (alt text): ${p.alt}`,
@@ -925,7 +971,7 @@ ${globalThis.MarginMd.css}
         `<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`,
         `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
         `My question about that part: ${note.turns[0].q}`,
-        `${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+        `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
       ].join("\n\n");
     return [
       `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
@@ -952,7 +998,7 @@ ${globalThis.MarginMd.css}
     "Go through it step by step, with a small example if it helps, up to about 300 words.",
     "Go through it step by step, with a small example if it helps, up to about 300 words.",
   ];
-  const followRule = (note, q) => `(Still about the same ${note && note.kind === "picture" ? "picture" : "part"}. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenNow()]}${OWN_Q.has(norm(q)) ? " Stay in the language of your last answer." : ""} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
+  const followRule = (note, q) => `(Still about the same ${note && note.kind === "picture" ? (note.pic && note.pic.is) || "picture" : "part"}. ${(WANTS_MORE.test(norm(q)) ? MORE_BY_LEN : FOLLOW_BY_LEN)[lenNow()]}${OWN_Q.has(norm(q)) ? " Stay in the language of your last answer." : ""} Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)`;
 
   // ---------- asking (through Margin's background part) ----------
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
@@ -1034,19 +1080,21 @@ ${globalThis.MarginMd.css}
   const PIC_Q = "What is this, and what should I notice?";
   const CHART_Q = "What does this chart show, and what's the main takeaway?";
   const READ_Q = "Read out all the text and numbers in this picture, then say in a line what they tell me.";
-  const pictureQ = (note) => (chartLike(note.pic) ? CHART_Q : PIC_Q);
+  const TABLE_Q = "What does this table show, and what's the main takeaway?";
+  const SHEET_Q = "What is this about, and what should I take from it?";
+  const pictureQ = ({ pic }) => (pic.is === "table" ? TABLE_Q : /^(slide|page)$/.test(pic.is) ? SHEET_Q : chartLike(pic) ? CHART_Q : PIC_Q);
   const CHART_ASKS = [["Is this chart fair, or could it mislead? Look at the axes, the scale and what's left out.", "Could it mislead?"], [READ_Q, "Read the numbers"]];
   const PIC_ASKS = [["Why is this picture here: what does it show that the text around it doesn't?", "Why it's here"], [READ_Q, "Read the text"]];
   const LINE_ASKS = [["Explain this simply.", "Explain simply"], ["Why does this matter?", "Why does it matter?"], [FACT_Q, "Is that true?"]];
   const TERM_ASKS = [[MEANS_Q, "What does it mean?"], ["Give me a simple, everyday example of it.", "Example"], ["Why does this matter?", "Why does it matter?"]];
   const asksOf = (note, word) =>
-    note.kind === "summary" ? [] : note.kind === "picture" ? (chartLike(note.pic) ? CHART_ASKS : PIC_ASKS) : word ? [LINE_ASKS[0], LINE_ASKS[2]] : isTerm(note) ? TERM_ASKS : LINE_ASKS; // (word: "What does “…” mean?" comes first)
+    note.kind === "summary" ? [] : note.kind === "picture" ? (PDF ? LINE_ASKS.slice(0, 2) : chartLike(note.pic) ? CHART_ASKS : PIC_ASKS) : word ? [LINE_ASKS[0], LINE_ASKS[2]] : isTerm(note) ? TERM_ASKS : LINE_ASKS; // (word: "What does “…” mean?" comes first)
   const BACKGROUND_Q = "Give me the background I need to follow this: who or what is involved, what led up to it, and why it's being talked about now.";
   const JUST_ENTER = "Explain this.";
   // The questions Margin wrote, that you tap or send with just Enter, are in English: that says
   // nothing about your language. They're answered in the page's.
-  const OWN_Q = new Set([JUST_ENTER, "Simpler", "More detail", PIC_Q, CHART_Q, BACKGROUND_Q, ...[CHART_ASKS, PIC_ASKS, LINE_ASKS, TERM_ASKS].flat().map(([q]) => q)]);
-  const inLanguage = (q) => `Write in ${OWN_Q.has(norm(q)) ? "the language of the page, even though these instructions are in English" : "the language my question is in"}.`;
+  const OWN_Q = new Set([JUST_ENTER, "Simpler", "More detail", PIC_Q, CHART_Q, TABLE_Q, SHEET_Q, BACKGROUND_Q, ...[CHART_ASKS, PIC_ASKS, LINE_ASKS, TERM_ASKS].flat().map(([q]) => q)]);
+  const inLanguage = (q) => `Write in ${OWN_Q.has(norm(q)) ? `the language of the ${PDF ? "PDF" : "page"}, even though these instructions are in English` : "the language my question is in"}.`;
 
   // A study session is on (src/sessions.js, kept by the background): a new note on a website goes
   // into it too, when you ask its first question.
@@ -1089,7 +1137,7 @@ ${globalThis.MarginMd.css}
     }
     if (note.kind === "picture") {
       const got = await pictureData(note).catch(() => null);
-      if (got && got.data) image = { data: got.data, type: got.type, name: got.name, swap: [PIC_LINE, NO_PIC_LINE] };
+      if (got && got.data) image = { data: got.data, type: got.type, name: got.name, swap: picLines(note) };
       else if (first || !note.lastUuid) note.noPicture = true;
     }
     const asked = image ? { ...note, noPicture: false } : note; // (it goes along this time)
@@ -1277,7 +1325,7 @@ ${globalThis.MarginMd.css}
     }
     const asking = !note.turns.length; // the question box, before anything is asked
     const pic = note.kind === "picture";
-    const title = note.title || (note.turns[0] && note.turns[0].q) || (pic ? "Ask about this picture" : "Ask Margin");
+    const title = note.title || (note.turns[0] && note.turns[0].q) || (pic ? `Ask about this ${note.pic.is || "picture"}` : "Ask Margin");
     card.setAttribute("aria-label", title);
     const readTo = (card.querySelector(".body") || {}).scrollTop || 0;
     const look = asking && rec.look; // (a formula in a PDF: as it looks on the page)
@@ -1294,7 +1342,7 @@ ${globalThis.MarginMd.css}
         <button class="hb" data-act="del" title="${asking ? "Close (Esc)" : "Delete this note"}" aria-label="${asking ? "Close" : "Delete"}">${ICON.close}</button>
         </div>
       </div>
-      ${asking && !pic ? "" : `<div class="body">
+      ${asking && (!pic || PDF) ? "" : `<div class="body">
         ${pic ? pictureTop(note) : quote}
         <div class="turns">${note.turns
           .map((t, i) => {
@@ -1310,7 +1358,7 @@ ${globalThis.MarginMd.css}
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
           : !note.busy && !note.error && last.a
-            ? `<div class="more">${[["Simpler", "Simpler"], note.turns.some((t) => WANTS_MORE.test(norm(t.q))) || lenNow() === 2 ? [BACKGROUND_Q, "Background"] : ["More detail", "More detail"], pic ? [READ_Q, "Read the text"] : [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
+            ? `<div class="more">${[["Simpler", "Simpler"], note.turns.some((t) => WANTS_MORE.test(norm(t.q))) || lenNow() === 2 ? [BACKGROUND_Q, "Background"] : ["More detail", "More detail"], pic && !PDF ? [READ_Q, "Read the text"] : [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
             : ""
       }`;
     if (!asking && card.classList.contains("asking")) card.style.setProperty("--least", `${card.offsetHeight}px`); // (the question box becomes the note, and keeps its room for the answer)
@@ -1887,7 +1935,7 @@ ${globalThis.MarginMd.css}
     rec.range = r;
     rec.words = r ? r.toString() : "";
     rec.home = null;
-    if (r && marks && note.kind !== "summary" && note.kind !== "picture") marks.add(r); // (a summary doesn't highlight the headline; a picture has no words to)
+    if (r && marks && note.kind !== "summary" && (PDF || note.kind !== "picture")) marks.add(r); // (a summary doesn't highlight the headline; a picture on a website has no words to)
     if (r && markOn && note.id === focusedId && marks.has(r)) markOn.add(r);
     if (!cards.has(note.id)) cards.set(note.id, rec);
   }
@@ -1910,7 +1958,8 @@ ${globalThis.MarginMd.css}
       const r = rec && rec.range && rec.range.getClientRects().length ? rec.range.getBoundingClientRect() : null;
       // how much of the window is above and below its line now: the note keeps inside that
       const { top, bottom } = textSeen();
-      if (rec) rec.room = r && r.top >= top && r.top < bottom ? { above: r.top - top, below: bottom - r.top, up: bottom - r.bottom < 320 && r.top - top > bottom - r.bottom } : null;
+      // (over: a picture that fills the window)
+      if (rec) rec.room = r && r.bottom > top && r.top < bottom ? { above: r.top - top, below: bottom - r.top, up: bottom - r.bottom < 320 && r.top - top > bottom - r.bottom, over: note.kind === "picture" && Math.max(r.top - top, bottom - r.bottom) < 240 } : null;
     }
     if (id !== focusedId) {
       const [old, now] = [cards.get(focusedId), cards.get(id)];
@@ -1934,7 +1983,7 @@ ${globalThis.MarginMd.css}
 
   // ---------- layout: a note sits beside its line, joined to it by a thin line ----------
   // Right of the text if there's room, else left of it, else right of a short line, else just under
-  // the line (or above it, near the foot of the window). Notes have a place on the page, so they
+  // the line (or above it, near the foot of the window; over a picture that fills the window). Notes have a place on the page, so they
   // scroll with it by themselves; nothing here runs while you scroll, unless a line sits in a box
   // that scrolls on its own.
   const W = 320; // how wide a note is…
@@ -1956,6 +2005,8 @@ ${globalThis.MarginMd.css}
   const sizes = new ResizeObserver((entries) => {
     let changed = false;
     for (const { target } of entries) {
+      const n = notes.find((x) => x.kind === "picture" && (cards.get(x.id) || {}).card === target);
+      if (n) paintThumb(n, target); // (its picture shows now that it isn't beside it: moved, or big)
       if (target.matches(".big")) continue; // (its place beside its line stays as it is)
       const h = target.offsetHeight;
       if (h && heights.get(target) !== h) heights.set(target, h), (changed = true);
@@ -2040,6 +2091,12 @@ ${globalThis.MarginMd.css}
     }
     return x1 < x2 ? apart : apart.reverse().map(([a, b]) => [b, a]);
   }
+  // (looked at again only when the text has moved on the page)
+  function behindIt({ rec, from, edge }, y) {
+    const key = [from, edge, y].map(Math.round).join();
+    if (rec.behindKey !== key) (rec.behindKey = key), (rec.behind = besideText(rec.range, y - scrollY, from - scrollX, edge - scrollX).map((ab) => ab.map((v) => v + scrollX)));
+    return rec.behind;
+  }
   // Where a line lives: the box it scrolls in (null: it scrolls with the page), and whether it
   // stays on screen while the page scrolls (a bar, a dialog).
   function homeOf(el) {
@@ -2117,14 +2174,12 @@ ${globalThis.MarginMd.css}
         }
         rec.col = { left: it.left - sx, right: it.right - sx };
         if (!n.off && !n.pin) {
-          const c = n.kind === "picture" ? { left: it.left - sx, right: it.right - sx, from: it.left - sx, to: it.right - sx } : columnOf(rec.range, rects);
+          const c = n.kind === "picture" && !PDF ? { left: it.left - sx, right: it.right - sx, from: it.left - sx, to: it.right - sx } : columnOf(rec.range, rects);
           rec.col = { left: c.left, right: c.right };
           for (const k in c) c[k] += sx;
           place(it, c, sx + EDGE, sx + vw - EDGE);
           if (it.edge != null && !it.cover) {
-            // (looked at again only when the text has moved on the page)
-            const key = [it.from, it.edge, it.mid].map(Math.round).join();
-            if (rec.behindKey !== key) (rec.behindKey = key), (rec.behind = besideText(rec.range, it.mid - sy, it.from - sx, it.edge - sx).map((ab) => ab.map((v) => v + sx)));
+            if (n.kind !== "picture") behindIt(it, it.mid);
           }
         }
       } else if (!n.off && !n.pin) it.gone = rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed || Date.now() < rec.soon; // its text is hidden for now (a closed section, another tab), or not there yet
@@ -2265,14 +2320,14 @@ ${globalThis.MarginMd.css}
       setS(card, "visibility", seen ? "" : "hidden");
       setS(card, "zIndex", String(it.z || "")); // (in a stack: each over the one above it)
       setS(card, "clipPath", c && seen && (it.y < c.top || it.y + it.h > c.bottom) ? `inset(${Math.max(it.y < c.top ? 0 : -60, c.top - it.y)}px -60px ${Math.max(it.y + it.h > c.bottom ? 0 : -60, it.y + it.h - c.bottom)}px)` : "");
-      if (!it.first || it.out || it.behind || rec.under || n.kind === "summary") continue;
+      if (!it.first || it.out || it.behind || it.over || rec.under || n.kind === "summary") continue;
       // it meets the note level with the text, so it's straight whenever the note reaches that far
       // (and it stays with the note while that glides)
-      const y1 = it.mid;
+      const y1 = n.kind === "picture" && it.side ? Math.max(it.mid, Math.min(it.y + HEAD_Y, it.bottom - 14)) : it.mid; // (from any height of a picture)
       const top = it.y + glideOf(rec);
       const y2 = Math.max(top + HEAD_Y, Math.min(y1, top + it.h - HEAD_Y));
       if (rec.glide) moving = true;
-      const behind = it.cover ? [] : rec.behind;
+      const behind = it.cover ? [] : n.kind === "picture" && it.edge != null ? behindIt(it, y1) : rec.behind;
       if (it.side === "right") svg += curve(it.from, y1, it.x, y2, strong, it.edge, behind);
       else if (it.side === "left") svg += curve(it.from, y1, it.x + it.w, y2, strong, it.edge, behind);
       else if (it.side === "under") svg += it.up ? elbow(it.first.left + 1, it.first.top - 3, it.x, it.y + it.h - HEAD_Y, strong) : elbow(it.last.left + 1, it.last.bottom + 3, it.x, it.y + HEAD_Y, strong);
@@ -2471,7 +2526,10 @@ ${globalThis.MarginMd.css}
       it.w = Math.min(W, left - gap(left));
       Object.assign(it, { side: "left", from, edge: Math.min(from, c.left), x: c.left - gap(left) - it.w });
     } else if (short >= W_MIN + 20) Object.assign(it, { side: "right", cover: true, from: to, edge: to, w: Math.min(W, short - gap(short)), x: Math.max(it.right, c.to) + gap(short) });
-    else {
+    else if (it.rec.room && it.rec.room.over) {
+      it.w = Math.min(W, max - min);
+      Object.assign(it, { side: "right", cover: true, over: true, from: to, edge: to, x: max - it.w });
+    } else {
       const { room } = it.rec;
       it.up = !!(room && room.up && it.n.id === anchorId);
       it.w = Math.min(W, max - min);
@@ -2482,14 +2540,15 @@ ${globalThis.MarginMd.css}
   // inside the window as it was when you got to it (at the foot of the window it grows upwards).
   // Its suggestions open and close as you go from note to note: the room for them is kept free.
   function wanted(it) {
-    const level = it.mid - it.top - HEAD_Y;
-    const room = it.n.id === anchorId ? it.rec.room : null;
+    const level = it.mid - it.top - HEAD_Y + (it.over ? 18 : 0);
+    const room = it.n.id === anchorId || it.over ? it.rec.room : null;
     if (it.side === "under") return it.up ? it.top - it.h - 10 : it.bottom + 10;
     if (!room) return it.top + level;
     const row = it.n.turns.length ? it.rec.more || (it.w < 300 ? 78 : 42) : 0;
     const { top, bottom } = textSeen();
     const high = Math.min(Math.max(it.h - it.more + row, SHORT), bottom - top - 2 * EDGE - 8);
-    return it.top + Math.max(EDGE - room.above, Math.min(level, room.below - high - 12));
+    // (over a picture that fills the window: below the button that closes it)
+    return it.top + Math.max((it.over ? 56 : EDGE) - room.above, Math.min(level, room.below - high - 12));
   }
   // How much of a note's height is its suggestions (or was: they may still be closing). They push
   // what's below it down, never the note itself up.
@@ -2670,18 +2729,10 @@ ${globalThis.MarginMd.css}
     "mouseup",
     (e) => {
       if (e.button !== 0 || e.composedPath().includes(host)) return;
-      // a double-click on a picture (looked at now: the event's details are gone a moment later);
-      // a picture of a formula is part of its line
       const el = e.composedPath()[0];
-      const pic = e.detail === 2 && webOn && auto && !offHere && !PDF && !formulaOf(el) ? pictureAt(e) : null;
       const pressed = e.detail > 1 && el instanceof Element && el.closest(NOT_A_LINE); // a button pressed twice, not a word you picked
       setTimeout(() => {
         if (!webOn || !auto || offHere || sensitive()) return;
-        // (a picture wins: double-clicking a chart can select a label's word on the way)
-        if (pic && pic.isConnected) {
-          if (getSelection().rangeCount) getSelection().removeAllRanges();
-          return showPicturePill(pic, { x: e.clientX, y: e.clientY });
-        }
         const info = selectionInfo();
         if (info && !pressed) showPill({ ...info, pt: { x: e.clientX, y: e.clientY } });
         else hidePill();
@@ -2698,13 +2749,14 @@ ${globalThis.MarginMd.css}
     (e) => {
       if (e.composedPath().includes(host)) return;
       hidePill();
+      noAsk();
       if (!notes.length) return;
       closeEmpty();
       left = leave();
     },
     true
   );
-  hear(document, "keydown", (e) => e.key === "Escape" && !composing(e) && (hidePill(), closeEmpty(), leave()), true);
+  hear(document, "keydown", (e) => e.key === "Escape" && !composing(e) && (hidePill(), hideAsk(), closeEmpty(), leave()), true);
   // Double-click a line, as in the chats: the question box opens beside it at once. Heard last, on
   // the window: a page that uses the double-click itself keeps it.
   let clicked = 0; // a click on a noted line, waiting to see whether it's a double-click
@@ -2713,18 +2765,34 @@ ${globalThis.MarginMd.css}
     clearTimeout(clicked);
     if (e.defaultPrevented || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     if (!webOn || !auto || offHere || e.composedPath().includes(host) || sensitive()) return;
-    const info = lineAt(e);
+    const el = e.composedPath()[0];
+    // (a picture wins: double-clicking a chart can select a label's word on the way. One of a formula is part of its line)
+    const pic = PDF || formulaOf(el) ? null : pictureAt(e);
+    const info = pic ? null : lineAt(e);
+    const sheet = PDF && el instanceof Element && el.closest(".page") && !el.closest(NOT_A_LINE) && figureFor(e, info);
+    if (sheet) return composePicture(sheet);
+    if (pic) {
+      getSelection().removeAllRanges();
+      return pic.tagName === "IMG" && forReading(pic) ? composePicture(pic) : offerAsk(pic);
+    }
     if (!info) return;
     hidePill();
     compose(info);
   });
+  // In a PDF, double-clicked beside the words: the graph, table or picture there, else the whole page. (A number
+  // on a graph's axis: you mean the graph.)
+  function figureFor(e, info) {
+    const on = PDF.figureAt(e.clientX, e.clientY);
+    if (info) return on && on.fig.kind !== "table" && !/\p{L}/u.test(info.quote) ? on : null;
+    return on || PDF.sheetAt(e.clientX, e.clientY);
+  }
   // Click a line you've asked about: its note opens, right beside it.
   hear(window, "click", (e) => {
     clearTimeout(clicked);
     if (!webOn || !notes.length || e.defaultPrevented || e.button !== 0 || e.detail !== 1 || e.composedPath().includes(host)) return;
     const el = e.composedPath()[0];
     if (!(el instanceof Element) || el.closest(NOT_A_LINE) || !getSelection().isCollapsed) return;
-    const on = notes.findLast((n) => n.turns.length && !n.kind && ((cards.get(n.id) || {}).range?.getClientRects().length || 0) && onText(cards.get(n.id).range, e));
+    const on = notes.findLast((n) => n.turns.length && !n.kind && ((cards.get(n.id) || {}).range?.getClientRects().length || 0) && onText(cards.get(n.id).range, e)) || (PDF && notes.findLast((n) => n.turns.length && n.kind === "picture" && pictureEl(n) && pictureEl(n) === PDF.figureAt(e.clientX, e.clientY)));
     if (on && on.id !== left) clicked = setTimeout(() => notes.includes(on) && openNote(on), 280);
   });
   function openNote(note) {
@@ -2764,7 +2832,7 @@ ${globalThis.MarginMd.css}
     };
     go();
   }
-  hear(document, "selectionchange", () => pill && !pill.dataset.pic && !selectionInfo() && hidePill());
+  hear(document, "selectionchange", () => pill && !selectionInfo() && hidePill());
 
   // Opens a note's question box beside what you highlighted.
   const beforeOf = (range) => {
@@ -2871,7 +2939,7 @@ ${globalThis.MarginMd.css}
     if (r) compose({ range: r, quote: norm(text) });
   }
 
-  // ---------- pictures: double-click one (or right-click → Ask Margin about this picture) ----------
+  // ---------- pictures: "Ask" in the corner of the one you point at (or right-click → Ask Margin about this picture) ----------
   // The picture itself goes to the assistant only when you ask about it, never from a sign-in,
   // bank or payment page. Its pixels are kept in memory for the question; the note saves a
   // small thumbnail and the picture's address (without "?…") to find it again.
@@ -2976,7 +3044,16 @@ ${globalThis.MarginMd.css}
   }
   const altOf = (el) => trimTo(norm(el.getAttribute("alt") || el.getAttribute("aria-label") || (el instanceof SVGElement && (el.querySelector("title") || {}).textContent) || el.getAttribute("title") || ""), 300);
   const drawings = (kind) => [...document.querySelectorAll(kind)].filter((x) => !(x instanceof SVGElement && x.ownerSVGElement) && bigEnough(x));
+  // In a PDF: a graph, a table, a picture, or a whole page (in the viewer each has a box over it: src/pdf.js)
+  function describeFigure({ fig: f }) {
+    const [w, h] = [(f.right - f.left) * f.s.w, (f.bottom - f.top) * f.s.h];
+    const numbers = (f.words.match(/(?<!\S)[-−–]?\d[\d.,]*%?(?!\S)/g) || []).length;
+    const is = f.kind === "table" ? "table" : f.kind === "page" ? (w > h ? "slide" : "page") : f.kind === "drawing" && numbers > 3 ? "graph" : "picture";
+    const box = [f.left, f.top, f.right, f.bottom].map((v) => Math.round(v * 1e4) / 1e4);
+    return { kind: "pdf", is, page: f.s.n, box, shot: PDF.shotOf({ fig: f }), alt: "", caption: f.caption, words: f.kind === "page" ? "" : f.words.slice(0, 1200), w: Math.round((w * 4) / 3), h: Math.round((h * 4) / 3) };
+  }
   function describe(el) {
+    if (el.fig) return describeFigure(el);
     const kind = el.tagName === "IMG" ? "img" : el.tagName === "CANVAS" ? "canvas" : el instanceof SVGElement ? "svg" : "bg";
     const src = kind === "img" ? bestSrc(el) : kind === "bg" ? bgUrl(el) : "";
     const r = el.getBoundingClientRect();
@@ -2985,11 +3062,12 @@ ${globalThis.MarginMd.css}
     if (kind === "svg" || kind === "canvas") p.idx = drawings(kind).indexOf(el);
     return p;
   }
-  const chartLike = (p) => !!p && (p.kind === "svg" || p.kind === "canvas" || /chart|graph|plot|diagram|figure|infographic|table|screenshot|trend|percent|%/i.test(`${p.alt} ${p.caption} ${p.file}`));
+  const chartLike = (p) => !!p && (p.is ? p.is === "graph" : p.kind === "svg" || p.kind === "canvas" || /chart|graph|plot|diagram|figure|infographic|table|screenshot|trend|percent|%/i.test(`${p.alt} ${p.caption} ${p.file}`));
   // The picture on the page again (after a reload): by its address, else its file name, else
   // its description; a drawing by its description or its place among the page's drawings.
   function findPicture(p) {
     if (!p) return null;
+    if (p.kind === "pdf") return PDF ? PDF.figureOf(p) : null;
     if (p.kind === "svg" || p.kind === "canvas") {
       const all = drawings(p.kind);
       return (p.alt && all.find((x) => altOf(x) === p.alt)) || all[p.idx] || null;
@@ -3001,6 +3079,7 @@ ${globalThis.MarginMd.css}
   function pictureEl(note) {
     const had = liveEls.get(note.id);
     if (had && had.isConnected) return had;
+    if (PDF && !ownPage(note)) return null; // (another PDF is open here now)
     const el = findPicture(note.pic);
     if (el) liveEls.set(note.id, el);
     return el;
@@ -3014,6 +3093,7 @@ ${globalThis.MarginMd.css}
   }
   // The text just around a picture: the paragraphs before and after it, and its caption.
   function aroundPicture(el) {
+    if (el.fig) return "";
     let b = el.closest("figure") || el;
     while (b.parentElement && b.parentElement !== document.body && norm(b.parentElement.innerText).length < 40) b = b.parentElement;
     const prev = b.previousElementSibling && trimTo(norm(b.previousElementSibling.innerText).slice(-700), 700);
@@ -3095,6 +3175,12 @@ ${globalThis.MarginMd.css}
     return got;
   }
   async function drawn(el) {
+    // (a photo or a scan would be megabytes as a PNG)
+    if (el.fig) {
+      const { all, one } = await PDF.drawFigure(el);
+      const got = await encode(all, all.width, all.height, "image/png", true, 1e6);
+      return got && { ...got, thumb: smallCopy(one) };
+    }
     if (el instanceof SVGElement) {
       const img = await svgImage(el);
       const r = el.getBoundingClientRect();
@@ -3111,7 +3197,7 @@ ${globalThis.MarginMd.css}
     return encode(el, svgFile ? r.width * 2 : el.naturalWidth, svgFile ? r.height * 2 : el.naturalHeight, sharp ? "image/png" : "image/jpeg", svgFile);
   }
   // (throws on a picture from another site that the page may show but not read: then the background fetches it)
-  function encode(source, w, h, type, white) {
+  async function encode(source, w, h, type, white, most = MAX_BYTES) {
     if (!w || !h) return null;
     let k = Math.min(1, MAX_SIDE / Math.max(w, h));
     for (let i = 0; i < 5; i++) {
@@ -3125,13 +3211,20 @@ ${globalThis.MarginMd.css}
       }
       g.imageSmoothingQuality = "high";
       g.drawImage(source, 0, 0, c.width, c.height);
-      const data = c.toDataURL(type, 0.9);
-      if (data.length * 0.75 <= MAX_BYTES) return { data, type, w: c.width, h: c.height, thumb: smallCopy(c) };
+      const blob = await new Promise((r) => c.toBlob(r, type, 0.9)); // (beside the page, which goes on meanwhile)
+      if (blob && blob.size <= (type === "image/png" ? most : MAX_BYTES)) return { data: await dataUrl(blob), type, w: c.width, h: c.height, thumb: smallCopy(c) };
       if (type === "image/png") type = "image/jpeg";
       else k *= 0.75;
     }
     return null;
   }
+  const dataUrl = (blob) =>
+    new Promise((ok, no) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result);
+      r.onerror = () => no(r.error);
+      r.readAsDataURL(blob);
+    });
   // the note's thumbnail, kept with it: small (it syncs with your notes)
   function smallCopy(c) {
     const k = Math.min(1, 220 / Math.max(c.width, c.height));
@@ -3212,7 +3305,10 @@ ${globalThis.MarginMd.css}
       const el = pictureEl(note);
       let bmp = null;
       if (el && el.tagName === "IMG" && el.complete && el.naturalWidth >= 40) bmp = await createImageBitmap(el, sized(el.naturalWidth, el.naturalHeight)).catch(() => null);
-      else if (el && el.tagName === "CANVAS" && el.width) bmp = await createImageBitmap(el, sized(el.width, el.height)).catch(() => null);
+      else if (el && el.fig) {
+        const c = PDF.seenFigure(el) || (await PDF.drawFigure(el)).one; // (as it's on your screen already, if it is)
+        bmp = await createImageBitmap(c, sized(c.width, c.height)).catch(() => null);
+      } else if (el && el.tagName === "CANVAS" && el.width) bmp = await createImageBitmap(el, sized(el.width, el.height)).catch(() => null);
       if (bmp) return bmp;
       const got = el || srcs.has(note.id) ? await pictureData(note) : null;
       const data = (got && got.data) || (note.pic && note.pic.thumb);
@@ -3233,7 +3329,7 @@ ${globalThis.MarginMd.css}
   }
   function paintThumb(note, card) {
     const cv = card.querySelector(".pic canvas");
-    if (!cv) return;
+    if (!cv || cv.classList.contains("on") || !cv.getClientRects().length) return; // (not shown: a note beside its picture)
     const draw = (bmp) => {
       if (!cv.isConnected) return;
       if (!bmp) return void (cv.parentElement.innerHTML = `<div class="ph">${ICON.photo}</div>`);
@@ -3268,6 +3364,7 @@ ${globalThis.MarginMd.css}
   function composePicture(el, src) {
     readSettings();
     hidePill();
+    pointAt(null);
     if (sensitive()) return toast("Margin doesn't send pictures from sign-in, bank or payment pages.", 4000);
     moved();
     paint();
@@ -3275,10 +3372,11 @@ ${globalThis.MarginMd.css}
     const note = {
       id: uid(),
       kind: "picture",
-      quote: trimTo(`Picture: ${p.alt || p.caption || p.file || "untitled"}`, 300),
+      quote: PDF ? trimTo(`${p.is[0].toUpperCase()}${p.is.slice(1)}${/^(slide|page)$/.test(p.is) ? "" : " on page"} ${p.page}${p.caption ? `: ${p.caption}` : ""}`, 300) : trimTo(`Picture: ${p.alt || p.caption || p.file || "untitled"}`, 300),
       pic: p,
+      ...(PDF ? { page: p.page } : {}),
       context: el ? aroundPicture(el) : "",
-      where: el ? headingsAbove(el) : "",
+      where: el && !PDF ? headingsAbove(el) : "",
       pageTitle: pageTitle(),
       url: shownFor,
       at: shownAt,
@@ -3294,8 +3392,9 @@ ${globalThis.MarginMd.css}
     render(note);
     focusOn(note, true);
     layout();
-    if (el) ring(el);
-    // the picture gets ready while you type your question
+    if (el && !PDF) ring(el); // (in a PDF it has its frame)
+    // the picture gets ready while you type your question, and so does the AI
+    getReady(false);
     pictureData(note).then((got) => got && got.thumb && (note.pic.thumb = got.thumb));
   }
   // Right-click → Ask Margin about this picture: the picture you right-clicked, else the one
@@ -3314,29 +3413,145 @@ ${globalThis.MarginMd.css}
     if (!el && src) el = [...document.images].find((i) => i.currentSrc === src || i.src === src) || [...document.images].find((i) => picKey(src) && keysOf(i).includes(picKey(src))) || null;
     composePicture(el, src);
   }
-  // Double-click a picture: a small "Ask Margin" by your mouse (one more click opens the
-  // question box beside the picture). Double-clicking never does anything else to the page.
-  function showPicturePill(el, pt) {
-    hidePill();
-    paint();
-    picked = null;
-    pill = document.createElement("div");
-    pill.className = "pill";
-    pill.dataset.pic = "1";
-    pill.innerHTML = `<button class="ask" title="Ask Margin about this picture">${ICON.pen}Ask Margin</button><button class="no" title="Don't offer this on ${esc(location.hostname)}" aria-label="Not on this site">${ICON.small}</button>`;
-    root.append(pill);
-    const vw = document.documentElement.clientWidth;
-    const w = pill.offsetWidth || 140;
-    const h = pill.offsetHeight || 30;
-    const left = pt.x + 14 + w <= vw - 8 ? pt.x + 14 : Math.max(8, pt.x - 14 - w);
-    const top = Math.max(4, Math.min(pt.y - h / 2, innerHeight - h - 4));
-    pill.style.left = `${Math.round(scrollX + left)}px`;
-    pill.style.top = `${Math.round(scrollY + top)}px`;
-    pill.style.transformOrigin = "left center";
-    pill.addEventListener("mousedown", (e) => e.preventDefault());
-    pill.querySelector(".ask").onclick = () => composePicture(el);
-    pill.querySelector(".no").onclick = notHere;
+  // ---- "Ask" in the corner of a picture ----
+  // Point at a picture and stay on it a moment: a small "Ask" shows in its corner, and goes when you do. (A
+  // click on the picture is the site's: on Wikipedia it opens it.) In a PDF: graphs and tables too.
+  let corner = null; // { el: the picture, box: its button }
+  let aim = null; // the picture you point at
+  let aimTimer = 0;
+  let lookTimer = 0;
+  let mouse = {}; // where it is, on the screen and in the window, and what's under it
+  const STAY = PDF ? 90 : 160; // ms
+  const theWord = (el) => (el.fig ? describeFigure(el).is : "picture");
+  function pointAt(el) {
+    clearTimeout(lookTimer);
+    if (el === aim) return;
+    aim = el;
+    clearTimeout(aimTimer);
+    if (el && corner && corner.el === el) return;
+    if (el) hideAsk();
+    aimTimer = setTimeout(() => (el ? offerAsk(el) : hideAsk()), el ? STAY : 140);
   }
+  function hideAsk() {
+    if (!corner) return;
+    clearTimeout(aimTimer);
+    const { el, box } = corner;
+    corner = null;
+    if (el.fig) el.classList.remove("aim");
+    box.classList.add("out");
+    setTimeout(() => box.remove(), 140);
+  }
+  function offerAsk(el) {
+    hideAsk();
+    const open = notes.find((n) => !n.turns.length && n.kind === "picture" && pictureEl(n) === el);
+    if (open || !el.isConnected) return;
+    paint(el.fig ? null : el);
+    const box = document.createElement("div");
+    box.className = "askpic";
+    box.innerHTML = `<button class="ask" title="Ask about this ${theWord(el)}">${ICON.note}Ask</button>${PDF ? "" : `<button class="no" title="Don't show this on pictures" aria-label="Don't show Ask on pictures">${ICON.small}</button>`}`;
+    root.append(box);
+    const at = cornerFor(el, box.offsetWidth || 58, 26);
+    if (!at) return box.remove();
+    Object.assign(box.style, { left: `${Math.round(scrollX + at[0])}px`, top: `${Math.round(scrollY + at[1])}px` });
+    corner = { el, box };
+    if (el.fig) el.classList.add("aim");
+    aim = el;
+    box.addEventListener("mousedown", (e) => e.preventDefault());
+    box.querySelector(".ask").onclick = () => composePicture(el);
+    if (box.querySelector(".no")) box.querySelector(".no").onclick = () => {
+      pointAt(null);
+      hideAsk();
+      chrome.storage.local.set({ pictureAsk: false }).catch(() => {});
+      toast("No more Ask on pictures. Right-click one instead.", 6000, "Undo", () => chrome.storage.local.set({ pictureAsk: true }).catch(() => {}));
+    };
+  }
+  // Its place: the top right corner of what you see of the picture, or another one if something is there
+  function cornerFor(el, w, h) {
+    const r = el.getBoundingClientRect();
+    const seen = textSeen();
+    const [left, right] = [Math.max(r.left, 0), Math.min(r.right, document.documentElement.clientWidth)];
+    const [top, bottom] = [Math.max(r.top, seen.top), Math.min(r.bottom, seen.bottom)];
+    if (right - left < w + 12 || bottom - top < h + 12) return null;
+    const inside = [[right - w - 8, top + 8], [left + 8, top + 8], [right - w - 8, bottom - h - 8], [left + 8, bottom - h - 8]];
+    if (!PDF) return inside.find(([x, y]) => freeSpot(el, x + w / 2, y + h / 2)) || inside[0];
+    // (in a PDF never on a word, if there's room: just outside then, on the right, else above)
+    const places = [inside[0], [r.right + 6, top], [right - w, r.top - h - 5]];
+    return places.find(([x, y]) => x + w < document.documentElement.clientWidth - 4 && y > seen.top + 2 && document.elementFromPoint(x + w - 4, y + h / 2) !== host && PDF.roomAt(x, y, x + w, y + h, el)) || inside[0];
+  }
+  // is there nothing of the site's at that spot of the picture? (a button to enlarge it, a label)
+  function freeSpot(el, x, y) {
+    const top = document.elementFromPoint(x, y);
+    if (!top || top === el || top.contains(el) || el.contains(top) || host.contains(top)) return true;
+    const [a, b] = [top.getBoundingClientRect(), el.getBoundingClientRect()];
+    return !norm(top.textContent) && a.width * a.height > 0.8 * b.width * b.height; // (a see-through layer over all of it)
+  }
+  // Which pictures on a website get it by themselves: the ones you read, not the ones you click on to go
+  // somewhere, not a menu's, an icon or an advert's. (Right-click works on any.)
+  const LOOK_ONLY = /(^|\.)(instagram|facebook|twitter|x|tiktok|pinterest|snapchat|tumblr|imgur|9gag|flickr|unsplash|pexels|shutterstock|gettyimages|netflix|twitch|youtube|spotify|discord|whatsapp|telegram|canva|figma|miro|trello|airtable|slack|office|office365|sharepoint|linear)\.[a-z]{2,4}(\.[a-z]{2})?$|^(docs|drive|mail|photos|maps|earth|keep|calendar|web|app|teams|outlook)\./i;
+  let reads = { at: 0, href: "", yes: false };
+  function readingPage() {
+    if (reads.href === location.href && Date.now() - reads.at < (reads.yes ? 60e3 : 2000)) return reads.yes;
+    let yes = !LOOK_ONLY.test(location.hostname) && !SEARCH_HOST.test(location.hostname) && !/^\/?$/.test(location.pathname) && ![...ldTypes()].some((t) => t === "Product");
+    if (yes) {
+      let n = 0;
+      for (const p of document.querySelectorAll("p, li, dd")) if (paragraph(p) && ++n > 1) break;
+      yes = n > 1;
+    }
+    reads = { at: Date.now(), href: location.href, yes };
+    return yes;
+  }
+  function forReading(el) {
+    const r = el.getBoundingClientRect();
+    if (Math.min(r.width, r.height) < 100 || Math.max(r.width, r.height) < 180 || !bigEnough(el)) return false;
+    if (el.closest('nav, footer, aside, form, [role="navigation"], [role="banner"], [role="contentinfo"], [role="complementary"], [role="search"], [contenteditable=""], [contenteditable="true"]')) return false;
+    if (el.closest("header") && !el.closest("article, main, [role=main]")) return false;
+    if (el instanceof SVGElement && (el.closest('[aria-hidden="true"]') || !(altOf(el) || norm(el.textContent)))) return false;
+    if (el.tagName === "CANVAS" && r.width * r.height > 0.6 * innerWidth * innerHeight) return false; // (a map, a game)
+    const link = el.closest("a[href]");
+    if (link && !/^\s*(#|javascript:)/i.test(link.getAttribute("href")) && !/\.(jpe?g|png|gif|webp|avif|svg|bmp|tiff?)$/i.test(link.pathname || "")) return false; // (one to the picture itself is fine)
+    return readingPage();
+  }
+  function pictureToRead() {
+    if (!askOn || !webOn || !auto || offHere) return null;
+    for (const x of document.elementsFromPoint(mouse.x, mouse.y).slice(0, 6)) {
+      const el = asPicture(x);
+      if (el) return forReading(el) && !sensitive() ? el : null;
+      if (norm(x.textContent)) return null; // (something with words lies over it, or there's no picture)
+    }
+    return null;
+  }
+  hear(document, "pointermove", (e) => {
+    if (e.pointerType === "touch" || (e.screenX === mouse.sx && e.screenY === mouse.sy)) return; // (it was the page that moved)
+    const path = e.composedPath();
+    const was = mouse.on;
+    mouse = { sx: e.screenX, sy: e.screenY, x: e.clientX, y: e.clientY, on: path[0] };
+    if (corner && (path.includes(corner.box) || beside(corner.box, e))) return pointAt(corner.el);
+    if (e.buttons || path.includes(host)) return pointAt(null);
+    if (PDF) return pointAt(path[0] instanceof Element && path[0].closest(".page") ? figureHere(e) : null);
+    if (mouse.on === was) return;
+    clearTimeout(lookTimer);
+    lookTimer = setTimeout(() => pointAt(pictureToRead()), 60);
+  }, { capture: true, passive: true });
+  // (a scan, or a photo as big as its slide, is always under the mouse: there a double-click does it)
+  const figureHere = (e) => {
+    const el = PDF.figureAt(e.clientX, e.clientY);
+    return el && el.fig.kind !== "page" ? el : null;
+  };
+  hear(document, "pointerleave", (e) => e.target === document.documentElement && pointAt(null), true);
+  // (on the way to it: a few pixels between a graph and its button)
+  function beside(box, e) {
+    const r = box.getBoundingClientRect();
+    return e.clientX > r.left - 10 && e.clientX < r.right + 6 && e.clientY > r.top - 8 && e.clientY < r.bottom + 10;
+  }
+  // The page moves under the mouse: it goes at once, and comes back when the mouse moves again
+  function noAsk() {
+    pointAt(null);
+    hideAsk();
+    mouse.on = null;
+  }
+  hear(window, "scroll", noAsk, { capture: true, passive: true });
+  // (a finger can't point: a tap does it)
+  if (PDF) hear(document, "click", (e) => e.pointerType === "touch" && !e.composedPath().includes(host) && pointAt(figureHere(e)), true);
   // ---------- what kind of page is this? ----------
   // So the button can say "Summarise this email" or "…this recipe", and stay away from pages
   // where a summary makes no sense: a search page, a site's front page, an inbox, a feed.
@@ -3561,7 +3776,7 @@ ${globalThis.MarginMd.css}
       const { what, words } = e.detail;
       if (what === "switch") moved();
       if (what === "text") wordsIn();
-      if (what === "zoom") layout(); // (in the same frame: a note moves with its line)
+      if (what === "zoom") noAsk(), layout(); // (in the same frame: a note moves with its line)
       if (what === "sorry") toast(words, 5000);
     });
     if (PDF.textReady) wordsIn(); // (a page or two: they were in before this script was)

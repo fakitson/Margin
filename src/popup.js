@@ -359,8 +359,8 @@ document.body.classList.add("weboff"); // (until the setting is read)
 {
   let has = false; // the browser lets Margin onto websites
   let quiet = false; // it does, but you want Margin there only by right-click
-  const read = () => chrome.storage.local.get(["everywhere", "pageEngine", "summaryChip", "web"]);
-  const show = ({ everywhere, pageEngine, summaryChip, web }) => {
+  const read = () => chrome.storage.local.get(["everywhere", "pageEngine", "summaryChip", "pictureAsk", "web"]);
+  const show = ({ everywhere, pageEngine, summaryChip, pictureAsk, web }) => {
     quiet = has && everywhere === false;
     $("web").checked = web === true;
     $("webSays").textContent = web && quiet ? "Right-click some text on any page and choose Ask Margin." : "Double-click a line on any page and ask about it, like in your chats.";
@@ -368,6 +368,7 @@ document.body.classList.add("weboff"); // (until the setting is read)
     $("everywhere").checked = has && !quiet;
     $("allowRow").classList.toggle("hide", has);
     $("sumChip").checked = summaryChip !== false;
+    $("picAsk").checked = pictureAsk !== false;
     $("engine").value = pageEngine || "auto";
   };
   const again = async () => {
@@ -387,8 +388,9 @@ document.body.classList.add("weboff"); // (until the setting is read)
   $("allow").onclick = allow;
   $("everywhere").onchange = () => ($("everywhere").checked ? allow() : chrome.storage.local.set({ everywhere: false }));
   $("sumChip").onchange = () => chrome.storage.local.set({ summaryChip: $("sumChip").checked });
+  $("picAsk").onchange = () => chrome.storage.local.set({ pictureAsk: $("picAsk").checked });
   $("engine").onchange = () => chrome.storage.local.set({ pageEngine: $("engine").value });
-  chrome.storage.onChanged.addListener((ch, area) => area === "local" && (ch.web || ch.everywhere || ch.summaryChip || ch.pageEngine) && again());
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && (ch.web || ch.everywhere || ch.summaryChip || ch.pictureAsk || ch.pageEngine) && again());
 }
 // In the toolbar popup on a website: a switch just for this site.
 if (!document.body.classList.contains("page") && chrome.tabs)

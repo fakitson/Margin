@@ -225,7 +225,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       const css = "@font-face { font-family: KaTeX_Main; src: url(/own/KaTeX_Main-Regular.woff2); } @font-face { font-family: KaTeX_Math; font-style: italic; src: url(/own/gone.woff2); } h1 { font-family: KaTeX_Main; } h1::after { content: 'x'; font: italic 16px KaTeX_Math; }";
       return res.end(fs.readFileSync(path.join(here, "mock-article.html"), "utf8").replace("</head>", `<style>${css}</style></head>`));
     }
-    res.end(fs.readFileSync(path.join(here, p.startsWith("/posts/") ? "mock-post.html" : p.startsWith("/jobs/") ? "mock-job.html" : p.includes("harbour") ? "mock-pictures.html" : "mock-article.html")));
+    res.end(fs.readFileSync(path.join(here, p.startsWith("/posts/") ? "mock-post.html" : p.startsWith("/jobs/") ? "mock-job.html" : p.startsWith("/wiki/") ? "mock-encyclopedia.html" : p.includes("harbour") ? "mock-pictures.html" : "mock-article.html")));
   });
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -251,8 +251,8 @@ const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.t
 const shots = process.argv.includes("--shots") ? path.join(here, "out") : null;
 if (shots) fs.mkdirSync(shots, { recursive: true });
 const shot = async (p, name) => shots && (await p.waitForTimeout(450), await p.screenshot({ path: path.join(shots, `web-${name}.png`) }));
-const ok = (c, m) => {
-  console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
+const ok = (c, m, extra) => {
+  console.log(`${c ? "PASS" : "FAIL"}  ${m}${!c && extra !== undefined ? `  ${JSON.stringify(extra)}` : ""}`);
   if (!c) process.exitCode = 1;
 };
 let sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
@@ -1228,15 +1228,22 @@ async function pictureTests() {
     const b = await page.locator(sel).first().boundingBox();
     return { x: b.x + b.width / 2, y: b.y + b.height / 2, b };
   };
+  // point at a picture and wait: its button, if it gets one
+  const askOn = M(".askpic:not(.out)");
+  const pointAt = async (sel, ms = 3000) => {
+    const at = await center(sel);
+    await page.mouse.move(at.x - 8, at.y - 4);
+    await page.mouse.move(at.x, at.y);
+    if (ms > 1000) await askOn.waitFor({ timeout: ms }).catch(() => {});
+    else await page.waitForTimeout(ms);
+    await page.waitForTimeout(ms > 1000 ? 200 : 0);
+    return { at, button: await askOn.locator(".ask").boundingBox({ timeout: 100 }).catch(() => null) };
+  };
   const openPicture = async (sel) => {
     await page.locator(sel).first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);
-    const at = await center(sel);
-    await page.mouse.dblclick(at.x, at.y);
-    await M(".pill .ask").waitFor({ timeout: 3000 }).catch(() => {});
-    await page.waitForTimeout(300);
-    const pill = await M(".pill .ask").boundingBox().catch(() => null);
-    if (pill) await page.mouse.click(pill.x + pill.width / 2, pill.y + pill.height / 2);
+    const { at, button } = await pointAt(sel);
+    if (button) await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
     const card = M(".card").last();
     await card.locator(".field input").waitFor({ timeout: 3000 }).catch(() => {});
     return { card, at };
@@ -1251,30 +1258,28 @@ async function pictureTests() {
   const onIcon = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [icon.x, icon.y]);
   await page.mouse.dblclick(icon.x, icon.y);
   await page.waitForTimeout(350);
-  ok(onIcon === "share" && (await M(".pill").count()) === 0 && (await M(".card").count()) === 0, "pictures: double-clicking a small icon offers nothing");
+  ok(onIcon === "share" && (await askOn.count()) === 0 && (await M(".card").count()) === 0, "pictures: double-clicking a small icon offers nothing");
   await page.evaluate(() => scrollTo(0, 0));
   await page.waitForTimeout(200);
   const menuPic = await sw.evaluate(() => new Promise((r) => chrome.contextMenus.update("ask-picture", {}, () => r(!chrome.runtime.lastError))));
   ok(menuPic, "pictures: the right-click menu has Ask Margin about this picture");
 
-  // the photo (from another site): double-click, Ask Margin, Enter
-  const ph = await center("#photo");
-  await page.mouse.dblclick(ph.x, ph.y);
-  await M(".pill .ask").waitFor({ timeout: 3000 }).catch(() => {});
-  ok(await M(".pill .ask").isVisible(), "pictures: double-clicking a photo offers Ask Margin");
-  ok((await gapTo(M(".pill"), ph)) < 40 && (await page.evaluate(() => getSelection().toString())) === "", "...right by your mouse, and nothing on the page gets selected");
-  // (a real click: Playwright's own click scrolls the page to the pill while it pops in)
+  // the photo (from another site): point at it, Ask, Enter
+  const { at: ph, button } = await pointAt("#photo");
+  const { b: pb0 } = ph;
+  ok(button && button.x > pb0.x + pb0.width / 2 && button.x + button.width <= pb0.x + pb0.width && button.y >= pb0.y && button.y < pb0.y + 20 && button.height < 30, "pictures: point at a photo, and a small Ask shows in its top right corner", button);
+  // (a real click: Playwright's own click scrolls the page to it while it pops in)
+  await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2, { steps: 8 });
   await page.waitForTimeout(300);
-  const pillBox = await M(".pill .ask").boundingBox();
-  await page.mouse.click(pillBox.x + pillBox.width / 2, pillBox.y + pillBox.height / 2);
+  ok(await askOn.isVisible(), "...it waits for you on your way to it");
+  await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
   const pc = M(".card").last();
   await pc.locator(".field input").waitFor();
   ok((await page.evaluate(() => scrollY)) === 0, "...and opening it doesn't move the page");
   ok(await pc.locator(".field input").evaluate((el) => el.getRootNode().activeElement === el), "pictures: the question box opens, ready to type");
   const chips = await pc.locator(".more button").allInnerTexts();
   ok(chips.join("|") === "Why it's here|Read the text", `...with two sharp questions for a picture (${chips.join(", ")})`);
-  await pc.locator(".pic canvas.on").waitFor({ timeout: 5000 }).catch(() => {});
-  ok((await pc.locator(".pic canvas.on").isVisible()) && (await pc.locator(".quote").count()) === 0, "...and the picture's thumbnail at the top, instead of a quoted line");
+  ok(!(await pc.locator(".pic").isVisible()) && (await pc.locator(".quote").count()) === 0, "...and no second copy of the picture right beside it");
   const cb = await pc.boundingBox();
   ok(cb.x >= ph.b.x + ph.b.width && Math.abs(cb.y - ph.b.y) < 30, `...beside the picture (note at ${Math.round(cb.x)},${Math.round(cb.y)}; picture ends at x=${Math.round(ph.b.x + ph.b.width)}, top y=${Math.round(ph.b.y)})`);
   let sent = bodies.length;
@@ -1316,7 +1321,7 @@ async function pictureTests() {
     await page.keyboard.press("Escape");
     await page.waitForTimeout(600);
     const back = await seen();
-    ok(big.big && big.wide === 780 && big.shown && !back.big && back.shown && back.wide === was.wide && back.left === was.left, "pictures: made bigger, the note shows its picture there too, and it's back in the note afterwards", { was, big, back });
+    ok(big.big && big.wide === 780 && big.shown && !was.shown && !back.big && !back.shown && back.wide === was.wide && back.left === was.left, "pictures: made bigger, the note shows its picture; back beside the picture it doesn't", { was, big, back });
   }
 
   // a chart drawn on the page (SVG): sent as a picture, coloured as you see it
@@ -1363,21 +1368,137 @@ async function pictureTests() {
   const pcb = await photoCard.boundingBox().catch(() => null);
   const phb = await page.locator("#photo").boundingBox();
   ok((await M(".card").count()) === 3 && pcb && pcb.x >= phb.x + phb.width && Math.abs(pcb.y - phb.y) < 30, `after a reload the picture's note is back, beside its picture (${await M(".card").count()} notes)`);
-  await photoCard.locator(".title").click();
-  await photoCard.locator(".pic canvas.on").waitFor({ timeout: 5000 }).catch(() => {});
-  ok(await photoCard.locator(".pic canvas.on").isVisible(), "...open it: the picture's thumbnail is there");
+  await photoCard.locator(".title").click({ position: { x: 16, y: 8 } });
+  await page.waitForTimeout(500);
+  {
+    // moved away from its picture, it shows which one it's about
+    const t = await photoCard.locator(".title").boundingBox();
+    await page.mouse.move(t.x + 20, t.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(t.x + 200, t.y + 120, { steps: 8 });
+    await page.mouse.up();
+    await photoCard.locator(".pic canvas.on").waitFor({ timeout: 5000 }).catch(() => {});
+    ok(await photoCard.locator(".pic canvas.on").isVisible(), "...moved somewhere else, it shows its picture");
+    await page.waitForTimeout(500);
+  }
   const savedPics = await sw.evaluate((k) => chrome.storage.local.get(k).then((r) => r[k].notes.filter((n) => n.kind === "picture")), `margin-web:${harbourUrl}`);
   const sp = savedPics.find((n) => /dusk/.test(n.pic.alt));
   ok(sp && /^https:\/\/cdn\.example\/img\/harbour-(640|1280)\.png$/.test(sp.pic.key) && /^data:image\/jpeg/.test(sp.pic.thumb || "") && sp.pic.thumb.length < 30000, `...saved with the picture's address (without ?…) and a small thumbnail (${sp && sp.pic.key}, ${sp && (sp.pic.thumb || "").length} chars)`);
+
+  // like on Wikipedia: a click on a picture opens it, so you ask with the button
+  {
+    const wiki = "https://news.example/wiki/Harbour_city";
+    await page.goto(wiki);
+    await page.waitForFunction(() => !!document.querySelector("margin-page") && [...document.images].every((i) => i.complete), null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    const quiet = [];
+    for (const sel of ["#logo", "#menu-pic", "#advert"]) if ((await pointAt(sel, 450)).button) quiet.push(sel);
+    ok(!quiet.length, "pictures: no button on a logo, a menu's picture or an advert", quiet);
+    const { button: b } = await pointAt("#wiki-pic");
+    ok(!!b, "like on Wikipedia, where a click opens the picture: point at it, and Ask is there");
+    await page.mouse.move(700, 172);
+    await page.waitForTimeout(400);
+    ok((await askOn.count()) === 0, "...and gone when you leave the picture");
+    await pointAt("#wiki-pic");
+    await page.mouse.wheel(0, 60);
+    await page.waitForTimeout(250);
+    const scrolled = await askOn.count();
+    const { button: again } = await pointAt("#wiki-pic");
+    ok(!scrolled && again, "scroll: it's gone, move the mouse and it's back", { scrolled, again });
+    if (again) await page.mouse.click(again.x + again.width / 2, again.y + again.height / 2);
+    await M(".card.asking input").waitFor({ timeout: 3000 }).catch(() => {});
+    ok((await M(".card.asking").count()) === 1 && (await page.locator(".lightbox").count()) === 0 && page.url() === wiki, "press it: the question box opens, the picture doesn't", { url: page.url(), boxes: await page.locator(".lightbox").count() });
+    await page.keyboard.press("Escape");
+    // a click on the picture is still the site's; its large picture has a button too, and its note is on top there
+    const at = await center("#wiki-pic");
+    await page.mouse.click(at.x, at.y);
+    await page.locator("#large").waitFor({ timeout: 3000 }).catch(() => {});
+    const { button: large } = await pointAt("#large");
+    ok((await page.locator(".lightbox").count()) === 1 && large, "a click on it opens it large, as always; Ask is there too");
+    if (large) await page.mouse.click(large.x + large.width / 2, large.y + large.height / 2);
+    await M(".card.asking input").waitFor({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const inView = () => M(".card.asking").last().evaluate((c) => {
+      const [r, i] = [c.getBoundingClientRect(), c.querySelector("input").getBoundingClientRect()];
+      const top = document.elementFromPoint(i.left + i.width / 2, i.top + i.height / 2);
+      return { top: r.top, bottom: r.bottom, whole: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, on: !!top && top.localName, typing: c.getRootNode().activeElement === c.querySelector("input") };
+    }).catch(() => null); // prettier-ignore
+    const fine = (s) => s && s.whole && s.on === "margin-page" && s.typing;
+    const seen = await inView();
+    ok(fine(seen), "...its question box is on top of the large picture, all of it in view, ready to type in", seen);
+    {
+      const x = await page.locator(".lightbox .close").boundingBox();
+      const on = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [x.x + x.width / 2, x.y + x.height / 2]);
+      ok(on === "close", "...and the button that closes the picture stays free", on);
+    }
+    if (process.env.MARGIN_SHOT_DIR) await page.screenshot({ path: path.join(process.env.MARGIN_SHOT_DIR, "picture-large.png") });
+    await page.keyboard.press("Escape");
+    await page.locator(".lightbox .close").click().catch(() => {});
+    await page.waitForTimeout(300);
+    // a picture whose top is out of view, and a small window: the box is where you can see it
+    for (const [w, h, what] of [[1440, 420, "a picture whose top is out of view"], [760, 420, "...also in a narrow window"]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.evaluate(() => { const r = document.querySelector("#zoom-pic").getBoundingClientRect(); scrollTo(0, scrollY + r.top + 120); }); // prettier-ignore
+      await page.waitForTimeout(400);
+      const b = await page.locator("#zoom-pic").boundingBox();
+      await page.mouse.move(b.x + 200, 40);
+      await page.mouse.move(b.x + 204, 44);
+      await askOn.waitFor({ timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(200);
+      await askOn.locator(".ask").click({ timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(500);
+      const s = await inView();
+      ok(b.y < -100 && fine(s), `${what}: its question box is in view`, { s, b });
+      if (process.env.MARGIN_SHOT_DIR) await page.screenshot({ path: path.join(process.env.MARGIN_SHOT_DIR, `picture-${w}.png`) });
+      await page.keyboard.press("Escape");
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // the site's own button in that corner stays free
+    await page.locator("#zoom-pic").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
+    const { button: z } = await pointAt("#zoom-pic");
+    const own = await page.locator(".zoom button").boundingBox();
+    const hits = z && z.x < own.x + own.width && z.x + z.width > own.x && z.y < own.y + own.height && z.y + z.height > own.y;
+    ok(z && !hits, "a picture with a button of the site's in that corner: Ask takes another corner", { z, own });
+    await page.locator("#teaser").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
+    const more = [];
+    for (const sel of ["#deco", "#teaser", "#teaser2", "#foot-pic"]) if (await page.locator(sel).scrollIntoViewIfNeeded().then(() => pointAt(sel, 450)).then((r) => r.button)) more.push(sel);
+    ok(!more.length, "nor on a decoration, or a picture that leads to another story", more);
+    // its ✕, and Undo; the switch in Settings
+    await page.locator("#zoom-pic").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
+    await pointAt("#zoom-pic");
+    await askOn.hover();
+    await page.waitForTimeout(350);
+    await askOn.locator(".no").click({ timeout: 3000 }).catch(() => {});
+    await M(".toast").waitFor({ timeout: 3000 }).catch(() => {});
+    const says = await M(".toast").innerText().catch(() => "");
+    const off = (await sw.evaluate(() => chrome.storage.local.get("pictureAsk"))).pictureAsk;
+    const { button: none } = await pointAt("#zoom-pic", 600);
+    ok(/^No more Ask on pictures\. Right-click one instead\./.test(says) && off === false && !none, "its ✕ takes it off pictures, and says what's left: right-click", { says, off, none });
+    await M(".toast button").click().catch(() => {});
+    await page.waitForTimeout(300);
+    ok(!!(await pointAt("#zoom-pic")).button, "...Undo brings it back");
+    await page.keyboard.press("Escape");
+    ok((await askOn.count()) === 0, "Esc: it's gone");
+    // double-click still works on a picture that does nothing by itself
+    const zp = await center("#zoom-pic");
+    await page.mouse.dblclick(zp.x, zp.y);
+    await M(".card.asking input").waitFor({ timeout: 3000 }).catch(() => {});
+    ok((await M(".card.asking .title").innerText().catch(() => "")) === "Ask about this picture" && (await page.evaluate(() => getSelection().toString())) === "", "double-click a picture: its question box, at once");
+    await page.keyboard.press("Escape");
+  }
 
   // sign-in, bank and payment pages: never
   for (const url of ["https://news.example/account/login/harbour", "https://www.mybank.example/harbour"]) {
     await page.goto(url);
     await ready();
-    const s = await center("#photo");
+    const { at: s } = await pointAt("#photo", 600);
+    const shown = await askOn.count();
     await page.mouse.dblclick(s.x, s.y);
     await page.waitForTimeout(400);
-    ok((await M(".pill").count()) === 0, `pictures: never offered on ${url}`);
+    ok(!shown && (await askOn.count()) === 0 && (await M(".card").count()) === 0, `pictures: never offered on ${url}`);
   }
   {
     const tid = await sw.evaluate(async () => (await chrome.tabs.query({ url: "https://www.mybank.example/*" }))[0].id);
