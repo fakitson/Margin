@@ -29,6 +29,13 @@ fs.writeFileSync(path.join(ext, "src/fault.js"), `(() => {
       return Promise.reject(new Error("IO error"));
     };
   }
+  // {"draw":"some words"}: a note with these in its answer can't be drawn
+  const md = window.MarginMd.md;
+  window.MarginMd.md = (src, ...rest) => {
+    const { draw } = JSON.parse(document.documentElement.dataset.fault || "{}");
+    if (draw && String(src).includes(draw)) throw new Error("can't draw this");
+    return md(src, ...rest);
+  };
 })();`);
 for (const cs of manifest.content_scripts) if (cs.js.includes("src/content.js")) cs.js.splice(cs.js.indexOf("src/content.js"), 0, "src/fault.js");
 fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest));
@@ -290,6 +297,19 @@ const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" &&
   ok(same(w, [{ ...odd[4], state: "folded" }]), "...one you fold is folded, and else as it was", (w.notes || []).find((n) => n && n.id === "tests"));
   await p.close();
   await sw.evaluate((k) => chrome.storage.local.remove(k), key(21));
+}
+
+{
+  const was = two();
+  was.notes.push(note("c", 7), note("d", 11));
+  await put(23, was);
+  const p = await open(url(23), { draw: "Because of b." });
+  const l = await until(p, (l) => l.notes.filter((n) => n.a).length === 3, 3000);
+  ok(["a", "c", "d"].every((id) => l.notes.some((n) => n.id === id && n.a === `Because of ${id}.`)), "a note that can't be drawn doesn't keep the others off the page", l.notes);
+  await ask(p, 9, "Why Q8?");
+  const v = await stored(23, (v) => has(v, "Q8"));
+  ok(kept(v) && has(v, "Q8") && v.notes.length === 5, "...and when you ask, all of them are saved, it too, and Recently deleted", names(v));
+  await p.close();
 }
 
 // ---- what you do between Enter and the moment the question goes out (claude.ai's copy of a long chat takes a while) ----

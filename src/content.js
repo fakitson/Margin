@@ -6588,7 +6588,6 @@ ${followRule(note, turn.q)}`;
       return void toast(CANT_OPEN.text, 8000, CANT_OPEN.action);
     }
     if (loading !== me || retired) return; // (you've gone on to another chat)
-    loading = null;
     take(rec);
     easeRoom = false; // (they have their room at once)
     bringBack();
@@ -6686,26 +6685,33 @@ ${followRule(note, turn.q)}`;
       if (had.has(n.id) && (filedTrash.has(n.id) || (wrote.get(n.id) || 0) < ((rec && rec.updated) || Date.now()) - 1500)) takeOff(n);
       else again = true;
     }
+    const fresh = [];
     notes.forEach((t, i) => {
       const n = byId(t.id);
       if (!n) {
         if (cut.some((x) => x.id === t.id)) return;
         store.notes.splice(Math.min(i, store.notes.length), 0, t);
         easeRoom = true;
-        if (t.busy) resume(t, convKey);
-        return void renderNote(t);
+        return void fresh.push(t);
       }
       if (answering.has(n.id) || (n.busy && t.busy && t.turns.length <= n.turns.length) || said(n) === filed.get(n.id)) return;
       // changed here just now, or finished here before the other tab knew: this tab's stays
       if (!n.busy && ((had.has(n.id) && said(n) !== had.get(n.id)) || (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length))) return void (again = true);
       follow(n, t);
-      if (n.busy) resume(n, convKey);
-      renderNote(n);
-      goOn(n);
+      fresh.push(n);
     });
     store.trash = keepTrash([...cut, ...trash.filter((n) => !byId(n.id) && !cut.some((x) => x.id === n.id))]);
     if (rec && !store.sideConvId) for (const k of ["sideConvId", "sideProject", "sideSlot"]) if (rec[k]) store[k] = rec[k];
+    loading = null; // (all of it is here, so now it can be saved)
     if (again) saveSoon();
+    for (const n of fresh)
+      try {
+        if (n.busy) resume(n, convKey);
+        renderNote(n);
+        goOn(n);
+      } catch (e) {
+        console.warn("[Margin] a note couldn't be drawn", e); // (it's kept, and the others are there)
+      }
     schedule();
     barSoon();
   }
