@@ -4811,6 +4811,7 @@ ${followRule(note, turn.q)}`;
   }
   // Its line isn't there (the answer changed since), or can't be told from others: the note is
   // pinned on screen, so it never just vanishes. Put notes back returns it to its line.
+  const GONE_LINE = "Its line is gone. The note is pinned here.";
   function stand(note) {
     if (note.mode === "pin" || !live.has(note.id)) return;
     const w = Math.min(note.w || 340, innerWidth - 32);
@@ -4822,7 +4823,7 @@ ${followRule(note, turn.q)}`;
     renderNote(note);
     saveSoon();
     schedule();
-    toast(unsure.has(note) ? "Which line? Several say the same." : "Its line isn't on the page right now, so the note is pinned here. Put notes back (⋯ in your notes list) returns it to its line.", 5000);
+    toast(unsure.has(note) ? "Which line? Several say the same." : GONE_LINE, 5000);
   }
   // Today's pages hold only what's near the screen. For a note whose line isn't there the chat is gone
   // through, a screen at a time, until it is: from where the page last showed it, or from here. Not on once

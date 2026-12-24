@@ -294,6 +294,7 @@ async function placing({ page, ok, until, look, go, S, stored, tinted, anew, own
   const told = notes.slice(0, 2);
   const list = async (id) => {
     if (!(await S(".mb-tray").isVisible())) await S(".mb-pill").click();
+    await S(".mb-tray").waitFor(); // (it slides in)
     return S(`.mb-item[data-id="${id}"]`);
   };
   const status = async (id) => (await list(id)).locator(".mb-status").innerText();
@@ -304,6 +305,7 @@ async function placing({ page, ok, until, look, go, S, stored, tinted, anew, own
 
   // the list, a few seconds after the chat opened at its end
   await pause(3300);
+  await list("case"); // (open from here on)
   let was = await Promise.all(told.map((n) => status(n.id)));
   ok(was.every((s) => !s), "notes further up, not in the page yet: the list says nothing alarming", was);
   // a click on one brings its line
@@ -337,6 +339,7 @@ async function placing({ page, ok, until, look, go, S, stored, tinted, anew, own
   ok(seen.size === told.length && !without.size, "...each one is beside its own line when that's in the page", { seen: [...seen], without: [...without] });
 
   // the ones nobody can tell
+  await list("end");
   was = await Promise.all(notes.slice(2).map((n) => status(n.id)));
   ok(was.every((s) => /^which line\?$/i.test(s)), "a note whose words are in several answers: the list asks which line", was);
   await (await list("end")).locator(".mb-main").click();
@@ -441,7 +444,7 @@ await Promise.all(
       await placing(L);
       if (site === "claude") await twins(L);
     } catch (e) {
-      L.ok(false, `stopped: ${String(e.stack || e).slice(0, 600)}`);
+      L.ok(false, `stopped: ${String(e.stack || e).slice(0, 1600)}`);
     }
     L.ok(!L.errors.length, "no errors on the page", L.errors);
     await L.ctx.close();
