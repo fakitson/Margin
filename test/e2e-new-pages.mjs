@@ -3,7 +3,8 @@
 // chat box and its Send have no name (see mock-chatgpt-shell.html and mock-live.html).
 // For every kind of page, also with all its names changed (then Margin goes by shape): the whole
 // answer and nothing but the answer, a follow-up's own answer, however long, and no waiting around
-// once the site is done.
+// once the site is done. The first answer stops half-way for a while: that isn't its end, also
+// where Margin can't read the Stop button (every name changed, or a language it doesn't know).
 // Run: node test/e2e-new-pages.mjs   (--only=shell or --only=gemini: one kind of page)
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -11,12 +12,26 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import https from "node:https";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = process.env.MARGIN_EXT || path.resolve(here, "..");
 const only = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
+// All of them: a few at a time, each in a browser of its own.
+if (!only) {
+  const kinds = ["shell", "response", "twice", "list", "gemini", "claude"];
+  const one = (kind) =>
+    new Promise((done) => {
+      const p = spawn(process.execPath, [fileURLToPath(import.meta.url), `--only=${kind}`], { stdio: ["ignore", "pipe", "inherit"] });
+      let said = "";
+      p.stdout.on("data", (d) => (said += d));
+      p.on("exit", (code) => (process.stdout.write(said), done(code)));
+    });
+  const codes = [];
+  await Promise.all([1, 2, 3].map(async () => { while (kinds.length) codes.push(await one(kinds.shift())); }));
+  process.exit(codes.some(Boolean) ? 1 : 0);
+}
 const read = (f) => fs.readFileSync(path.join(here, f), "utf8");
 const ok = (c, m) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}`);
@@ -24,7 +39,7 @@ const ok = (c, m) => {
 };
 
 // The new ChatGPT page as if it had renamed everything: attributes, classes and labels.
-const RENAMED = ["data-app-action-timeline-scroll", "data-turn-key", "data-chatgpt-search-unit-key", "data-content-search-unit-key", "data-chatgpt-search-message-ids", "data-user-message-bubble", "data-markdown-text-style", "data-chatgpt-assistant-response", "data-response-body", "data-final-response", "data-message-role", "data-message-complete", "data-assistant-markdown-root", "data-code-block", "data-mobile-composer", "data-chatgpt-composer", "data-composer-placement", "data-composer-submit", "thread-scroll-container", "ProseMirror", "'prompt'", "'Send'", "sr-only"];
+const RENAMED = ["data-app-action-timeline-scroll", "data-turn-key", "data-chatgpt-search-unit-key", "data-content-search-unit-key", "data-chatgpt-search-message-ids", "data-user-message-bubble", "data-markdown-text-style", "data-chatgpt-assistant-response", "data-response-body", "data-final-response", "data-message-role", "data-message-complete", "data-assistant-markdown-root", "data-code-block", "data-mobile-composer", "data-chatgpt-composer", "data-composer-placement", "data-composer-submit", "thread-scroll-container", "ProseMirror", "'prompt'", "'Send'", "'Stop answering'", "sr-only"];
 const rename = (html) => RENAMED.reduce((s, name, i) => s.replaceAll(name, /^'/.test(name) ? `'x${i}'` : `${name.startsWith("data-") ? "data-" : ""}x${i}`), html);
 
 // what a fresh chat's page is, for each site
@@ -36,6 +51,7 @@ const shell = () => {
 // Gemini and claude.ai: an empty chat on the shared stand-in, with answers of our own
 const live = (site) =>
   read("mock-live.html")
+    .replaceAll("'Stop response'", page2.renamed ? "'Durdur'" : "'Stop response'")
     .replace("<script>\nconst opt", `<script>window.__live = ${JSON.stringify({ site, chat: [], ...(page2.renamed ? { kind: "bare" } : {}) })}</script>\n<script>\nconst opt`)
     .replace(
       "</body>",
@@ -49,7 +65,7 @@ const live = (site) =>
           if (/LONG/.test(mine)) longs++;
           const a = /LONG/.test(mine) ? Array.from({ length: 60 }, (_, i) => "Line " + (i + 1) + " of long answer " + longs + ".").join("\\n\\n") + "\\n\\nEnd of long answer " + longs + "."
             : "Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$.\\n\\n$$b_n = \\\\frac{2}{n\\\\pi}(1 - (-1)^n)$$\\n\\nThat gives **$b_n = 4/(n\\\\pi)$**.";
-          await say(q, a, { ms: /SLOWLY/.test(mine) ? 70 : 25, step: /LONG/.test(mine) ? 60 : 9 });
+          await say(q, a, { ms: /SLOWLY/.test(mine) ? 70 : 25, step: /LONG/.test(mine) ? 60 : 9, hold: /PAUSE/.test(mine) ? 2500 : 0 });
           window.__finishedAt = Date.now();
         };
       }</script></body>`
@@ -190,7 +206,7 @@ for (const kind of KINDS) {
   page2 = kind;
   const name = `${kind.site === "chatgpt" ? `ChatGPT "${kind.layout}"` : SITES[kind.site] && { gemini: "Gemini", claude: "claude.ai" }[kind.site]}${kind.renamed ? ", every name changed" : ""}`;
   const T = await open(kind.site);
-  const one = await T.ask("Why do only odd n survive?");
+  const one = await T.ask("PAUSE why do only odd n survive?");
   ok(!one.err && /^Because .*for even.*That gives/.test(flat(one.text)) && !SITES_OWN.test(one.text), `${name}: the answer, and only the answer (${short(one)})`);
   ok(!one.seen.some((s) => SITES_OWN.test(s)), `...nothing of the site's own shows while it's on its way (${one.seen.map(flat).find((s) => SITES_OWN.test(s))?.slice(0, 60) || "clean"})`);
   ok(!one.err && one.late < 1600, `...done ${one.late} ms after ChatGPT itself`.replace("ChatGPT", kind.site === "chatgpt" ? "ChatGPT" : name));

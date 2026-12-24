@@ -19,18 +19,21 @@
     // ChatGPT's 2026 markup (thanks to Kopamed): the composer is a ProseMirror editor
     // (so is every answer), the site keeps a hidden copy of the composer, and the
     // answer lives in a data-response-body inside an assistant turn that is marked
-    // final once it is done. Older selectors stay as fallbacks.
+    // final once it is done. Older selectors stay as fallbacks. Since autumn 2026 several
+    // pages are live at once (content.js knows the same names): only the chat box's form has a
+    // name, the answer is a data-markdown-text-style or a list item, and the final mark can be
+    // on the whole turn.
     chatgpt: {
       // Late 2026 ChatGPT also ships a plain <textarea name="prompt"> composer whose Send
       // button (data-composer-submit) stays hidden until the text arrives as real typing.
-      composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, div.ProseMirror[contenteditable="true"], textarea[name="prompt"], textarea[data-mobile-composer-prompt]',
-      send: 'button[data-testid="send-button"], #composer-submit-button, button[data-composer-submit][aria-label*="Send" i], button[aria-label="Send"], button[aria-label*="Send" i]',
-      stop: 'button[data-testid="stop-button"], button[aria-label="Stop"], button[aria-label*="Stop" i]',
-      busy: "div[data-chatgpt-assistant-response]:not([data-final-response])",
-      final: "[data-final-response]",
-      replies: 'div[data-chatgpt-assistant-response], [data-message-author-role="assistant"]',
-      users: 'div[data-user-message-bubble], [data-message-author-role="user"]',
-      body: "div[data-response-body], .markdown",
+      composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, form[data-chatgpt-composer] [contenteditable="true"], form[data-composer-placement] [contenteditable="true"], div.ProseMirror[contenteditable="true"], textarea[name="prompt"], textarea[data-mobile-composer-prompt]',
+      send: 'button[data-testid="send-button"], #composer-submit-button, button[data-composer-submit][aria-label*="Send" i], button[aria-label="Send"], button[aria-label*="Send" i], form[data-chatgpt-composer] button[type="submit"], form[data-composer-placement] button[type="submit"], form[data-mobile-composer] button[type="submit"]',
+      stop: 'button[data-testid="stop-button"], button[aria-label="Stop"], button[aria-label*="Stop" i], [data-is-streaming="true"]',
+      busy: 'div[data-chatgpt-assistant-response]:not([data-final-response]):not([data-final-response] *), [data-message-role="assistant"]:not([data-message-complete])',
+      final: "[data-final-response], [data-message-complete]",
+      replies: 'div[data-chatgpt-assistant-response], [data-message-author-role="assistant"], [data-markdown-text-style="assistant-message"], [data-message-role="assistant"]',
+      users: 'div[data-user-message-bubble], [data-message-author-role="user"], [data-chatgpt-search-unit-key$=":user"]:not(:has([data-user-message-bubble])), [data-message-role="user"]',
+      body: 'div[data-response-body], .markdown, [data-markdown-text-style="assistant-message"], [data-assistant-markdown-root]',
     },
     // Gemini: Quill editor inside <rich-textarea>; while answering, its Send button
     // turns into "Stop response" (button.send-button.stop).
@@ -185,15 +188,18 @@
     const STOPISH = /\bstop|stopp|arrêter|detener|interromp|anhalten|停止|중지/i;
     const NOT_SEND = /stop|voice|dictat|record|mic|attach|upload|file|image|tool|plus|search|model|menu|more/i;
     const label = (b) => `${b.getAttribute("aria-label") || ""} ${b.getAttribute("title") || ""} ${b.getAttribute("data-testid") || ""}`;
-    function guessSend() {
+    // the buttons around the chat box: in its form, or the nearest few wrappers
+    const byBox = () => {
       const box = composer();
-      if (!box) return null;
-      // the buttons around the chat box: its form, or the nearest few wrappers
-      let scope = box.closest("form");
-      for (let p = box.parentElement, i = 0; !scope && p && i < 6; p = p.parentElement, i++) if (p.querySelector("button")) scope = p;
-      if (!scope) return null;
-      return [...scope.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && SENDISH.test(label(b)) && !NOT_SEND.test(label(b).replace(SENDISH, ""))) || null;
-    }
+      let scope = box && box.closest("form");
+      for (let p = box && box.parentElement, i = 0; !scope && p && i < 6; p = p.parentElement, i++) if (p.querySelector("button")) scope = p;
+      return scope ? [...scope.querySelectorAll('button, [role="button"]')].filter(visible) : [];
+    };
+    const guessSend = () => byBox().find((b) => SENDISH.test(label(b)) && !NOT_SEND.test(label(b).replace(SENDISH, ""))) || null;
+    // A Stop button in a language Margin doesn't know: a button at the chat box that wasn't there
+    // when nothing was being written, before you asked.
+    const atRest = new Set(); // (what the buttons there say then)
+    const newButton = () => atRest.size > 0 && byBox().some((b) => !atRest.has(label(b)));
     const guessStop = () => [...document.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && STOPISH.test(label(b)) && !/voice|dictat|record|shar/i.test(label(b))) || null;
     const sendBtn = () => first(SITE.send) || guessSend();
     const stopBtn = () => first(SITE.stop) || guessStop();
@@ -227,6 +233,9 @@
     };
     const idOf = (m) => keyOf(m) || squash(m.textContent).slice(0, 160);
     const had = new Set(); // the messages this chat already had when you asked
+    // your questions here so far: a long answer pushes its own out of the page, so the next time you
+    // ask it isn't there to be seen, and must not pass for the new one when it's put back
+    const asked = new Set();
     const isOld = (m, old) => old.has(m) || had.has(idOf(m));
 
     // The answer by its shape, for when the site renamed its answers: every new block after your
@@ -823,12 +832,17 @@
       const stopBefore = !!stopBtn();
       const t0 = Date.now();
       const secs = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
+      const rest = () => byBox().forEach((b) => atRest.add(label(b)));
+      atRest.clear();
+      rest();
       let typed = await typeInto(box, prompt);
+      rest(); // (with Send)
       if (!boxText(box)) return fail(id, "typing your question", `editor: ${typed}`, CHANGED);
       const head = squash(prompt).slice(0, 24);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
       for (const m of messages(`${SITE.users}, ${SITE.replies}`)) had.add(idOf(m));
+      for (const k of asked) had.add(k);
       // Sent: the site shows your question in the chat, starts an answer or puts up its Stop
       // button. (An emptied chat box alone isn't proof: a page still starting up can swap its
       // chat box for a new, empty one, and then nothing was sent.)
@@ -966,7 +980,9 @@
         const mine = messages(SITE.users).filter((m) => !old.has(m));
         const says = (m) => !head || squash(m.textContent).includes(head);
         const fresh = mine.filter((m) => !isOld(m, old));
-        return lastOf(fresh.filter(says)) || lastOf(fresh) || lastOf(mine.filter((m) => !keyOf(m) && says(m)));
+        const q = lastOf(fresh.filter(says)) || lastOf(fresh) || lastOf(mine.filter((m) => !keyOf(m) && says(m)));
+        if (q) asked.add(idOf(q));
+        return q;
       };
       // The answer: the site's own reply blocks after your question. When that has left the page
       // (a long answer pushes it out), so has everything before it: the replies that weren't there
@@ -1006,7 +1022,7 @@
           if (now - limitSince > 2500) return "limit";
         } else limitSince = 0;
         if ((!composer() && loginWall()) || loginAsked()) return "login";
-        if (!stopBtn() && now - askedAt > NO_START_MS) return "nothing";
+        if (!stopBtn() && !newButton() && now - askedAt > NO_START_MS) return "nothing";
         return null;
       }, 90000);
       if (started === "login") return post({ id, error: LOGIN_MSG, step: "login" });
@@ -1016,6 +1032,7 @@
       let last = "";
       let changedAt = Date.now();
       let sawStop = false;
+      let couldRead = false; // its Stop button is one Margin knows
       let stopGoneAt = 0;
       let lastRead = 0;
       let url = null;
@@ -1043,7 +1060,18 @@
           const r = rawTex(text);
           if (r !== raw) [raw, rawSince] = [r, now];
         }
-        const stop = !!stopBtn();
+        // Is it still writing? Its Stop button says so, and the site's own marks on the newest part
+        // of the answer. Where Margin can't read the button, one at the chat box that wasn't there
+        // before you asked counts too: with a mark as good as Stop, alone as a softer sign.
+        const tip = lastOf(ts);
+        const has = (r, names) => r.matches(names) || !!r.querySelector(names);
+        const final = !!SITE.final && !!tip && (!!tip.closest(SITE.final) || has(tip, SITE.final));
+        const marked = (!!tip && has(tip, SITE.busy)) || ts.some((r) => has(r, '[aria-busy="true"]'));
+        const readable = !!stopBtn();
+        couldRead = couldRead || readable;
+        const button = !couldRead && !final && newButton();
+        const weak = marked || button;
+        const stop = readable || (marked && button);
         // An answer that isn't in the page right now (its element is being made anew, or someone
         // scrolled up in this tab) isn't finished, whatever else says so. It stands at the end of
         // the chat: go there, unless you're looking at this tab while it's still being written.
@@ -1056,9 +1084,7 @@
             box.dispatchEvent(new Event("scroll")); // (a background tab isn't told about scrolling)
           }
         }
-        const weak = ts.some((r) => (SITE.busy && (r.matches(SITE.busy) || !!r.querySelector(SITE.busy))) || !!r.querySelector('[aria-busy="true"]'));
-        const final = !!SITE.final && ts.length > 0 && ts.every((r) => r.matches(SITE.final) || !!r.querySelector(SITE.final));
-        if (stop) {
+        if (stop || button) {
           sawStop = true;
           stopGoneAt = 0;
         } else if (sawStop && !stopGoneAt) stopGoneAt = now;
