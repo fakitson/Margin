@@ -1189,6 +1189,12 @@ ${globalThis.MarginMd.css}
       note.error = String(e.message || e);
       if (best.length > turn.a.length) turn.a = best; // no luck: the most that had arrived is better than nothing
       if (offline()) stranded.add(note.id);
+      else if (/^You were offline/.test(note.error) && Date.now() - (blinked.get(note.id) || 0) > 60000) {
+        // (back already: nothing tells us so any more)
+        blinked.set(note.id, Date.now());
+        stranded.add(note.id);
+        askStranded();
+      }
     }
     note.busy = false;
     delete note.reqId;
@@ -1291,14 +1297,15 @@ ${globalThis.MarginMd.css}
   // No connection: a question waits, and goes out by itself once you're back (as in the chats)
   const offline = () => navigator.onLine === false;
   const stranded = new Set(); // ids of the notes waiting for it
-  hear(window, "online", () =>
+  const blinked = new Map(); // id → when it was asked again without waiting for the browser's word
+  const askStranded = () =>
     setTimeout(() => {
       for (const id of [...stranded]) {
         const note = notes.find((n) => n.id === id);
         if (note && note.error && !note.busy) askAgain(note);
       }
-    }, 600)
-  );
+    }, 600);
+  hear(window, "online", askStranded);
   // An answer that didn't come: why, and what you can do (not logged in: a way there)
   const LOGIN = { Claude: ["claude.ai", "https://claude.ai/"], ChatGPT: ["ChatGPT", "https://chatgpt.com/"], Gemini: ["Gemini", "https://gemini.google.com/"] };
   function errorHtml(note) {

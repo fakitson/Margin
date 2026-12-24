@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Your internet drops right after you ask on a website: no answer, or a stuck note** (found Dec 24, on v1.3.1) | Fixed. Next release | Margin typed the question into a background tab, which had no internet either. | Margin checks the connection first. A short drop: it waits. Offline: the note says so, and asks by itself once you're back. Checks in `e2e-web`, failed before. |
 | **You select words in an answer that's still coming; when it's done, your selection is gone** (found Dec 24, on v1.3.1) | Fixed. Next release | At the end the whole note was drawn anew. | The answer stays where it is, only what's new changes. Chats, websites, PDFs. Check in `e2e-web-lines`, failed before. |
 | **A PDF called "8412"** (found Dec 24) | Fixed in the PDF part | No title inside, and its web address says nothing. | It's called what its first page says. Check in `e2e-pdf-notes`. |
 | **Words sat a hair too high in a note's small buttons** (found Dec 24, on v1.3.1) | Fixed on websites and PDFs. Next release. Chats: still to do | Browsers centre the line, not the letters: 1.5 px off. | The letters are centred now. Check in `e2e-web`, failed before. |

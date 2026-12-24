@@ -1434,6 +1434,16 @@ async function pageWarm(sure, originTab) {
   await toClaudeTab(await claudeTab(originTab), { type: "proxy-warm" });
 }
 // pick: the assistant to ask (else the one for websites); ms: how long Claude's web API may take
+// The connection dropped while Claude was asked. A short drop is waited out, a longer one is said:
+// a question typed into a background tab wouldn't get anywhere either.
+const NO_NET = "You were offline."; // (the note asks again by itself: page.js)
+const claudeAnswers = () => fetch("https://claude.ai/favicon.ico", { method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(4000) }).then(() => true, () => false); // prettier-ignore
+async function backOnline() {
+  for (const until = Date.now() + 20e3; ; await new Promise((r) => setTimeout(r, 1000))) {
+    if (await claudeAnswers()) return;
+    if (navigator.onLine === false || Date.now() > until) throw new Error(NO_NET);
+  }
+}
 async function pageAsk(msg, originTab, pick, ms) {
   const engine = URLS[pick] ? pick : await pageEngine();
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
@@ -1458,6 +1468,7 @@ async function pageAsk(msg, originTab, pick, ms) {
         }
         if (e.status === 401) throw new Error("Log in to claude.ai in this browser, then try again.");
         if (e.status >= 500 || !e.status) {
+          if (!e.status) await backOnline();
           if (i === 0) {
             relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: "again" });
             continue; // busy or the network blinked: once more

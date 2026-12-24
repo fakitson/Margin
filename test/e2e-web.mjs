@@ -92,6 +92,7 @@ let pasteMode = "ok"; // "slow": ChatGPT shows a pasted picture only after 4.5 s
 let uploadMode = "ok"; // "ok", "newer" (only the /api/organizations/… upload works), "perchat" (only the per-chat one), "broken" (none works)
 let busyOnce = false; // the next answer asked for gets "busy" (409), like a side chat answering in another tab
 const bodies = [];
+let drop = false; // the connection is gone: nothing gets through
 let refuse = null; // [status, answer]: claude.ai says no to the next question
 let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
@@ -101,6 +102,7 @@ let chatList = []; // what claude.ai lists as your chats
 const deletes = [];
 const inflight = new Set(); // chats answering right now
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
+  if (drop) return void setTimeout(() => req.socket.destroy(), (req.url || "").endsWith("/completion") ? 600 : 0);
   const host = req.headers.host || "";
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -923,6 +925,25 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
   await page.waitForFunction(() => document.querySelector("margin-page").shadowRoot.querySelectorAll(".card .err").length === 2, null, { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(600);
   ok(bodies.length === n + 1 && (await M(".card .err").count()) === 2, `...back online: asked and answered without a click (${bodies.length - n} asked, ${await M(".card .err").count()} notes without an answer)`);
+  // the connection drops right after you asked: never typed into a background tab, answered once it's back
+  for (const [how, wait] of [["your computer says it's offline", 3000], ["Wi-Fi without internet, for a moment", 2500]]) {
+    const had = bodies.length;
+    const tabs = await sw.evaluate(async () => (await chrome.tabs.query({})).length);
+    const whole = how.startsWith("your");
+    drop = true;
+    await askOne(whole ? "labour market" : "one economist said", whole ? 1 : 3);
+    await page.waitForTimeout(300);
+    if (whole) await ctx.setOffline(true);
+    await page.waitForTimeout(wait);
+    const last = () => M(".card:has(.turns)").evaluateAll((cs) => cs.map((c) => ({ says: (c.querySelector(".err-msg") || {}).innerText || "", busy: c.classList.contains("busy"), text: c.innerText })).filter((c) => /what is that/.test(c.text)));
+    const gone = await last();
+    const waits = whole ? gone.some((c) => /^You're offline/.test(c.says)) : gone.some((c) => c.busy);
+    drop = false;
+    if (whole) await ctx.setOffline(false);
+    for (let i = 0; i < 100 && (bodies.length === had || (await last()).some((c) => c.busy)); i++) await page.waitForTimeout(100);
+    const after = await last();
+    ok(waits && bodies.length === had + 1 && !after.some((c) => c.busy || /offline|helper tab/i.test(c.text)) && (await sw.evaluate(async () => (await chrome.tabs.query({})).length)) === tabs, `the connection drops right after you asked (${how}): the answer comes by itself once it's back`); // prettier-ignore
+  }
   await page.goto("about:blank");
   await page.waitForTimeout(300);
   await sw.evaluate((b) => chrome.storage.local.set(b), before); // (as before this check, for the next ones)
