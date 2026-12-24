@@ -66,9 +66,30 @@
     }
   }
 
-  // How long a reply may stay silent before Margin gives up on it and tries again.
-  // claude.ai sends something (text, thinking or a ping) every few seconds while it works.
-  const LIMITS = { firstByteMs: 45000, idleMs: 60000 };
+  // How long claude.ai may take. Without an end, a request that never answers leaves a note on its
+  // dots for ever.
+  const LIMITS = {
+    readMs: 10000, // what an answer needs: your organization, a side chat
+    extraMs: 4000, // what it can do without: the list of your chats, the id of an answer that's there
+    projectMs: 8000, // ...and your chat's Project, whose files do matter (it's looked up while you type)
+    copyMs: 30000, // the whole chat, which can be long (no question waits for it: content.js)
+    uploadMs: 60000, // a picture
+    firstMs: 60000, // the first word of an answer
+    idleMs: 120000, // the next bit of one that has begun: Claude may think or search in between
+    pingsMs: 300000, // nothing but signs of life
+  };
+  const tooLate = () => Object.assign(new Error("timeout: claude.ai stopped answering"), { status: 0, timeout: true });
+  // One request, read to its end within its time.
+  async function call(url, init, ms = LIMITS.readMs, read = json) {
+    const ctl = new AbortController();
+    let timer = 0;
+    const end = new Promise((_, no) => (timer = setTimeout(() => (no(tooLate()), ctl.abort()), ms)));
+    try {
+      return await Promise.race([fetch(url, { credentials: "include", ...init, signal: ctl.signal }).then(read), end]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   // The organization claude.ai has you in. You can switch organization in another tab:
   // claude.ai's lastActiveOrg cookie then names another one, so it's checked every time.
@@ -87,8 +108,7 @@
       } else orgPromise = null; // an organization Margin hasn't seen: look them up again
     }
     if (!orgPromise) {
-      orgPromise = fetch("/api/organizations", { credentials: "include" })
-        .then(json)
+      orgPromise = call("/api/organizations")
         .then((orgs) => {
           if (!Array.isArray(orgs) || !orgs.length) throw Object.assign(new Error("No claude.ai organization found. Are you logged in?"), { status: 401 });
           orgList = orgs.map((o) => o.uuid);
@@ -146,12 +166,11 @@
   async function makeChat(name, project, incognito) {
     const org = await getOrgId();
     const uuid = crypto.randomUUID();
-    const conv = await fetch(`/api/organizations/${org}/chat_conversations`, {
+    const conv = await call(`/api/organizations/${org}/chat_conversations`, {
       method: "POST",
-      credentials: "include",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ uuid, name, ...(project ? { project_uuid: project } : {}), ...(incognito ? { is_temporary: true } : {}) }),
-    }).then(json);
+    });
     recent = null; // the list from before doesn't have this chat yet
     // (claude.ai says whether it made it incognito; if it doesn't say, it took the request)
     return { id: (conv && conv.uuid) || uuid, incognito: !!incognito && !(conv && conv.is_temporary === false) };
@@ -190,8 +209,7 @@
   function recentConversations() {
     if (recent && Date.now() - recent.at < 5000) return recent.promise;
     const promise = getOrgId()
-      .then((org) => fetch(`/api/organizations/${org}/chat_conversations?limit=100`, { credentials: "include" }))
-      .then(json)
+      .then((org) => call(`/api/organizations/${org}/chat_conversations?limit=100`, {}, LIMITS.extraMs))
       .then((list) => (Array.isArray(list) ? list : Array.isArray(list && list.data) ? list.data : []));
     const mine = { at: Date.now(), promise };
     promise.catch(() => recent === mine && (recent = null));
@@ -201,12 +219,13 @@
 
   async function getConversation(uuid) {
     const org = await getOrgId();
-    return fetch(`/api/organizations/${org}/chat_conversations/${uuid}`, { credentials: "include" }).then(json);
+    return call(`/api/organizations/${org}/chat_conversations/${uuid}`);
   }
 
-  // The Claude Project a chat belongs to, as { uuid, name }, or null.
-  // Never throws: organising side chats must not get in the way of answers.
-  async function projectOf(uuid) {
+  // The Claude Project a chat belongs to, as { uuid, name }, or null. Undefined: claude.ai didn't
+  // say, or not in time. Never throws: organising side chats must not get in the way of answers.
+  const projectOf = (uuid) => Promise.race([lookUpProject(uuid), new Promise((r) => setTimeout(r, LIMITS.projectMs))]);
+  async function lookUpProject(uuid) {
     try {
       // the full chat (usually already fetched while you typed) carries its project too
       let conv = await fullConv(uuid).catch(() => null);
@@ -215,7 +234,7 @@
       const id = (conv && conv.project_uuid) || (p && p.uuid);
       return id ? { uuid: String(id), name: (p && p.name) || null } : null;
     } catch {
-      return null;
+      return undefined;
     }
   }
 
@@ -223,10 +242,7 @@
   // many notes, so the newest answer may be another note's: the one with this text wins.
   async function lastAssistantUuid(convId, text) {
     const org = await getOrgId();
-    const conv = await fetch(
-      `/api/organizations/${org}/chat_conversations/${convId}?tree=True&rendering_mode=messages`,
-      { credentials: "include" }
-    ).then(json);
+    const conv = await call(`/api/organizations/${org}/chat_conversations/${convId}?tree=True&rendering_mode=messages`, {}, LIMITS.extraMs);
     const msgs = (conv.chat_messages || []).filter((m) => m.sender === "assistant");
     msgs.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
     const head = String(text || "").slice(0, 200);
@@ -292,8 +308,8 @@
   // { text, assistantUuid, complete }.
   // attachments: text files sent along with the message, like a file you drop into claude.ai
   // ([{ name, text }]); Claude reads them as part of the message.
-  // A reply that goes silent (no first byte in 45 s, or nothing for 60 s) is cut off
-  // with a "timeout" error, so the note can try again instead of spinning forever.
+  // A reply that goes silent (LIMITS: a minute for its first word, then two between two bits) is
+  // cut off with a "timeout" error, so the note can try again instead of spinning forever.
   // If it is cut off after some text arrived, the error carries that text as e.partial.
   async function send({ convId, prompt, parentUuid, onText, onStep, signal, attachments, files, model }) {
     const org = await getOrgId();
@@ -308,11 +324,14 @@
       if (signal.aborted) stop("cancelled");
       else signal.addEventListener("abort", onOuterAbort, { once: true });
     }
-    let timer = setTimeout(() => stop("timeout"), LIMITS.firstByteMs);
+    let began = false; // its first word is here (or Claude thinks or searches)
+    let latest = Date.now(); // when the last bit of it came, not counting mere signs of life
+    let timer = 0;
     const alive = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => stop("timeout"), LIMITS.idleMs);
+      timer = setTimeout(() => stop("timeout"), Math.min(began ? LIMITS.idleMs : LIMITS.firstMs, latest + LIMITS.pingsMs - Date.now()));
     };
+    alive();
 
     let text = "";
     let assistantUuid = null;
@@ -324,8 +343,7 @@
     const doing = (what) => what !== step && !text && ((step = what), onStep && onStep(what));
     const fail = (e) => {
       if (why === "timeout") {
-        e = new Error("timeout: claude.ai stopped answering");
-        e.status = 0;
+        e = tooLate();
       } else if (why === "cancelled") {
         e = new Error("cancelled");
         e.status = 0;
@@ -384,6 +402,7 @@
           return;
         }
         if (!ev || typeof ev !== "object") return;
+        if (ev.type !== "ping" && ev.type !== "message_start") (began = true), (latest = Date.now());
         if (ev.type === "message_start" && ev.message) {
           started = true;
           assistantUuid = ev.message.uuid || assistantUuid;
@@ -420,8 +439,8 @@
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        alive();
         parser.push(dec.decode(value, { stream: true }));
+        alive();
       }
       parser.push(dec.decode());
       parser.end();
@@ -457,8 +476,7 @@
     const c = convCache.get(uuid);
     if (c && Date.now() - c.at < maxAgeMs) return c.promise;
     const promise = getOrgId()
-      .then((org) => fetch(`/api/organizations/${org}/chat_conversations/${uuid}?tree=True&rendering_mode=messages&render_all_tools=true`, { credentials: "include" }))
-      .then(json);
+      .then((org) => call(`/api/organizations/${org}/chat_conversations/${uuid}?tree=True&rendering_mode=messages&render_all_tools=true`, {}, LIMITS.copyMs));
     promise.catch(() => convCache.delete(uuid));
     convCache.set(uuid, { at: Date.now(), promise });
     return promise;
@@ -558,8 +576,7 @@
         const form = new FormData();
         form.append("file", blob, name);
         if (r.org) form.append("orgUuid", org);
-        const res = await fetch(r.url, { method: "POST", credentials: "include", body: form });
-        const j = await json(res);
+        const j = await call(r.url, { method: "POST", body: form }, LIMITS.uploadMs);
         const f = (j && (j.file || j.data)) || {};
         const id = j && (j.file_uuid || j.uuid || j.file_id || f.file_uuid || f.uuid);
         if (id) {
@@ -570,6 +587,7 @@
       } catch (e) {
         if (e.status === 401 || e.status === 429) throw e; // logged out, or your limit: not the endpoint
         last = e;
+        if (e.timeout) break; // (nor is it that)
       }
     }
     throw Object.assign(new Error(`claude.ai didn't take the picture${last ? ` (${last.message})` : ""}`), { status: 0, noUpload: true });
@@ -592,7 +610,7 @@
     const seen = new Map();
     const LIMIT = 100;
     for (let offset = 0; offset < 3000; offset += LIMIT) {
-      const list = await fetch(`/api/organizations/${org}/chat_conversations?limit=${LIMIT}&offset=${offset}`, { credentials: "include" }).then(json);
+      const list = await call(`/api/organizations/${org}/chat_conversations?limit=${LIMIT}&offset=${offset}`);
       const page = Array.isArray(list) ? list : Array.isArray(list && list.data) ? list.data : [];
       let fresh = 0;
       for (const c of page)
@@ -607,8 +625,7 @@
   // Deletes one of your chats on claude.ai (gone already counts as done).
   async function deleteConversation(convId) {
     const org = await getOrgId();
-    const res = await fetch(`/api/organizations/${org}/chat_conversations/${convId}`, { method: "DELETE", credentials: "include" });
-    if (!res.ok && res.status !== 404) await json(res);
+    await call(`/api/organizations/${org}/chat_conversations/${convId}`, { method: "DELETE" }, LIMITS.readMs, (res) => res.ok || res.status === 404 || json(res));
     return true;
   }
 

@@ -25,6 +25,8 @@ const pages = [];
 let plan = []; // what the next completions do: "ok" | "503" | "overloaded" | "reset" | "hang" | "404" | "slow" | "409" | "413" | "html" | "parent404" | "model403" | "nostop" | "think"
 let limitEnds = 0; // when your usage limit ends (seconds), as claude.ai says it
 let convDelay = 0; // how long claude.ai takes to send its copy of the main chat
+let project = null; // the Claude Project the main chat is in
+const never = {}; // how many more requests of a kind get no answer at all: { orgs, chat, list, create } (a question: plan "never")
 const streaming = new Set(); // side chats answering right now: claude.ai says 409 to a second message
 const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
 const ANSWER = "Because the wall clamps the beam, so $C_1 = 0$.";
@@ -45,6 +47,8 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       const data = body ? JSON.parse(body) : {};
+      const kind = p === "/api/organizations" ? "orgs" : p.endsWith("/chat_conversations") ? (req.method === "POST" ? "create" : "list") : req.method === "GET" && /\/chat_conversations\/[^/]+$/.test(p) ? "chat" : "";
+      if (never[kind] > 0) return void never[kind]--;
       if (p === "/api/organizations") return json(200, [{ uuid: "org-1", capabilities: ["chat"] }]);
       if (req.method === "POST" && p.endsWith("/chat_conversations")) {
         creates.push(data);
@@ -56,6 +60,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         if (streaming.has(rec.conv)) return (rec.status = 409), json(409, { error: { type: "conflict", message: "Conversation is busy" } });
         const what = plan.shift() || "ok";
         rec.what = what;
+        if (what === "never") return;
         if (what === "503") return json(503, { error: { message: "busy" } });
         if (what === "404") return json(404, { error: { message: "not found" } });
         if (what === "limit") return json(429, { type: "error", error: { type: "rate_limit_error", message: JSON.stringify({ type: "exceeded_limit", resetsAt: limitEnds, remaining: null }) } });
@@ -84,7 +89,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         return res.end(s + ev({ type: "message_stop" }));
       }
       const m = p.match(/\/chat_conversations\/([0-9a-f-]{36})$/);
-      if (req.method === "GET" && m) return setTimeout(() => json(200, { uuid: m[1], name: "chat" }), convDelay);
+      if (req.method === "GET" && m) return setTimeout(() => json(200, { uuid: m[1], name: "chat", ...(project ? { project_uuid: project } : {}) }), convDelay);
       return json(200, {});
     });
     return;
@@ -446,6 +451,74 @@ await ctx.setOffline(true);
 await ctx.setOffline(false);
 await waitAnswer("clamps the beam", 10000).catch(() => {});
 ok(completions.length === 1 && (await S('.card .a:has-text("clamps the beam")').count()) === 1 && (await S(".card .err").count()) === 0, `...back online: it's asked and answered without a click (${completions.length} asked)`);
+
+// 16) a request claude.ai never answers: the note goes on by itself, or says so in one line
+{
+  // (Margin's time limits, made short here: they're in its own world in the page)
+  const SHORT = { readMs: 1500, extraMs: 800, projectMs: 1500, copyMs: 3000, firstMs: 1500, idleMs: 2500 };
+  const cdp = await ctx.newCDPSession(page);
+  cdp.on("Runtime.executionContextCreated", ({ context: c }) => {
+    if (c.origin.startsWith("chrome-extension://")) cdp.send("Runtime.evaluate", { contextId: c.id, expression: `setTimeout(function go() { window.MarginClaude ? Object.assign(window.MarginClaude.LIMITS, ${JSON.stringify(SHORT)}) : setTimeout(go, 5); })` }).catch(() => {});
+  });
+  await cdp.send("Runtime.enable");
+  const chat = (n) => `cccccccc-3333-4333-8333-${String(n).padStart(12, "0")}`;
+  const fresh = async (n) => {
+    await deleteAll();
+    completions.length = creates.length = 0;
+    plan = [];
+    await openClaude(chat(n));
+  };
+  const outcome = async (ms = 12000) => {
+    const t = Date.now();
+    const card = S(".card[data-id]").last();
+    await card.waitFor({ timeout: 5000 });
+    for (; Date.now() - t < ms && (await card.evaluate((c) => c.classList.contains("busy"))); ) await page.waitForTimeout(50);
+    const r = await card.evaluate((c) => ({ busy: c.classList.contains("busy"), a: [...c.querySelectorAll(".turns > .a")].at(-1).innerText.trim(), says: c.querySelector(".err-msg")?.innerText || "", can: [...c.querySelectorAll(".err-acts > *")].map((b) => b.innerText).join() }));
+    return { ...r, good: !r.busy && !r.says && /clamps the beam/.test(r.a), told: `${r.busy ? "still waiting" : r.says || "answered"} after ${Date.now() - t} ms` };
+  };
+
+  never.orgs = 1;
+  await fresh(1);
+  await ask("Why are the constants zero?");
+  let r = await outcome();
+  ok(r.good, `your organization isn't told the first time -> asked again by itself, answered (${r.told})`);
+
+  await sw.evaluate(() => chrome.storage.local.remove("sideChats"));
+  never.create = 1;
+  await fresh(2);
+  await ask("Why are the constants zero?");
+  r = await outcome();
+  ok(r.good, `the side chat isn't made the first time -> made again by itself, answered (${r.told})`);
+
+  project = "dddddddd-4444-4444-8444-444444444444";
+  never.chat = 99;
+  await fresh(3);
+  await ask("Why are the constants zero?");
+  r = await outcome();
+  ok(r.good, `the copy of the chat and its Project never come -> answered without them (${r.told})`);
+  never.chat = 0;
+  await ask("And why is the slope zero?");
+  await outcome();
+  ok(creates.some((c) => c.project_uuid === project), `...and the next note looks for the Project again, and is answered in it (${creates.map((c) => c.project_uuid || "none").join()})`);
+  project = null;
+
+  await fresh(4);
+  plan = ["never", "never", "never"];
+  await ask("Why are the constants zero?");
+  r = await outcome();
+  ok(completions.length === 2 && r.says === "Claude stopped answering. Try again in a moment." && /^Try again/.test(r.can), `Claude never writes a word -> asked once more by itself, then one line and Try again (${completions.length} asked, ${r.told}, ${r.can})`);
+
+  never.orgs = 99;
+  await fresh(5);
+  await ask("Why are the constants zero?");
+  r = await outcome();
+  ok(r.says === "Claude stopped answering. Try again in a moment." && /^Try again/.test(r.can), `claude.ai answers nothing at all -> one line and Try again (${r.told}, ${r.can})`);
+  never.orgs = 0;
+  await S('.card [data-act="retry"]').last().click({ timeout: 3000 }).catch(() => {});
+  r = await outcome();
+  ok(r.good, `...which answers it once claude.ai is back (${r.told})`);
+  await cdp.detach();
+}
 
 ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(" | ")})`);
 await ctx.close();

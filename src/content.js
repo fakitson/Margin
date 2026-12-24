@@ -2925,6 +2925,9 @@ var __marginMain = () => {
       if (project && !made.inProject) st.sideOutside = true;
       else await setSharedSide(project, id);
     }
+    // claude.ai didn't say which Project the chat is in, if any: this one will do for now, and the
+    // next note looks again (kept, every later note would miss the Project's files)
+    if (project === undefined) return id;
     st.sideConvId = id;
     st.sideProject = project;
     st.sideSlot = project ? undefined : "_i";
@@ -3429,7 +3432,7 @@ ${followRule(note, turn.q)}`;
               await viaApi();
               break;
             } catch (e) {
-              if (!transient(e) || i >= RETRY_WAITS.length) throw e;
+              if (!transient(e) || i >= (e.timeout ? 1 : RETRY_WAITS.length)) throw e; // (no answer at all took long enough: once more is enough)
               // claude.ai is busy or the network blinked: wait a moment and try again
               turn.a = "";
               renderNote(note, true);

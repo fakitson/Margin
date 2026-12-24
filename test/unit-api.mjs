@@ -35,7 +35,7 @@ function load(reply, orgs = [{ uuid: "org-1", capabilities: ["chat"] }]) {
   };
   sandbox.window.fetch = async (url, init = {}) => {
     calls.push({ url, init });
-    if (url === "/api/organizations") return Response.json(orgs);
+    if (url === "/api/organizations") return typeof orgs === "function" ? orgs(init) : Response.json(orgs);
     return reply(url, init);
   };
   vm.createContext(sandbox);
@@ -140,7 +140,7 @@ for (const [type, status] of [["overloaded_error", 529], ["rate_limit_error", 42
 // 7) a server that never answers at all
 {
   const { api } = load((url, init) => new Promise((_, rej) => init.signal.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")))));
-  api.LIMITS.firstByteMs = 300;
+  api.LIMITS.firstMs = 300;
   const e = await api.send({ convId: "c1", prompt: "hi" }).catch((x) => x);
   ok(/timeout/.test(e.message) && !e.cancelled, "no first byte -> timeout error");
 }
@@ -255,6 +255,47 @@ for (const [type, status] of [["overloaded_error", 529], ["rate_limit_error", 42
   const { api } = load((url, init) => (url.includes("/completion") ? new Response(stream([delta("My answer here"), stopEv], init.signal), { status: 200 }) : Response.json(conv)));
   const res = await api.send({ convId: "c1", prompt: "hi" });
   ok(res.assistantUuid === "mine", "finds its own answer in a shared side chat", res.assistantUuid);
+}
+
+// 19) a request that never answers ends by itself, whichever it is: no note waits for ever
+{
+  const never = () => new Promise(() => {}); // (not even when it's told to stop)
+  const how = (p) => Promise.race([p.then((v) => ({ v }), (e) => ({ e })), new Promise((r) => setTimeout(r, 1500, { stuck: true }))]);
+  const quick = (o, more) => (Object.assign(o.api.LIMITS, { readMs: 200, extraMs: 100, copyMs: 200, firstMs: 300, idleMs: 300, ...more }), o.api);
+  const gaveUp = (r) => !!r.e && r.e.timeout === true && !r.e.cancelled;
+  const say = (r) => (r.stuck ? "stuck" : r.e ? r.e.message : JSON.stringify(r.v));
+  const { api: fresh } = load(never);
+  const L = fresh.LIMITS;
+  ok(L.readMs === 10000 && L.extraMs <= 5000 && L.firstMs === 60000 && L.idleMs >= 120000, "a lookup gets 10 s, the first word a minute, the rest of an answer 2 minutes between two bits", JSON.stringify(L));
+
+  let r = await how(quick(load(never, never)).send({ convId: "c1", prompt: "hi" }));
+  ok(gaveUp(r), "the organization never comes -> the question ends", say(r));
+  r = await how(quick(load(never)).createConversation("Side", { incognito: true }));
+  ok(gaveUp(r), "a side chat is never made -> the question ends", say(r));
+  r = await how(quick(load(never)).transcript("c1"));
+  ok(gaveUp(r), "the copy of the chat never comes -> it ends", say(r));
+  r = await how(quick(load(never)).projectOf("c1"));
+  ok(!r.stuck && r.v === undefined, "...nor its Project: that isn't known then, which is not \"none\"", say(r));
+  // what an answer can do without never keeps it
+  const list = (url, init) => (init.method === "POST" ? Response.json({ uuid: "new-1" }) : never());
+  r = await how(quick(load(list)).createConversation("Side", { projectUuid: "p-1", reuse: true }));
+  ok(r.v === "new-1", "the list of your chats never comes -> a side chat is made without it", say(r));
+  const noId = (url, init) => (url.includes("/completion") ? new Response(stream([delta("Here it is"), stopEv], init.signal), { status: 200 }) : never());
+  r = await how(quick(load(noId)).send({ convId: "c1", prompt: "hi" }));
+  ok(r.v && r.v.text === "Here it is", "an answer that's there doesn't wait for its id", say(r));
+
+  // the answer itself: a start without a word gets the short limit, and signs of life alone don't count for ever
+  r = await how(quick(load(sse([start(), "HANG"])), { idleMs: 5000 }).send({ convId: "c1", prompt: "hi" }));
+  ok(gaveUp(r), "begun, but never a word -> ends like one that never begins", say(r));
+  const ping = ev({ type: "ping" });
+  const pings = Array(40).fill([ping, 50]).flat();
+  r = await how(quick(load(sse([start(), ...pings, "HANG"])), { pingsMs: 400 }).send({ convId: "c1", prompt: "hi" }));
+  ok(gaveUp(r), "nothing but signs of life -> ends too", say(r));
+  r = await how(quick(load(sse([start(), ...Array(9).fill([ping, 50]).flat(), delta("At last"), stopEv])), { firstMs: 200, pingsMs: 5000 }).send({ convId: "c1", prompt: "hi" }));
+  ok(r.v && r.v.text === "At last", "...but they keep a slow answer alive", say(r));
+  const think = ev({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Hmm" } });
+  r = await how(quick(load(sse([start(), think, 500, delta("Thought through"), stopEv])), { firstMs: 200, idleMs: 900 }).send({ convId: "c1", prompt: "hi" }));
+  ok(r.v && r.v.text === "Thought through", "Claude thinks or searches for a while -> it's given the longer one", say(r));
 }
 
 console.log(process.exitCode ? "some checks FAILED" : "all checks passed");
