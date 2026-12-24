@@ -192,7 +192,8 @@ function noteHtml(it, o = {}) {
   const ref = refOf(it);
   const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q"${dir(note.quote)}>${line(note.quote, { max: 400 })}</blockquote>` : "";
   const turn = (t) => `<div class="ask"${dir(t.q)}>${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
-  const firstTurn = `<div class="ask"${dir(first.q)}>${esc(first.q)}</div><div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
+  // (a note without a title of its own shows its question as one: not twice)
+  const firstTurn = `${titleOf(note) === first.q.trim() ? "" : `<div class="ask"${dir(first.q)}>${esc(first.q)}</div>`}<div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
   const more = rest.length ? `<details class="more"${openedMore.has(ref) ? " open" : ""}><summary>${plural(rest.length, "more question")}</summary>${rest.map(turn).join("")}</details>` : "";
   const from = o.from ? `<div class="from">${aiLabel(it.chat)}<span class="ct">${esc(it.chat.title)}</span>${o.folder ? `<span class="in">· ${esc(label(it.folder))}</span>` : ""}</div>` : "";
   const when = o.time ? clock(o.at || it.at) : day(it.at);
