@@ -120,7 +120,7 @@ await sw.evaluate(
       chatTitle: "Supply and demand",
       url: "https://gemini.google.com/app/gem-micro",
       updated: T - H,
-      notes: [note("m1", "Microeconomics", T - 2 * H, { topic: "Elasticity", title: "Price elasticity of demand" }), note("m2", "Microeconomics", T - 1.5 * H, { topic: "Supply", title: "Why supply slopes up" })],
+      notes: [note("m1", "Microeconomics", T - 2 * H, { topic: "Elasticity", title: "Price elasticity of demand" }), note("m2", "Microeconomics", T - 1.5 * H, { topic: "Supply", title: "", turns: [{ q: "Why supply slopes up", a: "Making more costs more." }] })],
     },
     "margin-web:https://example.com/rates": { title: "Interest rates explained", url: "https://example.com/rates", updated: T - H, notes: [note("w1", "Economics", T - H, { title: "Why banks raise rates" })] },
     "margin:claude:old-1": { chatTitle: "Old chat", url: "https://claude.ai/chat/old-1", updated: T - 30 * 24 * H, notes: [note("o1", "", T - 30 * 24 * H, { title: "A note from long ago" })] },
@@ -170,6 +170,13 @@ ok((await nb.locator("main h1").innerText()) === "Mechanics" && (await nb.locato
 // 3) Folders on the left, A to Z with how many notes, Not sorted last
 const sidebar = () => nb.locator(".f-item").evaluateAll((bs) => bs.map((b) => `${b.children[0].textContent}:${b.children[1].textContent}`).join(", "));
 ok((await sidebar()) === "Economics:1, Mechanics:1, Microeconomics:2, Thermodynamics:3, Not sorted:1", "every folder, A to Z, with its notes, from every AI (Not sorted last)", await sidebar());
+
+{
+  await nb.locator(".f-item", { hasText: "Microeconomics" }).click();
+  const untitled = nb.locator(".note", { hasText: "slopes up" });
+  const shown = (await untitled.innerText()).split("Why supply slopes up").length - 1;
+  ok(shown === 1, "a note without a title shows its question once", shown);
+}
 
 // 4) A folder: its notes by topic, newest topic first; a long answer shows its start, then Read more
 await nb.locator(".f-item", { hasText: "Thermodynamics" }).click();
