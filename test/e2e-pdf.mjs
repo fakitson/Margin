@@ -256,7 +256,13 @@ ok(pg1 && 1440 - (pg1.x + pg1.width) >= 344, "the page leaves room on its right 
 await ready(page);
 const hint = () => page.locator("#hint").evaluate((e) => ({ on: e.classList.contains("on"), text: e.innerText, left: e.getBoundingClientRect().left }));
 ok((await hint()).on && /^Double-click a line/.test((await hint()).text) && (await hint()).left >= pg1.x + pg1.width, "the first time, a quiet line in that room says what to do: double-click a line", await hint());
-ok((await page.locator(".page canvas").count()) <= 10, "only the pages near you are drawn");
+// (the pages drawn at full size, and all drawings together, in millions of dots; how they look as you zoom: e2e-pdf-zoom.mjs)
+const drawn = () =>
+  page.evaluate(() => {
+    const all = [...document.querySelectorAll(".page canvas")].map((c) => ({ n: +c.closest(".page").dataset.page, full: c.width > 0.95 * c.closest(".page").offsetWidth * devicePixelRatio, dots: c.width * c.height }));
+    return { full: all.filter((c) => c.full).map((c) => c.n), dots: all.reduce((sum, c) => sum + c.dots, 0) / 1e6 };
+  });
+ok((await drawn()).full.length <= 5, "only the pages near you are drawn", await drawn());
 await shot(page, "3-margin-viewer");
 
 // ---------- helpers ----------
@@ -459,9 +465,8 @@ await page.locator("#pageIn").press("Enter");
 await page.waitForTimeout(400);
 const p30 = await page.locator('.page[data-page="30"]').boundingBox();
 ok(p30 && p30.y < 140 && p30.y > 0, "type a page number: you're there", p30);
-await page.waitForSelector('.page[data-page="30"] canvas', { timeout: 5000 }).catch(() => {});
-ok((await page.locator('.page[data-page="30"] canvas').count()) === 1, "and it's drawn as you get there");
-ok((await page.locator(".page canvas").count()) <= 10, "pages far away aren't kept drawn", await page.locator(".page canvas").count());
+ok(await waitFor(async () => (await drawn()).full.includes(30), 5000), "and it's drawn as you get there");
+ok((await drawn()).dots < 50, "pages far away aren't kept drawn: all drawings together stay light", await drawn());
 await page.keyboard.press("ArrowRight");
 await page.waitForTimeout(250);
 const right = await pageNow();

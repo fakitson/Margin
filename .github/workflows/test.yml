@@ -60,6 +60,7 @@ jobs:
           - e2e-web.mjs
           - e2e-web-lines.mjs
           - e2e-pdf.mjs
+          - e2e-pdf-zoom.mjs
           - e2e-smooth.mjs
           - e2e-open-tabs.mjs
           - e2e-no-address.mjs

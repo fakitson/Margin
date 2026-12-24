@@ -10,6 +10,24 @@
 // What leaves this page, and only when you ask: the line you picked, the text of the PDF
 // around it, the PDF's name, and (for a line of maths) a picture of that part of the page. The
 // PDF itself is fetched from where it is, by your browser, with your login: it isn't uploaded.
+
+// First of all, while the rest still loads: two fingers on the touchpad, or Ctrl and the wheel, zoom the
+// PDF. Left to the browser, they magnify this whole page like a photo, its bar and Margin's notes too, and
+// not even a reload undoes that. (Over a note as well: so it's heard here, before anything else gets it.)
+let wheelZooms = null; // what to do with them, once there's a PDF…
+let wheelScrolls = null; // …and with a wheel that only scrolls
+const magnified = () => (window.visualViewport ? visualViewport.scale : 1);
+addEventListener(
+  "wheel",
+  (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return void (wheelScrolls && wheelScrolls());
+    if (magnified() > 1.01 && e.deltaY > 0) return; // (it is magnified, from a version that let it: this is the way out)
+    e.preventDefault();
+    if (wheelZooms) wheelZooms(e);
+  },
+  { capture: true, passive: false }
+);
+
 const VENDOR = chrome.runtime.getURL("vendor/pdfjs/");
 const pdfjs = await import("../vendor/pdfjs/pdf.min.mjs").catch(() => null); // (null: a browser too old for it)
 if (pdfjs) pdfjs.GlobalWorkerOptions.workerSrc = `${VENDOR}pdf.worker.min.mjs`;
@@ -24,9 +42,8 @@ const NOTE_ROOM = 344; // a note (320 wide) and its gap, kept free right of the 
 const NOTE_ROOM_MIN = 222; // …and in a narrow window: a note as narrow as page.js makes them (208)
 const GOOD_WIDTH = 640; // a page keeps this width as long as notes can give way
 const MIN_BESIDE = 460; // narrower than this it's hard to read: then the page fills the window, and notes go just under their line
-const MAX_CANVASES = 10; // pages drawn at once; the rest are drawn again when you come back to them
-const MAX_PIXELS = 4096 * 4096;
-const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]; // the steps of + and −
+const [ZOOM_MIN, ZOOM_MAX] = [ZOOMS[0] * PT, ZOOMS.at(-1) * PT];
 
 const params = new URLSearchParams(location.search);
 const fromViewer = params.get("from") === "viewer"; // opened with the button in the browser's viewer
@@ -50,8 +67,8 @@ const browser = (() => {
 })();
 
 let doc = null;
-let slots = []; // one per page: { n, div, w, h (points), page, canvas, drawnAt, drawing, text, layer }
-let scale = PT; // CSS pixels per PDF point
+let slots = []; // one per page: { n, div, w, h (points), page, canvas, k, part, small, text, layer }
+let scale = PT; // CSS pixels per PDF point, as the pages are laid out (while you zoom they're stretched from there: view)
 let fitting = true; // the zoom follows the window until you zoom yourself
 let name = "";
 let from = ""; // the address it came from ("": a file you picked)
@@ -197,8 +214,11 @@ async function show(got, url) {
   const id = ++loadId;
   doc = got;
   from = url;
-  for (const s of slots) s.div.remove();
+  if (view) settle();
+  stopDrawing();
+  for (const s of slots) forget(s, true), s.div.remove();
   slots = [];
+  sheet = null;
   textReady = false;
   scan = false;
   if (/^file:/.test(ident)) ident = `file:///${encodeURIComponent(ident.split("/").pop())}~${String((doc.fingerprints || [])[0] || "").slice(0, 8)}`;
@@ -217,13 +237,13 @@ async function show(got, url) {
     div.dataset.page = n;
     div.setAttribute("role", "region");
     div.setAttribute("aria-label", `Page ${n}`);
-    const s = { n, div, w: vp.width, h: vp.height, page: n === 1 ? first : null, canvas: null, drawnAt: 0, task: null, text: "", layer: null };
+    const s = { n, div, w: vp.width, h: vp.height, page: n === 1 ? first : null, canvas: null, k: 0, part: null, small: null, tries: 0, text: "", layer: null };
     size(s);
     slots.push(s);
   }
   pages.append(...slots.map((s) => s.div));
   fitting = true;
-  setScale(fitScale(), false);
+  lay(fitScale());
   // where it opens: where you were (after a reload, or Back), the page in the PDF's address (#page=5), or its start
   const [, asked] = (url.split("#")[1] || "").match(/(?:^|&)page=(\d+)/i) || [];
   const back = url && history.state && history.state.pdf === url.split("#")[0] ? history.state : null;
@@ -231,7 +251,7 @@ async function show(got, url) {
   else if (asked > 1) goTo(+asked);
   else scrollTo(0, 0);
   const here = slots[currentPage() - 1];
-  await draw(here);
+  await draw({ s: here, k: Math.min(dots(), mostDots(here)) });
   await words(here);
   progress(1);
   window.__marginPdfShown = performance.now(); // (for the tests: when the first page could be read)
@@ -257,53 +277,148 @@ async function show(got, url) {
   scan = slots.reduce((sum, s) => sum + s.text.length, 0) < 8 * slots.length;
   place();
   tell("text");
+  drawNear();
 }
 let scan = false;
-// a page's size follows the zoom by itself (one CSS variable), as does its text layer
+// A page's size follows the zoom by itself (one CSS variable), as does its text layer, in whole dots of
+// your screen: that's what keeps a drawing sharp. (Half a dot more, and every letter would be smeared.)
 function size(s) {
-  s.div.style.width = `round(down, var(--total-scale-factor) * ${s.w}px, var(--scale-round-x))`;
-  s.div.style.height = `round(down, var(--total-scale-factor) * ${s.h}px, var(--scale-round-y))`;
+  s.div.style.width = `round(down, var(--total-scale-factor) * ${s.w}px, var(--dot))`;
+  s.div.style.height = `round(down, var(--total-scale-factor) * ${s.h}px, var(--dot))`;
+  sheet = null;
 }
-async function draw(s) {
-  if (!doc || s.task || s.drawnAt === scale) return;
-  const at = scale;
+
+// ---------- drawing ----------
+// What you see is drawn dot for dot: at your zoom, for your screen. While you zoom, the last drawing is
+// stretched; the moment you stop, it's drawn anew. A page that gets very big (zoomed in far) has a lighter
+// drawing, and over it a sharp one of the part you see. And every page has a small picture, made when
+// there's nothing else to do, so you never scroll or zoom out to empty paper.
+const SHARP = 9e6; // dots in the drawing of a whole page, at most…
+const LIGHT = 2.5e6; // …of one that's bigger, about…
+const PART = 10e6; // …and of its part that you see, at most
+const SMALL = 6e4; // …of the small picture
+const KEPT = 48e6; // …of all drawings together (some 200 MB). The pages farthest from you go first
+const dots = () => scale * (devicePixelRatio || 1) * Math.min(3, magnified()); // dots of your screen per PDF point
+const mostDots = (s) => Math.sqrt(SHARP / (s.w * s.h));
+const alike = (a, b) => Math.abs(a - b) < 1e-4 * b;
+const areaOf = (c) => (c ? c.width * c.height : 0);
+// What to draw next, what you're looking at first: { s: the page, k: dots per point, box: the part of it (null: all of it) }
+function todo() {
+  const k = dots();
+  const jobs = [];
+  for (const s of nearSet) {
+    if (s.tries > 2) continue; // (one that can't be drawn)
+    const r = s.div.getBoundingClientRect();
+    const off = Math.max(r.top - innerHeight, 48 - r.bottom, 0); // how far off the screen it is
+    const from = Math.abs((Math.max(r.top, 0) + Math.min(r.bottom, innerHeight) - innerHeight) / 2);
+    const big = k > mostDots(s);
+    const all = big ? Math.sqrt(LIGHT / (s.w * s.h)) : k;
+    if (big ? s.k < 0.9 * all : !alike(s.k, k)) jobs.push({ s, k: all, box: null, after: (off ? 2e6 : big && s.canvas ? 1e6 : 0) + off + from });
+    const box = big && !off && partToDraw(s, r, k);
+    if (box) jobs.push({ s, k, box, after: (s.canvas ? 0 : 1e6) + from });
+  }
+  return jobs.sort((a, b) => a.after - b.after)[0] || null;
+}
+// The part of a big page that's on screen, and some more around it (null: it has been drawn)
+function partToDraw(s, r, k) {
+  const q = k / scale; // dots per CSS pixel
+  const [W, H] = [Math.round(r.width * q), Math.round(r.height * q)];
+  const [vw, vh] = [innerWidth, innerHeight];
+  const seen = (more) => [Math.max(0, Math.floor((-r.left - more * vw) * q)), Math.max(0, Math.floor((-r.top - more * vh) * q)), Math.min(W, Math.ceil((vw * (1 + more) - r.left) * q)), Math.min(H, Math.ceil((vh * (1 + more) - r.top) * q))];
+  const need = seen(0.04);
+  const had = s.part;
+  if (had && alike(had.k, k) && had.box[0] <= need[0] && had.box[1] <= need[1] && had.box[2] >= need[2] && had.box[3] >= need[3]) return null;
+  return seen(Math.max(0.08, Math.min(0.3, (Math.sqrt(PART / (vw * vh * q * q)) - 1) / 2)));
+}
+let busy = null; // the drawing under way
+let idle = 0;
+// One at a time: several at once would make scrolling stutter.
+function drawNear() {
+  if (!doc || view) return;
+  if (busy) {
+    // (one you've already flown past isn't finished, nor a small picture when there's something to see)
+    if (busy.task && (busy.small ? todo() : !near(busy.s))) busy.task.cancel();
+    return;
+  }
+  const job = todo();
+  if (job) return void start(job);
+  if (textReady && !idle && slots.some(bare))
+    idle = spareTime(() => {
+      idle = 0;
+      if (!doc || view || busy) return;
+      const here = currentPage();
+      const [s] = todo() ? [] : slots.filter(bare).sort((a, b) => Math.abs(a.n - here) - Math.abs(b.n - here));
+      if (s) start({ s, k: Math.sqrt(SMALL / (s.w * s.h)), box: null, small: true });
+      else drawNear();
+    });
+}
+const bare = (s) => !s.small && !s.tries && Math.abs(s.n - (+$("pageIn").value || 1)) < 60;
+const spareTime = window.requestIdleCallback || ((go) => setTimeout(go, 30));
+function start(job) {
+  busy = job;
+  draw(job).finally(() => {
+    if (busy === job) busy = null;
+    drawNear();
+  });
+}
+function stopDrawing() {
+  if (busy && busy.task) busy.task.cancel();
+}
+async function draw(job) {
+  const { s, k, box, small } = job;
+  const mine = doc;
   let canvas = null;
   try {
     const page = s.page || (s.page = await doc.getPage(s.n));
-    const vp = page.getViewport({ scale: at });
-    const ratio = Math.min(devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (vp.width * vp.height)));
-    forget();
-    canvas = blank(Math.max(1, Math.floor(vp.width * ratio)), Math.max(1, Math.floor(vp.height * ratio)));
-    s.task = page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport: vp, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined });
-    await s.task.promise;
-    const old = s.canvas;
-    if (old) old.replaceWith(canvas), drop(old);
-    else s.div.prepend(canvas);
-    s.canvas = canvas;
-    s.drawnAt = at;
+    if (view || doc !== mine) return;
+    const r = s.div.getBoundingClientRect();
+    const [x, y, right, bottom] = box || [0, 0, Math.round((r.width * k) / scale), Math.round((r.height * k) / scale)];
+    canvas = blank(Math.max(1, right - x), Math.max(1, bottom - y));
+    job.task = page.render({ canvas, canvasContext: canvas.getContext("2d", { alpha: false }), viewport: page.getViewport({ scale: k }), transform: x || y ? [1, 0, 0, 1, -x, -y] : undefined });
+    if (small) job.task.onContinue = (go) => spareTime(go);
+    await job.task.promise;
+    if (doc !== mine) return void drop(canvas);
+    if (box) {
+      const [w, h] = [(r.width * k) / scale, (r.height * k) / scale];
+      canvas.style.cssText = `inset:auto;left:${(100 * x) / w}%;top:${(100 * y) / h}%;width:${(100 * canvas.width) / w}%;height:${(100 * canvas.height) / h}%`;
+      if (s.part) drop(s.part.canvas);
+      s.part = { canvas, k, box };
+    } else if (small) s.small = canvas;
+    else {
+      if (s.canvas) drop(s.canvas);
+      Object.assign(s, { canvas, k });
+      if (s.part && k <= mostDots(s) && alike(k, dots())) drop(s.part.canvas), (s.part = null); // (all of it is sharp now)
+    }
+    // (over the small picture the page, over that its sharp part)
+    const shown = [s.small, s.canvas, s.part && s.part.canvas].filter(Boolean);
+    if (shown.some((c, i) => s.div.children[i] !== c)) s.div.prepend(...shown);
+    s.tries = 0;
+    if (small && !near(s)) page.cleanup();
+    makeRoom();
   } catch (e) {
     if (canvas) drop(canvas);
-    if (!e || e.name !== "RenderingCancelledException") s.drawnAt = at; // (a page that can't be drawn isn't tried over and over)
+    if (e && e.name === "RenderingCancelledException") return;
+    s.tries++; // (tried again a little later: it may have been short of memory)
+    if (s.tries < 3) setTimeout(drawNear, 400 * s.tries);
   }
-  s.task = null;
 }
-// One page at a time, the one you're looking at first: several at once would make scrolling
-// stutter. A page you've already flown past isn't finished.
-let busy = null;
-function drawNear() {
-  if (busy) return void (!near(busy) && busy.task && busy.task.cancel());
-  const mid = innerHeight / 2;
-  const far = (s) => {
-    const r = s.div.getBoundingClientRect();
-    return Math.max(r.top - mid, mid - r.bottom, 0);
-  };
-  const [next] = [...nearSet].filter((s) => s.drawnAt !== scale).sort((a, b) => far(a) - far(b));
-  if (!next) return;
-  busy = next;
-  draw(next).finally(() => {
-    busy = null;
-    drawNear();
-  });
+// The drawings of pages far away go when there are too many (a 300-page PDF stays light)
+function makeRoom() {
+  let sum = slots.reduce((n, s) => n + areaOf(s.canvas) + areaOf(s.part && s.part.canvas) + areaOf(s.small), 0);
+  if (sum <= KEPT) return;
+  const here = currentPage();
+  for (const s of slots.filter((s) => s.canvas && !near(s)).sort((a, b) => Math.abs(b.n - here) - Math.abs(a.n - here))) {
+    sum -= areaOf(s.canvas);
+    forget(s);
+    if (sum <= KEPT) return;
+  }
+}
+function forget(s, all) {
+  if (s.part) drop(s.part.canvas);
+  if (s.canvas) drop(s.canvas);
+  Object.assign(s, { part: null, canvas: null, k: 0 });
+  if (all && s.small) drop(s.small), (s.small = null);
+  if (s.page && !all) s.page.cleanup(); // (its pictures, and how it's drawn)
 }
 // The big picture of a page far away is used again for the next one: making and throwing them away
 // costs the browser a pause each time.
@@ -311,15 +426,18 @@ const spare = [];
 function blank(w, h) {
   const i = spare.findIndex((c) => c.width === w && c.height === h);
   const c = i < 0 ? Object.assign(document.createElement("canvas"), { width: w, height: h }) : spare.splice(i, 1)[0];
-  if (i >= 0) c.getContext("2d").reset();
+  if (i >= 0) c.getContext("2d", { alpha: false }).reset();
+  c.style.cssText = "";
   c.setAttribute("aria-hidden", "true");
   return c;
 }
 function drop(c) {
   c.remove();
+  if (areaOf(c) < 4 * SMALL) return void (c.width = 0);
   spare.push(c);
   if (spare.length > 2) spare.shift().width = 0; // (frees its memory now)
 }
+
 // The page's words, invisible, over the drawing: what you select, and what Margin reads.
 function words(s) {
   if (!doc) return Promise.resolve();
@@ -396,9 +514,10 @@ pages.addEventListener("mousedown", (e) => {
 });
 addEventListener("mouseup", () => document.querySelectorAll(".textLayer.selecting").forEach((l) => l.classList.remove("selecting")));
 
-// pages are drawn as they come near, and forgotten when far away (a 300-page PDF stays light)
+// pages are drawn as they come near
 let io = null;
 const nearSet = new Set();
+const near = (s) => nearSet.has(s);
 function watch() {
   if (io) io.disconnect();
   nearSet.clear();
@@ -409,29 +528,17 @@ function watch() {
         if (!s) continue;
         if (e.isIntersecting) {
           nearSet.add(s);
-          words(s);
-        } else nearSet.delete(s);
+          if (!view) words(s); // (while you zoom, only what has to be done is)
+        } else {
+          nearSet.delete(s);
+          if (s.part) drop(s.part.canvas), (s.part = null);
+        }
       }
       drawNear();
     },
     { rootMargin: "100% 0px" }
   );
   for (const s of slots) io.observe(s.div);
-}
-const near = (s) => nearSet.has(s);
-function forget() {
-  const drawn = slots.filter((s) => s.canvas);
-  if (drawn.length < MAX_CANVASES) return;
-  const here = currentPage();
-  drawn
-    .filter((s) => !near(s))
-    .sort((a, b) => Math.abs(b.n - here) - Math.abs(a.n - here))
-    .slice(0, drawn.length - MAX_CANVASES + 1)
-    .forEach((s) => {
-      drop(s.canvas);
-      s.canvas = null;
-      s.drawnAt = 0;
-    });
 }
 
 // ---------- zoom ----------
@@ -445,83 +552,201 @@ function fitScale() {
   const beside = vw - SIDES - Math.max(NOTE_ROOM_MIN, Math.min(NOTE_ROOM, vw - SIDES - GOOD_WIDTH));
   return Math.max(0.3 * PT, Math.min((beside >= MIN_BESIDE ? beside : vw - 48) / w, 1.25 * PT));
 }
-let roomForNotes = true;
-function place() {
-  const vw = document.documentElement.clientWidth;
-  const pw = Math.max(...slots.map((s) => s.w), 0) * scale;
-  const free = vw - pw - SIDES;
-  roomForNotes = free >= NOTE_ROOM_MIN - 1;
-  const left = Math.max(roomForNotes ? SIDES / 2 : 24, Math.floor((vw - (roomForNotes ? Math.min(free, NOTE_ROOM) : 0) - pw) / 2));
-  pages.style.setProperty("--left", `${left}px`);
-  hint(left + pw, vw);
+// The pages as one long sheet of paper: where each one starts, how long and how wide it all is, in points.
+const GAP = 12; // points between two pages (the same in pdf.html): the sheet zooms as one
+const [OVER, UNDER] = [72, 56]; // CSS pixels above the first page, and under the last (the same in pdf.html)
+let sheet = null;
+function paper() {
+  if (sheet) return sheet;
+  let y = 0;
+  const at = slots.map((s) => ((y += s.h + GAP), y - s.h - GAP));
+  return (sheet = { at, h: Math.max(0, y - GAP), w: Math.max(0, ...slots.map((s) => s.w)) });
 }
-function setScale(k, keep = true, at) {
-  k = Math.max(0.25 * PT, Math.min(5 * PT, k));
-  // the spot under the mouse (or the middle of the screen) stays where it is
-  const pt = at || { x: innerWidth / 2, y: innerHeight / 2 };
-  let anchor = null;
-  if (keep) {
-    const s = slots.find((x) => {
-      const r = x.div.getBoundingClientRect();
-      return pt.y >= r.top && pt.y <= r.bottom + 16;
-    });
-    if (s) {
-      const r = s.div.getBoundingClientRect();
-      anchor = { s, fx: (pt.x - r.left) / r.width, fy: (pt.y - r.top) / r.height };
-    }
-  }
+// How far from the left the pages start, at a zoom. Beside them there's room for notes, or there isn't:
+// then they move to the middle, over the next bit of zoom, not in one hop.
+const roomBeside = (k) => document.documentElement.clientWidth - paper().w * k - SIDES;
+function leftAt(k) {
+  const vw = document.documentElement.clientWidth;
+  const pw = paper().w * k;
+  const free = roomBeside(k);
+  if (free >= NOTE_ROOM_MIN - 1) return Math.max(SIDES / 2, (vw - Math.min(free, NOTE_ROOM) - pw) / 2);
+  const middle = Math.max(24, (vw - pw) / 2);
+  return SIDES / 2 + (middle - SIDES / 2) * Math.min(1, (NOTE_ROOM_MIN - 1 - free) / 60);
+}
+function place() {
+  const left = Math.round(leftAt(scale) * devicePixelRatio) / devicePixelRatio; // (whole dots, as the pages)
+  pages.style.setProperty("--left", `${left}px`);
+  hint(left, scale);
+}
+function lay(k) {
   scale = k;
+  pages.style.setProperty("--dot", `${1 / devicePixelRatio}px`);
   pages.style.setProperty("--total-scale-factor", k);
+  label(k);
+  place();
+}
+function label(k) {
   $("zoomLevel").textContent = `${Math.round((k / PT) * 100)}%`;
   $("zoomLevel").title = fitting ? "Fits the window" : "Fit to the window";
-  place();
-  if (anchor) {
-    const r = anchor.s.div.getBoundingClientRect();
-    scrollBy(r.left + anchor.fx * r.width - pt.x, r.top + anchor.fy * r.height - pt.y);
+  $("zoomIn").disabled = k > ZOOM_MAX * 0.999;
+  $("zoomOut").disabled = k < ZOOM_MIN * 1.001;
+}
+// While you zoom, nothing is laid out or drawn: the sheet is only stretched, as one picture, which any
+// computer does without a hitch. It's put where it will be afterwards, so nothing moves when you stop: then
+// the pages are laid out at their new size, and drawn sharp.
+let view = null; // { k: the zoom you see, to: where it's going, at: the point on screen that keeps its spot, s, fx, fy: that spot, … }
+let settling = 0;
+// (meanwhile the window keeps its length and width, else the browser scrolls you back to what's left of it)
+const extent = Object.assign(document.createElement("div"), { className: "extent" });
+const holdSize = (w, h) => ((extent.style.width = `${w}px`), (extent.style.height = `${h}px`), extent.isConnected || pages.before(extent));
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const aim = () => (view ? view.to : scale);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const middle = () => ({ x: document.documentElement.clientWidth / 2, y: (48 + innerHeight) / 2 });
+// The spot under a point of the screen: which page, and where on it
+function hold(at) {
+  const s = slots.find((x) => x.div.getBoundingClientRect().bottom + 4 >= at.y) || slots[slots.length - 1];
+  const r = s.div.getBoundingClientRect();
+  const { f, tx, ty } = view;
+  Object.assign(view, { at, s, fx: (at.x - r.left) / r.width, fy: (at.y - r.top) / r.height, left: (r.left + scrollX - tx) / f, top: (r.top + scrollY - ty) / f });
+}
+// glides: in a few frames instead of one. carries: the point has moved with its spot (two fingers on a screen)
+function zoomTo(k, at, { glides = true, carries = false, wait = 60 } = {}) {
+  if (!doc || !slots.length) return;
+  if (!view) {
+    view = { k: scale, to: scale, f: 1, tx: 0, ty: 0, last: 0, raf: 0 };
+    holdSize(document.documentElement.scrollWidth, document.documentElement.scrollHeight);
+    pages.style.willChange = "transform";
+    pages.style.overflowAnchor = "none";
+    stopDrawing();
   }
-  if (anchor && anchor.s.div.offsetWidth <= document.documentElement.clientWidth) scrollTo(0, scrollY); // (nothing to scroll to sideways)
-  clearTimeout(redrawTimer);
-  redrawTimer = setTimeout(() => {
-    spare.splice(0).forEach((c) => (c.width = 0)); // (another size now)
-    if (busy && busy.task) busy.task.cancel();
-    drawNear();
-  }, 140); // (meanwhile the old drawing is stretched)
+  if (carries && view.at) view.at = at;
+  else if (!view.at || Math.hypot(at.x - view.at.x, at.y - view.at.y) > 1) hold(at);
+  Object.assign(view, { to: clamp(k, ZOOM_MIN, ZOOM_MAX), glides: glides && !calm.matches, wait });
+  label(view.to);
+  clearTimeout(settling);
+  view.raf = view.raf || requestAnimationFrame(frame);
+}
+function frame(now) {
+  if (!view) return;
+  const since = view.last ? Math.min(50, now - view.last) : 16;
+  view.last = now;
+  const way = Math.log(view.to / view.k);
+  view.k = view.glides && Math.abs(way) > 0.002 ? view.k * Math.exp(way * (1 - Math.exp(-since / 45))) : view.to;
+  stretch();
+  view.raf = view.k === view.to ? 0 : requestAnimationFrame(frame);
+  if (!view.raf) (view.last = 0), (settling = setTimeout(settle, view.wait));
+}
+function stretch() {
+  const { k, s, fx, fy, at, left, top } = view;
+  const { clientWidth: vw, clientHeight: vh } = document.documentElement;
+  const all = paper();
+  const [x, y] = [leftAt(k), OVER + k * all.at[s.n - 1]];
+  // (how far the window will have scrolled then)
+  const sx = all.w * k + 48 <= vw ? 0 : clamp(x + fx * s.w * k - at.x, 0, Math.max(0, x + all.w * k + 24 - vw));
+  const sy = clamp(y + fy * s.h * k - at.y, 0, Math.max(0, OVER + all.h * k + UNDER - vh));
+  const f = k / scale;
+  Object.assign(view, { f, tx: scrollX + x - sx - f * left, ty: scrollY + y - sy - f * top });
+  pages.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${f})`;
+  hint(x - sx + scrollX, k);
   tell("zoom");
 }
-let redrawTimer = 0;
+function settle() {
+  if (!view) return;
+  const { to, s, fx, fy, at, raf } = view;
+  view = null;
+  clearTimeout(settling);
+  cancelAnimationFrame(raf);
+  pages.style.transform = "";
+  lay(to);
+  holdSize(leftAt(to) + paper().w * to + 24, pages.offsetHeight);
+  const r = s.div.getBoundingClientRect();
+  const fits = paper().w * to + 48 <= document.documentElement.clientWidth; // (nothing to scroll to sideways)
+  scrollTo({ left: fits ? 0 : scrollX + r.left + fx * r.width - at.x, top: scrollY + r.top + fy * r.height - at.y, behavior: "instant" });
+  hint(leftAt(to), to);
+  tell("zoom");
+  requestAnimationFrame(() => view || ((pages.style.willChange = pages.style.overflowAnchor = ""), extent.remove()));
+  for (const p of nearSet) words(p);
+  drawNear();
+}
+// (at once: the window has another size. The line at the top stays at the top)
+function refit() {
+  if (view) settle();
+  zoomTo(fitScale(), { x: middle().x, y: TOP }, { glides: false });
+  view.k = view.to;
+  settle();
+}
 const step = (dir) => {
-  const now = scale / PT;
-  const next = dir > 0 ? ZOOMS.find((z) => z > now + 0.01) : [...ZOOMS].reverse().find((z) => z < now - 0.01);
+  const now = aim() / PT;
+  const next = dir > 0 ? ZOOMS.find((z) => z > now * 1.04) || ZOOMS.at(-1) : ZOOMS.findLast((z) => z < now / 1.04) || ZOOMS[0];
   fitting = false;
-  if (next) setScale(next * PT);
+  zoomTo(next * PT, middle());
 };
+const fit = () => ((fitting = true), zoomTo(fitScale(), middle()));
 $("zoomIn").onclick = () => step(1);
 $("zoomOut").onclick = () => step(-1);
-$("zoomLevel").onclick = () => {
-  fitting = true;
-  setScale(fitScale());
+$("zoomLevel").onclick = fit;
+// Two fingers on a touchpad arrive as a wheel with Ctrl, though nobody holds that key: the PDF follows
+// them exactly. A real wheel comes in notches: from one to the next it glides.
+let ctrl = false;
+let felt = 0; // when two fingers last moved (a fast one is as big a step as a wheel's)
+for (const t of ["keydown", "keyup"]) addEventListener(t, (e) => (ctrl = e.ctrlKey || e.metaKey), true);
+addEventListener("blur", () => (ctrl = false));
+wheelZooms = (e) => {
+  if (!doc || e.composedPath().some((x) => x.classList && x.classList.contains("big-shade"))) return; // (a note that's big lies over it)
+  const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode ? 400 : 1);
+  if (!d) return;
+  fitting = false;
+  const fingers = !ctrl && !e.deltaMode && (Math.abs(d) < 50 || e.timeStamp - felt < 250);
+  if (fingers) felt = e.timeStamp;
+  zoomTo(aim() * Math.exp(fingers ? -clamp(d, -100, 100) / 100 : -clamp(d, -150, 150) * 0.0018), { x: e.clientX, y: e.clientY }, { glides: !fingers, wait: 120 });
+};
+// …and two on the screen itself
+let two = null; // how far apart they were, and the zoom then
+const fingersAt = ({ touches: [a, b] }) => ({ d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), at: { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 } });
+const spread = (e) => {
+  if (!two || e.touches.length !== 2) return;
+  e.preventDefault();
+  const { d, at } = fingersAt(e);
+  zoomTo((two.k * d) / two.d, at, { glides: false, carries: true, wait: 200 });
 };
 addEventListener(
-  "wheel",
+  "touchstart",
   (e) => {
-    if (!doc || !(e.ctrlKey || e.metaKey)) return;
-    e.preventDefault(); // (pinching a trackpad, or Ctrl + scroll: the PDF zooms, not the whole page)
+    removeEventListener("touchmove", spread, true);
+    two = null;
+    if (!doc || e.touches.length !== 2 || magnified() > 1.01) return;
+    e.preventDefault();
+    if (view) settle();
+    two = { d: fingersAt(e).d, k: scale };
     fitting = false;
-    setScale(scale * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.006), true, { x: e.clientX, y: e.clientY });
+    addEventListener("touchmove", spread, { capture: true, passive: false });
   },
-  { passive: false }
+  { capture: true, passive: false }
 );
-let dpr = devicePixelRatio;
-addEventListener("resize", () => {
-  if (!doc) return;
-  if (devicePixelRatio !== dpr) {
-    // (the browser's own zoom, or another screen: drawn again, sharp)
-    dpr = devicePixelRatio;
-    slots.forEach((s) => (s.drawnAt = 0));
+// anything else you do while it still glides: it's there at once
+wheelScrolls = () => view && settle();
+addEventListener("pointerdown", (e) => view && !e.composedPath().includes($("zoomIn").parentElement) && settle(), true);
+addEventListener("visibilitychange", () => view && settle());
+// The window's size, the browser's own zoom, or another screen: laid out again, and drawn for it
+let redrawing = 0;
+function resized() {
+  if (!doc || !slots.length) return;
+  if (fitting) refit();
+  else {
+    if (view) settle();
+    lay(scale);
+    tell("zoom");
   }
-  if (fitting) setScale(fitScale());
-  else place();
-});
+  stopDrawing();
+  clearTimeout(redrawing);
+  redrawing = setTimeout(drawNear, 140);
+}
+addEventListener("resize", resized);
+(function otherScreen() {
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", () => (otherScreen(), resized()), { once: true });
+})();
+if (window.visualViewport) visualViewport.addEventListener("resize", () => ((document.documentElement.style.touchAction = magnified() > 1.01 ? "auto" : ""), clearTimeout(redrawing), (redrawing = setTimeout(drawNear, 140))));
 
 // ---------- where you are ----------
 function currentPage() {
@@ -542,6 +767,7 @@ addEventListener(
     (scrollRaf = requestAnimationFrame(() => {
       scrollRaf = 0;
       if (document.activeElement !== $("pageIn")) $("pageIn").value = currentPage();
+      drawNear(); // (zoomed in far, the part you see is drawn)
       clearTimeout(rememberTimer);
       rememberTimer = setTimeout(remember, 300);
     })),
@@ -550,13 +776,14 @@ addEventListener(
 const TOP = 64; // (the bar, and a little air)
 // to a page, and how far down it (0 to 1)
 function goTo(n, down = 0) {
+  if (view) settle();
   const s = slots[Math.max(1, Math.min(slots.length, n)) - 1];
   if (s) scrollTo({ top: s.div.offsetTop - TOP + down * s.div.offsetHeight, behavior: "instant" });
 }
 // where you are in the PDF, kept with this tab's history: a reload or Back brings you back to it
 let rememberTimer = 0;
 function remember() {
-  if (!doc || !from) return;
+  if (!doc || !from || view) return;
   const s = slots.find((x) => x.div.offsetTop + x.div.offsetHeight > scrollY + TOP);
   if (s) history.replaceState({ pdf: from.split("#")[0], page: s.n, down: Math.max(0, (scrollY + TOP - s.div.offsetTop) / s.div.offsetHeight) }, "");
 }
@@ -628,7 +855,8 @@ $("retry").onclick = () => location.reload();
 addEventListener(
   "keydown",
   (e) => {
-    if (!doc || e.altKey) return;
+    if (!doc || e.altKey || /^(Control|Meta|Shift)$/.test(e.key)) return;
+    if (view && !/^[-+=0]$/.test(e.key)) settle();
     if (!(e.ctrlKey || e.metaKey)) {
       // ← and →: the page before and after (slides), unless you're typing or the page is wider than the window
       const dir = e.shiftKey ? 0 : e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -640,7 +868,7 @@ addEventListener(
     const k = e.key.toLowerCase();
     if (k === "=" || k === "+") step(1);
     else if (k === "-") step(-1);
-    else if (k === "0") (fitting = true), setScale(fitScale());
+    else if (k === "0") fit();
     else if (k === "p") print();
     else if (k === "s") $("download").click();
     else return;
@@ -881,25 +1109,37 @@ function tint(marks, strong) {
 function look(range) {
   const ls = linesIn(range);
   if (!ls.length || !ls.every((l) => l.formula && l.s === ls[0].s)) return null;
-  const { canvas } = ls[0].s;
-  if (!canvas) return null;
+  const { s } = ls[0];
   const at = (k, f) => f(...ls.map((l) => l[k]));
-  const pad = (3 * canvas.width) / ls[0].s.w; // (3 points)
-  const [x, y] = [Math.max(0, at("left", Math.min) * canvas.width - pad), Math.max(0, at("top", Math.min) * canvas.height - pad)];
+  const [padX, padY] = [3 / s.w, 3 / s.h]; // (3 points)
+  const box = [at("left", Math.min) - padX, at("top", Math.min) - padY, at("right", Math.max) + padX, at("bottom", Math.max) + padY].map((v) => clamp(v, 0, 1));
+  // (zoomed in far, the sharp drawing is only of the part you see)
+  const { k, box: b = [0, 0] } = s.part || {};
+  const part = s.part && box[0] * s.w * k >= b[0] && box[1] * s.h * k >= b[1] && box[2] * s.w * k <= b[2] && box[3] * s.h * k <= b[3];
+  const canvas = part ? s.part.canvas : s.canvas;
+  if (!canvas) return null;
+  const q = part ? k : s.k;
+  const [x, y] = part ? b : [0, 0];
   const c = document.createElement("canvas");
-  c.width = Math.min(canvas.width, at("right", Math.max) * canvas.width + pad) - x;
-  c.height = Math.min(canvas.height, at("bottom", Math.max) * canvas.height + pad) - y;
-  c.getContext("2d").drawImage(canvas, -x, -y);
-  return { src: c.toDataURL("image/png"), width: (c.width / canvas.width) * ls[0].s.w };
+  c.width = (box[2] - box[0]) * s.w * q;
+  c.height = (box[3] - box[1]) * s.h * q;
+  c.getContext("2d").drawImage(canvas, x - box[0] * s.w * q, y - box[1] * s.h * q);
+  return { src: c.toDataURL("image/png"), width: (box[2] - box[0]) * s.w };
 }
 // Typesetting for formulas in answers, loaded once there is one.
 const load = (src) => new Promise((ok, no) => document.head.append(Object.assign(document.createElement("script"), { src, onload: ok, onerror: no })));
 const math = () => load("../vendor/katex/katex.min.js").then(() => load("../vendor/katex/contrib/mhchem.min.js"));
 // What stands at a line's height on its page (a second column, say): the thin line to its note goes behind it.
+const spots = new WeakMap(); // a page's words -> where each bit is, as parts of the page
 function beside(range, y) {
   const el = range.startContainer.parentElement;
   const layer = el && el.closest(".textLayer");
-  return layer ? [...layer.querySelectorAll("span")].map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0 && r.top <= y && r.bottom >= y) : [];
+  if (!layer) return [];
+  const p = layer.parentElement.getBoundingClientRect();
+  if (!spots.has(layer))
+    spots.set(layer, [...layer.querySelectorAll("span")].map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => [(r.left - p.left) / p.width, (r.right - p.left) / p.width, (r.top - p.top) / p.height, (r.bottom - p.top) / p.height])); // prettier-ignore
+  const at = (y - p.top) / p.height;
+  return spots.get(layer).filter(([, , top, bottom]) => top <= at && bottom >= at).map(([left, right]) => ({ left: p.left + left * p.width, right: p.left + right * p.width }));
 }
 
 // ---------- Margin's notes on the PDF (page.js) ----------
@@ -943,7 +1183,7 @@ async function snap(range) {
       bottom: Math.min(pr.height, Math.max(...rs.map((r) => r.bottom)) - pr.top + lh * 1.2),
     };
     // drawn afresh, sharp (200%), whatever the zoom on screen
-    const k = (2 * PT) / scale;
+    const k = (2 * PT * s.w) / pr.width;
     const w = Math.round((box.right - box.left) * k);
     const h = Math.round((box.bottom - box.top) * k);
     if (w < 8 || h < 8) return null;
@@ -1010,12 +1250,13 @@ function startMargin() {
 let hintOn = false;
 let hintGone = false; // (a note is open there)
 chrome.storage.local.get("pdfAsked").then((r) => ((hintOn = !r.pdfAsked), place()), () => {});
-function hint(right, vw) {
+function hint(left, k) {
   const h = $("hint");
+  const right = left + paper().w * k;
   h.classList.toggle("scan", scan);
   h.style.left = `${Math.round(right + 28 - scrollX)}px`;
-  h.style.width = `${Math.round(Math.min(300, vw - right - 28 - 12))}px`;
-  h.classList.toggle("on", !!doc && roomForNotes && (scan || (hintOn && !hintGone)));
+  h.style.width = `${Math.round(Math.min(300, document.documentElement.clientWidth - right - 28 - 12))}px`;
+  h.classList.toggle("on", !!doc && roomBeside(k) >= NOTE_ROOM_MIN - 1 && (scan || (hintOn && !hintGone)));
 }
 function hintOff() {
   if (hintGone) return;

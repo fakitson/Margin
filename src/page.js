@@ -3561,7 +3561,7 @@ ${globalThis.MarginMd.css}
       const { what, words } = e.detail;
       if (what === "switch") moved();
       if (what === "text") wordsIn();
-      if (what === "zoom") layoutSoon();
+      if (what === "zoom") layout(); // (in the same frame: a note moves with its line)
       if (what === "sorry") toast(words, 5000);
     });
     if (PDF.textReady) wordsIn(); // (a page or two: they were in before this script was)

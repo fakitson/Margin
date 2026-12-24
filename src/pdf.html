@@ -25,7 +25,7 @@
     }
   }
   * { box-sizing: border-box; }
-  html { background: var(--canvas); }
+  html { background: var(--canvas); overflow-y: scroll; touch-action: pan-x pan-y; } /* (two fingers zoom the PDF: src/pdf.js) */
   body {
     margin: 0; color: var(--ink); min-height: 100vh;
     font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -80,11 +80,12 @@
 
   /* the pages. --left keeps a margin on the right for Margin's notes when the window is wide */
   #pages {
-    --scale-round-x: 1px; --scale-round-y: 1px; --total-scale-factor: 1;
-    display: flex; flex-direction: column; align-items: flex-start; gap: 16px;
-    padding: 72px 0 56px; width: max-content; min-width: 100%;
+    --dot: 1px; --scale-round-x: var(--dot); --scale-round-y: var(--dot); --total-scale-factor: 1; /* (a dot of your screen, and the zoom: src/pdf.js) */
+    display: flex; flex-direction: column; align-items: flex-start; gap: round(var(--total-scale-factor) * 12px, var(--dot));
+    padding: 72px 0 56px; width: max-content; min-width: 100%; transform-origin: 0 0;
   }
   #pages:empty { display: none; }
+  .extent { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
   .page {
     position: relative; flex: none; margin-left: var(--left, 24px); margin-right: 24px;
     background: #fff; box-shadow: var(--page-shadow); border-radius: 3px; overflow: hidden;
