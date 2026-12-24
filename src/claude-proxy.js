@@ -138,9 +138,11 @@
         }
       } else res = await fresh();
       if (!res.text) throw Object.assign(new Error("empty answer"), { status: 502 });
+      // the stream closed without claude.ai saying the answer was done: it broke off (asked once more: pageAsk)
+      if (res.cutOff) throw Object.assign(new Error("cut off"), { status: 0, partial: res.text });
       post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null });
     } catch (e) {
-      post({ error: String((e && e.message) || e), status: (e && e.status) || 0, ...(e && e.noUpload ? { noUpload: true } : {}) });
+      post({ error: String((e && e.message) || e), status: (e && e.status) || 0, ...(e && e.noUpload ? { noUpload: true } : {}), ...(e && e.partial ? { partial: e.partial } : {}) });
     }
   }
 

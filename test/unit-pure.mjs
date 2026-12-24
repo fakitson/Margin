@@ -319,7 +319,9 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const all = JSON.parse(read("manifest.json")).content_scripts.map((c) => c.js).filter((js) => js.includes("src/content.js"));
   const before = (js) => js.indexOf("src/md.js") >= 0 && js.indexOf("src/md.js") < js.indexOf("src/ui-css.js") && js.indexOf("src/md.js") < js.indexOf("src/content.js");
   ok(all.length === 3 && all.every(before), "answers: every chat site loads src/md.js first");
-  ok(/js: \["src\/md\.js", "src\/place\.js", "src\/page\.js"\]/.test(read("src/background.js")), "answers: ...and so does every website");
+  ok(/js: \["src\/md\.js", "src\/layer\.js", "src\/place\.js", "src\/page\.js"\]/.test(read("src/background.js")), "answers: ...and so does every website");
+  // (and what of the site lies over its text is asked of one file too: src/layer.js)
+  ok(all.every((js) => js.indexOf("src/layer.js") >= 0 && js.indexOf("src/layer.js") < js.indexOf("src/content.js")), "under a site's header and dialogs: every chat site loads src/layer.js before what uses it");
   const own = ["src/content.js", "src/page.js", "src/welcome.js", "src/notebook.js", "src/sheet.js", "src/share.js"].filter((f) => !/MarginMd/.test(read(f)) || /renderToString|<strong>\$1/.test(read(f)));
   ok(!own.length, `answers: ...and nothing draws them in its own way${own.length ? ` (${own})` : ""}`);
 }

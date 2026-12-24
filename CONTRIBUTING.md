@@ -16,6 +16,7 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | `content.js`, `ui-css.js` | Notes in chats: finding lines, the double-click, the layout |
 | `page.js`, `place.js` | Notes on any other website |
 | `md.js` | How every answer looks: text, tables, code, formulas |
+| `layer.js` | What of the site lies over its text (header, menu, dialog): notes go under it |
 | `notes-bar.js` | The notes list and its ⋯ |
 | `claude-api.js`, `claude-proxy.js` | Asks Claude, through claude.ai's own web API |
 | `helper.js` | Asks ChatGPT and Gemini, by typing in a background tab |

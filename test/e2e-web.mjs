@@ -209,11 +209,21 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       const gpt = fs.readFileSync(path.join(here, "mock-chatgpt.html"), "utf8");
       return res.end(pasteMode === "slow" ? gpt.replace("<head>", "<head><script>window.__slowPaste = true</script>") : gpt);
     }
+    if (p.startsWith("/own/")) {
+      const f = path.join(src, "vendor/katex/fonts", path.basename(p));
+      res.writeHead(fs.existsSync(f) ? 200 : 404, { "content-type": "font/woff2" });
+      return res.end(fs.existsSync(f) ? fs.readFileSync(f) : "");
+    }
     res.writeHead(200, { "content-type": "text/html" });
     if (p.startsWith("/courses/")) {
       // a course page; on Canvas's own host, even one whose text sits in an <article>
       const course = fs.readFileSync(path.join(here, "mock-course.html"), "utf8");
       return res.end(host.startsWith("school.instructure.com") ? course.replace('<div class="user_content">', '<article class="user_content">').replace("</div>\n</div>\n</body>", "</article>\n</div>\n</body>") : course);
+    }
+    if (p.endsWith("/own-formulas")) {
+      // a page with formulas of its own: it has one of their fonts, and another one that can't be had
+      const css = "@font-face { font-family: KaTeX_Main; src: url(/own/KaTeX_Main-Regular.woff2); } @font-face { font-family: KaTeX_Math; font-style: italic; src: url(/own/gone.woff2); } h1 { font-family: KaTeX_Main; } h1::after { content: 'x'; font: italic 16px KaTeX_Math; }";
+      return res.end(fs.readFileSync(path.join(here, "mock-article.html"), "utf8").replace("</head>", `<style>${css}</style></head>`));
     }
     res.end(fs.readFileSync(path.join(here, p.startsWith("/posts/") ? "mock-post.html" : p.startsWith("/jobs/") ? "mock-job.html" : p.includes("harbour") ? "mock-pictures.html" : "mock-article.html")));
   });
@@ -430,6 +440,27 @@ ok(/Write in the language of the page, even though these instructions are in Eng
   await shot(page, "4b-maths");
   await mcard.locator('[data-act="del"]').click();
   await page.waitForTimeout(300);
+  // A page with formulas of its own keeps its fonts (with every new one the browser works out the whole page again,
+  // half a second on a long one); only what it hasn't got, or can't get, is Margin's
+  const own = await ctx.newPage();
+  await own.goto("https://news.example/2026/12/own-formulas");
+  await own.waitForFunction(() => [...document.fonts].map((f) => f.status).join() === "loaded,error");
+  const O = (s) => own.locator("margin-page").locator(s);
+  const para = await own.locator("article p").nth(2).boundingBox();
+  await own.mouse.dblclick(para.x + 90, para.y + 12);
+  await O(".card .field input").waitFor();
+  await own.keyboard.type("FORMULA for this?");
+  await own.keyboard.press("Enter");
+  await O(".card .a .katex-display").waitFor({ timeout: 30000 }).catch(() => {});
+  await own.waitForTimeout(600);
+  const has = await own.evaluate(() => {
+    const l = [...document.fonts].map((f) => [f.family.replace(/"/g, ""), f.style, f.weight, f.status].join(" "));
+    return { main: l.filter((f) => /^KaTeX_Main normal (400|normal) /.test(f)), math: l.filter((f) => /^KaTeX_Math italic (400|normal) /.test(f)), n: l.length };
+  });
+  ok(has.main.length === 1 && has.math.length === 2 && has.math.some((f) => f.endsWith("loaded")) && has.n === 21, `maths: a page with formulas of its own keeps its fonts, and Margin adds what's missing (${JSON.stringify(has)})`);
+  await O('.card [data-act="del"]').first().click();
+  await own.close();
+  await page.bringToFront();
 }
 
 // A word you don't know: double-click it. Its line's question box opens at once, as in the chats

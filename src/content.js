@@ -435,10 +435,11 @@ var __marginMain = () => {
     },
     userMessages() {
       try {
-        const known = [...document.querySelectorAll(this.USER)];
         this.assistantMessages(); // finds the bubbles on markup Margin doesn't know
-        if (!this._guessed) return known;
-        return [...new Set([...known, ...[...this._users].filter((u) => u.isConnected)])];
+        if (this._usersFor === domGen && this._yours) return this._yours;
+        const known = [...document.querySelectorAll(this.USER)];
+        this._usersFor = domGen;
+        return (this._yours = this._guessed ? [...new Set([...known, ...[...this._users].filter((u) => u.isConnected)])] : known);
       } catch {
         return [];
       }
@@ -454,6 +455,13 @@ var __marginMain = () => {
       return (document.title || "").replace(/\s*[-–|]\s*(Claude|ChatGPT|(Google )?Gemini)\s*$/i, "").replace(/^\s*(Claude|ChatGPT|(Google )?Gemini)\s*$/i, "").trim() || "Chat";
     },
     composer() {
+      // (the last one found, while it's there: a very long page takes a while to search, and the notes bar asks every second)
+      const was = this._box;
+      if (was && was.isConnected && performance.now() - this._boxAt < 3000 && was.getClientRects().length > 0) return was;
+      this._boxAt = performance.now();
+      return (this._box = this._findBox());
+    },
+    _findBox() {
       // ChatGPT's composer is a ProseMirror editor, but so is every answer, and the
       // site keeps a hidden copy of the composer too. Take the one on screen.
       const sel =
@@ -1381,82 +1389,13 @@ var __marginMain = () => {
   const DWELL = 70; // ms a fast-moving mouse has to settle on a line before it lights up
   const FAST = 1.1; // px/ms: faster than this, the highlight waits for you to settle
   const SLOW = 0.45; // px/ms: a mouse this slow is reading, so the line lights up at once
-  // The site floats its own UI over the conversation: ChatGPT's chat box, a
-  // side panel. Text under such a surface is hidden, so highlighting it would
-  // paint over the surface the pointer is on. A surface is anything that
-  // paints: a background colour, a background image, or a blur behind it.
-  let paintCache = new WeakMap();
-  const alphaOf = (bg) => {
-    if (!bg || bg === "transparent") return 0;
-    let m = bg.match(/^color\(srgb\s+[\d.]+\s+[\d.]+\s+[\d.]+(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
-    if (m) {
-      if (m[1] === undefined) return 1;
-      return m[1].endsWith("%") ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
-    }
-    m = bg.match(/^rgba?\(([^)]*)\)$/);
-    if (m) {
-      const parts = m[1].split(",").map((s) => s.trim());
-      return parts.length < 4 ? 1 : parseFloat(parts[3]);
-    }
-    return 1; // any other colour is opaque
-  };
-  const paints = (el) => {
-    let v = paintCache.get(el);
-    if (v === undefined) {
-      const cs = getComputedStyle(el);
-      v = cs.backgroundImage !== "none" || (cs.backdropFilter && cs.backdropFilter !== "none") || alphaOf(cs.backgroundColor) > 0.05;
-      paintCache.set(el, v);
-    }
-    return v;
-  };
-  // The nearest surface at or above this element that paints something.
-  const paintedAncestor = (el) => {
-    for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
-      if (paints(p)) return p;
-    }
-    return null;
-  };
-  // The part of a line the site does not cover: the highlight stops where the
-  // line goes under the chat box or a panel. Null when the line is fully visible.
-  const visibleBand = (el, r, pointerY) => {
-    const covers = [];
-    const probe = (x, y) => {
-      const h = document.elementFromPoint(x, y);
-      if (!h || h === el || el.contains(h)) return;
-      const s = paintedAncestor(h);
-      if (!s || s.contains(el)) return; // the line's own background, or an ancestor of it
-      const sr = s.getBoundingClientRect();
-      if (sr.bottom <= r.top || sr.top >= r.bottom) return; // not over this line
-      covers.push(sr);
-    };
-    // Each look takes the browser a while in a long chat full of formulas (15 ms and more), so a
-    // line gets two, at opposite corners: a chat box or a bar comes in over its whole width. Only
-    // something tall is looked at all over.
-    const x1 = Math.round(r.left + 3), x2 = Math.round(r.right - 3);
-    const top = Math.max(r.top, 0) + 2, bottom = Math.min(r.bottom, innerHeight) - 2;
-    probe(x1, top); probe(x2, bottom);
-    if (bottom - top > 160) {
-      const mid = Math.round((top + bottom) / 2);
-      probe(x2, top); probe(x1, mid); probe(x2, mid); probe(x1, bottom);
-    }
-    if (!covers.length) return null;
-    // cut the line into bands at the edges of the covers, keep the one under the pointer
-    const edges = [r.top, r.bottom];
-    for (const c of covers) {
-      if (c.top > r.top && c.top < r.bottom) edges.push(c.top);
-      if (c.bottom > r.top && c.bottom < r.bottom) edges.push(c.bottom);
-    }
-    edges.sort((a, b) => a - b);
-    let best = null, bestScore = -1;
-    for (let i = 0; i < edges.length - 1; i++) {
-      const top = edges[i], bottom = edges[i + 1];
-      if (bottom - top < 2) continue;
-      const middle = (top + bottom) / 2;
-      if (covers.some((c) => middle > c.top && middle < c.bottom)) continue; // under the cover
-      const score = (pointerY != null && pointerY >= top && pointerY <= bottom ? 1e6 : 0) + bottom - top;
-      if (score > bestScore) { bestScore = score; best = { top, bottom }; }
-    }
-    return best;
+  const LAYER = globalThis.MarginLayer; // (what of the site lies over the chat: see "the site's own things over the chat")
+  const paintedAncestor = LAYER.surfaceOf; // (the nearest surface at or above something)
+  // The part of a line the site does not cover: the highlight stops where the line goes under its
+  // header or the box you type in. Null when all of the line can be seen.
+  const visibleBand = (el, r) => {
+    const { top, bottom } = chatSeen(chatEl && chatEl.contains(el) ? paneBox() : { top: 0, bottom: innerHeight });
+    return r.top >= top && r.bottom <= bottom ? null : { top: Math.max(r.top, top), bottom: Math.max(Math.min(r.bottom, bottom), Math.max(r.top, top)) };
   };
   let hoverBand = null; // the visible part of the hovered line, cached while it stays put
   let hoverBandEl = null; // the line the band was measured on
@@ -1471,7 +1410,7 @@ var __marginMain = () => {
     const r = hitBox(hit);
     // the highlight stops where the site's own UI covers the line
     if (hoverBandEl !== hit.el || !hoverBandRect || hoverBandRect.top !== r.top || hoverBandRect.height !== r.height) {
-      hoverBand = visibleBand(hit.el, r, e ? e.clientY : null);
+      hoverBand = visibleBand(hit.el, r);
       hoverBandEl = hit.el;
       hoverBandRect = { top: r.top, height: r.height };
     }
@@ -1660,11 +1599,29 @@ var __marginMain = () => {
     if (performance.now() < quietUntil || noteFieldFocused()) return "quiet";
     return hitAt(e);
   }
-  function openFromDbl(hit) {
+  // The word under the mouse (or the formula, as TeX): maybe you double-clicked only to copy that
+  let splitter = null;
+  function wordAt({ clientX: x, clientY: y }) {
+    const at = document.caretPositionFromPoint ? document.caretPositionFromPoint(x, y) : document.caretRangeFromPoint(x, y);
+    const node = at && (at.offsetNode || at.startContainer);
+    if (!node || node.nodeType !== 3) return "";
+    const tex = node.parentElement.closest(".katex")?.querySelector("annotation");
+    if (tex) return tex.textContent.trim();
+    const words = (splitter ||= new Intl.Segmenter(undefined, { granularity: "word" })).segment(node.data);
+    const i = at.offset ?? at.startOffset;
+    for (const k of [i, i - 1]) {
+      const word = k >= 0 && words.containing(k);
+      if (word && word.isWordLike) return word.segment;
+    }
+    return "";
+  }
+  function openFromDbl(hit, e) {
+    const word = wordAt(e);
     getSelection().removeAllRanges(); // a double-click selects a word; we don't want that here
     hideChip();
     const { quote, part } = asked(hit);
     if (openComposer(hit.el, hit.msg, quote, part) === false) return;
+    composer.word = word;
     hintUses++;
     chrome.storage.local.set({ dblUses: hintUses }).catch(() => {});
   }
@@ -1678,7 +1635,7 @@ var __marginMain = () => {
       if (!hit || hit === "quiet") return;
       e.preventDefault();
       pressOpened = true;
-      openFromDbl(hit);
+      openFromDbl(hit, e);
     },
     true
   );
@@ -1689,7 +1646,7 @@ var __marginMain = () => {
       if (e.detail > 2) return;
       const hit = dblOnLine(e);
       if (hit === "quiet") return composerTyped() && nudgeComposer();
-      if (hit) openFromDbl(hit);
+      if (hit) openFromDbl(hit, e);
     },
     true
   );
@@ -1934,6 +1891,13 @@ var __marginMain = () => {
       } else if (e.key === "Escape") closeComposer();
     });
     INPUT_EVENTS.forEach((t) => ta.addEventListener(t, (e) => e.stopPropagation()));
+    // Ctrl+C right after the double-click copies the word you double-clicked, as anywhere else
+    ta.addEventListener("copy", (e) => {
+      if (ta.value || !composer || composer.card !== card || !composer.word) return;
+      e.clipboardData.setData("text/plain", composer.word);
+      e.preventDefault();
+      closeComposer();
+    });
     card.addEventListener("pointerdown", (e) => e.button === 0 && holdStill()); // (another answer may be arriving above it)
     card.style.zIndex = String(++zTop + 1000);
     clip.appendChild(card);
@@ -3433,9 +3397,7 @@ var __marginMain = () => {
   const seen = () => (document.hidden ? new Promise((done) => hear(document, "visibilitychange", done, { once: true })).then(seen) : null);
   const resuming = new Map(); // note id → the latest try (it may be asked again in the other tab while this one waits)
   async function resume(note, key) {
-    const turn = lastTurn(note);
-    const had = turn.a;
-    turn.a = ""; // (the three dots turn until it's here)
+    startOver(lastTurn(note)); // (the three dots turn until it's here)
     const me = {};
     resuming.set(note.id, me);
     const still = () => !retired && convKey === key && byId(note.id) === note && note.busy && resuming.get(note.id) === me;
@@ -3452,11 +3414,6 @@ var __marginMain = () => {
     for (const t0 = Date.now(); !findAnchor(note) && Date.now() - t0 < 8000; ) await sleep(200); // (the chat fills in first)
     if (!still()) return;
     await askAgain(note);
-    if (!note.error || turn.a || !had) return;
-    Object.assign(turn, { a: had }); // no luck: what had arrived is better than nothing
-    note.unfinished = note.unfinished || UP_TO_YOU;
-    renderNote(note);
-    saveSoon();
   }
   async function answerTurn(note) {
     const turn = note.turns[note.turns.length - 1];
@@ -3554,6 +3511,8 @@ ${followRule(note, turn.q)}`;
         return;
       }
       note.error = explain(e);
+      const had = arrived.get(turn) || "";
+      if (had.length > turn.a.length) turn.a = had; // no luck: what had arrived is better than nothing
       note.same = sameThere(e);
       if (e.offline || offline()) stranded.add(note.id);
     }
@@ -3605,8 +3564,13 @@ ${followRule(note, turn.q)}`;
       }
     }, 600)
   );
+  const arrived = new WeakMap(); // turn → what had arrived of its answer before it was asked for again
+  function startOver(turn) {
+    if (turn.a) arrived.set(turn, turn.a);
+    turn.a = "";
+  }
   function askAgain(note) {
-    lastTurn(note).a = "";
+    startOver(lastTurn(note));
     return runTurn(note);
   }
   const lostNetwork = (e) => !e.status && /failed to fetch|networkerror|network error|load failed/i.test(String(e.message));
@@ -5333,6 +5297,7 @@ ${followRule(note, turn.q)}`;
     leaving.abort();
     inflight.forEach((c) => c.abort()); // (answers still on their way: the new copy sees to them)
     clearTimeout(otherTimer);
+    lookout.stop();
     pageWatch.disconnect();
     ro.disconnect();
     clearInterval(routeTimer);
@@ -5414,7 +5379,8 @@ ${followRule(note, turn.q)}`;
   // which would cost a long chat a lot while an answer streams in; scrolling moves nothing sideways).
   let chatRightMemo = null;
   let chatRoom = 0; // how high a note can be (--room)
-  let chatView = null; // the part of the window the chat is seen in, at the last layout
+  let chatView = null; // the part of the window the chat's text is seen in, at the last layout
+  let beside = true; // the notes stand beside the text, not under their lines (at the last layout)
   let sizeSeen = ""; // the room beside the chat, at the last layout
   let sizeTimer = 0;
   function chatRight(right) {
@@ -5434,6 +5400,29 @@ ${followRule(note, turn.q)}`;
       chatRightMemo = { key, r, at: now };
     }
     return Math.max(right, chatRightMemo.r);
+  }
+  // The chat changes its own shape too: its sidebar closes, a panel comes in beside it. Everything of
+  // Margin moves along in that same frame. (Only heights change while an answer is written: pageWatch.)
+  const shape = new Map(); // what the chat sits in -> where it was in the last layout
+  const across = (el) => {
+    const { left, right } = el.getBoundingClientRect();
+    return { left, right };
+  };
+  const moved = (el, was, now = across(el)) => Math.abs(now.left - was.left) > 0.5 || Math.abs(now.right - was.right) > 0.5;
+  const reshape = new ResizeObserver(() => {
+    if (retired || held || ![...shape].some(([el, was]) => moved(el, was))) return; // (held: it's all put right when you let go)
+    cancelAnimationFrame(raf);
+    layout();
+  });
+  function keepShape(...els) {
+    for (const el of shape.keys()) if (!els.includes(el)) reshape.unobserve(el), shape.delete(el);
+    for (const el of els) {
+      if (!el) continue;
+      const [was, now] = [shape.get(el), across(el)];
+      if (!was) reshape.observe(el);
+      if (!was || moved(el, was, now)) chatRightMemo = hoverBandEl = null; // (what was measured before doesn't hold any more)
+      shape.set(el, now);
+    }
   }
   const HEAD_Y = 24; // the middle of a note's title, where the line from its text arrives
   const NOTE_MIN = 208; // how narrow a note gets where that's what it takes to stay beside its line
@@ -5495,17 +5484,144 @@ ${followRule(note, turn.q)}`;
     if (scroller && /reverse/.test(getComputedStyle(scroller).flexDirection)) return { start: -Infinity, rest: Math.max(0, -el.scrollTop) };
     return { start: scroller ? vp.top - el.scrollTop : -scrollY, rest: Math.max(0, el.scrollHeight - el.clientHeight - el.scrollTop) };
   }
+  // ---------- the site's own things over the chat ----------
+  // Its header and the box you type in may lie over the chat, and the text runs under them. So do a line's mark and its
+  // note (`bars`: what lies over the text, and over the place of the notes beside it). What the site opens (a dialog, a
+  // menu, a panel that slides in) comes over all of Margin: its layer goes right under that, and back up after.
+  let bars = { text: [], side: [] };
+  let overNow = []; // what the site has open over the chat
+  let chatEl = null; // what the chat scrolls in, or the part of the page it has for itself (a short one doesn't scroll yet)
+  let scrolls = false; // does it?
+  // That part goes as far as the next thing the site has beside it (code or a document it opened there), or the window's edge.
+  function paneOf(first) {
+    const all = [...site.assistantMessages(), ...site.userMessages()];
+    let last = null;
+    for (let p = first.parentElement; p && p !== document.body; p = p.parentElement) {
+      const { right, width } = p.getBoundingClientRect();
+      if (!width || !all.every((m) => p.contains(m))) continue;
+      last = p;
+      if (right >= document.documentElement.clientWidth - 1) return p;
+      for (let el of document.elementsFromPoint(right + 6, innerHeight / 2)) {
+        if (el === host) continue;
+        if (el.contains(p)) break;
+        while (el.parentElement && !el.parentElement.contains(p)) el = el.parentElement;
+        const b = el.getBoundingClientRect();
+        if (b.left >= right - 2 && b.height > innerHeight / 2) return p;
+      }
+    }
+    return last;
+  }
+  function paneBox() {
+    const b = chatEl.getBoundingClientRect();
+    if (scrolls) return b;
+    const right = b.right >= document.documentElement.clientWidth - 1 ? innerWidth : b.right;
+    return { left: b.left, right, top: 0, bottom: innerHeight, width: right - b.left, height: innerHeight };
+  }
+  const lookout = LAYER.lookout(lookAround, () => schedule());
+  let cardsSeen = 0; // how many notes there were
+  function* lookAround(quick) {
+    const first = site.assistantMessages()[0];
+    const scroller = first && scrollerOf(first);
+    scrolls = !!scroller;
+    chatEl = scroller || (first ? paneOf(first) : null);
+    besides = null;
+    if (!chatEl) return barCorner({ right: innerWidth }), setOver([], []);
+    const seen = paneBox();
+    barCorner(seen);
+    const view = { top: Math.max(0, seen.top), bottom: Math.min(innerHeight, seen.bottom) };
+    const { top, bottom } = view;
+    const col = colOf(first).getBoundingClientRect();
+    const [left, right] = [Math.max(0, seen.left, col.left), Math.min(innerWidth, seen.right, col.right)];
+    const box = messageBox();
+    const at = [[(left + right) / 2, (top + bottom) / 2]];
+    for (const el of [barMount.querySelector(".mb-row"), composer && composer.card, ...[...live.values()].map((r) => r.card)]) {
+      if (!el || !el.offsetWidth) continue;
+      const b = el.getBoundingClientRect();
+      const [from, to] = [Math.max(top, b.top), Math.min(b.bottom, innerHeight)];
+      if (to - from > 16) for (const y of to - from > 90 && !lookout.slow() ? [(from + to) / 2, from + 6, to - 6] : [(from + to) / 2]) at.push([(b.left + b.right) / 2, y]);
+    }
+    const sofar = new Set(overNow.filter(isThere));
+    const over = yield* LAYER.covers(at, {
+      ours: host,
+      own(el) {
+        if (el.contains(chatEl) || chatEl.contains(el)) return true;
+        const b = el.getBoundingClientRect();
+        const [w, h] = [Math.min(b.right, seen.right) - Math.max(b.left, seen.left), Math.min(b.bottom, bottom) - Math.max(b.top, top)];
+        if (w < 24 || h < 24) return null; // (beside the chat)
+        // (the site's own bars are the chat's frame: see below)
+        if ((box && el.contains(box)) || (w > (seen.right - seen.left) * 0.6 && h < (bottom - top) * 0.45 && (b.top <= top + 2 || b.bottom >= bottom - 2))) return null;
+        return false;
+      },
+    }, (_, list) => {
+      // (right under it at once: the rest of the look may take a few frames)
+      const n = sofar.size;
+      for (const el of list) sofar.add(el);
+      if (sofar.size > n) setOver([...sofar], seen);
+    });
+    setOver(over, seen);
+    if (quick) return;
+    // Its bars: beside the chat in the page, or in it but staying where they are as it scrolls (not what
+    // stays in sight of an answer itself: the head of a long piece of code)
+    const own = (el) => {
+      if (el.contains(first)) return true;
+      if (!chatEl.contains(el)) return false;
+      const lies = LAYER.laidOver(el, first);
+      return !lies || site.assistantMessages().some((m) => m.contains(lies));
+    };
+    const text = yield* LAYER.bars({ x: (left + right) / 2, w: right - left, ...view }, { ours: host, own }, box);
+    const room = Math.min(innerWidth, seen.right) - right;
+    const side = room > NOTE_MIN ? yield* LAYER.bars({ x: right + room / 2, w: room * 0.6, ...view }, { ours: host, own }) : [];
+    const same = (a, b) => a.length === b.length && a.every((el, i) => el === b[i]);
+    if (same(text, bars.text) && same(side, bars.side)) return;
+    bars = { text, side };
+    hoverBandEl = null;
+    schedule();
+  }
+  const isThere = (el) => el.isConnected && el.getClientRects().length > 0;
+  function setOver(over, seen) {
+    overNow = over;
+    const z = over.length ? LAYER.under(over, chatEl) : "";
+    // (no room in between: Margin waits until it's closed, if it's a big one)
+    const away = z === null && over.some((el) => {
+      const b = el.getBoundingClientRect();
+      return (Math.min(b.right, seen.right) - Math.max(b.left, seen.left)) * (Math.min(b.bottom, seen.bottom) - Math.max(b.top, seen.top)) > seen.width * seen.height * 0.4;
+    });
+    root.style.zIndex = z ?? "";
+    root.classList.toggle("away", away);
+    root.classList.toggle("under", over.length > 0);
+  }
+  // Has the site something beside the chat (code or a document it opened there)? Then Margin's own bar sits in
+  // the chat's corner, not on that.
+  let besides = null; // (null: not looked yet)
+  function barCorner({ right }) {
+    const gap = Math.round(innerWidth - right);
+    if (gap < 24) besides = null;
+    else if (besides === null) {
+      const there = document.elementsFromPoint(innerWidth - gap / 2, innerHeight - 40).find((el) => el !== host);
+      besides = !!there && !there.contains(chatEl);
+    }
+    if (bar) bar.setBeside(besides ? gap : 0);
+  }
+  // What can be seen of the chat's text now, from top to bottom
+  const chatSeen = (vp, list = bars.text) => LAYER.between({ top: Math.max(0, vp.top), bottom: Math.min(innerHeight, vp.bottom) }, list);
+  // You pressed something of the site's: does it open or close a panel? (With one open, any press may close it.)
+  for (const t of ["pointerup", "click", "keyup"]) hear(window, t, (e) => e.target !== host && (overNow.length || LAYER.opens(e)) && lookout.pressed(), { capture: true, passive: true });
   function layout() {
     raf = 0;
     if (retired || held) return;
     if (!alive()) return retire();
     mount();
     root.classList.toggle("dark", site.isDark());
-    paintCache = new WeakMap(); // the site may repaint its surfaces (theme, new layout)
+    LAYER.forget(); // the site may repaint its surfaces (theme, new layout)
     // the site re-rendered or dropped the line under the mouse (a virtualised list): no
     // highlight left floating where it was
     if ((hoverLine && !hoverLine.el.isConnected) || (pendingHit && !pendingHit.el.isConnected)) dropHover();
     updateBarChrome();
+    if (overNow.length && !overNow.some(isThere)) setOver([]); // (closed: back up at once)
+    const cards = live.size + !!composer;
+    if (cards > cardsSeen && !lookout.slow()) lookout.settle(450); // (does anything lie over the new one? Once it's there)
+    cardsSeen = cards;
+    lookout.run();
     // nothing on the page to place: skip the rest (this runs on every change while a reply streams)
     if (!store.notes.length && !composer && !spacers.size && !(flashEl && flashEl._el)) {
       if (wires._svg) wires.innerHTML = wires._svg = "";
@@ -5515,11 +5631,22 @@ ${followRule(note, turn.q)}`;
 
     const firstMsg = site.assistantMessages()[0];
     const scroller = firstMsg && scrollerOf(firstMsg);
-    const vp = scroller ? scroller.getBoundingClientRect() : { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
-    const vpTop = Math.max(0, vp.top);
-    const vpBottom = Math.min(innerHeight, vp.bottom);
-    clip.style.clipPath = `inset(${vpTop}px 0 ${Math.max(0, innerHeight - vpBottom)}px 0)`;
-    chatView = { top: vpTop, bottom: vpBottom };
+    // (it's long enough to scroll now, or the site drew it anew)
+    if (firstMsg && (scroller ? scroller !== chatEl : !chatEl || !chatEl.isConnected || !chatEl.contains(firstMsg))) {
+      chatEl = scroller || paneOf(firstMsg);
+      lookout.anew();
+    }
+    scrolls = !!scroller;
+    const vp = firstMsg && chatEl ? paneBox() : { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
+    keepShape((firstMsg && chatEl) || document.body, firstMsg && colOf(firstMsg));
+    if (firstMsg && chatEl) barCorner(vp);
+    // The marks go as far as you can see the text, and so do the notes under their lines; the ones beside the
+    // text only end where something of the site lies over their own place.
+    chatView = chatSeen(vp);
+    const { top: vpTop, bottom: vpBottom } = beside ? chatSeen(vp, bars.side) : chatView;
+    const cut = ({ top, bottom }) => `inset(${top}px 0 ${Math.max(0, innerHeight - bottom)}px 0)`;
+    setS(clip, "clipPath", cut({ top: vpTop, bottom: vpBottom }));
+    setS(wires, "clipPath", cut(chatView));
     const foot = Math.min(vpBottom - 12, innerHeight - 58); // (above Margin's own bar)
     // a note is never taller than what you can see of the chat: a long answer scrolls inside it
     const most = Math.max(260, Math.round(foot - vpTop - 8));
@@ -5560,8 +5687,8 @@ ${followRule(note, turn.q)}`;
       if (el) {
         it.r = boxOf(el, note.part);
         it.mr = colRect(el);
-        it.onScreen = it.r.bottom > vpTop && it.r.top < vpBottom;
-        rec.lineSeen = it.r.top >= vpTop && it.r.top < foot;
+        it.onScreen = it.r.bottom > chatView.top && it.r.top < chatView.bottom;
+        rec.lineSeen = it.r.top >= chatView.top && it.r.top < Math.min(foot, chatView.bottom - 12);
         // the noted text gets a soft tint and an underline in the note's colour
         // (a little stronger for the note you're on)
         if (it.onScreen && note.state !== "min") mark(el, note.part, colorOf(note), note.id === focusedId);
@@ -5598,6 +5725,10 @@ ${followRule(note, turn.q)}`;
     const gutterX = refRight + Math.max(20, Math.min(28, side - edge - 240));
     const gutterW = refRight + side - edge - gutterX;
     const wide = gutterW >= NOTE_MIN;
+    if (wide !== beside) {
+      beside = wide;
+      if (bars.text.length || bars.side.length) return layout(); // (seen between other bars from now on)
+    }
     // A question box that just opened: measured now, at the width it gets below, so it lands
     // in place in its first frame (in a narrow window, the gap under its line opens once, at
     // the right height, instead of growing a frame later when the ResizeObserver reports).
@@ -5682,11 +5813,13 @@ ${followRule(note, turn.q)}`;
       }
       if (a >= 0) {
         const { composer: asking, r, rec } = docked[a];
-        // The one you're on also keeps inside the window as it was when you got to it: near the
-        // foot of the window it grows upwards.
-        if (asking) want[a] = Math.min(want[a], foot - Math.max(heightOf(rec.card), SHORT));
-        else {
-          if (anchorNew) rec.room = r.top >= vpTop && r.top < foot ? { above: r.top - vpTop, below: foot - r.top } : null;
+        // The one you're on also keeps inside what you saw when you got to it: it starts below the
+        // site's header, and near the foot of the window it grows upwards.
+        if (asking) {
+          composer.above ??= r.top - vpTop;
+          want[a] = Math.min(Math.max(want[a], r.top + 8 - composer.above), foot - Math.max(heightOf(rec.card), SHORT));
+        } else {
+          if (anchorNew) rec.room = r.bottom > vpTop && r.top < foot ? { above: r.top - vpTop, below: foot - r.top } : null;
           anchorNew = false;
           if (rec.room) want[a] = r.top + Math.max(8 - rec.room.above, Math.min(startOf(r), rec.room.below - Math.max(bare(docked[a]) + row(docked[a]), SHORT)));
         }
@@ -5838,9 +5971,11 @@ ${followRule(note, turn.q)}`;
       setRoom(sp, hs.reduce((a, b) => a + b + 10, 0) + 6, its[0]);
       inline.push({ sp, its, hs });
     }
+    let closed = false;
     for (const [el, sp] of spacers) {
       if (used.has(sp)) continue;
       if (sp.isConnected && (ease || sp._way) && setRoom(sp, 0)) continue;
+      closed ||= sp.isConnected;
       sp.remove();
       spacers.delete(el);
     }
@@ -5851,6 +5986,7 @@ ${followRule(note, turn.q)}`;
       if (d) box.scrollTo({ top: was + d, behavior: "instant" });
       if (box.scrollTop !== was) return layout(); // (everything on the page is somewhere else now)
     }
+    if (closed && wide) return layout(); // (so are the lines the notes stand beside)
     for (const g of inline) g.sr = g.sp.getBoundingClientRect();
     let shown = null; // the note the chat scrolls along with, and where it is
     for (const { its, hs, sr } of inline) {
@@ -5974,6 +6110,7 @@ ${followRule(note, turn.q)}`;
     "scroll",
     () => {
       hoverBandEl = null; // the site's UI covers a different part of the line now
+      lookout.moved();
       schedule();
     },
     { capture: true, passive: true }
@@ -5982,11 +6119,14 @@ ${followRule(note, turn.q)}`;
     "resize",
     () => {
       hoverBandEl = null;
+      lookout.moved();
       schedule();
     },
     { passive: true }
   );
   const pageWatch = new MutationObserver((records) => {
+    // (what you type in the site's own box changes nothing about the chat: at most that box gets higher)
+    if (boxSeen && boxSeen.isConnected && records.every((r) => boxSeen.contains(r.target))) return schedule();
     domGen++;
     domGenAt = performance.now();
     // code that changed is read again (code it was put back with, too)
@@ -5997,6 +6137,8 @@ ${followRule(note, turn.q)}`;
       site._dirty = true;
       break;
     }
+    // (a panel or a menu of the site's comes and goes with its own piece of page)
+    if (records.some((r) => r.type === "childList" && !(chatEl && chatEl.contains(r.target)) && [...r.addedNodes, ...r.removedNodes].some((n) => n.nodeType === 1 && n !== host && n.localName !== "style" && n.localName !== "script"))) lookout.again();
     schedule();
   });
   pageWatch.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
@@ -6530,6 +6672,7 @@ ${followRule(note, turn.q)}`;
   const routeTimer = setInterval(() => {
     if (!alive()) return retire();
     onRoute();
+    if (overNow.length) lookout.idle(true);
     schedule();
   }, 700);
   // Single-page apps change the address without a reload, sometimes only its ?query

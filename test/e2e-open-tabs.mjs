@@ -30,6 +30,7 @@ write({ manifest_version: 3, name: "Nothing yet", version: "0.1", permissions: [
 const asked = []; // every question claude.ai got
 let hold = 0; // how long claude.ai takes in the middle of an answer
 let limit = false; // claude.ai says you've used up your messages
+let breaks = 0; // how many of its next answers break off half-way
 const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = (req.headers.host || "").split(":")[0];
@@ -53,6 +54,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         if (limit) return json(429, { error: { type: "rate_limit_error", message: "Exceeded limit" } });
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(ev({ type: "message_start", message: { uuid: `a-${Date.now()}` } }) + ev({ type: "content_block_delta", delta: { type: "text_delta", text: "Because the wall " } }));
+        if (breaks) return breaks--, void setTimeout(() => res.end(), 300); // (without saying it's done)
         return void setTimeout(() => res.end(ev({ type: "content_block_delta", delta: { type: "text_delta", text: "clamps the beam." } }) + ev({ type: "message_stop" })), hold);
       }
       return json(200, {});
@@ -116,6 +118,29 @@ const open = async (url) => {
   return p;
 };
 const sameLoad = (page) => page.evaluate(() => !!window.since);
+// From here on, and after the page is loaded again: every state a note goes through, however short,
+// where it only says what went wrong and what had arrived of its answer is gone
+const watchBare = async (page) => {
+  const watch = () => {
+    window.bare = [];
+    const seen = new WeakSet();
+    setInterval(() => {
+      for (const { shadowRoot: root } of document.querySelectorAll("margin-notes, margin-page")) {
+        if (!root || seen.has(root)) continue;
+        seen.add(root);
+        new MutationObserver(() => {
+          for (const card of root.querySelectorAll(".card:has(.err)")) {
+            const last = [...card.querySelectorAll(".a")].at(-1);
+            if (last && !last.textContent.trim()) window.bare.push(card.querySelector(".err-msg").textContent);
+          }
+        }).observe(root, { subtree: true, childList: true, characterData: true });
+      }
+    }, 5);
+  };
+  await page.addInitScript(watch);
+  await page.evaluate(watch);
+};
+const bare = (page) => page.evaluate(() => window.bare);
 // what's on a page of Margin's: its two kinds of layers, question boxes, notes and their answers, and any plain words of its own
 const look = (page) =>
   page.evaluate(() => {
@@ -254,10 +279,24 @@ const CHAT = "https://claude.ai/chat/11111111-2222-4333-8444-555555555555";
   await ask(claude, "one more?");
   await until(claude, half);
   limit = true;
+  await watchBare(claude);
   await claude.reload();
   const kept = await until(claude, (l) => l.errors.length > 0, 15000);
-  limit = false;
+  await pause(400);
   ok(half(kept) && /limit/i.test(kept.errors.join()), "no luck asking again: what had arrived is kept, and the note says why", kept);
+  ok(!(await bare(claude)).length, "...it isn't gone for a moment either", await bare(claude));
+  {
+    // ...and no luck with Try again
+    const n = asked.length;
+    await claude.evaluate(() => document.querySelector(".scroll").scrollTo(0, 1e6));
+    await pause(400);
+    await claude.locator("margin-notes").getByRole("button", { name: "Try again" }).click();
+    for (let i = 0; i < 60 && asked.length === n; i++) await pause(50);
+    const still = await until(claude, (l) => l.errors.length > 0, 15000);
+    await pause(400);
+    ok(asked.length > n && half(still) && half(await look(claude)) && !(await bare(claude)).length, "...Try again without luck: it's still there", { asked: asked.length - n, still, bare: await bare(claude) });
+  }
+  limit = false;
 
   // you've seen that it failed: from here it's up to you, also when you open the chat again
   await pause(700);
@@ -388,8 +427,55 @@ hold = 4000;
   await card.locator(".title").click();
   await pause(300);
   await card.getByRole("button", { name: "Try again" }).click();
-  const then = await until(wiki, (l) => !l.errors.length && l.answers.every((a) => /clamps the beam\.$/.test(a)), 15000);
-  ok(!then.errors.length && asked.length === tried + 1, "...one click on Try again answers it", { then, asked: asked.length - tried });
+  const rest = kept.notes - 1; // (the first one was answered by ChatGPT, in other words)
+  const then = await until(wiki, (l) => !l.errors.length && whole(l) === rest, 15000);
+  ok(!then.errors.length && whole(then) === rest && asked.length === tried + 1, "...one click on Try again answers it", { then, asked: asked.length - tried });
+
+  // an answer that breaks off (the connection closes before claude.ai says it's done) is asked for once more
+  hold = 0;
+  const line = wiki.locator("#lead ~ p").nth(2);
+  const b4 = asked.length;
+  breaks = 1;
+  await dbl(wiki, line);
+  await ask(wiki, "and why is that?");
+  const mended = await until(wiki, (l) => whole(l) === rest + 1, 15000);
+  ok(!mended.errors.length && asked.length === b4 + 2 && whole(mended) === rest + 1, "an answer that broke off: Margin asks once more by itself, and the whole answer comes", { mended, asked: asked.length - b4 });
+
+  // ...both times: it doesn't pass for the whole answer
+  breaks = 2;
+  const tabs = ctx.pages().length;
+  await dbl(wiki, wiki.locator("#lead ~ p").nth(3));
+  await ask(wiki, "what comes next?");
+  const broke = await until(wiki, (l) => l.errors.length > 0, 15000);
+  const halfCard = wiki.locator("margin-page .card", { hasText: "what comes next?" });
+  ok(half(broke) && /cut off part way/.test(broke.errors.join()) && asked.length === b4 + 4 && ctx.pages().length === tabs, "...twice: the note keeps what arrived, and says it was cut off", { broke, asked: asked.length - b4, tabs: ctx.pages().length - tabs });
+
+  // ...no luck with Try again, or after a reload: what had arrived stays
+  limit = true;
+  await halfCard.getByRole("button", { name: "Try again" }).click();
+  await until(wiki, (l) => /limit/i.test(l.errors.join()), 15000);
+  await pause(300);
+  ok(half(await look(wiki)), "...Try again without luck: it's still there", await look(wiki));
+  limit = false;
+  await halfCard.getByRole("button", { name: "Try again" }).click();
+  const mend = await until(wiki, (l) => !l.errors.length && whole(l) === rest + 2, 15000);
+  ok(!mend.errors.length && whole(mend) === rest + 2, "...and with luck, the whole answer", mend);
+
+  // ...you left in the middle of an answer, and when you're back Margin has no luck asking again
+  hold = 4000;
+  await watchBare(wiki);
+  await dbl(wiki, wiki.locator("#lead ~ p").nth(4));
+  await ask(wiki, "and then what?");
+  await until(wiki, half, 15000);
+  await wiki.goto("about:blank");
+  limit = true;
+  await reload(); // (so the background doesn't have it any more)
+  await pause(500);
+  await wiki.goto("https://wiki.example/Tide_pool");
+  const later = await until(wiki, (l) => l.errors.length > 0, 20000);
+  await pause(300);
+  ok(/limit/i.test(later.errors.join()) && half(later) && half(await look(wiki)) && !(await bare(wiki)).length, "...you left in the middle of an answer, and there's no luck asking again when you're back: what had arrived is never gone", { later, bare: await bare(wiki) });
+  limit = false;
 }
 await turn(false);
 const webOff = await until(wiki, (l) => !l.copies, 5000);

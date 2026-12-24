@@ -5,6 +5,10 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 ## Next release
 
 - **Formulas always look right,** also when the AI writes them sloppily. Chemistry too.
+- **Notes stay out of the way.** The site's menus, pop-ups and header lie over them. Open or close a sidebar: notes move along.
+- **Long chats stay quick,** also when you type in the chat's own box.
+- **Half an answer is never lost.** On a website, one that breaks off is asked for again.
+- **Copy a word in a chat:** double-click it, Ctrl+C.
 - **Links to Margin's website work.**
 
 ## v1.3.1

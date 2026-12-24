@@ -10,8 +10,8 @@
 // sign-in, bank or payment page. It goes to Margin's background part, which asks your own
 // logged-in assistant.
 //
-// Runs on its own (no other Margin file is needed), injected either on every website (if
-// you turned that on) or into one tab when you right-click → Ask Margin.
+// Injected (after md.js, layer.js and place.js) either on every website, if you turned that on,
+// or into one tab when you right-click → Ask Margin.
 (() => {
   if (window.__marginPage) return;
   window.__marginPage = true;
@@ -88,7 +88,8 @@
 
   // ---------- the overlay (a shadow root, so the page's styles can't touch it) ----------
   const host = document.createElement("margin-page");
-  host.style.cssText = "all:initial;position:absolute;top:0;left:0;width:0;height:0;z-index:2147483646;";
+  const TOP = 2147483646; // above everything of the page's (but see: the site's own things over its text)
+  host.style.cssText = `all:initial;position:absolute;top:0;left:0;width:0;height:0;z-index:${TOP};`;
   const shadow = host.attachShadow({ mode: "open" });
   const root = document.createElement("div");
   root.className = "root";
@@ -158,6 +159,7 @@
   --focus: #e08a67; --accent: #f0a07e; --shadow: 0 0 0 .5px rgba(255,255,255,.09), 0 2px 6px rgba(0,0,0,.3), 0 14px 36px rgba(0,0,0,.4);
   --lift: 0 0 0 .5px rgba(255,255,255,.12), 0 6px 14px rgba(0,0,0,.35), 0 28px 64px rgba(0,0,0,.5);
 }
+.card { scroll-margin: calc(var(--head, 0px) + 12px) 0 calc(var(--foot, 0px) + 12px); }
 * { box-sizing: border-box; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
 button:focus { outline: none; }
@@ -207,6 +209,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
   animation: card-in .32s var(--ease) backwards; transform-origin: 0 0; transition: box-shadow .25s var(--ease), opacity .16s ease, transform .16s var(--ease), visibility 0s; contain: layout paint style; container-type: inline-size; will-change: transform;
 }
 .card.away { opacity: 0; transform: translateY(-3px) scale(.98); visibility: hidden; transition: opacity .12s ease, transform .12s ease, visibility 0s .12s; }
+.card.under { opacity: 0 !important; pointer-events: none !important; } /* (something the site opened covers it) */
+.card.under * { pointer-events: none !important; }
 .card.on { z-index: 1; }
 @keyframes card-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
 /* the question box is there the moment you double-click: a quick settle, never a slow fade-in */
@@ -370,11 +374,19 @@ ${globalThis.MarginMd.css}
         const k = new CSSStyleSheet();
         k.replaceSync(r.css);
         shadow.adoptedStyleSheets = [k, ...shadow.adoptedStyleSheets]; // (Margin's own styles come after, and win)
+        // (a page with formulas of its own keeps the fonts it has: with every new one the browser works out the whole page again)
         const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const nameOf = (f) => [f.family.replace(/["']/g, ""), f.style, { normal: "400", bold: "700" }[f.weight] || f.weight].join();
+        const theirs = new Map([...document.fonts].map((f) => [nameOf(f), f]));
         for (const f of r.fonts || []) {
-          try {
-            document.fonts.add(new FontFace(f.family, bytes(f.data), { style: f.style, weight: f.weight }));
-          } catch {}
+          const give = () => {
+            try {
+              document.fonts.add(new FontFace(f.family, bytes(f.data), { style: f.style, weight: f.weight }));
+            } catch {}
+          };
+          const has = theirs.get(nameOf(f));
+          if (has && has.status !== "error") has.loaded.catch(give); // (unless it can't be had after all)
+          else give();
         }
         mathState = "ready";
       })
@@ -880,6 +892,11 @@ ${globalThis.MarginMd.css}
     if (m.error) {
       waiting.delete(m.reqId);
       w.reject(new Error(m.error));
+    } else if (m.done && m.cutOff) {
+      // it broke off: the note keeps what arrived, and says so
+      waiting.delete(m.reqId);
+      if (m.text) w.onText(m.text);
+      w.reject(new Error(CUT_OFF));
     } else if (m.done) {
       waiting.delete(m.reqId);
       w.resolve({ ...m, noPicture: !!(w.noPicture || m.noPicture) });
@@ -960,7 +977,7 @@ ${globalThis.MarginMd.css}
       .catch(() => {});
   }
   const running = new Map(); // the notes whose answer is on its way (id → note), also those of a page you've gone on from
-  async function run(note, q, extra) {
+  async function run(note, q, extra, best = "") {
     running.set(note.id, note);
     const first = note.turns.length === 0;
     if (first && !note.session) joinSession(note);
@@ -996,9 +1013,15 @@ ${globalThis.MarginMd.css}
         { reqId: note.reqId, key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
         (t) => {
           turn.a = splitTitle(t, true).body;
+          if (turn.a.length > best.length) best = turn.a;
           render(note, true);
         },
-        (step) => meanwhile.now(turn, step)
+        (step) => {
+          meanwhile.now(turn, step);
+          if (step !== "again" || !turn.a) return;
+          turn.a = ""; // (it broke off, and starts over)
+          render(note, true);
+        }
       );
       const { body, title, subject } = splitTitle(res.text || turn.a);
       turn.a = body;
@@ -1013,6 +1036,7 @@ ${globalThis.MarginMd.css}
       note.engine = ({ claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" })[res.engine] || res.engine || engineName;
     } catch (e) {
       note.error = String(e.message || e);
+      if (best.length > turn.a.length) turn.a = best; // no luck: the most that had arrived is better than nothing
       if (offline()) stranded.add(note.id);
     }
     note.busy = false;
@@ -1024,10 +1048,11 @@ ${globalThis.MarginMd.css}
     await (notes.includes(note) ? write() : saveApart(note));
     letGo();
   }
-  function askAgain(note) {
+  // (had: what had arrived of the answer before, kept if this doesn't work either)
+  function askAgain(note, had) {
     const t = note.turns.pop();
     note.error = null;
-    return run(note, t ? t.q : JUST_ENTER, t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined);
+    return run(note, t ? t.q : JUST_ENTER, t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined, had || (t && t.a) || "");
   }
   // You left this page while an answer was on its way (or reloaded it, or Margin was updated): as
   // in the chats, it still comes when you're back. A note being answered holds a lock with its
@@ -1064,12 +1089,7 @@ ${globalThis.MarginMd.css}
     note.busy = false;
     if (now && !now.unfinished) return render(Object.assign(note, now, { folded: note.folded, unfinished: undefined, reqId: undefined }));
     if (!inTime(note)) return render(Object.assign(note, { turns: now ? now.turns : note.turns, error: cutOff(now || note) }));
-    await askAgain(note);
-    const last = note.turns.at(-1);
-    if (!note.error || last.a || !had) return;
-    last.a = had; // no luck: what had arrived is better than nothing
-    render(note);
-    save();
+    await askAgain(note, had);
   }
   // No connection: a question waits, and goes out by itself once you're back (as in the chats)
   const offline = () => navigator.onLine === false;
@@ -1397,6 +1417,7 @@ ${globalThis.MarginMd.css}
   const big = globalThis.MarginMd.bigNote({
     layer: root,
     still: () => calm.matches,
+    band: () => textSeen(),
     leave(id, stand) {
       const rec = cards.get(id);
       const { card } = rec;
@@ -1417,7 +1438,8 @@ ${globalThis.MarginMd.css}
       const rec = cards.get(id);
       if (!rec) return;
       if (note) dress(note, rec.card);
-      if (id === big.id) return void layoutSoon();
+      if (id === big.id) return (barsThen = bars), goTo(TOP, []), layoutSoon(); // (nothing of the site's lies over it, from its first moment to its last)
+      setTimeout(() => big.id || ((barsThen = null), lookout.again()), 400);
       Object.assign(rec, { stand: null, lost: rec.stand.lost, dy: null }); // (it's simply there: only the others glide, if they have to)
       if (rec.growing) rec.growing = rec.growing.cancel() || null;
       if (stay && stay.id === id) stay = null;
@@ -1580,7 +1602,8 @@ ${globalThis.MarginMd.css}
     if (filed.size) fillsIn();
   }
   const inTime = (n) => Date.now() - (n.unfinished || 0) < STILL_WANTED;
-  const cutOff = (n) => (n.turns.at(-1).a ? "The answer was cut off part way. Try again for the rest." : "This answer was interrupted. Try again.");
+  const CUT_OFF = "The answer was cut off part way. Try again for the rest.";
+  const cutOff = (n) => (n.turns.at(-1).a ? CUT_OFF : "This answer was interrupted. Try again.");
   // Shows the notes made on this page, and one made on another with this address when its line is
   // here too (the same article under another "?…").
   let broughtUp = 0;
@@ -1725,7 +1748,8 @@ ${globalThis.MarginMd.css}
       const rec = cards.get(id);
       const r = rec && rec.range && rec.range.getClientRects().length ? rec.range.getBoundingClientRect() : null;
       // how much of the window is above and below its line now: the note keeps inside that
-      if (rec) rec.room = r && r.top >= 0 && r.top < innerHeight ? { above: r.top, below: innerHeight - r.top, up: innerHeight - r.bottom < 320 && r.top > innerHeight - r.bottom } : null;
+      const { top, bottom } = textSeen();
+      if (rec) rec.room = r && r.top >= top && r.top < bottom ? { above: r.top - top, below: bottom - r.top, up: bottom - r.bottom < 320 && r.top - top > bottom - r.bottom } : null;
     }
     if (id !== focusedId) {
       const [old, now] = [cards.get(focusedId), cards.get(id)];
@@ -1893,6 +1917,7 @@ ${globalThis.MarginMd.css}
     follows = false;
     if (!notes.length) {
       if (wires.kept) wires.innerHTML = wires.kept = "";
+      comeUp();
       return;
     }
     const vw = document.documentElement.clientWidth;
@@ -1923,8 +1948,10 @@ ${globalThis.MarginMd.css}
           it.clip = { top: b.top + sy, bottom: b.bottom + sy, small: b.height < innerHeight * 0.6 };
           it.out = it.first.bottom < it.clip.top || it.first.top > it.clip.bottom;
         }
+        rec.col = { left: it.left - sx, right: it.right - sx };
         if (!n.off && !n.pin) {
           const c = n.kind === "picture" ? { left: it.left - sx, right: it.right - sx, from: it.left - sx, to: it.right - sx } : columnOf(rec.range, rects);
+          rec.col = { left: c.left, right: c.right };
           for (const k in c) c[k] += sx;
           place(it, c, sx + EDGE, sx + vw - EDGE);
           if (it.edge != null && !it.cover) {
@@ -2043,7 +2070,7 @@ ${globalThis.MarginMd.css}
       if (n.pin) {
         // on screen, never off its edge (the window may have shrunk)
         it.x = Math.max(EDGE, Math.min(n.pin.x, vw - it.w - EDGE)) + sx;
-        it.y = Math.max(EDGE, Math.min(n.pin.y, innerHeight - 44)) + sy;
+        it.y = Math.max(textSeen().top + EDGE, Math.min(n.pin.y, innerHeight - 44)) + sy;
       } else if (n.off) ({ x: it.x, y: it.y } = n.off);
       else if (!it.side) {
         // its text isn't on the page any more: top right, where you were when it went
@@ -2071,7 +2098,7 @@ ${globalThis.MarginMd.css}
       setS(card, "visibility", seen ? "" : "hidden");
       setS(card, "zIndex", String(it.z || "")); // (in a stack: each over the one above it)
       setS(card, "clipPath", c && seen && (it.y < c.top || it.y + it.h > c.bottom) ? `inset(${Math.max(it.y < c.top ? 0 : -60, c.top - it.y)}px -60px ${Math.max(it.y + it.h > c.bottom ? 0 : -60, it.y + it.h - c.bottom)}px)` : "");
-      if (!it.first || it.out || it.behind || n.kind === "summary") continue;
+      if (!it.first || it.out || it.behind || rec.under || n.kind === "summary") continue;
       // it meets the note level with the text, so it's straight whenever the note reaches that far
       // (and it stays with the note while that glides)
       const y1 = it.mid;
@@ -2086,7 +2113,163 @@ ${globalThis.MarginMd.css}
     }
     if (wires.kept !== svg) wires.innerHTML = wires.kept = svg;
     if (moving) layoutSoon();
+    // (something may lie over a note that's new, or that's somewhere else now)
+    const places = `${innerWidth},${innerHeight};${items.map((it) => [it.n.id, Math.round(it.x - sx), Math.round(it.y - sy), Math.round(it.h)]).join(";")}`;
+    if (places !== placesSeen) (placesSeen = places), lookout.moved();
+    lookout.run();
   }
+
+  // ---------- the site's own things over its text ----------
+  // Its header runs over the text as you scroll, and what it opens (a menu, a dialog, a panel that slides
+  // in) comes over it too. The notes belong to the text, so their layer goes right under all of that wherever
+  // there's room for it. Otherwise it stays on top: nothing may hide a note that doesn't hide its text.
+  // (What counts as such, and how high up it is: src/layer.js.)
+  const LAYER = globalThis.MarginLayer;
+  let bars = []; // the site's bars Margin is under now
+  let barsThen = null; // ...and will be again once the note that's big is back in its place
+  const wasBar = new Set(); // (one that slides out as you scroll down comes back)
+  const opened = new WeakSet(); // it came over the text, or over a note, when you pressed something
+  const fine = new WeakSet(); // it was there already: no reason to go under it
+  let pressed = -1e4; // when you last pressed something of the page's, with all of that known
+  const cameNow = (el) => {
+    if (!opened.has(el) && !fine.has(el)) (performance.now() - pressed < 1500 && el.offsetWidth > 60 ? opened : fine).add(el);
+    return opened.has(el);
+  };
+  let open = false; // does something lie over the text, or over a note, that the site opened?
+  let barsSeen = []; // all its bars, the last time Margin looked
+  let placesSeen = ""; // where the notes were
+  let stubborn = false; // a note was hidden under something after all: on this page Margin stays above its bars
+  // What you can see of the text, from top to bottom of the window
+  const textSeen = () => LAYER.between({ top: 0, bottom: innerHeight }, barsThen || bars);
+  let peeking = 0;
+  const lookout = LAYER.lookout(lookAround, () => (peeking = peeking || requestAnimationFrame(() => ((peeking = 0), retired || lookout.run()))));
+  function goTo(z, under) {
+    const other = under.length !== bars.length || under.some((el, i) => el !== bars[i]);
+    bars = under;
+    host.style.zIndex = z;
+    if (!other) return;
+    const { top, bottom } = textSeen();
+    root.style.setProperty("--head", `${Math.round(top)}px`);
+    root.style.setProperty("--foot", `${Math.round(innerHeight - bottom)}px`);
+    layoutSoon();
+  }
+  // The site drew it in one layer with its text, so there's no room for Margin in between: the notes it covers
+  // are away for as long as it's there
+  function stepAside(those) {
+    let other = false;
+    for (const rec of cards.values()) {
+      if (!rec.card || !!rec.under === those.has(rec)) continue;
+      rec.card.classList.toggle("under", (rec.under = !rec.under));
+      other = true;
+    }
+    if (other) layoutSoon();
+  }
+  function comeUp() {
+    lookout.none();
+    open = false;
+    stepAside(new Set());
+    goTo(TOP, []);
+  }
+  // The text to go by: the line of the note you're on, or of any that shows
+  const textNow = () => {
+    for (const n of [notes.find((x) => x.id === focusedId), ...notes]) {
+      const rec = n && cards.get(n.id);
+      if (!rec || !rec.range || !rec.col || !rec.range.getClientRects().length) continue;
+      const at = rec.range.commonAncestorContainer;
+      const box = rec.home && rec.home.box ? rec.home.box.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+      const [top, bottom] = [Math.max(0, box.top), Math.min(innerHeight, box.bottom)];
+      return { line: at.nodeType === 1 ? at : at.parentElement, x: (rec.col.left + rec.col.right) / 2, w: rec.col.right - rec.col.left, top, bottom };
+    }
+    return null;
+  };
+  // Where the notes are that show now: the middle of each, its top and its foot
+  function noteSpots() {
+    const spots = [];
+    for (const n of notes) {
+      const rec = cards.get(n.id);
+      const card = rec && rec.card;
+      if (!card || n.id === big.id || card.style.visibility === "hidden" || card.classList.contains("away")) continue;
+      const b = card.getBoundingClientRect();
+      const [from, to] = [Math.max(0, b.top), Math.min(innerHeight, b.bottom)];
+      if (to - from > 12 && b.width) for (const y of to - from > 90 && !lookout.slow() ? [(from + to) / 2, from + 6, to - 6] : [(from + to) / 2]) spots.push([(b.left + b.right) / 2, y, rec]);
+    }
+    return spots;
+  }
+  function* lookAround(quick) {
+    const text = textNow();
+    if (!text) return comeUp();
+    LAYER.forget();
+    const { line, x, top, bottom } = text;
+    const look = (own) => ({ ours: host, own: (el) => el.contains(line) || own(el) });
+    const stays = (el) => LAYER.laidOver(el, line, /fixed|sticky/);
+    // 1. its bars, at the top and the foot
+    const found = quick ? barsSeen.filter((el) => el.isConnected) : yield* LAYER.bars(text, look((el) => (stays(el) ? false : null)));
+    for (const el of found) if (el.offsetWidth > innerWidth * 0.6) wasBar.add(el);
+    for (const el of wasBar) if (!el.isConnected || el.contains(line) || !stays(el)) wasBar.delete(el);
+    else if (!found.includes(el)) found.push(el);
+    barsSeen = found;
+    const barsAre = new Set(found.map(stays));
+    const ofBar = (el) => barsAre.has(stays(el));
+    // (what Margin has to tell you, and a note that's big, is never under a bar)
+    const words = shadow.querySelector(".toast");
+    const mine = barsThen || (words && found.some((b) => b.getBoundingClientRect().bottom > words.getBoundingClientRect().top));
+    const low = found.length && !mine && !stubborn ? LAYER.under(found, line) : null;
+    // 2. what came over the middle of the text, or over a note, when you pressed something. (What opens out of a
+    // bar goes with it, if Margin goes under that.)
+    const news = (el) => {
+      const lies = LAYER.laidOver(el, line);
+      return lies && !(ofBar(el) && (low !== null || found.includes(lies))) && cameNow(lies) ? false : null;
+    };
+    const over = new Set(yield* LAYER.covers([[x, (top + bottom) / 2]], look((el) => (!ofBar(el) && LAYER.laidOver(el, line, /fixed/) ? false : news(el)))));
+    let high = -Infinity; // how high up things are that merely lie where a note is
+    const spots = noteSpots();
+    const hidden = new Set(); // the notes it covers
+    const lies = look((el) => {
+      const v = over.has(el) ? false : news(el);
+      if (v === null && !ofBar(el)) high = Math.max(high, LAYER.layerOf(el).z);
+      return v;
+    });
+    const there = yield* LAYER.covers(spots, lies, ([, , rec], list) => list.length && hidden.add(rec));
+    for (const el of there) over.add(el);
+    open = over.size > 0;
+    // 3. right under all of it
+    const under = low !== null && low >= high ? found : [];
+    const z = over.size ? LAYER.under([...over], line) : TOP;
+    stepAside(z === null ? hidden : new Set());
+    goTo(Math.min(z ?? TOP, under.length ? low : TOP), under);
+    // 4. and every note must still be there to see and to press
+    if (under.length && !over.size)
+      for (const [sx, sy] of spots) {
+        const hit = document.elementFromPoint(sx, sy);
+        if (hit && hit !== host && !ofBar(hit)) {
+          stubborn = true;
+          return goTo(TOP, []);
+        }
+        yield;
+      }
+  }
+  // You press something of the page's: what's there now is no news, what comes after is (some of it slides in)
+  const known = () => {
+    const text = notes.length && !lookout.slow() && performance.now() - pressed > 60 && textNow();
+    if (!text) return;
+    const own = (el) => {
+      if (el.contains(text.line)) return true;
+      const lies = LAYER.laidOver(el, text.line);
+      if (lies) cameNow(lies);
+      return null;
+    };
+    if (LAYER.go(LAYER.covers([[text.x, (text.top + text.bottom) / 2], ...noteSpots()], { ours: host, own }), 8)) pressed = performance.now();
+  };
+  for (const t of ["pointerdown", "keydown"]) hear(window, t, (e) => e.target !== host && LAYER.opens(e) && known(), { capture: true, passive: true });
+  // (with something open, any press may close it)
+  for (const t of ["pointerup", "click", "keyup"]) hear(window, t, (e) => e.target !== host && notes.length && (open || LAYER.opens(e)) && lookout.pressed(), { capture: true, passive: true });
+  hear(window, "scroll", () => {
+    pressed = -1e4; // (what's under a note now was somewhere else on the page)
+    if (notes.length) lookout.moved(); // (a header can come in)
+  }, { capture: true, passive: true });
+  // (most sites put a dialog at the end of the page, and take it away again)
+  const bodyWatch = new MutationObserver(() => notes.length && !retired && lookout.again());
+  if (document.body) bodyWatch.observe(document.body, { childList: true });
   // how far a note still is from its place while it glides there
   function glideOf(rec) {
     if (!rec.glide) return 0;
@@ -2135,7 +2318,8 @@ ${globalThis.MarginMd.css}
     if (it.side === "under") return it.up ? it.top - it.h - 10 : it.bottom + 10;
     if (!room) return it.top + level;
     const row = it.n.turns.length ? it.rec.more || (it.w < 300 ? 78 : 42) : 0;
-    const high = Math.min(Math.max(it.h - it.more + row, SHORT), innerHeight - 2 * EDGE - 8);
+    const { top, bottom } = textSeen();
+    const high = Math.min(Math.max(it.h - it.more + row, SHORT), bottom - top - 2 * EDGE - 8);
     return it.top + Math.max(EDGE - room.above, Math.min(level, room.below - high - 12));
   }
   // How much of a note's height is its suggestions (or was: they may still be closing). They push
@@ -2182,6 +2366,7 @@ ${globalThis.MarginMd.css}
         anchor(n);
       }
     }
+    lookout.idle(open);
     layoutSoon();
   }, 1200);
   const lineGone = (n, { range: r }) => !r || !r.startContainer.isConnected || (r.collapsed && n.kind !== "picture");
@@ -2291,7 +2476,8 @@ ${globalThis.MarginMd.css}
       { left: nx, top: line.top - h - 6 },
       { left: nx, top: line.bottom + 6 },
     ];
-    const at = tries.find((a) => a.top >= 4 && a.top + h <= innerHeight - 4 && !covers(a)) || tries[0];
+    const seen = textSeen();
+    const at = tries.find((a) => a.top >= seen.top + 4 && a.top + h <= seen.bottom - 4 && !covers(a)) || tries[0];
     pill.style.left = `${Math.round(scrollX + at.left)}px`;
     pill.style.top = `${Math.round(scrollY + at.top)}px`;
     pill.style.transformOrigin = "left center";
@@ -3144,7 +3330,12 @@ ${globalThis.MarginMd.css}
   hear(document, "visibilitychange", () => tellMenu(true));
   hear(window, "mousedown", (e) => e.button === 2 && tellMenu(true), true);
   hear(window, "contextmenu", () => tellMenu(false), true);
-  const menuTimer = setInterval(() => document.hasFocus() && tellMenu(false), 3000);
+  // (what kind of page it is has settled soon after it opened, and working that out takes a moment on a long one)
+  let menuFor = { url: "", since: 0 };
+  const menuTimer = setInterval(() => {
+    if (menuFor.url !== location.href) menuFor = { url: location.href, since: Date.now() };
+    if (document.hasFocus() && Date.now() - menuFor.since < 15000) tellMenu(false);
+  }, 3000);
   setTimeout(() => document.hasFocus() && tellMenu(true), 800);
   hear(window, "resize", () => chip && placeChip(), { passive: true });
 
@@ -3156,7 +3347,8 @@ ${globalThis.MarginMd.css}
     leaving.abort();
     big.close({ quick: true });
     [keepUp, chipTimer, menuTimer].forEach(clearInterval);
-    [pageSize, sizes, filling].forEach((o) => o.disconnect());
+    [pageSize, sizes, filling, bodyWatch].forEach((o) => o.disconnect());
+    lookout.stop();
     clearTimeout(fillTimer);
     for (const [name, h] of [["margin-note", marks], ["margin-note-on", markOn]]) if (h && CSS.highlights.get(name) === h) CSS.highlights.delete(name);
     try {

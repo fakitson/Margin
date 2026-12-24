@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-24 | **What lies over the text lies over the notes:** a site's header, message box, menus, pop-ups. A pinned note too. | You opened that menu to see it. Margin is built around the site, not on top of it. |
 | 2026-12-23 | **Short and punchy, everywhere:** GitHub page, website, explanations. A new version gets a good overview, not every small change. The old, long changelog stays with v1.3.1. What Margin sees and sends has a page of its own, [PRIVACY.md](../PRIVACY.md). | The Product Owner: "kind of like caveman … short and easy to understand." |
 | 2026-12-23 | **A formula is always drawn as a formula,** whoever got it wrong. Notes keep the AI's words; Margin mends them when it draws. | The Product Owner: "might be chat gpt's fault but fix it". Mending while drawing helps old notes too. |
 | 2026-12-23 | **The project stays "Margin" on GitHub, capital M.** So the website is `/Margin/`, and every link is spelled that way. | The Product Owner: "uppercase Margin is much cooler, just like the logo of Claude." |

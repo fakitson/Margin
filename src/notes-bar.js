@@ -1229,6 +1229,8 @@
     }
     // In its own corner, ✎ mustn't sit on the site's message box (its model menu and Send
     // live there, and in a half-width window the box reaches the corner): it waits just above it.
+    // And with a panel of the site's open beside the chat, its corner is the chat's (`beside`: how wide that is).
+    let beside = 0;
     function offTheBox(inCorner) {
       if ((pos && !inCorner) || drag || !opts.box || document.hidden) return;
       let b = null;
@@ -1238,7 +1240,10 @@
       const s = bar.style;
       const gap = innerWidth <= 480 ? 12 : 16; // the corner's margin (smaller on narrow windows)
       const w = power.offsetWidth || 32;
-      const want = b && b.width && innerWidth - gap - w < b.right && innerWidth - gap > b.left && b.bottom > innerHeight - gap - w && b.top < innerHeight - gap ? `${Math.round(Math.max(gap, innerHeight - b.top + 10))}px` : "";
+      const right = innerWidth - beside - gap;
+      const from = beside ? `${beside + gap}px` : "";
+      if (s.right !== from) s.right = from;
+      const want = b && b.width && right - w < b.right && right > b.left && b.bottom > innerHeight - gap - w && b.top < innerHeight - gap ? `${Math.round(Math.max(gap, innerHeight - b.top + 10))}px` : "";
       if (s.bottom !== want) s.bottom = want;
     }
     const boxTimer = setInterval(() => offTheBox(), 1000); // the box grows as you type, and moves when the page changes
@@ -2166,6 +2171,7 @@
         if (!v) setOpen(false);
       },
       setOff(v) {
+        if (off === !!v) return;
         off = !!v; // off: no hover highlight, no new questions; notes and this list stay
         renderPower();
       },
@@ -2173,6 +2179,14 @@
         pos = p && (p.h === "l" || p.h === "r") && (p.v === "t" || p.v === "b") && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null;
         applyPos();
         setTimeout(keepOffText, 300);
+      },
+      setBeside(px) {
+        if (px === beside) return;
+        beside = px;
+        if (pos) return; // (you put it where it is)
+        offTheBox();
+        if (isOpen) fit(tray);
+        if (quickOpen) fit(quick);
       },
       refreshPrefs() {
         if (quickOpen) renderQuick();

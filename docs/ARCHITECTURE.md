@@ -29,6 +29,8 @@ Only `md.js` knows Markdown and formulas. It draws every answer: in chats, on we
 
 - **In a chat:** beside its line while it can be 208 px wide, else under it. In code, a line is a line of code (`codeOf`, `rowAt`).
 - **On a website:** in one layer at the page's top left, so it scrolls along by itself. `lineAt` says what a line is; `layout` puts the notes.
+- **Under the site's own things:** notes belong to the text, so whatever lies over the text lies over them: a header, the message box, a menu, a dialog. `layer.js` finds it and says how high Margin's layer may be. No room in between? They're away until it's closed.
+- **A sidebar closes, a panel opens:** notes move in the same frame (`reshape`), and stay beside the chat's text, never on the panel.
 
 ## Which chat or page it belongs to
 

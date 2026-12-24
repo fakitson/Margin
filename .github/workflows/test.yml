@@ -69,6 +69,7 @@ jobs:
           - e2e-code-lines.mjs
           - e2e-open-notes.mjs
           - e2e-big.mjs
+          - e2e-panels.mjs
           - e2e-sessions.mjs
           - e2e-folders.mjs
           - e2e-session-notes.mjs

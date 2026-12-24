@@ -36,6 +36,10 @@ button { -webkit-tap-highlight-color: transparent; }
 button:active:not(:disabled) { transform: scale(.94); }
 
 .clip { position: absolute; inset: 0; }
+/* (a dialog of the site's is open, and there's no room for Margin between it and the chat: it waits) */
+.root { transition: opacity .12s ease; }
+.root.away { opacity: 0; }
+.root.away, .root.away * { pointer-events: none !important; }
 svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 /* lines with notes and the wires to their notes: quiet unless it's the note you're on */
 svg.wires path.w { fill: none; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: .38; }

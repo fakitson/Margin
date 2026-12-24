@@ -5,7 +5,9 @@
 //    streams in (every move then follows a change to the page);
 //  - streaming: Margin's script time per frame while the newest answer grows, with notes on
 //    the page, against the same page without Margin;
-//  - double-click: how soon the question box is on screen and focused after the second press.
+//  - double-click: how soon the question box is on screen and focused after the second press;
+//  - looking around: typing in the site's own box, scrolling and the second after a double-click
+//    never wait for Margin to look what of the site lies over its notes.
 // Budgets are generous (CI machines are slow and vary); they catch work that grows with the
 // length of the chat, not small regressions. Run: node test/e2e-perf.mjs [--markup=known|bare]
 import { createRequire } from "node:module";
@@ -295,6 +297,27 @@ async function dblTimes(page) {
   return { n: out.n, opened: out.shown.length, sel: out.sel, early: out.early, script: st(out.script), shown: st(out.shown), opaque: st(out.opaque) };
 }
 
+// Script time (ms) while something happens on the page
+async function scriptDuring(page, what) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const now = async () => (await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "ScriptDuration").value * 1000;
+  const from = await now();
+  await what();
+  const took = (await now()) - from;
+  await cdp.detach();
+  return took;
+}
+// 20 letters typed in the site's own message box: script per letter
+async function typingCost(page) {
+  await page.click(".composer [contenteditable]");
+  await page.waitForTimeout(700);
+  const took = await scriptDuring(page, async () => {
+    for (let i = 0; i < 20; i++) await page.keyboard.press("a"), await page.waitForTimeout(50);
+  });
+  return took / 20;
+}
+
 const fmt = (x) => x.toFixed(2);
 for (const mode of modes) {
   const budget = BUDGET[mode];
@@ -304,6 +327,7 @@ for (const mode of modes) {
   const base = await open(mode, false);
   const without = await streamCost(base.page, 2500, false, mode);
   const withoutTurns = await streamCost(base.page, 2500, true, mode);
+  const typingWithout = await typingCost(base.page);
   await base.ctx.close();
 
   const { ctx, page } = await open(mode, true);
@@ -344,6 +368,35 @@ for (const mode of modes) {
   ok(dbl.shown.p95 < budget.dblShownP95, `${tag} ...and the question box is on screen soon after the second press (p95 ${fmt(dbl.shown.p95)} ms < ${budget.dblShownP95})`);
   ok(dbl.early === dbl.n, `${tag} ...already while the button is still down, not when it comes back up (${dbl.early} of ${dbl.n})`);
   ok(dbl.sel === 0, `${tag} ...and no word gets selected first (${dbl.sel} of ${dbl.n})`);
+  // Margin looks what of the site lies over its notes, and one look at a point of this page takes a while. (Each
+  // the lightest of up to three rounds, as above.)
+  const lightly = async (limit, round) => {
+    let best = Infinity;
+    for (let i = 0; i < 3 && best >= limit; i++) best = Math.min(best, await round());
+    return best;
+  };
+  const typing = await lightly(8, async () => (await typingCost(page)) - typingWithout);
+  ok(typing < 8, `${tag} typing in the site's own box stays quick (${fmt(typing)} ms of Margin's per letter < 8)`);
+  const some = 12 * lit.look + 80;
+  const scrolling = await lightly(some, async () => {
+    await page.mouse.move(700, 400);
+    return scriptDuring(page, async () => {
+      for (let i = 0; i < 40; i++) await page.mouse.wheel(0, i < 20 ? 60 : -60), await page.waitForTimeout(40);
+    });
+  });
+  ok(scrolling < some, `${tag} ...and so does scrolling (${fmt(scrolling)} ms in 1.6 s < ${fmt(some)})`);
+  const asking = await lightly(some, async () => {
+    const at = await page.evaluate(() => {
+      const r = [...document.querySelectorAll("#col p")].map((p) => p.getBoundingClientRect()).find((r) => r.top > 250 && r.bottom < 500);
+      return { x: r.left + 50, y: r.top + r.height / 2 };
+    });
+    await page.waitForTimeout(1500);
+    await page.mouse.dblclick(at.x, at.y, { delay: 50 });
+    const took = await scriptDuring(page, () => page.waitForTimeout(1000));
+    await page.keyboard.press("Escape");
+    return took;
+  });
+  ok(asking < some, `${tag} ...and what you do right after a double-click (${fmt(asking)} ms in 1 s < ${fmt(some)})`);
   // (the same for these two: over budget, measure again, up to twice, and keep the lightest round)
   const lightest = async (turns, base) => {
     let best = null;
