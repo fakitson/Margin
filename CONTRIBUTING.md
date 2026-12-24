@@ -16,7 +16,8 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | `content.js`, `ui-css.js` | Notes in chats: the double-click, asking, saving, the layout |
 | `site.js` | What each site's page looks like: its answers, your messages, the chat box |
 | `lines.js` | What a line of an answer is, and what it says |
-| `quiz.js` | *Test me*: the questions and how they're read |
+| `marks.js` | The tint on a noted line, and the line to its note |
+| `quiz.js`, `cards.js` | *Test me*: the questions and how they're read. Flashcards |
 | `note.js`, `words.js` | What chats and websites share: how a note behaves, what an AI is told |
 | `chat.js`, `context.js` | What the AI gets of a chat: reads it, and picks what matters from a long one |
 | `page.js`, `place.js` | Notes on any other website |

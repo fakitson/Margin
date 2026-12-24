@@ -61,6 +61,7 @@
         "src/note.js",
         "src/lines.js",
         "src/site.js",
+        "src/marks.js",
         "src/layer.js",
         "src/ui-css.js",
         "src/helper.js",
@@ -72,6 +73,7 @@
         "src/sessions.js",
         "src/context.js",
         "src/quiz.js",
+        "src/cards.js",
         "src/chat.js",
         "src/content.js"
       ],
@@ -89,6 +91,7 @@
         "src/note.js",
         "src/lines.js",
         "src/site.js",
+        "src/marks.js",
         "src/layer.js",
         "src/ui-css.js",
         "src/helper.js",
@@ -98,6 +101,7 @@
         "src/sessions.js",
         "src/context.js",
         "src/quiz.js",
+        "src/cards.js",
         "src/chatgpt-api.js",
         "src/chat.js",
         "src/content.js"
@@ -116,6 +120,7 @@
         "src/note.js",
         "src/lines.js",
         "src/site.js",
+        "src/marks.js",
         "src/layer.js",
         "src/ui-css.js",
         "src/helper.js",
@@ -125,6 +130,7 @@
         "src/sessions.js",
         "src/context.js",
         "src/quiz.js",
+        "src/cards.js",
         "src/chat.js",
         "src/content.js"
       ],

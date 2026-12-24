@@ -3689,48 +3689,6 @@ ${followRule(note, turn.q)}`;
     saveSoon();
     if (!inCode()) toast(`${list.length === 1 ? "What you got stuck on is" : `The ${list.length} things you got stuck on are`} in the chat box. Check it, then send.`, 5000);
   }
-  // The same, as a file: every stuck note in full (the line, your questions, what you were told so
-  // far), ending in a ready-made prompt. Drop it into this chat or any AI to get it all answered.
-  function stuckFile(topic) {
-    const list = stuckNotes(topic);
-    if (!list.length) return toast("Nothing you got stuck on yet."), 0;
-    const md = [
-      `# What I'm stuck on · ${site.title()}`,
-      "",
-      `_${list.length} part${list.length === 1 ? "" : "s"} I got stuck on${topic ? ` in ${topic}` : ""}, from Margin · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}_`,
-      "",
-    ];
-    list.forEach((n, i) => {
-      const why = STUDY ? firstPerson(STUDY.struggle(n).why) : "";
-      md.push(`## ${i + 1}. ${noteTitle(n)}`, "", `> ${String(n.quote || "").replace(/\n/g, "\n> ")}`, "", ...(why ? [`_Why it's hard for me: ${why}._`, ""] : []));
-      n.turns.forEach((t) => md.push(`**I asked:** ${t.q}`, "", t.a ? `**I was told:** ${signed(t.a)}` : "_(no answer yet)_", ""));
-    });
-    md.push(
-      "---",
-      "",
-      "## Please help me with these",
-      "",
-      `I'm studying and the ${list.length === 1 ? "part above is" : `${list.length} parts above are`} where I'm stuck. Go through ${list.length === 1 ? "it" : "them one at a time, in order"}:`,
-      "",
-      "- Explain each one simply and clearly, building on what I was already told rather than repeating it.",
-      "- Point out any misunderstanding you can spot in my questions.",
-      "- Show how each connects to the rest of the problem" + (list.length > 1 ? ", and how they connect to each other." : "."),
-      "- Finish with one short question per point so I can check I've really got it.",
-      ""
-    );
-    download(md.join("\n"), `What I'm stuck on ${new Date().toISOString().slice(0, 10)}.md`);
-    return list.length;
-  }
-  function download(text, name) {
-    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.documentElement.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-  }
   // After the main chat has explained them: tick them all off at once.
   function settleFocus() {
     const list = store.notes.filter((n) => levelOf(n) === "focus" && n.askedAt);
@@ -3765,84 +3723,9 @@ ${followRule(note, turn.q)}`;
     for (const n of store.notes) md.push(...noteMd(n, 2));
     return md.join("\n");
   }
-  // Every note from every chat (Claude, ChatGPT and Gemini), for the flashcards. Newest chats
-  // first; this chat's notes as they are right now.
-  async function allChats() {
-    let all = {};
-    try {
-      all = await chrome.storage.local.get(null);
-    } catch (e) {
-      toast(isDeadContext(e) ? "Margin was updated. Reload this page to export." : "Couldn't read your notes. Try again.");
-      return null;
-    }
-    const chats = [];
-    for (const [k, v] of Object.entries(all)) {
-      const m = k.match(/^margin:(claude|chatgpt|gemini):(.+)$/);
-      if (!m || !v || !Array.isArray(v.notes) || !v.notes.length) continue;
-      const here = m[1] === site.name && m[2] === convKey;
-      chats.push({
-        site: m[1],
-        title: here ? site.title() : v.chatTitle || "Untitled chat",
-        url: here ? location.href.split("#")[0] : v.url || "",
-        updated: here ? Date.now() : v.updated || 0,
-        notes: here ? store.notes : fromStore(v).notes,
-      });
-    }
-    chats.sort((a, b) => b.updated - a.updated);
-    return chats;
-  }
-  // "Flashcards": every note from every chat as a deck for Anki (File → Import), one card per
-  // note: the front is what it's about, the back what you were told. Formulas stay formulas
-  // (Anki's MathJax), and each card is tagged with its subject and how well you know it.
-  // The file's header lines set everything Anki's import asks (cards, deck, tags), so it's
-  // File → Import → Import: cards land in a "Margin" deck, one sub-deck per subject. Anki knows
-  // a card again by its front, so importing a newer file updates the cards you have, nothing doubles.
-  const cardHtml = (t) =>
-    signed(t)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => `\\[${m}\\]`)
-      .replace(/(^|[^\\$])\$([^$\n]+?)\$/g, (_, a, m) => `${a}\\(${m}\\)`)
-      .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
-      .replace(/\t/g, " ")
-      .replace(/\r?\n/g, "<br>");
-  const tagOf = (x) => String(x || "").trim().replace(/\s+/g, "_").replace(/[^\p{L}\p{N}_-]/gu, "");
-  async function exportCards() {
-    const chats = await allChats();
-    if (!chats) return 0;
-    const rows = [];
-    for (const c of chats)
-      for (const n of c.notes) {
-        const said = n.turns.filter((t) => t.a && t.kind !== "quiz" && t.kind !== "check");
-        if (!said.length) continue;
-        const code = codeIn(n.quote);
-        const line = code == null ? `<i>${cardHtml(clip1(n.quote, 300))}</i>` : `<code style="white-space:pre-wrap">${esc(code.slice(0, 300)).replace(/\t/g, "  ").replace(/\r?\n/g, "<br>")}</code>`;
-        const front = `<b>${cardHtml(noteTitle(n))}</b>${n.quote ? `<br><br>${line}` : ""}`;
-        const back = said.map((t, i) => (i ? `<b>${cardHtml(t.q)}</b><br>` : "") + cardHtml(t.a)).join("<hr>");
-        const tags = ["Margin", tagOf(n.subject), levelOf(n) ? tagOf(levels[n.level].name) : "", tagOf(c.title).slice(0, 40)].filter(Boolean).join(" ");
-        const sub = String(n.subject || "").replace(/[\t\r\n]|::/g, " ").replace(/\s+/g, " ").trim();
-        rows.push(`${front}\t${back}\t${tags}\t${sub ? `Margin::${sub}` : "Margin"}`);
-      }
-    if (!rows.length) return toast("No notes to make flashcards from yet."), 0;
-    const head = ["#separator:tab", "#html:true", "#notetype:Basic", "#deck:Margin", "#tags column:3", "#deck column:4"];
-    const file = new Blob([[...head, ...rows].join("\n")], { type: "text/plain;charset=utf-8" });
-    const name = `Margin flashcards ${new Date().toISOString().slice(0, 10)}.txt`;
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(file);
-    a.download = name;
-    document.documentElement.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-    const count = rows.length;
-    const info = { count, file: name };
-    // the first times, the notes list shows what to do with the file, step by step (until you say Got it)
-    if (!toastSeen.cardsHelp && bar) return { ...info, help: true };
-    toast(`${count} flashcard${count === 1 ? "" : "s"} saved to Downloads. Open them in Anki: File → Import.`, 6000, bar && { label: "How?", run: () => bar.showCardsHelp(info) });
-    return info;
-  }
 
+  // Flashcards and questions for class, as files (src/cards.js)
+  const { exportCards, stuckFile } = window.MarginCards.create({ STUDY, site, convKey: () => convKey, notes: () => store.notes, fromStore, noteTitle, firstPerson, stuckNotes, levelOf, levels: () => levels, signed, codeIn, esc, clip1, toast, toastSeen: () => toastSeen, bar, isDeadContext });
   // ---------- layout ----------
   // Docked notes line up in the right margin (wide windows) or open up a gap
   // right under their line (narrow windows), so they never cover the answer.
@@ -3868,6 +3751,8 @@ ${followRule(note, turn.q)}`;
     const [a, b] = [sp.previousElementSibling, sp.nextElementSibling];
     return a && b ? Math.max(0, Math.min(parseFloat(getComputedStyle(a).marginBottom) || 0, parseFloat(getComputedStyle(b).marginTop) || 0)) : 0;
   };
+  // The noted text's tint, and the lines to the notes (src/marks.js)
+  const { noMarks, markFor, markStart, defs, wash, curve, elbow, setMarkHover } = window.MarginMarks.create({ wires, sameLine, R, UNSORTED, OK_COLOR, CODE_SEL, ATOMIC_SEL, partRange, viewOf, onRow });
   const spacers = new Map(); // anchor element -> spacer
   function spacerFor(el) {
     let sp = spacers.get(el);
@@ -3885,137 +3770,6 @@ ${followRule(note, turn.q)}`;
     return sp;
   }
 
-  // What Margin draws on the page: the noted text, highlighted and underlined in
-  // the note's colour, and wires from the line to its note. Wires stay in the
-  // margins where they can, so they don't cross text.
-  const wash = (r, el) => {
-    const out = el && el.matches(CODE_SEL) ? 0 : 8; // (a line of code stays inside its block)
-    return { x: r.left - out, y: r.top - 3, w: r.width + 2 * out, h: r.height + 6 };
-  };
-  // A line with a note is marked the way Apple Books or Notes mark a passage: an airy
-  // tint behind exactly the noted text (the words you drag-selected, or the whole line
-  // on a double-click) that deepens softly towards a fine hairline at its foot, in
-  // Claude orange (or the note's colour when colour-coding sorts it). One band per
-  // visual line, rounded and padded a touch, so it hugs the words. How strong each part
-  // is lives in the stylesheet (.mk), so the note you're on and the line under your
-  // mouse can glow a little brighter, with a short fade.
-  const MARK_ORANGE = { light: "#d97757", dark: "#f0a07e" };
-  // on a dark page a deep colour reads muddy as a faint tint: lift it towards white
-  const liftCache = new Map();
-  function lift(hex) {
-    let v = liftCache.get(hex);
-    if (!v) {
-      const n = parseInt(hex.slice(1), 16);
-      const ch = (c) => Math.round(c + (255 - c) * 0.36).toString(16).padStart(2, "0");
-      v = OK_COLOR.test(hex) ? `#${ch(n >> 16)}${ch((n >> 8) & 255)}${ch(n & 255)}` : hex;
-      liftCache.set(hex, v);
-    }
-    return v;
-  }
-  // one soft vertical gradient per colour, shared by every band in it
-  const markGrad = (c) => `<linearGradient id="mk${c.slice(1)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".42"/><stop offset=".72" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
-  const BAND_PAD = 2; // how much higher a band is than its words
-  function textBands(el, range) {
-    const code = el.matches(CODE_SEL);
-    const box = code ? viewOf(el) : el.getBoundingClientRect();
-    const bands = [];
-    // the boxes of the text itself (an element's box can be far wider than its words:
-    // a centred formula sits in a full-width block)
-    const rects = [];
-    if (code) for (const { left, right, top, bottom } of range.getClientRects()) rects.push(new DOMRect(Math.max(left, box.left), top, Math.max(0, Math.min(right, box.right) - Math.max(left, box.left)), bottom - top));
-    const w = document.createTreeWalker(code ? document.createTextNode("") : el, NodeFilter.SHOW_TEXT);
-    const sub = document.createRange();
-    for (let n = w.nextNode(); n; n = w.nextNode()) {
-      if (!n.data.trim() || !range.intersectsNode(n) || (n.parentElement && n.parentElement.closest(".katex-mathml"))) continue;
-      sub.selectNodeContents(n);
-      if (n === range.startContainer) sub.setStart(n, range.startOffset);
-      if (n === range.endContainer) sub.setEnd(n, range.endOffset);
-      for (const r of sub.getClientRects()) rects.push(r);
-    }
-    for (const r of rects) {
-      // skip specks (a formula's hidden MathML) and boxes outside the line
-      if (r.width < 2 || r.height < 4 || r.bottom <= box.top || r.top >= box.bottom || r.right <= box.left || r.left >= box.right) continue;
-      const b = bands.find((x) => r.top < x.bottom - 2 && r.bottom > x.top + 2);
-      if (b) Object.assign(b, { left: Math.min(b.left, r.left), right: Math.max(b.right, r.right), top: Math.min(b.top, r.top), bottom: Math.max(b.bottom, r.bottom) });
-      else bands.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
-    }
-    // (a tall formula reaches a little into the row below it: its band ends where that one starts,
-    // so its hairline doesn't run through the words there)
-    bands.sort((a, b) => a.top - b.top);
-    bands.forEach((b, i) => i && (bands[i - 1].bottom = Math.min(bands[i - 1].bottom, Math.max(bands[i - 1].top + 4, b.top - BAND_PAD))));
-    return bands;
-  }
-  const markLeft = new WeakMap(); // where each line's mark starts, so a wire leaves from it
-  let markEls = []; // { el, part }: what each mark drawn is on (in order), so hovering it can brighten it
-  let markHover = null; // the noted line under the mouse
-  const lit = ({ el, part }) => !!markHover && markHover.el === el && (!markHover.row || onRow(el, markHover.row, part));
-  const markGrads = new Set(); // colours drawn this frame (each needs its gradient)
-  function markFor(el, part, color, strong, dark) {
-    markLeft.delete(el);
-    if (color === UNSORTED) color = dark ? MARK_ORANGE.dark : MARK_ORANGE.light;
-    else if (dark) color = lift(color);
-    const cls = `mk${strong ? " on" : ""}${lit({ el, part }) ? " hv" : ""}`;
-    markEls.push({ el, part });
-    // a code block, table row or quote is a block: mark the block, not every row inside it
-    if (!part && el.matches(ATOMIC_SEL) && !el.matches(".katex-display")) return markSvg(el.getBoundingClientRect(), color, cls);
-    let range = part && partRange(el, part);
-    if (!range) {
-      range = document.createRange();
-      range.selectNodeContents(el);
-    }
-    let bands;
-    try {
-      bands = textBands(el, range);
-    } catch {
-      bands = [];
-    }
-    if (!bands.length && el.matches(CODE_SEL)) return `<g class="${cls}"></g>`; // (that line of the code is scrolled out of its box)
-    if (!bands.length) return markSvg(el.getBoundingClientRect(), color, cls);
-    markGrads.add(color);
-    markLeft.set(el, Math.min(...bands.map((b) => b.left)) - 2);
-    let out = `<g class="${cls}">`;
-    for (const b of bands) {
-      const x = b.left - 2, w = b.right - b.left + 4;
-      const y = b.top - 0.5, hh = b.bottom - b.top + BAND_PAD;
-      const rx = Math.min(4.5, hh / 4);
-      out +=
-        `<rect class="t" x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${R(rx)}" fill="url(#mk${color.slice(1)})"/>` +
-        // a fine hairline along its foot, tucked inside the rounded ends
-        `<rect class="u" x="${R(x + rx - 1)}" y="${R(y + hh - 1)}" width="${R(Math.max(0, w - 2 * rx + 2))}" height="1" rx=".5" fill="${color}"/>`;
-    }
-    return out + "</g>";
-  }
-  // a block (code, table row, quote): the same airy tint as a rounded box, with a hairline along its foot
-  function markSvg(r, color, cls) {
-    const { x, y, w, h: hh } = wash(r);
-    const rad = Math.min(10, hh / 2);
-    return (
-      `<g class="${cls}"><rect class="b" x="${R(x)}" y="${R(y)}" width="${R(w)}" height="${R(hh)}" rx="${rad}" fill="${color}"/>` +
-      `<rect class="u" x="${R(x + rad)}" y="${R(y + hh - 1)}" width="${R(Math.max(0, w - 2 * rad))}" height="1" rx=".5" fill="${color}"/></g>`
-    );
-  }
-  // the mouse moved onto (or off) a noted line: brighten its mark, without redrawing anything
-  function setMarkHover(hit) {
-    if (hit === markHover || sameLine(hit, markHover)) return;
-    markHover = hit;
-    const gs = wires.querySelectorAll("g.mk");
-    for (let i = 0; i < gs.length; i++) gs[i].classList.toggle("hv", !!markEls[i] && lit(markEls[i]));
-  }
-  const wire = (d, x1, y1, color, strong) => `<path class="w${strong ? " on" : ""}" d="${d}" stroke="${color}"/><circle cx="${R(x1)}" cy="${R(y1)}" r="2.5" fill="${color}"${strong ? "" : ' opacity=".6"'}/>`;
-  // an S-curve sideways, from the edge of a line to a note beside it
-  const curve = (x1, y1, x2, y2, color, strong) => {
-    const far = Math.abs(x2 - x1);
-    const dx = Math.min(far, Math.max(16, far / 2)) * (x2 >= x1 ? 1 : -1);
-    return wire(`M${R(x1)},${R(y1)} C${R(x1 + dx)},${R(y1)} ${R(x2 - dx)},${R(y2)} ${R(x2)},${R(y2)}`, x1, y1, color, strong);
-  };
-  // straight down (or up) the margin, then across to the note, with a rounded corner
-  const elbow = (x1, y1, x2, y2, color, strong, dot = true) => {
-    const rr = Math.max(0, Math.min(8, Math.abs(y2 - y1) / 2, Math.abs(x2 - x1)));
-    const sy = y2 >= y1 ? 1 : -1;
-    const sx = x2 >= x1 ? 1 : -1;
-    const d = x1 === x2 ? `M${R(x1)},${R(y1)} L${R(x2)},${R(y2)}` : `M${R(x1)},${R(y1)} L${R(x1)},${R(y2 - sy * rr)} Q${R(x1)},${R(y2)} ${R(x1 + sx * rr)},${R(y2)} L${R(x2)},${R(y2)}`;
-    return dot ? wire(d, x1, y1, color, strong) : `<path class="w${strong ? " on" : ""}" d="${d}" stroke="${color}"/>`;
-  };
   // Which docked note sits exactly beside its line (the others make room around
   // it): the one you just asked, clicked the line of, or picked in the notes list.
   // Clicking inside a note doesn't move it, so nothing jumps away from your mouse.
@@ -4399,7 +4153,7 @@ ${followRule(note, turn.q)}`;
     // nothing on the page to place: skip the rest (this runs on every change while a reply streams)
     if (!store.notes.length && !composer && !spacers.size && !(flashEl && flashEl._el)) {
       if (wires._svg) wires.innerHTML = wires._svg = "";
-      markEls = [];
+      noMarks();
       return;
     }
 
@@ -4430,8 +4184,7 @@ ${followRule(note, turn.q)}`;
     }
 
     let svg = "";
-    markEls = [];
-    markGrads.clear();
+    noMarks();
     const dark = root.classList.contains("dark");
     const docked = [];
     const placed = [];
@@ -4794,7 +4547,7 @@ ${followRule(note, turn.q)}`;
         const strong = it.composer || it.note.id === focusedId;
         const inside = it.el.matches(CODE_SEL) && partRange(it.el, it.composer ? composer.part : it.note.part);
         if (inside) svg += elbow(it.r.left - 7, it.r.top + midOf(it.r), mr.left + 20, top + HEAD_Y, colorOf(it.note), strong);
-        else svg += elbow((markLeft.get(it.el) ?? it.r.left - 8) + 1, it.el.getBoundingClientRect().bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
+        else svg += elbow((markStart(it.el) ?? it.r.left - 8) + 1, it.el.getBoundingClientRect().bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
       });
     }
     if (shown && !closes) scrollAlong(...shown, scroller, vpTop, vpBottom); // (first the text closes up, then the chat scrolls to show it: one thing at a time)
@@ -4874,7 +4627,7 @@ ${followRule(note, turn.q)}`;
       const { x, y, w, h: hh } = wash(boxOf(flashEl._el, flashEl._part), flashEl._el);
       Object.assign(flashEl.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${hh}px` });
     }
-    if (markGrads.size) svg = `<defs>${[...markGrads].map(markGrad).join("")}</defs>${svg}`;
+    if (svg) svg = defs() + svg;
     if (wires._svg !== svg) {
       wires._svg = svg;
       wires.innerHTML = svg;
