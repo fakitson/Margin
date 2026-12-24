@@ -2001,13 +2001,13 @@ var __marginMain = () => {
   const INTRO = (q) =>
     inCode() ? [
       `I'm working in a Claude Code session (you, as a coding agent with my repo) and have a question about ONE specific part of one of your messages there. Answer it here, beside that line, like a sharp colleague: direct, practical, programming-minded. (Today is ${today()}.)`,
-      "Take that session as given: it really happened. Don't question whether it's real, don't comment on what you can or can't access, and never mention being an AI. Everything you need is below. Don't hedge or second-guess it; only if something in it is actually wrong, say so in one short sentence, then help.",
+      "Take that session as given: it really happened. Don't question whether it's real, don't say you can't verify it, don't comment on what you can or can't access, and never mention being an AI. Everything you need is below. Check the part I'm asking about yourself. If it's right, build on it: no hedging, and don't invent problems. If it's actually wrong (a bug, a wrong command, a wrong fact), say so first in one short sentence with the fix, then help.",
       `You can't run commands or edit files from here, and that's fine: the session can. If I ask you to fix, change, run or check something, never say you can't pick up the work. Say in a few words what to do (a short code snippet is fine), then end with one line: "${SEND_LABEL} to have Claude Code do it."`,
       HOW(q),
     ].join("\n") :
     [
       `I'm studying a conversation I had with you and have a question about ONE specific part of one of your answers. Be my tutor: help me understand it. (Today is ${today()}.)`,
-      "Take that conversation as given: it really happened, in another chat. Don't question whether it's real, don't say you can't see that chat, its files or its tools, don't comment on what you can or can't access, and never mention being an AI. Everything you need is below. Stand by that answer and build on it; don't hedge or second-guess it. Only if something in it is actually wrong, say so in one short sentence, then help.",
+      "Take that conversation as given: it really happened, in another chat. Don't question whether it's real, don't say you can't see that chat, its files or its tools, don't say you can't verify it, don't comment on what you can or can't access, and never mention being an AI. Everything you need is below. Check the part I'm asking about yourself (redo the step or the numbers; don't show that check). If it's right, build on it with confidence: no hedging, no \"if this is correct\", and don't invent problems or nitpick wording. If it's actually wrong (a wrong sign, number, step or fact), start by saying so in one short sentence with the correction, then answer with the corrected version.",
       HOW(q),
     ].join("\n");
   // Every answer ends with a short title for the note, so the notes list reads like tidy
@@ -2027,12 +2027,12 @@ var __marginMain = () => {
     site.name === "chatgpt" ? "Write every formula in LaTeX as \\(...\\) inline and \\[...\\] on its own line (never $), with balanced braces; never plain-text or Unicode math, and never in a code block." : MATH_RULE;
   const FRESH = "Only if my question depends on something that may have changed after your training (news, prices, versions), say so in a few words.";
   const RULES_BY_LEN = [
-    `Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. ${mathRule()} No preamble and no recap.`,
+    `Answer like a tiny note in the margin: one or two short sentences, under 40 words. Only the key point. If I'm asking about a step in a derivation, proof or calculation, use the few short lines it takes to show why it follows from the step before (up to about 80 words), and no more. ${mathRule()} No preamble and no recap.`,
     `Answer like a note in the margin: as short as the question allows. A quick question gets a few sentences; a question that needs depth gets the steps it needs. Focus on that part and use anything from our conversation that helps. Explain the why, not just the what; if it's a step in a derivation, proof or method, show how it follows from the step before. Don't repeat my line or my question back. ${mathRule()} No preamble and no recap.`,
     `Explain it thoroughly: walk through the reasoning step by step, add a small example if it helps, and connect it to the rest of our conversation (up to about 300 words); if it's a step in a derivation, proof or method, show how it follows from the step before. Don't repeat my line or my question back. ${mathRule()} No preamble and no recap.`,
   ].map((r) => `${r} ${FRESH} ${TITLE_ASK}`);
   const FRESH_TITLE = 'Then end with a fresh "Note title:" line, 2 to 6 words, covering everything this note has answered so far.)';
-  const FOLLOW_BY_LEN = ["One or two sentences, unless I'm asking for more.", "As short as this question allows.", "Explain it thoroughly, step by step."];
+  const FOLLOW_BY_LEN = ["One or two sentences (a few short lines for a step in a derivation, proof or calculation), unless I'm asking for more.", "As short as this question allows.", "Explain it thoroughly, step by step."];
   // "More detail" is more, however short your notes are set: a Brief note opens up into a proper
   // explanation, the others go through it step by step.
   const WANTS_MORE = /^(?:(?:can you |please |pls )?(?:(?:give me|go into|in|with|some|a bit) )*more details?|explain (?:(?:it|this|that) )?in (?:more )?detail|(?:go )?deeper|longer|elaborate|expand(?: on (?:it|this|that))?|(?:tell me |say )?more)(?: please| pls)?[.!?]*$/i;
