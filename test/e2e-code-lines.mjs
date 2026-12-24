@@ -210,7 +210,7 @@ for (const [kind, host] of [["claude", "claude.ai"], ["chatgpt", "chatgpt.com"],
   m = await lit(page);
   ok(on(m, next), `${tag} ...and the next one you point at`, { m, next });
   // what the site puts around the code isn't code
-  const head = await where(page, kind === "claude" || kind === "chatgpt" ? "python" : "Python");
+  const head = await where(page, ["claude", "chatgpt", "box"].includes(kind) ? "python" : "Python");
   await toward(page, head);
   ok(!(await lit(page)), `${tag} its language, above the code, doesn't light up`, await lit(page));
   const copy = await page.evaluate(() => { const r = document.querySelector(".box button").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });

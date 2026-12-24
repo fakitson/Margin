@@ -147,6 +147,8 @@ const ai = (text, more) => ({ role: "assistant", text, ...more });
   ok(C.since(more.slice(2), heard).length === 2, "...also when the page has let go of the beginning");
   const early = C.heardOf([...chat.slice(0, 3), ai("Second an")]);
   ok(C.since(chat, early).length === 1 && C.since(more, early).length === 3, "an answer that was still being written then goes along whole", [C.since(chat, early).length, C.since(more, early).length]);
+  const said = C.heardOf([me("how long is it?"), ai("[a table]")]);
+  ok(C.since([me("how long is it?"), ai("Length, in metres: 2.0. Load, in newtons: 1000. And so on, for a whole page of this.")], said).length === 0, "an answer that reads otherwise in the site's copy isn't told twice");
   ok(C.since([me("other"), ai("chat")], heard) === null, "a chat without that message: it can't be told");
 }
 

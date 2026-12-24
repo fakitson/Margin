@@ -217,8 +217,10 @@ window.MarginContext = (() => {
       }
     if (at < 0 && heard.q) return null;
     const { n, text } = answerOf(at);
-    // (its answer was still being written then: now it's all there)
-    return msgs.slice(text.length > heard.size * 1.2 + 40 ? at + 1 : n);
+    // (its answer was still being written then: now it's all there. One that starts otherwise only reads
+    // otherwise, on the page and in the site's copy: how long it is says nothing)
+    const more = (!heard.a || text.startsWith(heard.a)) && text.length > heard.size * 1.2 + 40;
+    return msgs.slice(more ? at + 1 : n);
   }
 
   // ---------- what a text is about ----------
