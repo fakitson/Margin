@@ -1,7 +1,6 @@
 // Fast checks of Margin's pure helpers, no browser: src/background.js (siteOf,
 // cleanProject, newer) loaded in a vm with a stand-in `chrome`, and a few functions
-// from src/content.js (claudeKey, mcOf…) cut out of the file by name
-// (they live inside the content script's closure).
+// that live inside a script's closure (claudeKey, sentenceEnds…) cut out of the file by name.
 // Run: node test/unit-pure.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -46,11 +45,10 @@ ok(isTemporary("https://chatgpt.com/?temporary-chat=true") && !isTemporary("http
   ok(needs.length > 2 && needs.every((f) => fs.existsSync(path.join(here, "../docs", f))), "website: everything its page shows is in docs/", needs);
 }
 
-// ---------- content.js ----------
-const content = read("src/content.js");
+// ---------- the parts of a chat's notes ----------
 // the source of `function name(...) { ... }`, by matching braces (strings in these
 // functions don't contain unbalanced braces)
-function cut(name, src = content) {
+function cut(name, src) {
   const start = src.indexOf(`function ${name}(`);
   if (start < 0) throw new Error(`no function ${name}`);
   let i = src.indexOf("{", start);
@@ -62,10 +60,7 @@ function cut(name, src = content) {
 }
 const cs = vm.createContext({ URLSearchParams });
 vm.runInContext(`${read("src/md.js")}\n${read("src/words.js")}\nconst { dir, wordsIn, bare, composing, codeIn, asCode } = MarginMd;`, cs);
-vm.runInContext(`const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("claudeKey", read("src/site.js"))}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
-${cut("quizStep")}
-${cut("subjectStep")}
-var otherNotes = [];`, cs);
+vm.runInContext(`var otherNotes = [];\n${cut("claudeKey", read("src/site.js"))}\nvar window = globalThis;\n${read("src/quiz.js")}\nconst { quizStep, subjectStep, mcOf, quizShown } = MarginQuiz.create({ others: () => otherNotes, mathRule: "" });`, cs);
 const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quizShown })", cs);
 
 {
