@@ -5,6 +5,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 ## Next release
 
 - **PDFs.** Open one in your browser, press *Open with Margin* in the corner. Then double-click any line, as in a chat. *Keep* the answers you want.
+- **Ask about a picture, a graph, a table.** Point at it, press *Ask* in its corner. In PDFs and on websites.
 - **Keep asking.** Type your next question while an answer is still coming. It goes out by itself.
 - **Formulas always look right,** also when the AI writes them sloppily. Chemistry too.
 - **Notes stay out of the way.** The site's menus, pop-ups and header lie over them. Open or close a sidebar: notes move along.

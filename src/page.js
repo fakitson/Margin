@@ -1351,7 +1351,7 @@ ${globalThis.MarginMd.css}
           })
           .join("")}</div>
         ${note.error ? errorHtml(note) : ""}
-        ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">Margin couldn't send the picture itself, so this answer comes from its description, caption and the page around it.</div>` : ""}
+        ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">The picture couldn't be sent. This answer comes from the words in it and around it.</div>` : ""}
       </div>`}
       <div class="foot"><div class="queue">${queue.html(note)}</div><div class="field"><input dir="auto" data-wide="${asking ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div>${PDF && !asking && note.turns[0].a ? `<button class="keep${note.keep ? " on" : ""}" data-act="keep" title="${note.keep ? "Kept with this PDF and in Your notes. Click to let it go." : "Keep this note: it's here next time you open this PDF, and in Your notes"}" aria-pressed="${!!note.keep}">${note.keep ? `${ICON.check}Kept` : "Keep"}</button>` : ""}</div>
       ${

@@ -38,6 +38,7 @@ The browser's own viewer is closed to extensions: no text, no idea where you've 
 
 - PDF.js (`vendor/pdfjs`) draws the pages, `pdf.js` works out lines, paragraphs, table rows and formulas, and `page.js` runs on top as on any website. `window.__marginPdf` tells it what the PDF is.
 - The AI gets the PDF's text, page by page, your line marked, and a picture of it if it's a formula.
+- A PDF doesn't say where its graphs and tables are, only what to draw where. `figures.js` works it out from that: what's drawn together belongs together. Ask about one, and the AI sees it sharp, with the whole slide under it.
 - Only notes you *Keep* are saved.
 - **Files on your computer:** need *Allow access to file URLs*. Without it, and in Firefox, you pick the file yourself.
 

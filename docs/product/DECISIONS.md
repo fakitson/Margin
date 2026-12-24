@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-24 | **A picture is asked about with a small *Ask* in its corner,** the same on websites and in PDFs. It shows when you point at one, and goes when you do. Double-click still works where the page does nothing with it. (Claude Code's proposal; the Product Owner tries it.) | A click on a picture belongs to the site. A PDF's graph has no words to double-click. |
 | 2026-12-24 | **Margin is not an AI. It's an orchestrator** that makes the AIs you already use better. It stays an extension, with no API key. | The Product Owner: "It's just leveraging the tools that are already available, making them more efficient." Asking people for an API key would be annoying. |
 | 2026-12-24 | **No new features after the PDF viewer.** From there, perfect the core. | The Product Owner: "that's where we stop, and now we just perfect everything." |
 | 2026-12-24 | **A note is as good as asking in the main chat.** The right context matters most: as much as the answer needs, used smartly. | It's the same AI, so the answer should be just as good. |

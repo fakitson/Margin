@@ -58,7 +58,8 @@ Don't trust us? The code is public. Ask your AI to check it.
 ## More, if you want it
 
 - **Follow up** in the note: *Simpler*, *More detail*, or your own words.
-- **Only a few words?** Select them, click **✎ Ask Margin**. On websites, pictures too.
+- **Only a few words?** Select them, click **✎ Ask Margin**.
+- **A picture, a graph, a table?** Point at it, press **Ask**. In PDFs and on websites.
 - **All your notes** on one page, in folders, with search.
 - **Study mode:** colours from red to green, quick tests, flashcards, a study sheet.
 

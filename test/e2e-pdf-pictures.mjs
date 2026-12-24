@@ -234,6 +234,17 @@ const a1 = await send();
 ok(await waitFor(async () => (await M(".card .title").first().innerText()) === "The two modes", 6000), "just Enter: the answer comes beside it");
 ok(!(await M(".card .pic").evaluateAll((all) => all.some((x) => x.getClientRects().length))), "a note beside its table doesn't repeat the table");
 await shot("3-answer");
+{
+  const its = () => M(".card").last().evaluate((c) => { const p = c.querySelector(".pic canvas"); return { big: c.classList.contains("big"), picture: !!p && p.classList.contains("on") && p.checkVisibility() }; }); // prettier-ignore
+  await M(".card .title").last().hover({ position: { x: 16, y: 8 } });
+  await M('.card [data-act="expand"]').last().click();
+  await waitFor(async () => (await its()).picture, 3000);
+  const big = await its();
+  await page.keyboard.press("Escape");
+  await wait(600);
+  const back = await its();
+  ok(big.big && big.picture && !back.big && !back.picture, "make it bigger, and its table is in it", { big, back });
+}
 
 // ---------- 3. what the AI gets ----------
 const p1 = a1.prompt;
@@ -355,8 +366,12 @@ uploadsWork = false;
   await page.keyboard.press("Enter");
   await waitFor(async () => bodies.length > n, 25000);
   await waitFor(async () => !(await M(".card.busy").count()), 15000);
-  const p = (bodies.at(-1) || {}).prompt || "";
-  ok(bodies.length === n || (/couldn't be attached as a picture/.test(p) && !/Look at it closely/.test(p)), "a picture that can't be sent: the AI is told so, not to look at it", p.slice(-900));
+  const last = M(".card").last();
+  await waitFor(async () => await last.locator(".nopic").count(), 20000);
+  const says = await last.innerText();
+  ok(/The picture couldn't be sent\. This answer comes from the words in it and around it\./.test(says) && !(await last.locator(".err").count()) && (await last.locator(".a").innerText()).length > 20, "a picture that can't be sent: you still get an answer, and the note says so", says);
+  if (bodies.length > n) ok(/couldn't be attached as a picture/.test(bodies.at(-1).prompt) && !/Look at it closely/.test(bodies.at(-1).prompt), "...the AI is told so, not to look at it", bodies.at(-1).prompt.slice(-900));
+  await last.locator('[data-act="del"]').click();
 }
 uploadsWork = true;
 
@@ -405,6 +420,28 @@ await open("paper.pdf");
   ok(/Its caption: Figure 1: sales and costs per year/.test(a.prompt), "its caption goes along");
   ok(!seen.frame && near(seen.w / seen.h, f.width / f.height, 0.1) && seen.w > 1200 && /It's attached to this message as a picture\./.test(a.prompt), "and the graph by itself, big: a page of small print says nothing more", seen);
 }
+
+// ---------- 10b. small windows: the question box is always where you can see it ----------
+for (const [w, h, what] of [[1440, 380, "the top of a graph is out of view"], [700, 380, "...also when there's no room beside the page"], [700, 860, "a narrow window"]]) {
+  await page.setViewportSize({ width: w, height: h });
+  await open("paper.pdf");
+  await figure(1);
+  await page.evaluate((by) => { const f = document.querySelector(".fig").getBoundingClientRect(); scrollTo(0, scrollY + f.top - by); }, h < 500 ? -90 : 200); // prettier-ignore
+  await wait(400);
+  const f = await figure(1);
+  await page.mouse.dblclick(f.x, Math.min(f.bottom - 60, h - 90));
+  const q = await box_();
+  ok(q.typing && q.top >= 48 && q.bottom <= h && (h > 500 || f.top < 0), `${what}: the question box is in view`, { q, f });
+  await shot(`6-small-${w}-${h}`);
+  if (w === 700) {
+    const a = await send();
+    await wait(500);
+    const c = await M(".card").last().evaluate((c) => (({ left, right, top, bottom }) => ({ left, right, top, bottom }))(c.getBoundingClientRect()));
+    ok(a.prompt && c.left >= 0 && c.right <= w && c.top >= 48 && c.bottom <= h, "...and so is the answer", c);
+    await shot(`7-small-answer-${h}`);
+  }
+}
+await page.setViewportSize({ width: 1440, height: 860 });
 
 // ---------- 11. a scan: a page is a picture ----------
 await open("scan.pdf");
