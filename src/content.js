@@ -2022,6 +2022,11 @@ var __marginMain = () => {
   const parentGone = (e) => !!e && e.status >= 400 && e.status < 500 && /parent/i.test(saidOf(e));
   // Any other 4xx: something in the request claude.ai didn't take.
   const refused = (e) => !!e && e.status >= 400 && e.status < 500 && ![401, 403, 404, 409, 413, 429].includes(e.status) && !e.challenge;
+  // You're logged out. (Any other 403: claude.ai won't let Margin do something its own page may do.)
+  const loggedOut = (e) => !!e && (e.status === 401 || (e.status === 403 && /session|invalid auth|not logged|log ?in|sign ?in|authenticat/i.test(saidOf(e))));
+  // Would claude.ai's own page answer, asked in Margin's tab? Not when it's busy writing, or you're offline,
+  // logged out or at your limit; yes when only Margin's way of asking doesn't work.
+  const pageCould = (e) => !(loggedOut(e) || e.status === 429 || e.challenge || e.tooBig || tooBig(e) || e.emptyAnswer || isDeadContext(e)) && (!transient(e) || (e.status >= 500 && (e.page || !e.sent)));
   // Waits between tries: about 1 s, then 3 s (a little random, so two notes don't retry in step).
   const RETRY_WAITS = [1000, 3000];
   const backoff = (i) => RETRY_WAITS[i] * (0.8 + Math.random() * 0.4);
@@ -2105,6 +2110,7 @@ var __marginMain = () => {
       busyUntil.delete(id);
       return res;
     } catch (e) {
+      e.sent = true; // (it came as far as your question)
       if (e.status === 409) busyUntil.set(id, Date.now() + (busyUntil.has(id) ? 6000 : 3000)); // busy, maybe from another tab
       throw e;
     } finally {
@@ -2280,7 +2286,7 @@ ${followRule(note, turn.q)}`;
             throw Object.assign(new Error("cut off"), { status: 0, cutOff: true });
           }
           // errors a claude.ai tab wouldn't fix: say what happened
-          if (e.status === 401 || e.status === 403 || e.status === 429 || e.challenge || e.tooBig || tooBig(e) || e.emptyAnswer || isDeadContext(e) || transient(e)) throw e;
+          if (!pageCould(e)) throw e;
           apiBrokenUntil = Date.now() + 5 * 60e3;
           note.viaHelper = true;
           turn.a = "";
@@ -2369,7 +2375,7 @@ ${followRule(note, turn.q)}`;
   }
   const lostNetwork = (e) => !e.status && /failed to fetch|networkerror|network error|load failed/i.test(String(e.message));
   // The main chat would run into the same trouble: a limit, no login, no connection
-  const sameThere = (e) => !!(e.offline || e.challenge || [401, 403, 429].includes(e.status) || lostNetwork(e) || (site.usesHelper && /log in|hit a limit|you're online/i.test(String(e.message))));
+  const sameThere = (e) => !!(e.offline || e.challenge || loggedOut(e) || e.status === 429 || lostNetwork(e) || (site.usesHelper && /log in|hit a limit|you're online/i.test(String(e.message))));
 
   function explain(e) {
     if (e.offline || (lostNetwork(e) && offline())) return "You were offline.";
@@ -2377,16 +2383,16 @@ ${followRule(note, turn.q)}`;
     if (e.cutOff) return CUT_OFF;
     if (site.usesHelper) return e.message || `${site.label} didn't answer.`;
     if (e.challenge) return "claude.ai wants to check this browser. Reload the page, then try again.";
-    if (e.tooBig || tooBig(e)) return `claude.ai wouldn't take this question even with a short excerpt of the chat${saidOf(e).trim() ? ` ("${trimTo(saidOf(e).trim(), 120)}")` : ""}. Try again, or ask in the main chat.`;
+    if (e.tooBig || tooBig(e)) return "That's too long for Claude. Ask it in the main chat.";
     if (e.emptyAnswer) return "Claude didn't write an answer. Try again.";
-    if (e.status === 401 || e.status === 403) return "claude.ai says you're not logged in. Reload this page, log in, then try again.";
+    if (loggedOut(e)) return "You're logged out of Claude. Reload this page, log in, then try again.";
     if (e.status === 429) return e.message;
     if (e.status === 409) return "Claude is still answering another note. Try again in a moment.";
     if (/timeout/i.test(String(e.message))) return "Claude stopped answering. Try again in a moment.";
     if (lostNetwork(e)) return "Couldn't reach Claude. Check your internet connection, then try again.";
     if (transient(e)) return "Claude is busy right now. Try again in a moment.";
     if (!e.status && e.message) return e.message;
-    return `Couldn't reach Claude (${e.message}). claude.ai may have changed something; please open an issue.`;
+    return "Claude didn't answer. Try again.";
   }
 
   // ---------- notes: one sticky note per question ----------

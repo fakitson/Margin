@@ -40,7 +40,9 @@ const helper = read("src/helper.js");
 const UNIT_SRC = [
   read("src/lines.js"), // (the lines of an answer, as Margin reads them)
   "const { lineText, selectionText, mathToTex } = window.MarginLines.create(() => 0);",
-  slice(content, "  const norm = ", "  const h = "),
+  read("src/note.js"),
+  "const { norm, trimTo } = globalThis.MarginNote.create();",
+  slice(content, "  const esc = ", "  const h = "),
   slice(content, "  // ---------- answers (drawn by src/md.js", "  // ---------- state ----------"),
   'const SITE = { body: "div[data-response-body], .markdown, message-content" };', // toMd's stand-in for the site's answer bodies
   slice(helper, "    const TEX = ", "    // The answer's text: every body"),
