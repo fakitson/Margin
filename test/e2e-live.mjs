@@ -235,7 +235,7 @@ async function typing({ page, ok, until, look, go, inPage, dbl, type, press, S, 
 }
 
 const only = process.argv.slice(2).filter((a) => CHAT[a]);
-const LIVE = { claude: {}, chatgpt: { kind: "response" }, gemini: { keep: 12 } };
+const LIVE = { claude: {}, chatgpt: {}, gemini: { keep: 12 } };
 await Promise.all(
   (only.length ? only : Object.keys(CHAT)).map(async (site) => {
     const L = await open(site, LIVE[site]);
