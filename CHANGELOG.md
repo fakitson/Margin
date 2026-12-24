@@ -1,5 +1,11 @@
 # Changelog
 
+## Next release
+
+**Notes catch mistakes.** Ask about a step and the note checks it first. If the answer in your chat was wrong, the note says so straight away and gives the right one. If it was right, it just explains it, without doubting it.
+
+**Brief notes have room for a step.** A quick question still gets a sentence or two. Asking why a step in a derivation, proof or calculation follows gets the few short lines it takes to show it.
+
 ## v1.3.1
 
 **Make any note bigger.** Every note has the button again, at its top right, next to pin, hide and delete. One press, and the note is in the middle of the screen, in bigger type, with its line on top. The same button puts it back, and so does *Esc* or a click beside it. It grows out of its place and returns to it, and nothing behind it moves. The same on websites.
