@@ -299,6 +299,8 @@ ${globalThis.MarginMd.css}
 /* (under an answer, the arrow comes once there's something to send) */
 .card:not(.asking) .field input:placeholder-shown + .go { opacity: 0; pointer-events: none; }
 .more { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 14px; }
+/* a button's words sit exactly in its middle, whatever the font (older browsers: a hair too high) */
+.more button { text-box: trim-both cap alphabetic; }
 .more button { max-width: 100%; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
 .more button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 /* a picture you asked about: its thumbnail sits at the top of the note */

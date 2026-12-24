@@ -391,6 +391,21 @@ ok(await M('.card .a:has-text("Picture borrowing")').isVisible(), "click its tit
 // "Explain simply", one tap
 await dragSelect("Core inflation, which strips out food and energy");
 await M(".pill .ask").click();
+{
+  await page.waitForTimeout(500); // (it's open)
+  // where its capitals are: the baseline (an empty box stands on it), less half their height
+  const off = await M(".card.asking .more button").first().evaluate((b) => {
+    const mark = b.appendChild(Object.assign(document.createElement("i"), { style: "display:inline-block;width:0;height:0" }));
+    const g = document.createElement("canvas").getContext("2d");
+    const s = getComputedStyle(b);
+    g.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const r = b.getBoundingClientRect();
+    const d = mark.getBoundingClientRect().bottom - g.measureText("H").actualBoundingBoxAscent / 2 - (r.top + r.height / 2);
+    mark.remove();
+    return d;
+  });
+  ok(Math.abs(off) < 1.2, `the words on its small buttons sit in the middle of them (${off.toFixed(1)} px off)`);
+}
 await M('.more button:has-text("Explain simply")').click();
 await M('.card .a:has-text("short-term rates are above")').waitFor({ timeout: 20000 });
 await page.waitForTimeout(500);
