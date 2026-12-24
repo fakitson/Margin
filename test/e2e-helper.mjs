@@ -96,6 +96,7 @@ async function closeHelpers() {
   }
 }
 
+const told = new Set(); // every error a note showed
 async function open(name) {
   const site = SITES[name];
   const page = await ctx.newPage();
@@ -141,6 +142,7 @@ async function open(name) {
       }
       if (st.err) {
         error = st.err;
+        told.add(st.err.split("\n")[0]);
         done = Date.now() - t0;
         break;
       }
@@ -526,6 +528,11 @@ if (timingOnly) {
   ok(!r.error && /print\(1\)/.test(r.text) && /<pre|<code/.test(html) && /<ol|<li/.test(html) && /Done here/.test(r.text), "Gemini: code block and list survive");
   ok(!/Copy|Show thinking|Secret reasoning|wikipedia|Python\s*\n\s*print/i.test(r.text), `none of Gemini's own UI (code header, Show thinking, sources): ${JSON.stringify(r.text.slice(0, 160))}`);
   await page.close();
+}
+// What a note says when it fails: one short line, in plain words. (The site's own words can make it a bit longer.)
+if (!timingOnly) {
+  const wordy = [...told].filter((t) => t.replace(/".*"/, "").length > 75 || /[()]|got stuck|helper tab/.test(t));
+  ok(told.size >= 5 && !wordy.length, `every error is one short line (${told.size} of them${wordy.length ? `; too much: ${wordy.join(" | ")}` : ""})`);
 }
 await ctx.close();
 server.close();

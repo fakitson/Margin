@@ -70,7 +70,7 @@ const GONE_MS = 20000;
 const BUSY_MS = 45000;
 const ASLEEP_MS = 8000;
 // You closed the helper tab (or its window) while it was asking. Try again opens a new one.
-const CLOSED = (name) => `The ${name} tab Margin asks in was closed before the answer came. Try again.`;
+const CLOSED = (name) => `Margin's ${name} tab was closed. Try again.`;
 
 const loadState = chrome.storage.session
   .get("helpers")
@@ -161,11 +161,12 @@ async function freshChat(st, url, originTab, force) {
   const name = NAMES[siteOfUrl(url)];
   if (ok && ok.ok) return;
   if (ok && ok.closed) throw new Error(CLOSED(name));
-  if (ok && ok.login) throw new Error(`${name} wants you to log in. Open ${name} in this browser, log in, then try again.`);
-  if (ok && ok.limit) throw new Error(`${name} says you've hit a limit: "${String(ok.limit).slice(0, 200)}". Wait until it resets, then try again.`);
-  if (ok && ok.nobox) throw new Error(`Margin couldn't find the chat box in the ${name} tab. ${name} may have changed its page, or it's showing something else: open the tab to see, then try again.`);
-  if (ok && ok.away) throw new Error(`${name} didn't open in the helper tab. Check that you're online and logged in to ${name} in this browser, then try again.`);
-  throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
+  // (one short line each, the same words as in helper.js)
+  if (ok && ok.login) throw new Error(`${name} wants you to log in. Log in there, then try again.`);
+  if (ok && ok.limit) throw new Error(`${name} says you've hit a limit: "${String(ok.limit).slice(0, 110)}"`);
+  if (ok && ok.nobox) throw new Error(`Margin couldn't find the chat box on ${name}. Open ${name} to see, then try again.`);
+  if (ok && ok.timeout) throw new Error(`${name} took too long to open. Try again.`);
+  throw new Error(`${name} didn't open. Check that you're online and logged in, then try again.`);
 }
 
 // A tab of Margin's that it can't use any more: closed, unless you're looking at it.
@@ -320,7 +321,7 @@ function runJob(d, pickedUp) {
       resolve();
     };
     // the same question again, from the start, in a fresh chat (or as a ?q= link)
-    const restart = async (url, why, force) => {
+    const restart = async (url, force) => {
       reloading = true;
       try {
         await freshChat(st, url, d.origin, force);
@@ -332,7 +333,7 @@ function runJob(d, pickedUp) {
         saveJobs();
         return true;
       } catch (e) {
-        finish(`${why} (${e.message})`);
+        finish(e.message);
       } finally {
         reloading = false;
         lastHeard = Date.now();
@@ -346,11 +347,11 @@ function runJob(d, pickedUp) {
       d.picSwap = null;
       relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, noPicture: true });
     };
-    const retry = async (why) => {
+    const retry = async () => {
       d.retried = true;
       pictureLost();
       saveJobs();
-      if (await restart(d.url, why)) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.fullPrompt, wantUrl: !isTemporary(d.url), image: d.image || null });
+      if (await restart(d.url)) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.fullPrompt, wantUrl: !isTemporary(d.url), image: d.image || null });
     };
     const job = {
       data: d,
@@ -358,7 +359,7 @@ function runJob(d, pickedUp) {
       onProgress(m) {
         lastHeard = Date.now();
         if (m.error) {
-          if (m.transient && !d.gotText && !d.retried) return void retry(m.error);
+          if (m.transient && !d.gotText && !d.retried) return void retry();
           return finish(m.error, m.tooLong);
         }
         if (m.sent && !d.sent) {
@@ -418,10 +419,9 @@ function runJob(d, pickedUp) {
         // browser unloaded it: lost after a few seconds. Nobody there: longer (a page can take a
         // while to load). Silent: longer still (a busy page used to be reloaded, losing a question
         // that was going out).
-        if (!d.gotText && !d.retried) retry(`${name} lost your question`);
-        else if (t && (t.discarded || t.frozen)) finish(`The browser put the ${name} tab to sleep before the answer was done. Try again.`);
-        else if (r === undefined) finish(`The ${name} tab stopped responding before the answer was done (this computer may have a lot to do right now). Try again.`);
-        else finish(`The ${name} tab stopped answering before the answer was done (it reloaded or crashed). Try again.`);
+        // (put to sleep, too busy, reloaded or crashed: what you can do is the same)
+        if (!d.gotText && !d.retried) retry();
+        else finish(`${name} stopped answering. Try again.`);
       }
     }, 250);
     // the helper tab sees whether the site still works on it, and gives up after 30 minutes; this

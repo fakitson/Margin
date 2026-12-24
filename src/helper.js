@@ -318,7 +318,7 @@
     const loginWall = () =>
       /\/(auth|login|log-in|signin|sign-in)\b/i.test(location.pathname) ||
       (!composer() && [...document.querySelectorAll('a, button, [role="button"]')].some((b) => visible(b) && LOGIN.test(norm(b.innerText))));
-    const LOGIN_MSG = `${NAME} wants you to log in. Open ${NAME} in this browser, log in, then try again.`;
+    const LOGIN_MSG = `${NAME} wants you to log in. Log in there, then try again.`;
     // A login asked for in a pop-up over the chat (the session ran out while the tab was open).
     const loginAsked = () => loginWall() || dialogs().some((d) => [...d.querySelectorAll('a, button, [role="button"]')].some((b) => visible(b) && LOGIN.test(norm(b.innerText))));
 
@@ -360,23 +360,26 @@
       }
       return "";
     };
-    const limitMsg = (said) => `${NAME} says you've hit a limit: "${said}". Wait until it resets, then try again.`;
+    // What people read when it fails: one short line. (The button under it says "Try again".)
+    const quote = (said) => (said.length > 110 ? `"${said.slice(0, 109).trimEnd()}…"` : `"${said}"`);
+    const limitMsg = (said) => `${NAME} says you've hit a limit: ${quote(said)}`;
     // typed but never sent: most likely the site changed its chat box or its Send button
-    const CHANGED = `${NAME} may have changed its page: open the ${NAME} tab to see, or ask in the main chat.`;
-    const NO_BOX = `Margin couldn't find the chat box in the ${NAME} tab. ${NAME} may have changed its page, or it's showing something else: open the tab to see, then try again.`;
+    const NOT_SENT = `Margin couldn't ask ${NAME}. Try again, or ask in the main chat.`;
+    const NO_BOX = `Margin couldn't find the chat box on ${NAME}. Open ${NAME} to see, then try again.`;
     // More than the site takes: the page that asked tries again with less of the chat (askHelper)
     const tooMuch = (id) => post({ id, error: `That's too long for ${NAME}. Ask in the main chat.`, step: "length", tooLong: true });
     const SILENT = `${NAME} stopped answering. Try again.`;
-    // hint: what you can do about it
-    const fail = (id, step, details, hint) => {
+    // says: when neither the site nor the page shows what's wrong. details: for whoever looks into
+    // it (in the console of Margin's tab)
+    const fail = (id, says = SILENT, details = "") => {
+      if (details) console.info(`Margin: ${details}`);
       if (saysTooLong()) return tooMuch(id);
       if (loginAsked()) return post({ id, error: LOGIN_MSG, step: "login" });
       const seen = pageProblem();
       const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice();
       if (limit) return post({ id, error: limitMsg(limit), step: "limit" });
-      if (hint === SILENT && !seen) return post({ id, error: SILENT, step });
       const transient = !!seen && TRANSIENT.test(seen) && !NOT_TRANSIENT.test(seen);
-      post({ id, error: `${NAME} got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}${hint ? ` ${hint}` : ""}${details ? ` (${details})` : ""}`, step, transient });
+      post({ id, error: seen ? `${NAME} says: ${quote(seen)}` : says, step: "failed", transient });
     };
 
     // ---- reading the answer ----
@@ -875,7 +878,7 @@
       // (a site that keeps only the start of a long question: yours is at its end)
       const got = squash(box.tagName === "TEXTAREA" ? box.value : box.textContent).length;
       if (typed === LONG || (got && prompt.length > 2000 && got < 0.8 * squash(prompt).length)) return tooMuch(id);
-      if (!boxText(box)) return fail(id, "typing your question", `editor: ${typed}`, CHANGED);
+      if (!boxText(box)) return fail(id, NOT_SENT, `typing: ${typed}`);
       const head = squash(prompt).slice(0, 24);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
@@ -986,7 +989,7 @@
         }
         i++; // still in the box: the next way
       }
-      if (!sent) return fail(id, "sending your question", `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}`, CHANGED);
+      if (!sent) return fail(id, NOT_SENT, `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}`);
       askedHere = true;
       post({ id, sent: true });
       if (document.activeElement === box) box.blur();
@@ -1083,7 +1086,7 @@
         return null;
       }, READ_MS);
       if (started === "login") return post({ id, error: LOGIN_MSG, step: "login" });
-      if (started !== "ok") return fail(id, "waiting for the answer", "", started === "problem" || started === "limit" ? "" : SILENT);
+      if (started !== "ok") return fail(id);
 
       // 2) read it as it's written; it's done when the site says so and nothing moves
       let last = "";
@@ -1169,7 +1172,7 @@
               cutOff = true; // keep what arrived, said to be unfinished
               break;
             }
-            return fail(id, "waiting for the answer");
+            return fail(id);
           }
         } else problemSince = 0;
         // The answer stopped coming but the site never said it's done (its Stop button stays
@@ -1181,14 +1184,14 @@
         }
         if (!last) {
           // nothing written and no sign the site is working on it (no Stop, no "busy")
-          if (still() > (stop || weak ? HANG_MS : NO_START_MS)) return fail(id, "waiting for the answer", "", SILENT);
+          if (still() > (stop || weak ? HANG_MS : NO_START_MS)) return fail(id);
           if (limitNotice()) {
             limitSince = limitSince || now;
-            if (now - limitSince > 2500) return fail(id, "waiting for the answer");
+            if (now - limitSince > 2500) return fail(id);
           } else limitSince = 0;
         }
         if (now > end) {
-          if (!last) return fail(id, "waiting for the answer", "", SILENT);
+          if (!last) return fail(id);
           cutOff = !!(stop || weak);
           break;
         }
@@ -1196,7 +1199,7 @@
         do await nextWake(250);
         while (Date.now() - lastRead < 50);
       }
-      if (!last) return fail(id, "reading the answer");
+      if (!last) return fail(id);
       // The site moves a new saved chat to its own address (…/c/<id>, /chat/<id>, /app/<id>) once it starts.
       const chatUrl = wantUrl ? url || chatUrlNow() || (await waitFor(chatUrlNow, 1500)) : null;
       post({ id, text: last, done: true, chatUrl, cutOff });
@@ -1213,7 +1216,7 @@
       // the question is still in the chat box after all: send it the way that works here
       const box = !ok && composer();
       if (box && boxText(box) && realKeysFirst) ok = (await realKeys(box)) === "real keys" && (await waitFor(went, 8000));
-      if (!ok) return fail(id, "sending your question", "it didn't show up in the chat", CHANGED);
+      if (!ok) return fail(id, NOT_SENT, "the question didn't show up in the chat");
       askedHere = true;
       post({ id, sent: true });
       return readReply(id, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
@@ -1223,7 +1226,7 @@
       working.add(reqId);
       busy = busy
         .then(job)
-        .catch((err) => post({ id: reqId, error: String(err) }))
+        .catch((err) => fail(reqId, NOT_SENT, String((err && err.stack) || err)))
         .finally(() => working.delete(reqId));
     };
     chrome.runtime.onMessage.addListener((m, _sender, reply) => {
