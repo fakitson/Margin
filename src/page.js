@@ -1508,6 +1508,9 @@ ${globalThis.MarginMd.css}
   // page with this address has them, see at). Another tab with this page, your notes page or your
   // other computer may change them too: then this tab follows (take), so its saves undo nothing.
   let filed = null; // Map id → note (null: not read yet)
+  let shut = false; // (it couldn't be read)
+  let odd = []; // (what this version can't read of them: it stays as it is)
+  const readable = (n) => !!n && !!n.id && Array.isArray(n.turns) && n.turns.length > 0;
   let missed = false; // (it changed meanwhile)
   // Every save of this tab is signed, each with a mark of its own that counts once: whoever changes
   // the notes later may leave it in.
@@ -1516,6 +1519,7 @@ ${globalThis.MarginMd.css}
   const isOwn = (rec) => ownSaves.delete((rec || {}).by);
   const wrote = new Map(); // when this tab last changed a note (id → time)
   let saveTimer = 0;
+  let fails = 0; // how often in a row a save didn't work
   function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(write, 200);
@@ -1531,13 +1535,19 @@ ${globalThis.MarginMd.css}
         if (JSON.stringify(kept(n)) !== JSON.stringify(filed.get(n.id))) wrote.set(n.id, Date.now());
         filed.set(n.id, kept(n));
       }
-      const list = [...filed.values()];
+      const list = [...odd, ...filed.values()];
       const updated = Date.now();
-      const title = address() === shownFor || !list.length ? pageTitle() : list.at(-1).pageTitle;
+      const title = address() === shownFor || !filed.size ? pageTitle() : list.at(-1).pageTitle;
       const key = `margin-web:${shownFor}`;
-      await (list.length ? chrome.storage.local.set({ [key]: { title, url: shownFor, updated, by: sign(), notes: list } }) : chrome.storage.local.remove(key)).catch(() => {});
+      const done = await (list.length ? chrome.storage.local.set({ [key]: { title, url: shownFor, updated, by: sign(), notes: list } }) : chrome.storage.local.remove(key)).then(() => true, () => false);
+      fails = done ? 0 : fails + 1;
+      if (!done && !saveTimer && key === `margin-web:${shownFor}`) {
+        saveTimer = setTimeout(write, Math.min(fails, 10) * 1000); // (once more in a moment)
+        if (fails === 3) toast("Couldn't save your notes yet. Trying again.", 5000);
+      }
     }
-    for (const n of all) if (!here.includes(n)) await saveApart(n, "back");
+    if (shut && webOn) await loadNotes(3); // (they come first, then they're saved with this: take)
+    for (const n of all) if (!here.includes(n) && !(filed && n.url === shownFor)) await saveApart(n, "back");
   }
   const worth = (n) => n.turns.length && (n.turns[0].a || n.unfinished);
   const kept = ({ busy, error, ...n }) => (n.kind === "summary" ? { ...n, context: undefined } : n);
@@ -1549,20 +1559,27 @@ ${globalThis.MarginMd.css}
       if (!alive()) return;
       const key = keyOf(note);
       const page = (await chrome.storage.local.get(key))[key] || { title: note.pageTitle, url: note.url, notes: [] };
-      const i = page.notes.findIndex((n) => n.id === note.id);
+      const i = page.notes.findIndex((n) => n && n.id === note.id);
       if (i < 0 && how !== "back") return; // deleted meanwhile
       page.notes.splice(i < 0 ? page.notes.length : i, i < 0 ? 0 : 1, ...(how === "gone" || !worth(note) ? [] : [kept(note)]));
       await (page.notes.length ? chrome.storage.local.set({ [key]: { ...page, updated: Date.now() } }) : chrome.storage.local.remove(key));
     }).catch(() => {}));
   hear(window, "pagehide", () => (saveTimer || notes.some((n) => n.busy)) && write());
   hear(window, "pageshow", (e) => e.persisted && webOn && loadNotes()); // (Back brought the page as you left it: its notes may have changed since)
-  async function loadNotes() {
+  async function loadNotes(tries = 0) {
     const url = shownFor;
     const key = `margin-web:${url}`;
     missed = false;
-    const r = await chrome.storage.local.get(key).catch(() => ({}));
+    const r = await chrome.storage.local.get(key).catch(() => null);
     if (url !== shownFor || retired) return;
     if (missed) return loadNotes();
+    // They couldn't be read. That's not "no notes": a new one is only added to them until they can (see write).
+    if (!r) {
+      if (tries < 3) setTimeout(() => url === shownFor && !retired && loadNotes(tries + 1), 200 * (tries + 1));
+      else (shut = true), toast("Couldn't open this page's notes.", 8000, "Try again", () => loadNotes());
+      return;
+    }
+    shut = false;
     take(r[key]);
     jumpIfAsked();
   }
@@ -1572,14 +1589,16 @@ ${globalThis.MarginMd.css}
   function take(rec) {
     const had = filed;
     let again = false;
-    filed = new Map(((rec || {}).notes || []).filter((n) => n && n.id && Array.isArray(n.turns) && n.turns.length).map((n) => [n.id, queue.tidy(n)]));
+    const all = (rec || {}).notes || [];
+    odd = all.filter((n) => !readable(n));
+    filed = new Map(all.filter(readable).map((n) => [n.id, queue.tidy(n)]));
     for (const n of notes.filter((x) => x.url === shownFor && x.turns.length)) {
       const t = filed.get(n.id);
       if (!t && had && had.has(n.id)) {
         // deleted elsewhere, or two tabs saved at the same moment: then this one's goes in again
         if (rec && Math.abs((rec.updated || 0) - (wrote.get(n.id) || 0)) < 1000) again = true;
         else takeOff(n);
-      }
+      } else if (!t && !had && worth(n)) again = true; // (made before they could be read)
       const on = n.busy && elsewhere.has(n.id) && t && t.turns.length > n.turns.length; // (the other tab is at its next question)
       if (!t || (n.busy && !on)) continue;
       if (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length) again = true; // (this tab has the answer)

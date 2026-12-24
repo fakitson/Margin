@@ -65,6 +65,7 @@ jobs:
           - e2e-perf.mjs
           - e2e-web.mjs
           - e2e-web-lines.mjs
+          - e2e-web-kept.mjs
           - e2e-smooth.mjs
           - e2e-open-tabs.mjs
           - e2e-no-address.mjs
