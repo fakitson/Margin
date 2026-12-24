@@ -99,8 +99,11 @@ function nameFromUrl(u) {
 // a PDF's own title, when it's a real one (not "Microsoft Word - draft3.docx" or "PowerPoint Presentation")
 const goodTitle = (t) => {
   t = String(t || "").replace(/\s+/g, " ").trim();
-  return t.length > 2 && t.length < 140 && !/^(untitled|microsoft (word|powerpoint|excel)\b|powerpoint presentation|presentation\d*|slide ?\d|document\d*|title|unknown|none|\d+)$/i.test(t) && !/\.(docx?|pptx?|tex|dvi|indd|pages|key)$/i.test(t) ? t : "";
+  return t.length > 2 && t.length < 140 && !/^(untitled|about:blank|microsoft (word|powerpoint|excel)\b|powerpoint presentation|presentation\d*|slide ?\d|document\d*|title|unknown|none|\d+)$/i.test(t) && !/\.(docx?|pptx?|tex|dvi|indd|pages|key)$/i.test(t) ? t : "";
 };
+// a name that says nothing about what's in it
+const PLAIN = /^(the|and|for|file|files|download|downloads|view|viewer|attachment|document|doc|pdf|slides?|lectures?|lec|week|wk|chapter|part|handout|final|new|copy|version|ver|export|print|content|index|php|aspx?|html?|scan|untitled)$/i;
+const dull = (n) => /^[\da-f-]{16,}$/i.test(n) || !(n.match(/\p{L}{3,}/gu) || []).some((w) => !PLAIN.test(w));
 $("usualLabel").textContent = `Open in ${browser}'s viewer`;
 $("failUsual").textContent = `Open in ${browser}'s viewer`;
 $("usual").title = `Open this PDF in ${browser}'s own viewer, at this page`;
@@ -281,6 +284,10 @@ async function show(got, url) {
   }
   if (id !== loadId) return;
   textReady = true;
+  book = null;
+  // ("download.pdf", "8412.pdf": then what's on its first page is the better name.
+  // Not for a file on your computer: that's how you find it again)
+  if (!/^file:/.test(ident) && dull(name)) setName(goodTitle(bookNow().titles[0]) || name);
   contentsOf(got).then((list) => id === loadId && ((contents = list), (book = null)), () => {});
   // a scan: pictures of pages, with no words to highlight
   scan = slots.reduce((sum, s) => sum + s.text.length, 0) < 8 * slots.length;

@@ -197,7 +197,7 @@
   flex: 1 1 0; min-width: 0; height: 34px; margin-bottom: 16px; padding: 0 12px; border-radius: 11px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   color: var(--focus); background: color-mix(in srgb, var(--focus) 13%, transparent); transition: background-color .15s ease, transform .2s var(--spring);
 }
-.mb-next .mb-make { margin-bottom: 0; }
+.mb-next .mb-make { margin-bottom: 0; text-box: trim-both cap alphabetic; }
 /* on a PDF: from note to note, beside the pill */
 .mb-steps { pointer-events: auto; display: flex; height: 32px; border-radius: 999px; background: var(--glass-strong); box-shadow: var(--shadow); color: var(--muted); }
 .mb-bar .mb-steps button { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; transition: color .15s ease, background-color .15s ease; }

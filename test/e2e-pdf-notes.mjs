@@ -54,6 +54,8 @@ const mk = await maker.newPage();
 await mk.setContent(SLIDES_HTML);
 const SLIDES = await mk.pdf({ width: "1280px", height: "720px", printBackground: true });
 await mk.setContent(PAPER_HTML);
+const UNNAMED = await (await mk.setContent(SLIDES_HTML.replace(/<title>[^<]*/, "<title>untitled")), mk.pdf({ width: "1280px", height: "720px", printBackground: true }));
+await mk.setContent(PAPER_HTML);
 const PAPER = await mk.pdf({ format: "A4", printBackground: true });
 await mk.setContent(`<body style="margin:0"><canvas id="c" width="800" height="1100"></canvas><script>const g=c.getContext("2d");g.fillStyle="#eee";g.fillRect(0,0,800,1100);g.fillStyle="#333";g.font="28px serif";for(let i=0;i<20;i++)g.fillText("A page of a book, photographed",80,90+i*48)</script></body>`);
 const SCAN = await mk.pdf({ width: "800px", height: "1100px", printBackground: true });
@@ -69,7 +71,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -304,6 +306,13 @@ await page.keyboard.press("Escape");
 // ---------- 6. another PDF: its own notes ----------
 await open("paper.pdf");
 ok(await waitFor(async () => !(await M(".mb-pill:visible").count()), 3000), "another PDF starts without them");
+
+// ---------- 7. a PDF whose name says nothing ----------
+const called = () => page.locator("#name").innerText();
+await open("8412.pdf");
+ok((await called()) === "Week 2: Describing data" && (await page.title()) === "Week 2: Describing data", "\"8412.pdf\", without a title: it's called what its first slide says", await called());
+await open("Mean%20and%20median.pdf");
+ok((await called()) === "Mean and median", "a file name that says something stays", await called());
 
 await maker.close();
 await ctx.close();
