@@ -7,6 +7,7 @@
 | ask in a chat | your question, the line, the chat so far | the same AI, in a side chat |
 | ask on a website | your question, the line or picture, the page's text, title and address (nothing after `?`) | the AI you picked |
 | ask on a bank, payment or sign-in page (only by right-click) | your question, that paragraph, the page's title and address. Never its text, never a picture | the AI you picked |
+| ask on a PDF | your question, the line, the PDF's text (a long one: the pages around your line), its title and address (nothing after `?`), a picture of the line if it's a formula. Never the file | the AI you picked |
 | do nothing | "Is there a new version?", twice a day | GitHub |
 
 ## Where the side chats go
@@ -24,4 +25,5 @@ They're saved in your browser. With sync on, they follow your browser login (Chr
 ## What the browser asks
 
 - **"Read and change data on websites":** to see which line you double-click. Only if you switch on *Any website*.
+- **"Allow access to file URLs":** only for PDFs on your computer. Without it, you pick the file yourself.
 - **"Debugger":** ChatGPT only takes real key presses, so Margin presses Enter for real, in its own tab. Chrome shows *"Margin started debugging this browser"* for a second. It's used for nothing else.

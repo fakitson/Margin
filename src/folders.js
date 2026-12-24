@@ -73,7 +73,7 @@
         const top = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
         const main = top ? plain(those.find((n) => low(n.subject) === top[0]).subject) : "";
         const title = plain((pages.size > 1 && those.at(-1).pageTitle) || v.chatTitle || v.title, 200) || (site === "web" ? hostOf(url) : "Untitled chat");
-        const chat = { key, site, title, url: url && url + at, updated: v.updated || 0 };
+        const chat = { key, site, title, url: url && url + at, updated: v.updated || 0, ...(v.pdf ? { pdf: true } : {}) };
         for (const n of those) {
           const moved = f.moved[noteRef(key, n.id)];
           const home = named(f, plain(n.subject) || main); // (where it goes by itself)

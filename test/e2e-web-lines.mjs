@@ -1,8 +1,7 @@
 // Double-click a line on any website, as in the chats (mocked, offline): which line you get, the
 // question box beside it, the thin line that joins a note to its text, notes that make room for
 // each other, narrow windows, boxes that scroll on their own, dark pages, coming back later, what
-// you copy (out of a note, and off a page with notes on it), and what Margin says on a PDF (it can't
-// read those).
+// you copy (out of a note, and off a page with notes on it), and Summarise on a PDF (it can't yet).
 // The page is a stand-in encyclopedia article laid out like Wikipedia's (mock-wiki.html).
 // Run: node test/e2e-web-lines.mjs
 import { createRequire } from "node:module";
@@ -1087,27 +1086,18 @@ await clearAll();
   await book.close();
 }
 
-// ---------- a PDF in the browser's own viewer: Margin can't see inside it, and says so ----------
+// ---------- a PDF: Margin's own viewer opens (e2e-pdf checks the rest); it can't summarise yet ----------
 {
   await page.goto("https://wiki.example/tides.pdf").catch(() => {});
-  await page.waitForFunction(() => document.contentType === "application/pdf" && !!document.querySelector("margin-page"), null, { timeout: 8000 });
-  await pause(500);
-  const says = () => S(".toast").innerText({ timeout: 2500 }).catch(() => "");
+  await page.waitForFunction(() => document.contentType === "application/pdf" && !!document.querySelector("margin-pdf-button"), null, { timeout: 8000 });
   const before = bodies.length;
-  // right-click → Ask Margin: the click comes from a frame of the viewer that no extension may touch
-  await sw.evaluate(async () => {
-    const [tab] = await chrome.tabs.query({ url: "https://wiki.example/*" });
-    chrome.contextMenus.onClicked.dispatch({ menuItemId: "ask-margin", frameId: 999999, selectionText: "Tides and the moon" }, tab);
-  });
-  const asked = await says();
-  ok(/can't read PDFs/.test(asked), "a PDF, right-click → Ask Margin: it says Margin can't read PDFs yet, and what to do instead", asked);
+  await sw.evaluate(async () => intoTab((await chrome.tabs.query({ url: "https://wiki.example/*" }))[0].id, 0, { type: "page-summary" }));
+  await page.waitForURL(/src\/pdf\.html/, { timeout: 8000 }).catch(() => {});
+  const says = await S(".toast").innerText({ timeout: 10000 }).catch(() => "");
+  ok(/can't summarise PDFs yet/.test(says) && bodies.length === before && !(await S(".card").count()), "Summarise on a PDF: Margin's viewer says it can't yet (no question about an empty page)", { says, asked: bodies.length - before });
   await pause(400);
   const msg = await S(".toast").boundingBox();
   ok(msg && near(msg.x + msg.width / 2, 720, 1), "...in the middle of the window, at the bottom", msg);
-  await S(".toast").evaluateAll((all) => all.forEach((t) => t.remove()));
-  await sw.evaluate(async () => intoTab((await chrome.tabs.query({ url: "https://wiki.example/*" }))[0].id, 0, { type: "page-summary" }));
-  const summed = await says();
-  ok(/can't read PDFs/.test(summed) && bodies.length === before && !(await S(".card").count()), "...Summarise there says the same (no question about an empty page)", { summed, asked: bodies.length - before });
 }
 
 await ctx.close();

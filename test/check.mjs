@@ -63,9 +63,12 @@ ok(
   `the Firefox build loads every script the background imports (${ffm.background.scripts.join(", ")})`
 );
 // pages the extension opens itself
-for (const f of ["src/popup.html", "src/notebook.html", "src/sheet.html", "src/share.html"]) {
+for (const f of ["src/popup.html", "src/notebook.html", "src/sheet.html", "src/share.html", "src/pdf.html"]) {
   const html = fs.readFileSync(path.join(root, f), "utf8");
   const refs = [...html.matchAll(/(?:src|href)="([^"#:]+)"/g)].map((x) => x[1]);
   const gone = refs.filter((r) => !fs.existsSync(path.resolve(path.dirname(path.join(root, f)), r)));
   ok(!gone.length, `${f}: every local file it links exists${gone.length ? ` (missing ${gone.join(", ")})` : ""}`);
 }
+// "never by itself on a bank's site": the PDF button goes by the same list as the rest
+const hosts = ["src/page.js", "src/pdf-button.js"].map((f) => (/const SENSITIVE_HOST = .*/.exec(fs.readFileSync(path.join(root, f), "utf8")) || [])[0]);
+ok(hosts[0] && hosts[0] === hosts[1], "page.js and pdf-button.js leave the same sites alone");

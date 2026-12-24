@@ -393,12 +393,21 @@ document.body.classList.add("weboff"); // (until the setting is read)
 // In the toolbar popup on a website: a switch just for this site.
 if (!document.body.classList.contains("page") && chrome.tabs)
   chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
+    // A PDF in the browser's own viewer: open it with Margin (also the way back to it after the ✕
+    // on its corner button).
+    const withMargin = () => {
+      $("withMargin").classList.remove("hide");
+      $("withMargin").onclick = () => chrome.tabs.update(tab.id, { url: `${chrome.runtime.getURL("src/pdf.html")}?${new URLSearchParams({ file: tab.url, from: "viewer" })}` }).then(() => window.close()).catch(() => {});
+    };
     let host = "";
     try {
       const u = new URL(tab.url);
+      if (u.protocol === "file:" && /\.pdf$/i.test(u.pathname)) return withMargin();
       if (/^https?:$/.test(u.protocol) && !/(^|\.)(claude\.ai|chatgpt\.com|gemini\.google\.com)$/.test(u.hostname)) host = u.hostname;
     } catch {}
     if (!host) return;
+    // (clicking Margin's button lets Margin see what kind of page this is)
+    if (await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => document.contentType }).then(([r]) => !!r && r.result === "application/pdf", () => false)) return withMargin();
     $("summ").classList.remove("hide");
     $("summ").onclick = () => chrome.runtime.sendMessage({ type: "summarise-tab", tabId: tab.id }).then(() => window.close()).catch(() => {});
     // Notes made on this page? Put them on one printable study sheet.
@@ -568,4 +577,8 @@ if ($("sess") && globalThis.MarginSessions && !document.body.classList.contains(
   const openNotes = (id) => chrome.runtime.sendMessage({ type: "open-notes", session: id }).then(() => !isPage && window.close(), () => {});
   $("sessSee").onclick = () => openNotes(on && on.id);
   $("allNotes").onclick = () => openNotes(); // (your notes page: the session that's on, else your newest note's folder)
+  // Margin's PDF viewer, to choose a PDF from your computer
+  chrome.storage.local.get("pdfButton").then(({ pdfButton }) => ($("pdfBtn").checked = pdfButton !== false));
+  $("pdfBtn").onchange = () => chrome.storage.local.set({ pdfButton: $("pdfBtn").checked });
+  $("openPdf").onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL("src/pdf.html") }).then(() => window.close()).catch(() => {});
 }

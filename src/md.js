@@ -2348,7 +2348,11 @@ ${swirlPath()}
       const [was, now] = [foot, next].map((f) => f.querySelector("input"));
       for (const { name } of [...was.attributes]) if (!now.hasAttribute(name)) was.removeAttribute(name);
       for (const { name, value } of now.attributes) if (was.getAttribute(name) !== value) was.setAttribute(name, value);
-      foot.querySelector(".queue").replaceWith(next.querySelector(".queue"));
+      const [field, fresh] = [foot, next].map((f) => f.querySelector(":scope > .field"));
+      const around = [...next.children];
+      for (const el of [...foot.children]) if (el !== field) el.remove();
+      field.before(...around.slice(0, around.indexOf(fresh)));
+      field.after(...around.slice(around.indexOf(fresh) + 1));
       const parts = [...t.content.children];
       const at = parts.indexOf(next);
       for (const el of [...card.children]) if (el !== foot) el.remove();

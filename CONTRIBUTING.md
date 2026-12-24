@@ -15,6 +15,7 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | --- | --- |
 | `content.js`, `ui-css.js` | Notes in chats: finding lines, the double-click, the layout |
 | `page.js`, `place.js` | Notes on any other website |
+| `pdf.*`, `pdf-button.js` | Margin's PDF viewer (PDF.js draws, `page.js` runs on top), and the button that opens it |
 | `md.js` | How every answer looks: text, tables, code, formulas |
 | `layer.js` | What of the site lies over its text (header, menu, dialog): notes go under it |
 | `notes-bar.js` | The notes list and its ⋯ |

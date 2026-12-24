@@ -660,7 +660,7 @@ if (globalThis.MarginSessions) {
   // being written when this part last stopped were lost with it)
   sessionsWrite((v) => globalThis.MarginSessions.stopMaking(v, "Margin stopped before your session notes were done. Try again."));
 }
-const NOTE_KEY = /^margin:(claude|chatgpt|gemini):.|^margin-web:https?:\/\/./;
+const NOTE_KEY = /^margin:(claude|chatgpt|gemini):.|^margin-web:(https?|file):\/\/./;
 const sessionReply = (r) => {
   const s = r && r.v && globalThis.MarginSessions.info(r.v);
   return { ok: true, session: s || null };
@@ -890,23 +890,37 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   openNotesPage(hash, sender).then(() => reply(true), () => reply(false));
   return true;
 });
+// ---------- PDFs: Margin's own viewer (src/pdf.html) ----------
+// "Open with Margin" in the corner of the browser's own PDF viewer (page.js), or right-click →
+// Ask Margin on a line there: the PDF opens in Margin's viewer, in the same tab. It's opened from
+// here, not by the website's page, so no website can open or detect it, and reloading works.
+const pdfViewer = (params) => `${chrome.runtime.getURL("src/pdf.html")}?${new URLSearchParams(params)}`;
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || msg.type !== "pdf-open" || !sender.tab || sender.frameId || !/^(https?|file):\/\//.test(sender.url || "")) return;
+  const ask = typeof msg.ask === "string" ? msg.ask.slice(0, 1500) : "";
+  chrome.tabs.update(sender.tab.id, { url: pdfViewer({ file: sender.url, from: "viewer", ...(ask ? { ask } : {}), ...(msg.summary ? { summary: "1" } : {}) }) }).catch(() => {});
+});
+
 // From your notes page: open a note's chat (the tab it's in already, if it's open) and show the
 // note beside its line. Margin can't read tab addresses, so it asks the tabs, like Revise does.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "open-note" || !String(sender.url || "").startsWith(chrome.runtime.getURL("src/"))) return;
   const chat = /^margin:(claude|chatgpt|gemini):./.test(msg.key || "") && /^https:\/\/(claude\.ai|chatgpt\.com|gemini\.google\.com)\//.test(msg.url || "");
   const web = /^margin-web:https?:\/\/./.test(msg.key || "") && /^https?:\/\//.test(msg.url || "");
-  if (!chat && !web) return;
+  const file = /^margin-web:file:\/\/./.test(msg.key || "");
+  if (!chat && !web && !file) return;
   (async () => {
     const id = String(msg.id || "");
     await chrome.storage.local.set({ jumpOnOpen: { key: msg.key, id, at: Date.now() } });
+    // (a PDF's notes live in Margin's PDF viewer)
+    const saved = (await chrome.storage.local.get(msg.key).catch(() => ({})))[msg.key] || {};
     const tabs = await chrome.tabs.query({}).catch(() => []);
     const asks = tabs.map((t) => chrome.tabs.sendMessage(t.id, { type: "margin-jump", key: msg.key, id, url: msg.url }).then((r) => (r && r.here ? t : null), () => null));
     const open = (await Promise.all(asks)).find(Boolean);
     if (open) {
       await chrome.tabs.update(open.id, { active: true });
       await chrome.windows.update(open.windowId, { focused: true }).catch(() => {});
-    } else await chrome.tabs.create({ url: msg.url });
+    } else await chrome.tabs.create({ url: file ? pdfViewer({ name: saved.title || "your PDF" }) : saved.pdf ? pdfViewer({ file: msg.url }) : msg.url }); // (a file from your computer: you pick it again)
   })().then(() => reply(true), () => reply(false));
   return true;
 });
@@ -1119,6 +1133,24 @@ const PAGE_SCRIPT = {
   persistAcrossSessions: true,
 };
 
+// "Open with Margin" on PDFs (pdf-button.js; it does nothing on anything else). PDFs from your
+// computer have it from the start (manifest.json). On websites it's where Margin may look: all of
+// them with "Ask Margin on every website", else the ones you said yes for in Margin's PDF viewer.
+const PDF_SCRIPT = { id: "margin-pdf", js: ["src/pdf-button.js"], excludeMatches: PAGE_SCRIPT.excludeMatches, runAt: "document_idle", allFrames: false, persistAcrossSessions: true };
+async function syncPdfButton(all) {
+  const { origins = [] } = await chrome.permissions.getAll();
+  const matches = all ? EVERYWHERE : origins.filter((o) => /^https?:/.test(o) && !EVERYWHERE.includes(o) && !CHAT_RE.test(o));
+  await chrome.storage.local.set({ pdfOn: all ? "all" : matches }); // (for the PDFs open now)
+  const [reg] = await chrome.scripting.getRegisteredContentScripts({ ids: [PDF_SCRIPT.id] });
+  if (!matches.length) return void (reg && (await chrome.scripting.unregisterContentScripts({ ids: [PDF_SCRIPT.id] })));
+  if (!reg) await chrome.scripting.registerContentScripts([{ ...PDF_SCRIPT, matches }]);
+  else if (String(reg.matches) !== String(matches) || String(reg.js) !== String(PDF_SCRIPT.js)) await chrome.scripting.updateContentScripts([{ ...PDF_SCRIPT, matches }]);
+}
+// (PDFs you had open when you installed Margin get it too, without a reload)
+async function pdfTabs() {
+  for (const t of await chrome.tabs.query({ url: ["file:///*.pdf", "file:///*.PDF"] }).catch(() => [])) if (!t.discarded) chrome.scripting.executeScript({ target: { tabId: t.id }, files: PDF_SCRIPT.js }).catch(() => {});
+}
+
 // "On every website": needs the browser's permission (asked once, from the welcome page or
 // Settings). Margin then shows a small "Ask Margin" button when you highlight text.
 let syncing = Promise.resolve(); // (one at a time: two at once would both try to register it)
@@ -1134,6 +1166,7 @@ async function syncNow(injectOpenTabs) {
     // registered by an older Margin with fewer files: bring the list up to date
     if (on && reg.length && String(reg[0].js) !== String(PAGE_SCRIPT.js)) await chrome.scripting.updateContentScripts([{ id: PAGE_SCRIPT.id, js: PAGE_SCRIPT.js }]);
     if (!on && reg.length) await chrome.scripting.unregisterContentScripts({ ids: [PAGE_SCRIPT.id] });
+    await syncPdfButton(on);
     if (on && injectOpenTabs) {
       // tabs that were already open get it too, without a reload
       const sensitive = new RegExp(`(^|\\.)(${SENSITIVE_HOSTS.map((h) => h.replace(/\./g, "\\.")).join("|")})$`, "i");
@@ -1143,7 +1176,7 @@ async function syncNow(injectOpenTabs) {
           host = new URL(t.url).hostname;
         } catch {}
         if (!t.url || CHAT_RE.test(t.url) || sensitive.test(host)) continue;
-        putInto(t.id, PAGE_SCRIPT.js, "__marginPage");
+        putInto(t.id, [...PDF_SCRIPT.js, ...PAGE_SCRIPT.js], "__marginPage");
       }
     }
     return on;
@@ -1153,7 +1186,7 @@ async function syncNow(injectOpenTabs) {
 }
 chrome.permissions.onAdded.addListener(async (p) => {
   // you just said yes in the browser's prompt: that means on (even if the Settings popup closed meanwhile)
-  if ((p.origins || []).length) await chrome.storage.local.set({ everywhere: true }).catch(() => {});
+  if ((p.origins || []).some((o) => EVERYWHERE.includes(o))) await chrome.storage.local.set({ everywhere: true }).catch(() => {});
   syncEverywhere(true);
 });
 chrome.permissions.onRemoved.addListener(() => syncEverywhere(false));
@@ -1172,7 +1205,12 @@ chrome.storage.onChanged.addListener((ch, area) => {
 // clicking it lets Margin into that one tab, that one time.
 function makeMenu() {
   chrome.contextMenus.removeAll(async () => {
-    if (!(await webOn())) return;
+    // a PDF, or a link to one: open it with Margin (with "Margin on websites" off too: you ask for it)
+    const pdfs = ["https://*/*.pdf", "https://*/*.pdf?*", "http://*/*.pdf", "http://*/*.pdf?*", "https://*/*.PDF", "https://arxiv.org/pdf/*", "https://openreview.net/pdf*"];
+    const web = await webOn();
+    chrome.contextMenus.create({ id: "open-pdf", title: "Open this PDF with Margin", contexts: ["page", "frame", ...(web ? [] : ["selection"])], documentUrlPatterns: ["file:///*.pdf", "file:///*.PDF", ...pdfs] }, () => void chrome.runtime.lastError);
+    chrome.contextMenus.create({ id: "open-pdf-link", title: "Open this PDF with Margin", contexts: ["link"], targetUrlPatterns: pdfs }, () => void chrome.runtime.lastError);
+    if (!web) return;
     const where = ["https://*/*", "http://*/*", "file:///*"];
     chrome.contextMenus.create({ id: "ask-margin", title: "Ask Margin about “%s”", contexts: ["selection"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
     chrome.contextMenus.create({ id: "ask-picture", title: "Ask Margin about this picture", contexts: ["image"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
@@ -1180,15 +1218,17 @@ function makeMenu() {
   });
 }
 // Right-click says what it would summarise ("Summarise this email with Margin"): the page
-// tells us just before the menu opens.
+// tells us just before the menu opens. On a PDF it's only "Open this PDF with Margin" (one item
+// stands in the menu itself; two would go into a "Margin" submenu, a step further away).
 chrome.runtime.onMessage.addListener((msg) => {
   if (!msg || msg.type !== "menu-word") return;
   const word = /^(article|post|email|recipe|job ad|paper|thread|product page)$/.test(msg.word) ? msg.word : "page";
-  chrome.contextMenus.update("summarise", { title: `Summarise this ${word} with Margin` }, () => void chrome.runtime.lastError);
+  chrome.contextMenus.update("summarise", { title: `Summarise this ${word} with Margin`, visible: msg.word !== "pdf" }, () => void chrome.runtime.lastError);
 });
 chrome.runtime.onInstalled.addListener(() => {
   makeMenu();
   syncEverywhere(false);
+  pdfTabs();
 });
 // (also after an update or a reinstall: Margin restarts then too, and forgets the tabs it had open)
 chrome.runtime.onInstalled.addListener(() => closeLeftoverHelpers());
@@ -1238,15 +1278,46 @@ async function intoTab(tabId, frameId, msg) {
   await chrome.tabs.sendMessage(tabId, msg, { frameId }).catch(() => {});
   return true;
 }
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (!tab || tab.id == null) return;
-  if (info.menuItemId === "ask-margin") {
-    const ask = { type: "page-open", text: info.selectionText || "" };
-    // (the browser's own PDF viewer is a frame no extension may touch: the tab answers for it)
-    if (!(await intoTab(tab.id, info.frameId || 0, ask)) && info.frameId) intoTab(tab.id, 0, { ...ask, inFrame: true });
+// The tab you right-clicked in. Inside its own PDF viewer Edge names none, and the viewer's page
+// where the PDF's address should be: then it's the tab you're looking at.
+const PDF_VIEWER = /^(chrome-)?extension:\/\/mhjfbmdgcfjbbpaeojofohoefgiehjai\//;
+const bare = (url) => String(url || "").split("#")[0];
+async function clickedTab(info, tab) {
+  if (tab && tab.id >= 0) return { id: tab.id, index: tab.index, url: tab.url || info.pageUrl || "" };
+  if (!PDF_VIEWER.test(info.pageUrl || "") || !info.frameUrl) return null;
+  const active = await chrome.tabs.query({ active: true }).catch(() => []);
+  const [front] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+  const t = front || active.find((x) => bare(x.url) === bare(info.frameUrl));
+  return t && { id: t.id, index: t.index, url: t.url || info.frameUrl, inViewer: true };
+}
+chrome.contextMenus.onClicked.addListener(async (info, from) => {
+  const tab = await clickedTab(info, from);
+  if (!tab) return;
+  const what = info.menuItemId;
+  // in the same tab; a PDF shown inside a page (a course site) gets a tab of its own beside it
+  const withMargin = (url, more = {}) => {
+    if (!/^(https?|file):/.test(url || "")) return;
+    const own = bare(tab.url) === bare(url);
+    const to = pdfViewer({ file: url, ...(own ? { from: "viewer" } : {}), ...more });
+    (own ? chrome.tabs.update(tab.id, { url: to }) : chrome.tabs.create({ url: to, index: tab.index + 1, openerTabId: tab.id })).catch(() => {});
+  };
+  const said = String(info.selectionText || "").slice(0, 1500);
+  const ask = said ? { ask: said } : {};
+  if (what === "open-pdf") return withMargin(info.frameUrl || tab.url, ask);
+  if (what === "open-pdf-link") return withMargin(info.linkUrl);
+  if (tab.inViewer) {
+    if (what === "ask-margin") withMargin(info.frameUrl, ask);
+    if (what === "summarise") withMargin(info.frameUrl, { summary: "1" });
+    return;
   }
-  if (info.menuItemId === "ask-picture") intoTab(tab.id, info.frameId || 0, { type: "page-picture-open", src: info.srcUrl || "" });
-  if (info.menuItemId === "summarise") intoTab(tab.id, 0, { type: "page-summary" });
+  if (what === "ask-margin") {
+    if (info.frameId && /^[^?#]+\.pdf([?#]|$)/i.test(info.frameUrl || "") && bare(info.frameUrl) !== bare(tab.url)) return withMargin(info.frameUrl, ask);
+    const open = { type: "page-open", text: info.selectionText || "" };
+    // (the browser's own PDF viewer is a frame no extension may touch: the tab answers for it)
+    if (!(await intoTab(tab.id, info.frameId || 0, open)) && info.frameId) intoTab(tab.id, 0, { ...open, inFrame: true });
+  }
+  if (what === "ask-picture") intoTab(tab.id, info.frameId || 0, { type: "page-picture-open", src: info.srcUrl || "" });
+  if (what === "summarise") intoTab(tab.id, 0, { type: "page-summary" });
 });
 // The keyboard shortcut (Alt+Shift+S unless you changed it): summarise the page you're on.
 // Pressing it lets Margin into that one tab, like clicking its button.
@@ -1476,8 +1547,9 @@ async function mathFiles() {
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "page-math" || !sender.tab) return;
-  chrome.scripting
-    .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js", "vendor/katex/contrib/mhchem.min.js"] })
+  // (Margin's own PDF viewer loads KaTeX itself, and needs only its style and fonts)
+  const own = String(sender.url).startsWith(chrome.runtime.getURL(""));
+  (own ? Promise.resolve() : chrome.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js", "vendor/katex/contrib/mhchem.min.js"] }))
     .then(mathFiles)
     .then(reply, (e) => reply({ error: String((e && e.message) || e) }));
   return true;
