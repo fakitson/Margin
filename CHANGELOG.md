@@ -12,6 +12,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Nothing gets lost.** Not your notes, not what you're typing, not half an answer.
 - **Ask as many notes at once as you like.** They wait their turn, and never for ever.
 - **Long chats stay quick,** also when you type in the chat's own box.
+- **Fewer false alarms from Claude.** "Busy" or "not logged in" only when it's true.
 - **Copy a word in a chat:** double-click it, Ctrl+C.
 - **Links to Margin's website work.**
 - **Notes catch mistakes.** Ask about a step: a wrong one is corrected first, a right one isn't doubted.
