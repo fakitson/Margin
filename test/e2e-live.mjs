@@ -434,6 +434,34 @@ async function twins({ page, ok, until, look, go, stored, tinted, anew, reopen, 
   ok(await beside(30, "The limit exists here", "why?"), "a first line you asked about while it was being written, and another answer starts the same: opened again, the note is beside it", l);
 }
 
+// ---------- Enter, and its answer is gone for good (you changed your message in the site) ----------
+async function gone({ page, ok, until, look, go, stored, tinted, anew, dbl, type, press, S }) {
+  const talk = (n) => Array.from({ length: n }, (_, i) => ({ q: `Please do task number ${i + 1} for me.`, a: `Task ${i + 1} takes a while. ${"It has a few steps, one after the other. ".repeat(12)}\n\nThat was number ${i + 1} of them all.` }));
+  for (const [what, n] of [["a short chat", 3], ["a long chat", 30]]) {
+    await anew([], { chat: talk(n) });
+    await go(n - 1, "That was number");
+    await dbl(n - 1, "That was number");
+    await until(async () => (await look(n - 1, "That was number")).typing);
+    await type("and now?");
+    await page.evaluate((i) => live.edit(i, "Something else.", "Here's another answer.\n\nIt says other things."), n - 1);
+    await until(() => page.evaluate((i) => /other things/.test((live.answer(i) || {}).textContent), n - 1), 9000);
+    await pause(500);
+    let l = await look(n - 1, "other things");
+    ok(l.text === "and now?", `${what}, the answer you're asking about is gone: what you typed is still there`, l);
+    await press("Enter");
+    const { width: wide, height: high } = page.viewportSize();
+    const told = await S(".toast").innerText({ timeout: 1500 }).catch(() => "");
+    const seen = await until(async () => {
+      const [note] = await stored();
+      const r = note && (await S(`.card[data-id="${note.id}"]`).boundingBox());
+      return (l = { note, r }), r && r.y >= 0 && r.y + r.height <= high && r.x >= 0 && r.x + r.width <= wide;
+    }, 9000);
+    const t = await tinted();
+    ok(seen && !t.lines.length, "...Enter asks, and the note is on the screen, at no other line", { ...l, t });
+    ok(/^Its line is gone\. The note is pinned here\.$/.test(told), "...it says so in one short line", told);
+  }
+}
+
 const only = process.argv.slice(2).filter((a) => CHAT[a]);
 const LIVE = { claude: {}, chatgpt: {}, gemini: { keep: 12 } };
 await Promise.all(
@@ -442,6 +470,7 @@ await Promise.all(
     try {
       await typing(L);
       await placing(L);
+      await gone(L);
       if (site === "claude") await twins(L);
     } catch (e) {
       L.ok(false, `stopped: ${String(e.stack || e).slice(0, 1600)}`);

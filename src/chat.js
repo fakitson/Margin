@@ -320,7 +320,7 @@
     // You point at a line: the site's copy is fetched now, so a quick question doesn't wait for it.
     const warm = () => void (hasCopy() && fetchCopy(COPY_MS, 0));
 
-    return { watch, conversation, prepare, gather, find, since, warm, whole, askedOf, saying, shownAt };
+    return { watch, conversation, prepare, gather, find, since, warm, whole, askedOf, saying, shownAt, remembers: (text) => goneWith(letters(text)).length > 0 };
   }
 
   window.MarginChat = { create };
