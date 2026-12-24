@@ -196,11 +196,37 @@
     const guessStop = () => [...document.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && STOPISH.test(label(b)) && !/voice|dictat|record|shar/i.test(label(b))) || null;
     const sendBtn = () => first(SITE.send) || guessSend();
     const stopBtn = () => first(SITE.stop) || guessStop();
-    const replies = () => [...document.querySelectorAll(SITE.replies)].filter((r, _, list) => !list.some((o) => o !== r && o.contains(r)));
-    const userMsgs = () => document.querySelectorAll(SITE.users).length;
+    const messages = (names) => [...document.querySelectorAll(names)].filter((r, _, list) => !list.some((o) => o !== r && o.contains(r)));
+    const replies = () => messages(SITE.replies);
+    const userMsgs = () => messages(SITE.users).length;
     const boxText = (b) => (b.tagName === "TEXTAREA" ? b.value : b.innerText || "").trim();
     const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
     const squash = (s) => String(s || "").replace(/\s+/g, "");
+
+    // ---- which answer is yours ----
+    // The sites keep only the messages near the screen in the page: while an answer grows, the
+    // ones before it are taken out, and they can come back as new elements. So your answer is
+    // never "number 3" or "whatever is new": it's what stands after your question.
+    // By their place in the page; a box that fills up from the bottom (ChatGPT's) can have the
+    // newest message first.
+    const isAfter = (a, b) => {
+      let box = a.parentElement;
+      while (box && !box.contains(b)) box = box.parentElement;
+      if (!box || a.contains(b) || b.contains(a)) return false;
+      return /reverse$/.test(getComputedStyle(box).flexDirection) !== !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    };
+    const lastOf = (list) => list.reduce((last, m) => (last && !isAfter(last, m) ? last : m), null);
+    // What tells a message from the others also when its element is made anew: the site's own key
+    // for it, else how it begins.
+    const KEYS = ["data-message-id", "data-chatgpt-search-message-ids", "data-chatgpt-search-unit-key", "data-content-search-unit-key", "data-turn-key", "data-index", "id"];
+    const KEYED = `${KEYS.slice(0, -1).map((k) => `[${k}]`)}, .conversation-container[id]`;
+    const keyOf = (m) => {
+      const e = m.closest(KEYED);
+      return e ? KEYS.map((k) => e.getAttribute(k)).find(Boolean) || "" : "";
+    };
+    const idOf = (m) => keyOf(m) || squash(m.textContent).slice(0, 160);
+    const had = new Set(); // the messages this chat already had when you asked
+    const isOld = (m, old) => old.has(m) || had.has(idOf(m));
 
     // The answer by shape, for when the site renamed its answers: find your question as the
     // chat shows it (a new element holding the start of what was typed, outside the chat
@@ -772,8 +798,6 @@
         asking = norm(prompt);
         post({ id, noPicture: true });
       }
-      const before = replies().length;
-      const usersBefore = userMsgs();
       const stopBefore = !!stopBtn();
       const t0 = Date.now();
       const secs = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
@@ -782,12 +806,13 @@
       const head = squash(prompt).slice(0, 24);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
+      for (const m of messages(`${SITE.users}, ${SITE.replies}`)) had.add(idOf(m));
       // Sent: the site shows your question in the chat, starts an answer or puts up its Stop
       // button. (An emptied chat box alone isn't proof: a page still starting up can swap its
       // chat box for a new, empty one, and then nothing was sent.)
       let lookedAt = 0;
       const shown = () => {
-        if (userMsgs() > usersBefore || replies().length > before || (!stopBefore && !!stopBtn())) return true;
+        if (messages(`${SITE.users}, ${SITE.replies}`).some((m) => !isOld(m, old)) || (!stopBefore && !!stopBtn())) return true;
         if (Date.now() - lookedAt < 300) return false; // (the slow look, a few times a second)
         lookedAt = Date.now();
         return !!questionShown(head, old);
@@ -890,7 +915,7 @@
       askedHere = true;
       post({ id, sent: true });
       if (document.activeElement === box) box.blur();
-      return readReply(id, before, wantUrl, head, old);
+      return readReply(id, wantUrl, head, old);
     }
 
     const chatUrlNow = () => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null);
@@ -901,16 +926,36 @@
     const STALL_MS = 45000;
     const NO_START_MS = 30000;
     const READ_MS = 4 * 60000;
+    const AWAY_MS = 10000; // what was read isn't in the page any more, and doesn't come back
+    // the boxes a message scrolls in
+    const scrollers = (m) => {
+      const list = [];
+      for (let p = m.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY) || p === document.scrollingElement) list.push(p);
+      return list;
+    };
     // head: the start of what was typed; old: what was on the page before sending
     // TeX that the page hasn't typeset (yet), the first of it: in a fresh tab the part that does it
     // comes late. "" if there is none.
     const rawTex = (t) => (t.replace(/```[^]*?```|`[^`\n]*`|\$\$[^]*?\$\$|\$[^$\n]*\$/g, (m) => " ".repeat(m.length)).match(/^[^]*?\\[A-Za-z]{2}/) || [""])[0];
-    async function readReply(id, before, wantUrl, head, old) {
-      // the answer: the site's own reply blocks that are new, else one found by its shape
+    async function readReply(id, wantUrl, head, old) {
+      // your question in the chat: the one message of yours that's new (if you asked the same
+      // before, the last one with its words)
+      const question = () => {
+        const mine = messages(SITE.users).filter((m) => !old.has(m));
+        const says = (m) => !head || squash(m.textContent).includes(head);
+        const fresh = mine.filter((m) => !isOld(m, old));
+        return lastOf(fresh.filter(says)) || lastOf(fresh) || lastOf(mine.filter((m) => !keyOf(m) && says(m)));
+      };
+      // The answer: the site's own reply blocks after your question. When that has left the page
+      // (a long answer pushes it out), so has everything before it: the replies that weren't there
+      // when you asked. Else one found by its shape.
+      const mine = new WeakSet();
       let guessed = null;
       let guessedAt = 0;
       const targets = () => {
-        const known = replies().slice(before);
+        const q = question();
+        const known = replies().filter((r) => (q ? isAfter(q, r) : mine.has(r) || !isOld(r, old)));
+        for (const r of known) mine.add(r);
         if (known.length) return known;
         if (Date.now() - guessedAt > 120 || !(guessed && guessed.isConnected)) {
           guessedAt = Date.now();
@@ -957,6 +1002,9 @@
       let raw = "";
       let rawSince = 0;
       let doneAt = 0;
+      let chat = []; // the boxes the answer scrolls in
+      let away = 0; // since when what was read so far isn't in the page
+      let wentAt = 0;
       const end = Date.now() + READ_MS;
       for (;;) {
         frame();
@@ -972,6 +1020,18 @@
           if (r !== raw) [raw, rawSince] = [r, now];
         }
         const stop = !!stopBtn();
+        // An answer that isn't in the page right now (its element is being made anew, or someone
+        // scrolled up in this tab) isn't finished, whatever else says so. It stands at the end of
+        // the chat: go there, unless you're looking at this tab while it's still being written.
+        if (text && !(chat.length && chat[0].isConnected)) chat = scrollers(ts[0]);
+        away = text || !last ? 0 : away || now;
+        if (away && now - away > 300 && now - wentAt > 2000 && (!stop || document.hidden)) {
+          wentAt = now;
+          for (const box of chat) {
+            box.scrollTop = box.scrollHeight;
+            box.dispatchEvent(new Event("scroll")); // (a background tab isn't told about scrolling)
+          }
+        }
         const weak = ts.some((r) => (SITE.busy && (r.matches(SITE.busy) || !!r.querySelector(SITE.busy))) || !!r.querySelector('[aria-busy="true"]'));
         const final = !!SITE.final && ts.length > 0 && ts.every((r) => r.matches(SITE.final) || !!r.querySelector(SITE.final));
         if (stop) {
@@ -980,7 +1040,11 @@
         } else if (sawStop && !stopGoneAt) stopGoneAt = now;
         if (wantUrl && !url) url = chatUrlNow();
         const quiet = now - changedAt;
-        if (last && !stop) {
+        if (away && !stop && now - away > AWAY_MS) {
+          cutOff = true; // it's nowhere to be found: keep what arrived, said to be unfinished
+          break;
+        }
+        if (text && !stop) {
           const done =
             (!weak && final && quiet >= 100) || // the site marked it finished
             // its Stop button went away and the text has settled (Gemini keeps revealing the
@@ -1046,7 +1110,7 @@
       if (!ok) return fail(id, "sending your question", "it didn't show up in the chat", CHANGED);
       askedHere = true;
       post({ id, sent: true });
-      return readReply(id, 0, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
+      return readReply(id, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
     }
 
     const run = (reqId, job) => {

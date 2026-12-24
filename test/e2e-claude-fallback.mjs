@@ -107,5 +107,15 @@ const answer = async (n) => {
 const one = await answer(1);
 ok(one.whole, `the new claude.ai page: the whole answer is there (…${one.said.slice(-40)})`);
 ok(one.said.startsWith("Answer 1") && !/Thought for|student|Searched|example\.com/.test(one.said), `...and nothing else, like "Thought for 8s" or "Searched the web" (${one.said.slice(0, 60)}…)`);
+// Follow-ups, in the same tab: while the next answer is written, the page takes the ones before it
+// out. That one is still read to its end, and only that one.
+for (const n of [2, 3]) {
+  await note.locator(".foot input").focus();
+  await page.keyboard.type(`And question ${n}?`);
+  await page.keyboard.press("Enter");
+  const next = await answer(n);
+  ok(next.whole, `...the answer to follow-up ${n - 1} is whole too (…${next.said.slice(-40)})`);
+  ok(next.said.startsWith(`Answer ${n}`) && !new RegExp(`answer [^${n}]\\b`, "i").test(next.said), `...with nothing of the answers before it (${next.said.slice(0, 60)}…)`);
+}
 await ctx.close();
 server.close();

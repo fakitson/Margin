@@ -51,6 +51,7 @@ jobs:
           - e2e-gemini.mjs --markup=unknown
           - e2e-helper.mjs
           - e2e-claude-fallback.mjs
+          - e2e-new-pages.mjs
           - e2e-reliability.mjs
           - e2e-context.mjs --site=chatgpt
           - e2e-context.mjs --site=claude
