@@ -5,10 +5,12 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 ## Next release
 
 - **Long chats: a note knows all of it.** What you said a hundred messages ago counts too, on ChatGPT and Claude.
+- **Too long for ChatGPT or Gemini?** Margin asks again with less of the chat, by itself.
 - **Keep asking.** Type your next question while an answer is still coming. It goes out by itself.
 - **Formulas always look right,** also when the AI writes them sloppily. Chemistry too.
 - **Notes stay out of the way.** The site's menus, pop-ups and header lie over them. Open or close a sidebar: notes move along.
 - **Works with ChatGPT's newest look,** code too. You get the whole answer, and only the answer.
+- **A note stays at its own line,** also in very long chats. Click it in the list: Margin scrolls there.
 - **Nothing gets lost.** Not your notes, not what you're typing, not half an answer.
 - **Ask as many notes at once as you like.** They wait their turn, and never for ever.
 - **Long chats stay quick,** also when you type in the chat's own box.
