@@ -56,11 +56,12 @@ var __marginMain = () => {
   const colorOf = (n) => (shownLevel(n) ? levels[n.level].color : UNSORTED);
   // the colours notes had before levels (v0.17 and older) that mean the same thing
   const OLD_COLOR_LEVEL = { "#c2413b": "focus", "#b5832a": "review", "#2f7d6d": "got" };
-  const LINE_SEL = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, .katex-display, tr";
-  const ATOMIC_SEL = "pre, .katex-display, tr, blockquote";
+  const CODE_SEL = "pre, [data-code-block]"; // (ChatGPT's newest pages: an editor in a box)
+  const LINE_SEL = `p, li, h1, h2, h3, h4, h5, h6, ${CODE_SEL}, blockquote, .katex-display, tr`;
+  const ATOMIC_SEL = `${CODE_SEL}, .katex-display, tr, blockquote`;
   // blocks of text (never a whole chat turn), and what makes a part of the page an answer
   const BLOCK_SEL = `${LINE_SEL}, ol, ul, table, thead, tbody`;
-  const PROSE_SEL = "p, pre, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex";
+  const PROSE_SEL = `p, ${CODE_SEL}, ol, ul, blockquote, table, h1, h2, h3, h4, h5, h6, .katex`;
   const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer
   const QUICK = ["Why?", "Explain simply", "Where's this from?"]; // quick questions in the question box: one short row (in a slim box the first two)
   const JUST_ENTER = "Explain this."; // Enter without a question…
@@ -152,8 +153,8 @@ var __marginMain = () => {
     // Known markers for the answers (Claude, ChatGPT, Gemini). Sites change their markup
     // often, so these are only hints: when none of them is on the page, Margin tries the
     // softer per-site HINTS, then a structural guess from the layout (_guess).
-    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], div[data-chatgpt-assistant-response] div[data-response-body], message-content, .model-response-text, [data-role="assistant"], [data-author="assistant"], [data-sender="assistant"], [data-message-role="assistant"]',
-    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], user-query, .query-text, [data-role="user"], [data-author="user"], [data-sender="user"], [data-message-role="user"], [data-turn="user"], .user-query-bubble-with-background',
+    KNOWN: '.font-claude-response, .font-claude-message, [data-margin-assistant], [data-testid="assistant-message"], [data-message-author-role="assistant"], div[data-chatgpt-assistant-response] div[data-response-body], [data-markdown-text-style="assistant-message"], message-content, .model-response-text, [data-role="assistant"], [data-author="assistant"], [data-sender="assistant"], [data-message-role="assistant"]',
+    USER: '[data-testid="user-message"], .font-user-message, [data-margin-user], [data-message-author-role="user"], [class*="user-message"], div[data-user-message-bubble], [data-chatgpt-search-unit-key$=":user"]:not(:has([data-user-message-bubble])), user-query, .query-text, [data-role="user"], [data-author="user"], [data-sender="user"], [data-message-role="user"], [data-turn="user"], .user-query-bubble-with-background',
     SKIP: 'nav, aside, header, footer, bard-sidenav, mat-sidenav, side-navigation-v2, form, button, textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="navigation"], [role="complementary"], margin-notes',
     // Second tier: names that are less specific than KNOWN but have outlived several
     // redesigns of each site (ChatGPT's turns are <article>s with a .markdown body;
@@ -246,7 +247,7 @@ var __marginMain = () => {
       let n = el;
       // (ChatGPT's bubble sits about 7 wrappers deep in its turn)
       for (let d = 0; d < 9; d++) {
-        if (!n.matches("pre, code") && !n.closest("pre")) {
+        if (!n.matches(`${CODE_SEL}, code`) && !n.closest(CODE_SEL)) {
           const cs = getComputedStyle(n);
           const bg = cs.backgroundColor;
           // (inline chips, like a tool call's label, are not message bubbles)
@@ -318,6 +319,12 @@ var __marginMain = () => {
     _top(sel) {
       return [...document.querySelectorAll(sel)].filter((k) => !k.parentElement || !k.parentElement.closest(sel));
     },
+    // (some of ChatGPT's pages hold the whole chat twice, one of them hidden)
+    _seen(list) {
+      if (this.name !== "chatgpt" || list.length < 2) return list;
+      const seen = list.filter((a) => a.getClientRects().length > 0);
+      return seen.length ? seen : list;
+    },
     // the part of the page that is the chat (not the sidebar), when the site marks it
     _inMain(list) {
       const main = document.querySelector('main, [role="main"]');
@@ -330,7 +337,7 @@ var __marginMain = () => {
       // If the site marks its answers, trust only those. The structural guess is a
       // fallback for when the markers disappear (it can swallow the sidebar otherwise).
       const before = this._msgs;
-      const known = this._top(this.KNOWN);
+      const known = this._seen(this._top(this.KNOWN));
       this._guessed = !known.length;
       this._gen = domGen;
       let out = known;
@@ -437,7 +444,7 @@ var __marginMain = () => {
       try {
         this.assistantMessages(); // finds the bubbles on markup Margin doesn't know
         if (this._usersFor === domGen && this._yours) return this._yours;
-        const known = [...document.querySelectorAll(this.USER)];
+        const known = this._seen([...document.querySelectorAll(this.USER)]);
         this._usersFor = domGen;
         return (this._yours = this._guessed ? [...new Set([...known, ...[...this._users].filter((u) => u.isConnected)])] : known);
       } catch {
@@ -466,7 +473,7 @@ var __marginMain = () => {
       // site keeps a hidden copy of the composer too. Take the one on screen.
       const sel =
         this.name === "chatgpt"
-          ? 'div.ProseMirror[data-composer-markdown], #prompt-textarea, textarea'
+          ? 'div.ProseMirror[data-composer-markdown], #prompt-textarea, form[data-chatgpt-composer] [contenteditable="true"], form[data-composer-placement] [contenteditable="true"], textarea'
           : '#prompt-textarea, div.ProseMirror[contenteditable="true"], rich-textarea .ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea';
       // Claude Code's web UI marks its chat box (a tiptap editor); prefer it over any other editable spot
       const pref = this.name === "claude" ? [...document.querySelectorAll('[data-composer-editor][contenteditable="true"], fieldset[data-cds="ChatComposer"] [contenteditable="true"]')] : [];
@@ -547,6 +554,7 @@ var __marginMain = () => {
   // On the page a code block is one element. What you read, and double-click, is one line of it.
   // What the site puts around the code (its language, Copy) isn't part of it.
   const NOT_CODE = "button, [role=button], svg, style, script, [data-margin-spacer]";
+  const CODE_IN = "code, .cm-content"; // the code itself, in its block
   const codeSeen = new Map(); // a code block -> { bits, text, rows, box, views }, until something in it changes (see pageWatch)
   function codeOf(pre) {
     const was = codeSeen.get(pre);
@@ -565,7 +573,7 @@ var __marginMain = () => {
       return same.get(style);
     };
     const newLine = () => void (text && !text.endsWith("\n") && (text += "\n"));
-    const named = !!pre.querySelector("code");
+    const named = !!pre.querySelector(CODE_IN);
     const read = (el, on) => {
       for (let c = el.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 3) {
@@ -575,7 +583,7 @@ var __marginMain = () => {
         } else if (c.nodeType !== 1) continue;
         else if (c.tagName === "BR") on && (text += "\n");
         else {
-          const inside = on || c.tagName === "CODE";
+          const inside = on || c.matches(CODE_IN);
           const kind = c.matches(NOT_CODE) ? "none" : inside ? kindOf(c) : "";
           if (kind === "none") {
             raw += c.textContent.length;
@@ -661,10 +669,19 @@ var __marginMain = () => {
     const r = rowRect(code, code.rows[lo]);
     return r.height && y >= r.top - near && y <= r.bottom + near ? code.rows[lo] : null;
   }
+  // The language, where the site only writes it over the code
+  function langOver(pre, box) {
+    const tw = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+    for (let t = tw.nextNode(); t && !box.contains(t); t = tw.nextNode()) {
+      const w = norm(t.data);
+      if (w && !t.parentElement.closest(NOT_CODE)) return /^[\w+#.-]{1,20}$/.test(w) ? w.toLowerCase() : "";
+    }
+    return "";
+  }
   // A code block for the AI, with its lines as they are
   function codeText(pre) {
-    const box = pre.querySelector("code") || pre;
-    const lang = (/(?:^|\s)lang(?:uage)?-([\w+#.-]+)/.exec(box.getAttribute("class") || "") || [])[1] || "";
+    const box = pre.querySelector(CODE_IN) || pre;
+    const lang = (/(?:^|\s)lang(?:uage)?-([\w+#.-]+)/.exec(box.getAttribute("class") || "") || [])[1] || (box.matches(".cm-content") ? langOver(pre, box) : "");
     const s = asCode(`${codeOf(pre).text.replace(/^\n+|\s+$/g, "")}\n`).replace(/\n\n(`+)$/, "\n$1");
     return lang ? s.replace(/^`+/, (t) => t + lang) : s;
   }
@@ -1339,7 +1356,7 @@ var __marginMain = () => {
   };
   // What you'd ask about at the mouse: { el, msg }, and in a code block { row } too, the line of it
   // you're on (null on an empty one, or on what the site puts around the code)
-  const isCode = (hit) => !!hit && hit.el.matches("pre");
+  const isCode = (hit) => !!hit && hit.el.matches(CODE_SEL);
   const withRow = (hit, e) => {
     if (!isCode(hit) || !codeOf(hit.el).rows.length) return hit;
     const { box } = codeOf(hit.el);
@@ -2556,7 +2573,7 @@ var __marginMain = () => {
   // Where the line sits in its answer: the heading or step it's under and the lines just
   // around it, so a short line ("so $C_1 = 0$") means what it meant there.
   const trimTo = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
-  const sayLine = (l) => (l.matches("pre") ? norm(codeOf(l).text) : lineText(l));
+  const sayLine = (l) => (l.matches(CODE_SEL) ? norm(codeOf(l).text) : lineText(l));
   // Which line of its code it is, with the ones around it
   function whereInCode(pre, part) {
     const code = codeOf(pre);
@@ -2578,7 +2595,7 @@ var __marginMain = () => {
     const isHead = (el) => /^H[1-6]$/.test(el.tagName) || (el.tagName === "P" && el.childElementCount === 1 && /^(STRONG|B)$/.test(el.firstElementChild.tagName) && norm(el.firstElementChild.textContent) === norm(el.textContent));
     const out = [];
     const own = lineText(lines[i]);
-    const inside = lines[i].matches("pre") && whereInCode(lines[i], part);
+    const inside = lines[i].matches(CODE_SEL) && whereInCode(lines[i], part);
     if (inside) out.push(inside);
     else if (quote && own !== quote && own.length > quote.length && codeIn(quote) == null) out.push(`The whole line it's in: ${trimTo(own, 400)}`);
     let head = null;
@@ -4935,7 +4952,7 @@ ${followRule(note, turn.q)}`;
   // margins where they can, so they don't cross text.
   const R = (v) => Math.round(v * 10) / 10;
   const wash = (r, el) => {
-    const out = el && el.matches("pre") ? 0 : 8; // (a line of code stays inside its block)
+    const out = el && el.matches(CODE_SEL) ? 0 : 8; // (a line of code stays inside its block)
     return { x: r.left - out, y: r.top - 3, w: r.width + 2 * out, h: r.height + 6 };
   };
   // A line with a note is marked the way Apple Books or Notes mark a passage: an airy
@@ -4962,7 +4979,7 @@ ${followRule(note, turn.q)}`;
   const markGrad = (c) => `<linearGradient id="mk${c.slice(1)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".42"/><stop offset=".72" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
   const BAND_PAD = 2; // how much higher a band is than its words
   function textBands(el, range) {
-    const code = el.matches("pre");
+    const code = el.matches(CODE_SEL);
     const box = code ? viewOf(el) : el.getBoundingClientRect();
     const bands = [];
     // the boxes of the text itself (an element's box can be far wider than its words:
@@ -5015,7 +5032,7 @@ ${followRule(note, turn.q)}`;
     } catch {
       bands = [];
     }
-    if (!bands.length && el.matches("pre")) return `<g class="${cls}"></g>`; // (that line of the code is scrolled out of its box)
+    if (!bands.length && el.matches(CODE_SEL)) return `<g class="${cls}"></g>`; // (that line of the code is scrolled out of its box)
     if (!bands.length) return markSvg(el.getBoundingClientRect(), color, cls);
     markGrads.add(color);
     markLeft.set(el, Math.min(...bands.map((b) => b.left)) - 2);
@@ -5833,7 +5850,7 @@ ${followRule(note, turn.q)}`;
         total += hs[i] + 10;
         // (from under the line; from a line of code, down the side of its block)
         const strong = it.composer || it.note.id === focusedId;
-        const inside = it.el.matches("pre") && partRange(it.el, it.composer ? composer.part : it.note.part);
+        const inside = it.el.matches(CODE_SEL) && partRange(it.el, it.composer ? composer.part : it.note.part);
         if (inside) svg += elbow(it.r.left - 7, it.r.top + midOf(it.r), mr.left + 20, top + HEAD_Y, colorOf(it.note), strong);
         else svg += elbow((markLeft.get(it.el) ?? it.r.left - 8) + 1, it.el.getBoundingClientRect().bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
       });

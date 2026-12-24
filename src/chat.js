@@ -31,7 +31,7 @@
       const was = texts.get(el);
       if (was && was.size === size) return was.text;
       let text = "";
-      if (role === "assistant") text = linesOf(el).filter((l) => !l.closest(ASIDE)).map((l) => (l.matches("pre") ? codeText(l) : (l.matches("li") ? "- " : "") + lineText(l))).join("\n\n");
+      if (role === "assistant") text = linesOf(el).filter((l) => !l.closest(ASIDE)).map((l) => (l.matches("pre, [data-code-block]") ? codeText(l) : (l.matches("li") ? "- " : "") + lineText(l))).join("\n\n");
       else {
         // (read the same whether it's still in the page or not: its lines are its blocks)
         const c = el.cloneNode(true);
