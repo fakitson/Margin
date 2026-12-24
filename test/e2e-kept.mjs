@@ -472,6 +472,22 @@ hold = () => 0;
   await p.close();
 }
 
+// ---- the browser crashes right after you asked ----
+for (const [n, q, ms] of [[51, "Q21", 0], [52, "Q22", 120]]) {
+  hold = () => 1500;
+  const p = await open(url(n));
+  await ask(p, 9, `Why ${q}?`);
+  await pause(ms);
+  await p.goto("chrome://crash").catch(() => {});
+  await p.close().catch(() => {});
+  hold = () => 0;
+  const b = await open(url(n));
+  await b.bringToFront();
+  const l = await until(b, (l) => answered(l, q), 5000);
+  ok(answered(l, q), `the browser crashes ${ms} ms after Enter: your question is there when you're back, and gets its answer`, l);
+  await b.close();
+}
+
 ok(!errors.length, "no errors on any page", errors.slice(0, 4));
 await ctx.close();
 server.close();

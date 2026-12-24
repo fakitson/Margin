@@ -3405,7 +3405,7 @@ var __marginMain = () => {
     try {
       do {
         note.unfinished = Date.now();
-        saveSoon();
+        save(); // (at once: your question is kept, whatever happens to this page from now on)
       } while (await answerTurn(note)); // (and the next question, if one waits)
       await save();
     } finally {
