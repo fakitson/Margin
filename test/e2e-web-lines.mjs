@@ -272,6 +272,27 @@ const near = (a, b, d = 2) => Math.abs(a - b) <= d;
     ok(got[3] === "Osmosis | Moves water", "a table a site builds without table tags: its row", got[3]);
     ok(got[1] === "The pools are easy to visit at low tide.", "a big first letter is part of the line", got[1]);
   }
+  // words a site shows through a component of its own (a glossary term, a post); one that's a button stays one
+  {
+    const was = await page.evaluate(() => {
+      const make = (name, html) => customElements.define(name, class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = html; } }); // prettier-ignore
+      make("my-term", "<b><slot></slot></b>");
+      make("my-button", "<button><slot></slot></button>");
+      const p = document.querySelector("#short");
+      const old = p.innerHTML;
+      p.innerHTML = "Each <my-term>zone</my-term> has its own name. <my-button>Remember</my-button>";
+      return old;
+    });
+    await dbl("#short", "zone");
+    const term = ((await look()).notes[0] || {}).quote;
+    await page.keyboard.press("Escape");
+    await dbl("#short", "Remember");
+    const pressed = await look();
+    await page.keyboard.press("Escape");
+    await page.evaluate((o) => (document.querySelector("#short").innerHTML = o), was);
+    await pause(300);
+    ok(/^Each zone has its own name\./.test(term || "") && !pressed.notes.length && !pressed.pill, "words in a site's own component are a line too, its buttons aren't", { term, pressed });
+  }
   await page.evaluate(() => (window.__ownDbl = true));
   await dbl("#short", "band");
   ok(!(await look()).notes.length, "a page that uses the double-click itself keeps it");
