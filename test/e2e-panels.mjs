@@ -281,6 +281,34 @@ if (only !== "web") {
     ok(half[0] >= 0 && half[1] >= 0 && wide[0] === 1240 && again[0] === 1240, "a pinned note stays whole when the window gets narrow, and is where you put it when it's wide again", { wide, half, again });
   }
 
+  for (const [size, dir] of [[[820, 700], "header"], [[820, 700], "message box"], [[1440, 760], "header"]]) {
+    // You were writing a question, scrolled on, and double-click another line: your words are kept, and you see them
+    await chat([], { size, as: "over" });
+    const at = (n) => page.evaluate((s) => { const b = [...document.querySelectorAll(".font-claude-response > *")].find((e) => e.innerText.startsWith(s)).getBoundingClientRect(); return { x: b.left + 40, y: b.top + 10 }; }, LINES[n]); // prettier-ignore
+    const scroll = (d) => page.evaluate((d) => (document.querySelector(".scroll").scrollTop += d), d);
+    await scroll((await at(1)).y - 330);
+    await wait(400);
+    const l = await at(1);
+    await page.mouse.dblclick(l.x, l.y);
+    await S(".composer textarea").waitFor();
+    await page.keyboard.type("Why is");
+    await wait(500);
+    const field = () => page.evaluate(() => { const host = document.querySelector("margin-notes"); const f = host.shadowRoot.querySelector(".composer .field").getBoundingClientRect(); const x = (f.left + f.right) / 2; return { top: Math.round(f.top), bottom: Math.round(f.bottom), seen: [f.top + 3, f.bottom - 3].every((y) => document.elementFromPoint(x, y) === host) }; }); // prettier-ignore
+    const f = await field();
+    const foot = await page.evaluate(() => document.querySelector(".scroll .composer").getBoundingClientRect().top);
+    await page.mouse.move(400, 300);
+    await page.mouse.wheel(0, dir === "header" ? f.top - 8 : f.top - foot - 8);
+    await wait(500);
+    const gone = await field();
+    const others = await page.evaluate(() => [...document.querySelectorAll(".font-claude-response > *")].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left + 40, y: b.top + 10 }; }).filter((b) => b.y > 90 && b.y < 560)); // prettier-ignore
+    const other = others.at(dir === "header" ? -1 : 0);
+    await page.mouse.dblclick(other.x, other.y);
+    await wait(900);
+    await page.keyboard.type(" that?");
+    const back = await field();
+    const words = await S(".composer textarea").inputValue();
+    ok(!gone.seen && back.seen && words === "Why is that?", `a question you were writing is hidden by the site's ${dir} (${size[0]} px wide): double-click another line, and you see it again`, { gone, back, words });
+  }
   {
     // Half a screen: the notes are under their line. It has three already, and you ask one more thing about it
     const LONG = "The wall holds the beam there, so **nothing turns** and the slope is zero. ".repeat(4);

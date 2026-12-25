@@ -680,9 +680,10 @@ var __marginMain = () => {
   function nudgeComposer() {
     if (!composer) return;
     const c = composer.card;
-    const r = c.getBoundingClientRect();
+    // (can you see what you type? The site's header or its message box may lie over it)
+    const f = c.querySelector(".field").getBoundingClientRect();
     const at = partRange(composer.lineEl, composer.part);
-    const off = r.bottom < 0 || r.top > innerHeight;
+    const off = [f.top + 3, f.bottom - 3].some((y) => document.elementFromPoint((f.left + f.right) / 2, y) !== host);
     if (off && boxLine(composer)) (at ? at.startContainer.parentElement : composer.lineEl).scrollIntoView({ block: "center", behavior: "smooth" });
     else if (off) (scrolls ? chatEl : document.scrollingElement).scrollBy({ top: awayAt(composer).r.top - innerHeight / 2, behavior: "smooth" }); // (its answer comes back into the page on the way)
     c.classList.remove("flash");
