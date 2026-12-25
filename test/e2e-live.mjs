@@ -324,9 +324,14 @@ async function placing({ page, ok, until, look, go, S, stored, tinted, anew, own
     const { lines, notes: cards } = await tinted();
     for (const x of lines) if (!notes.some((n) => its(n)(x))) wrong.add(x.slice(0, 60));
     for (const n of told) {
-      const at = await look(n.msgIndex, n.says, `Because of ${n.id}`);
-      if (at.tinted && cards.includes(n.id)) seen.add(n.id);
-      else if (at.line && lines.some(its(n)) !== cards.includes(n.id)) without.add(n.id);
+      // (both looks aren't of the same moment, and the page may still be drawing: then it gets a second)
+      const right = async (now) => {
+        const at = await look(n.msgIndex, n.says, `Because of ${n.id}`);
+        if (at.tinted && now.notes.includes(n.id)) seen.add(n.id);
+        else if (at.line && now.lines.some(its(n)) !== now.notes.includes(n.id)) return false;
+        return true;
+      };
+      if (!(await right({ lines, notes: cards })) && !(await until(async () => right(await tinted()), 1000))) without.add(n.id);
     }
     end = await page.evaluate(() => {
       const y = live.sc.scrollTop;
