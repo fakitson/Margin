@@ -63,5 +63,6 @@
 - **Websites in split screen:** a longer answer ran off the screen when the text fills the window. Now the page scrolls along and you see all of it, with your line.
 - **PDFs:** a click on “Open with Margin” could get lost, very rarely. Now it asks again by itself.
 - **Websites:** a note deleted right as its answer came in was back a moment later. Not any more.
+- **Split screen, looked at once more:** PDFs in three small windows are fine. On websites that scroll in a box of their own, the end of a long answer could hide. Fixed.
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.

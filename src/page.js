@@ -2328,7 +2328,9 @@ ${globalThis.MarginMd.css}
   function highest(it) {
     const { top, bottom } = seenFor(it);
     const box = it.rec.home.box;
-    const over = it.up ? it.top - 10 - EDGE - (box ? it.clip.top - box.scrollTop : BAR) : Infinity;
+    // (nor can it be scrolled to past the start of what it's in, or past the end of a box that scrolls)
+    const left = box ? box.scrollHeight - box.clientHeight - box.scrollTop : Infinity;
+    const over = it.up ? it.top - 10 - EDGE - (box ? it.clip.top - box.scrollTop : BAR) : box ? it.clip.bottom + left - it.bottom - 10 - EDGE : Infinity;
     return Math.max(220, Math.min(bottom - top - (it.bottom - it.top) - 10 - 2 * EDGE, over));
   }
   // a note over the text (no room beside it) is open only while you're in it. The one it closed, or null.

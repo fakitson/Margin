@@ -1517,6 +1517,20 @@ await clearAll();
   await pause(900);
   const y1 = await page.evaluate(() => scrollY);
   ok(near(y0, y1, 1), "...and once you scroll yourself, the page stays where you put it", [y0, y1]);
+  // the same text in a box that scrolls, close to its end: it can't go any further
+  await page.goto("https://wiki.example/wiki/Edge_to_edge?box");
+  await pause(700);
+  await page.evaluate(() => {
+    const m = document.querySelector("main");
+    m.style.cssText = "height: 540px; box-sizing: border-box; overflow: auto";
+    m.scrollTop = 1e6;
+  });
+  await pause(300);
+  await dbl("#e20", "overhang", false);
+  await ask("LONG?");
+  await pause(500);
+  const end = await see("Pool 20 ");
+  ok(whole(end), "...also near the end of a box that scrolls", end);
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
