@@ -2372,11 +2372,11 @@ ${globalThis.MarginMd.css}
   // Where a line lives: the box it scrolls in (null: it scrolls with the page), and whether it
   // stays on screen while the page scrolls (a bar, a dialog).
   function homeOf(el) {
-    const home = { box: null, stays: false };
+    const home = { box: null, outer: null, stays: false }; // (outer: the box that one is in)
     for (let p = el; p && p !== document.documentElement; p = p.parentElement) {
       const cs = getComputedStyle(p);
       if (/fixed|sticky/.test(cs.position)) home.stays = true;
-      if (!home.box && /auto|scroll/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 1 && (p !== document.body || getComputedStyle(document.documentElement).overflowY !== "visible")) home.box = p;
+      if (!home.outer && /auto|scroll/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 1 && (p !== document.body || getComputedStyle(document.documentElement).overflowY !== "visible")) home[home.box ? "outer" : "box"] = p;
     }
     return home;
   }
@@ -2465,11 +2465,21 @@ ${globalThis.MarginMd.css}
     const stacks = [];
     for (const it of items) {
       if (!it.side || it.away) continue;
-      const { box } = it.rec.home;
+      // (in a small box that scrolls a note shows whole, among the ones around the box, for as long as its line shows)
+      const { home } = it.rec;
+      const box = it.clip && it.clip.small && !it.out ? home.outer : home.box;
       const end = it.x + it.w;
-      const had = stacks.find((s) => s.box === box && it.x < s.end && end > s.x);
-      if (had) had.list.push(it), (had.x = Math.min(had.x, it.x)), (had.end = Math.max(had.end, end));
-      else stacks.push({ box, x: it.x, end, list: [it] });
+      const all = { box, x: it.x, end, list: [it] };
+      // (one that reaches into two columns makes them one)
+      for (let i = stacks.length - 1; i >= 0; i--) {
+        const s = stacks[i];
+        if (s.box !== box || it.x >= s.end || end <= s.x) continue;
+        all.list.unshift(...s.list);
+        all.x = Math.min(all.x, s.x);
+        all.end = Math.max(all.end, s.end);
+        stacks.splice(i, 1);
+      }
+      stacks.push(all);
     }
     for (const { box, list } of stacks) {
       list.sort((a, b) => a.top - b.top || a.left - b.left);
@@ -2515,7 +2525,7 @@ ${globalThis.MarginMd.css}
     }
     // when the note you're on changes, the others glide to their new places (scrolling, or a page
     // that grows, never animates: a note's place next to its line stays the same)
-    const nowAnchor = `${anchorId}:${focusedId}`;
+    const nowAnchor = `${anchorId}:${focusedId}:${items.map((it) => (it.out ? it.n.id : "")).join("")}`; // (and when a line scrolls out of its box, or into it)
     const slide = (nowAnchor !== lastAnchor || items.some((it) => !!it.tight !== !!it.rec.tight)) && !calm.matches;
     lastAnchor = nowAnchor;
     let svg = "";

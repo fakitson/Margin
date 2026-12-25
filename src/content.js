@@ -4329,7 +4329,8 @@ ${followRule(note, turn.q)}`;
         x = mr.left + note.off.dx;
         y = r.top + note.off.dy;
       }
-      x = Math.max(4 - w + 80, Math.min(x, innerWidth - 80));
+      // (a pinned one stays whole, also when the window gets narrower: its buttons are at its right end)
+      x = note.mode === "pin" ? Math.max(8, Math.min(x, innerWidth - w - 8)) : Math.max(4 - w + 80, Math.min(x, innerWidth - 80));
       if (!busyHere) {
         setS(card, "width", `${Math.round(w)}px`);
         setS(card, "left", `${Math.round(x)}px`);

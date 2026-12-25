@@ -247,6 +247,20 @@ if (only !== "web") {
     ok(back.free && back.seen > 0.3, "...and it's back when you're done", back);
   }
 
+  {
+    // (you pinned it at the right, then put the window on half the screen)
+    await chat([noteOf(0, { mode: "pin", scr: { x: 1240, y: 200 }, w: 340 }), noteOf(1)]);
+    const pinned = () => S('.card[data-id="p0"]').evaluate((c) => { const b = c.getBoundingClientRect(); return [Math.round(b.left), innerWidth - Math.round(b.right)]; });
+    const wide = await pinned();
+    await page.setViewportSize({ width: 720, height: 900 });
+    await wait(400);
+    const half = await pinned();
+    await page.setViewportSize({ width: 1640, height: 900 });
+    await wait(400);
+    const again = await pinned();
+    ok(half[0] >= 0 && half[1] >= 0 && wide[0] === 1240 && again[0] === 1240, "a pinned note stays whole when the window gets narrow, and is where you put it when it's wide again", { wide, half, again });
+  }
+
   for (const [as, into] of [["", "body"], ["one", ".app"]]) {
     const where = as ? "chat, all in one layer" : "chat";
     await chat([0, 1].map((i) => noteOf(i)), { as });
@@ -370,6 +384,52 @@ if (only !== "chat") {
     await page.mouse.click(8, size[1] - 8);
     await page.evaluate(() => document.addEventListener("keydown", (e) => e.key === "F9" && document.querySelector(".drawer").classList.toggle("open")));
     await wait(900);
+  }
+  {
+    // Lines in a small box that scrolls, and right after it: their notes share one margin
+    await web();
+    await page.evaluate(() => scrollTo(0, document.getElementById("scroller").getBoundingClientRect().top + scrollY - 200));
+    await wait(300);
+    const askAt = async (sel, q, dx = 90) => {
+      const b = await page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left, y: r.top + 12 }; }, sel);
+      await page.mouse.dblclick(b.x + dx, b.y);
+      await S(".card.asking input").waitFor();
+      await page.keyboard.type(q);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction((q) => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card:not(.busy, .asking)")].some((c) => c.textContent.includes(q) && c.querySelector(".a")), q);
+    };
+    await askAt("#in1", "Half empty?");
+    await askAt("#tail", "Why shoes?");
+    await askAt("#scroller p:nth-child(3)", "Salty below?");
+    await wait(800);
+    const over = () =>
+      page.evaluate(() => {
+        const l = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => ({ t: c.querySelector(".title").textContent, b: c.getBoundingClientRect() }));
+        const on = [];
+        l.forEach((x, i) => l.slice(i + 1).forEach((y) => { const [w, h] = [Math.min(x.b.right, y.b.right) - Math.max(x.b.left, y.b.left), Math.min(x.b.bottom, y.b.bottom) - Math.max(x.b.top, y.b.top)]; if (w > 1 && h > 1) on.push(`${x.t} / ${y.t}: ${Math.round(h)}`); })); // prettier-ignore
+        return { on, seen: l.map((x) => x.t) };
+      });
+    const rest = await over();
+    ok(!rest.on.length && rest.seen.length === 5, "website: notes on lines in a small scrolling box and on the lines around it never lie on each other", rest);
+    await page.evaluate(() => (document.getElementById("scroller").scrollTop = 130));
+    await wait(700);
+    const moved = await over();
+    ok(!moved.on.length && moved.seen.length === 4, "...nor when you scroll in the box: a note goes with its line", moved);
+    // First a note left of the panel at the side, then some beside the text, and one that reaches under both
+    await page.setViewportSize({ width: 1640, height: 900 });
+    await page.goto("about:blank");
+    await sw.evaluate(async () => chrome.storage.local.remove(Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith("margin-web:"))));
+    await page.goto(URL_);
+    await page.waitForFunction(() => document.querySelector("margin-page"));
+    await wait(500);
+    await askAt(".side.panel li", "Standard?", 30);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => scrollTo(0, document.getElementById("scroller").getBoundingClientRect().top + scrollY - 330));
+    await wait(300);
+    for (const [sel, q] of [["#m2", "Written how?"], ["#in1", "Half empty?"], ["#scroller p:nth-child(3)", "Salty below?"], ["#tail", "Why shoes?"]]) await askAt(sel, q);
+    await wait(800);
+    const cols = await over();
+    ok(!cols.on.length && cols.seen.length === 5, "website: ...also where one of them reaches into two columns of notes", cols);
   }
   for (const as of ["", "one"]) {
     const where = as ? "website, all in one layer" : "website";
