@@ -706,6 +706,19 @@ ${globalThis.MarginMd.css}
     if (PDF) return PDF.rects(range);
     return seenIn(range, litOf(range).all);
   }
+  // Of a line's rows, those before it goes on at the top of the next column: a note is where its line starts
+  const startOf = (rects) => {
+    const on = rects.findIndex((q) => q.bottom < rects[0].top - 4);
+    return on > 0 ? rects.slice(0, on) : rects;
+  };
+  // …and the box around them, in the window (null: it doesn't show)
+  const boxAt = (range) => {
+    const rects = startOf(rectsOf(range));
+    if (!rects.length) return null;
+    const [left, top] = ["left", "top"].map((k) => Math.min(...rects.map((q) => q[k])));
+    const [right, bottom] = ["right", "bottom"].map((k) => Math.max(...rects.map((q) => q[k])));
+    return { left, right, top, bottom, width: right - left, height: bottom - top };
+  };
   function framesOf(range) {
     if (!frames.has(range)) {
       const cut = [];
@@ -1820,7 +1833,7 @@ ${globalThis.MarginMd.css}
     const opens = () => {
       if (!rec.tight) return false;
       rec.openedAt = performance.now();
-      const r = rec.range && rec.range.getBoundingClientRect();
+      const r = rec.range && (boxAt(rec.range) || rec.range.getBoundingClientRect());
       const lineSeen = !!r && r.bottom > 0 && r.top < innerHeight;
       if (!lineSeen && card.matches(":hover")) stay = { id: note.id, dy: rec.dy };
       focusOn(note, lineSeen);
@@ -2383,7 +2396,7 @@ ${globalThis.MarginMd.css}
       anchorId = id;
       stay = null;
       const rec = cards.get(id);
-      const r = rec && rec.range && rec.range.getClientRects().length ? rec.range.getBoundingClientRect() : null;
+      const r = rec && rec.range ? boxAt(rec.range) : null;
       // how much of the window is above and below its line now: the note keeps inside that
       const { top, bottom } = textSeen();
       // (over: a picture that fills the window)
@@ -2537,6 +2550,14 @@ ${globalThis.MarginMd.css}
     }
     return all;
   }
+  // How far the number or dot of a list's line hangs out at its left
+  function hangs(el) {
+    if (el.tagName !== "LI") return 0;
+    const cs = getComputedStyle(el);
+    if (cs.display !== "list-item" || cs.listStylePosition === "inside" || (cs.listStyleType === "none" && cs.listStyleImage === "none") || cs.direction === "rtl") return 0;
+    const digits = /^(disc|circle|square)$/.test(cs.listStyleType) ? 1 : String(el.value || el.parentElement.children.length).length + 1;
+    return Math.min(parseFloat(cs.fontSize) * (0.6 * digits + 0.5), el.getBoundingClientRect().left - 2);
+  }
   // Where the text around a line shows. (Looked through for formulas once: it can be a very long block)
   const near = new WeakMap(); // line -> { all, block, n, sums: whether there are any }
   function nearRects(range) {
@@ -2556,12 +2577,16 @@ ${globalThis.MarginMd.css}
     let el = blockOf(range.commonAncestorContainer);
     // (in a box that scrolls sideways: that box. What's in it slides along)
     for (const p of framesOf(range)) if (p.scrollWidth > p.clientWidth + 1 && p.contains(el)) el = p;
-    let { left, right } = el.getBoundingClientRect();
     const [first] = rects;
+    // (a paragraph that goes on in the next column: the column it starts in)
+    const parts = el.getClientRects();
+    let { left, right } = (parts.length > 1 && [...parts].find((q) => q.left < first.left + 2 && q.right > first.left && q.top < first.bottom && q.bottom > first.top)) || el.getBoundingClientRect();
     let from = first.left;
     let to = first.right;
     for (const q of el === document.body ? rects : [...rects, ...nearRects(range)])
       if (q.right - q.left > 0.5 && q.top < first.bottom - 3 && q.bottom > first.top + 3) (from = Math.min(from, q.left)), (to = Math.max(to, q.right));
+    const item = el.closest("li");
+    if (item && item.getBoundingClientRect().left > from - 4) from -= hangs(item);
     const vw = document.documentElement.clientWidth;
     const widen = (box, most) => {
       if (!box || box === document.body) return;
@@ -2597,12 +2622,18 @@ ${globalThis.MarginMd.css}
     let el = PDF ? null : blockAt(range.startContainer);
     if (PDF)
       for (const r of PDF.beside(range, y)) if (r.left > lo - 6 && r.right < hi + 6) found.push([Math.max(lo, r.left), Math.min(hi, r.right)]);
-    for (let up = 0; el && el !== document.body && up < 6; up++, el = el.parentElement)
+    for (let up = 0; el && el !== document.body && up < 6; up++, el = el.parentElement) {
+      // (text set in columns, like a long list of references: what's beside it is far away in it)
+      const cs = el.parentElement && getComputedStyle(el.parentElement);
+      const cols = !!cs && (cs.columnCount !== "auto" || cs.columnWidth !== "auto");
       for (const to of ["previousElementSibling", "nextElementSibling"])
-        for (let s = el[to], i = 0; s && i < 40; s = s[to], i++) {
-          const r = s.getBoundingClientRect();
-          if (r.width > 8 && r.top <= y && r.bottom >= y && r.left > lo - 6 && r.right < hi + 6) found.push([Math.max(lo, r.left), Math.min(hi, r.right)]);
-        }
+        for (let s = el[to], i = 0; s && i < (cols ? 1000 : 40); s = s[to], i++)
+          for (const r of cols ? s.getClientRects() : [s.getBoundingClientRect()]) {
+            if (!(r.width > 8 && r.top <= y && r.bottom >= y && r.right < hi + 6)) continue;
+            const left = r.left - hangs(s);
+            if (r.left > lo - 6) found.push([Math.max(lo, left), Math.min(hi, r.right)]);
+          }
+    }
     found.sort((a, b) => a[0] - b[0]);
     const apart = [];
     for (const [a, b] of found) {
@@ -2666,12 +2697,14 @@ ${globalThis.MarginMd.css}
       if (rects.length) {
         const page = (q) => ({ left: q.left + sx, right: q.right + sx, top: q.top + sy, bottom: q.bottom + sy });
         it.rows = rects.map(page);
-        it.first = page(rects[0]);
-        it.last = page(rects[rects.length - 1]);
-        it.left = Math.min(...rects.map((q) => q.left)) + sx;
-        it.right = Math.max(...rects.map((q) => q.right)) + sx;
-        it.top = Math.min(...rects.map((q) => q.top)) + sy;
-        it.bottom = Math.max(...rects.map((q) => q.bottom)) + sy;
+        // (a sentence that goes on at the top of the next column: the note is where it starts)
+        const here = startOf(rects);
+        it.first = page(here[0]);
+        it.last = page(here[here.length - 1]);
+        it.left = Math.min(...here.map((q) => q.left)) + sx;
+        it.right = Math.max(...here.map((q) => q.right)) + sx;
+        it.top = Math.min(...here.map((q) => q.top)) + sy;
+        it.bottom = Math.max(...here.map((q) => q.bottom)) + sy;
         it.mid = it.first.top + Math.min(it.first.bottom - it.first.top, n.kind === "picture" ? 36 : 60) / 2;
         const at = rec.range.commonAncestorContainer;
         if (!rec.home) rec.home = homeOf(at.nodeType === 1 ? at : at.parentElement);
@@ -3360,11 +3393,11 @@ ${globalThis.MarginMd.css}
       if (gone && Date.now() - t0 < 6000) return void setTimeout(go, 200);
       if (!note) return;
       if (!gone) {
-        const { top, bottom } = rec.range.getBoundingClientRect();
+        const { top, bottom } = boxAt(rec.range) || rec.range.getBoundingClientRect();
         const { startContainer: c, startOffset: i } = rec.range;
         if (top < 90 || bottom > innerHeight - 160) {
           (c.nodeType === 1 ? c.childNodes[i] || c : c.parentElement).scrollIntoView?.({ block: "center", behavior: "instant" }); // (also in a box that scrolls)
-          scrollBy({ top: rec.range.getBoundingClientRect().top - innerHeight * 0.3, behavior: "instant" });
+          scrollBy({ top: (boxAt(rec.range) || rec.range.getBoundingClientRect()).top - innerHeight * 0.3, behavior: "instant" });
         }
       }
       openNote(note);

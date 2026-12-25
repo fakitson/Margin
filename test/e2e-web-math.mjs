@@ -34,10 +34,13 @@ body{font:17px/28px Georgia,serif;margin:0}main{width:560px;margin:40px 0 300px 
 <div class="far" id="own">${katex.renderToString(`${SUM} + ${SUM.replace(/a/g, "b")}`, { displayMode: true })}</div><p>Some text between the two of them.</p><pre class="far" id="code"><code>total = 0
 for beam in beams: total = total + beam.length * beam.width * beam.height * density_of(beam.material) * gravity * safety
 print(total)</code></pre></main>`;
+// a long list of references in two columns; the 70th or so starts in one and goes on in the next
+const REFS = Array.from({ length: 140 }, (_, i) => `<li>Miller, J. (${1900 + i}). "On the slope of beam number ${i}, and how it was measured in the field over many years". <i>Journal of Beams${i % 9 ? "" : " and other things that bend under a load in some way or other, sooner or later"}</i>.</li>`).join("");
+const COLUMNS = `<!doctype html><meta charset="utf-8"><title>References</title><style>body{font:14px/21px sans-serif;margin:0}main{width:760px;margin:30px 0 300px 40px}ol{columns:2;column-gap:32px;margin:0}</style><main><h1>References</h1><ol>${REFS}</ol></main>`;
 const asked = [];
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = (req.headers.host || "").split(":")[0];
-  if (host === "maths.example") return res.writeHead(200, { "content-type": "text/html" }), res.end(req.url === "/wide" ? WIDE : PAGE);
+  if (host === "maths.example") return res.writeHead(200, { "content-type": "text/html" }), res.end(req.url === "/wide" ? WIDE : req.url === "/columns" ? COLUMNS : PAGE);
   if (host !== "claude.ai") return res.writeHead(404), res.end();
   let body = "";
   req.on("data", (c) => (body += c));
@@ -209,6 +212,44 @@ try {
   await pause(500);
   const slid = await drawn();
   ok(right(slid), "...also when you scroll it sideways", slid);
+
+  // ---------- text set in columns ----------
+  await page.goto("https://maths.example/columns");
+  await page.waitForSelector("margin-page", { state: "attached", timeout: 8000 }).catch(() => {});
+  await pause(400);
+  const split = await page.evaluate(() => {
+    const ol = document.querySelector("ol");
+    const over = () => [...ol.children].findIndex((e) => e.getClientRects().length > 1);
+    for (let i = 0; i < 8 && over() < 0; i++) ol.lastElementChild.append(" And a few more words on this one, so that the columns end somewhere else.");
+    return over();
+  });
+  for (const n of [2, split]) {
+    const before = asked.length;
+    const at = await page.evaluate((n) => {
+      const t = document.querySelectorAll("li")[n].firstChild;
+      const r = document.createRange();
+      r.setStart(t, 0), r.setEnd(t, 6);
+      scrollBy(0, r.getBoundingClientRect().top - 330);
+      const b = r.getBoundingClientRect();
+      return [b.left + b.width / 2, b.top + b.height / 2];
+    }, n);
+    await pause(200);
+    await page.mouse.dblclick(...at);
+    await until(box, 1500);
+    const y = await page.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector(".card.asking").getBoundingClientRect().top);
+    if (n === split) ok(Math.abs(y - at[1]) < 60, "in columns: the question box opens beside the line, also when that runs on into the next column", { y, at });
+    await page.keyboard.type("Why?");
+    await page.keyboard.press("Enter");
+    await until(() => page.evaluate((n) => document.querySelector("margin-page").shadowRoot.textContent.includes(`answer ${n}.`), before + 1));
+  }
+  await pause(500);
+  const cols = await page.evaluate((split) => {
+    const root = document.querySelector("margin-page").shadowRoot;
+    const top = (e) => Math.round(e.getBoundingClientRect().top + scrollY);
+    const starts = [2, split].map((n) => { const r = document.createRange(); r.setStart(document.querySelectorAll("li")[n].firstChild, 0); r.setEnd(r.startContainer, 6); return top(r); });
+    return { split, notes: [...root.querySelectorAll(".card:not(.asking)")].map(top).sort((a, b) => a - b), starts };
+  }, split);
+  ok(split > 0 && cols.notes.length === 2 && cols.notes.every((y, i) => Math.abs(y - cols.starts[i]) < 60), "a sentence that runs on into the next column: its note and the others stay beside their lines", cols);
 } catch (e) {
   ok(false, "the test ran to its end", String(e && e.stack));
 } finally {
