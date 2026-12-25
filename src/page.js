@@ -2198,7 +2198,11 @@ ${globalThis.MarginMd.css}
       if (it.side) {
         rec.lost = null;
         const dy = it.y - it.top;
-        if (slide && rec.dy != null && Math.abs(rec.dy - dy) > 2) {
+        // (your next question: near the foot of the window the note makes room for its answer. It glides there)
+        const more = n.id === focusedId && !!card.querySelector(".more");
+        const asked = rec.hadMore && !more && n.id === focusedId && !calm.matches;
+        rec.hadMore = more;
+        if ((slide || asked) && rec.dy != null && Math.abs(rec.dy - dy) > 2) {
           const from = rec.dy - dy + glideOf(rec);
           rec.glide = card.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], { duration: 320, easing: EASE });
           rec.glideBy = from;
@@ -2443,7 +2447,8 @@ ${globalThis.MarginMd.css}
   function moreOf({ n, rec, card, h, open }) {
     if (n.id !== focusedId) return rec.closing ? Math.max(0, h - open) : 0;
     const more = n.turns.length && card.querySelector(".more"); // (the question box's own buttons are always there)
-    return more ? Math.max(0, h - open + (rec.more = card.classList.contains("folding") ? 0 : more.offsetHeight)) : 0;
+    if (!more) return n.turns.length ? Math.max(0, h - open) : 0; // (just gone with your next question: the note is still closing over them)
+    return Math.max(0, h - open + (rec.more = card.classList.contains("folding") ? 0 : more.offsetHeight));
   }
   // The line to a note you moved or pinned: from whichever side of the text faces it; down (or up)
   // the side of the text when it's below (or above); none when the note lies on its own line.

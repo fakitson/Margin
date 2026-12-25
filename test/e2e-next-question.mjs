@@ -410,6 +410,51 @@ for (const h of ["margin-notes", "margin-page"]) {
   await wait(400);
   await sw.evaluate(() => chrome.storage.local.remove("studyMode"));
 }
+// Near the foot of the window, one question after the other: the note makes room for each answer by
+// gliding up, never by a leap, and never up and back down again
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  const at = await page.evaluate((sel) => {
+    const b = [...document.querySelectorAll(sel)].map((p) => p.getBoundingClientRect()).find((b) => b.width > 200 && b.top > 540 && b.top < 700);
+    return { x: b.left + 60, y: b.top + 12 };
+  }, where[h].lines);
+  await page.mouse.dblclick(at.x, at.y);
+  await wait(300);
+  await page.keyboard.type("Why there?");
+  await page.keyboard.press("Enter");
+  await page.mouse.move(700, 880);
+  const ANSWERS = [
+    "Because the wall holds the beam there: it can't turn, so the moment is largest at the wall, and it falls to zero at the free end.",
+    "Yes. Take two metres and one kilonewton:\n\n- the moment is minus two\n- twice the length, twice the moment\n\nThat's all there is to it, for a load at the tip.",
+    "- **Hogging:** the beam bends like a frown.\n- **Sagging:** it bends like a smile.\n\nA cantilever only ever frowns, whatever hangs on it.",
+    "Then the wall has nothing to hold.",
+  ];
+  const trips = [];
+  for (const [i, answer] of ANSWERS.entries()) {
+    const a = await next();
+    if (a) a.done(answer);
+    await until2((l) => !l.busy);
+    await wait(700);
+    if (i === ANSWERS.length - 1) break;
+    await page.evaluate((h) => {
+      const c = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns)");
+      const tops = (window.__tops = []);
+      const go = () => {
+        tops.push(Math.round(c.getBoundingClientRect().top));
+        if (window.__tops === tops) setTimeout(() => requestAnimationFrame(go));
+      };
+      go();
+    }, h);
+    await page.keyboard.type(["with numbers?", "what's hogging again?", "and with no load at all, is the moment still there, or does it go away?"][i]);
+    await page.keyboard.press("Enter");
+    await wait(550);
+    trips.push(await page.evaluate(() => [window.__tops, (window.__tops = null)][0].filter((t, i, all) => t !== all[i - 1])));
+  }
+  const back = trips.map((t) => t.at(-1) - Math.min(...t));
+  const leaps = trips.filter((t) => t[0] - t.at(-1) > 25 && t.length < 5);
+  ok(trips.length === 3 && trips.some((t) => t[0] - t.at(-1) > 25), `${name}: near the foot of the window a note makes room for the next answer`, trips);
+  ok(!leaps.length && Math.max(...back) <= 3, `${name}: ...it glides there, and never goes up and back again`, trips);
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

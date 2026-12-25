@@ -4071,7 +4071,13 @@ ${followRule(note, turn.q)}`;
       const want = docked.map((it) => it.r.top + startOf(it.r));
       let a = docked.findIndex((it) => it.composer);
       if (a < 0 && (a = docked.findIndex((it) => it.note.id === anchorId)) < 0) anchorId = null; // (moved, hidden or deleted: the others glide back)
-      const bare = ({ rec }) => high(rec) - (tight.has(rec) || rec.tight || parts.has(rec) ? 0 : moreHigh(rec)); // (without its suggestions)
+      // How high a note is without its suggestions. (With your next question they go, and it closes over them: it counts as closed)
+      const bare = ({ rec }) => {
+        const h = high(rec);
+        if (tight.has(rec) || rec.tight || parts.has(rec)) return h;
+        const closes = growing(rec) < 0 && !rec.folding && !rec.card.querySelector(".more");
+        return Math.min(h - moreHigh(rec), closes ? rec.rest : Infinity);
+      };
       const row = (it) => (it.note.h ? 0 : Math.max(0, Math.min(rowHigh(it.rec), most - bare(it)))); // (what they'll need below it, once you're on it)
       const spare = Math.max(...docked.map(row)); // (you're on one at a time)
       // What's below the end of the chat can't be scrolled to: notes near it start higher up, so
