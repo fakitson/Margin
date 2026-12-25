@@ -6,6 +6,8 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Chats: select two paragraphs, only the first lights up** (found Dec 25) | To do, small | A note marks one line. | The quote and the question do hold both. |
+| **Chats: selecting from a main point into the point under it glued two words** (found Dec 25, on v1.4.0) | Fixed. Next release | No space where the list begins. | Check in `e2e-math`, fails on the old code. |
 | **Chats: a double-click on a main point asked about the first point under it** (found Dec 25, on v1.4.0). Same for a step with a formula or code under it | Fixed. Next release | Margin only knew the innermost lines. In Gemini, and where ChatGPT's chat is read from the page, main points didn't reach the AI either. | A main point is a line of its own. Older notes still find theirs. Checks in `e2e-big` and `e2e-gemini`, fail on the old code. |
 | **Chats: a source's little pill ended up in the quote** (found Dec 25, on v1.4.0): "…says so Wikipedia+2 and…" | Fixed. Next release | ChatGPT and Gemini put sources inside the sentence. | Left out: of the quote and of what the AI gets. Checks in `e2e-math` and `e2e-big`, both fail on the old code. |
 | **Chats: words glued together at a line break** (found Dec 25, on v1.4.0): "fixedno slope" | Fixed. Next release | Common in tables. Glued in the note's quote and in what the AI gets. | A space stays. Old notes still find their line. Check in `e2e-math`, fails on the old code. |
