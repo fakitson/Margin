@@ -470,7 +470,7 @@
           i = put(i, i + m[0].length, m[2], /\[|\$\$/.test(m[1]));
           continue;
         }
-        if (live && (m = at(/\\\\[([]|\\[$([]|\$\$?(?!\d)/y, s, i)) && (m[0].length > 2 || /\\[A-Za-z]|[\^_]\{/.test(s.slice(i + 2))) && !/\n[^\S\n]*\n/.test(s.slice(i))) {
+        if (live && (m = at(/\\\\[([]|\\[$([]|\$\$?(?!\d)/y, s, i)) && (m[0].length > 2 || /\\[A-Za-z]|[\^_]\{/.test(s.slice(i + m[0].length))) && !/\n[^\S\n]*\n/.test(s.slice(i))) {
           put(i, s.length, null, /\[|\$\$/.test(m[0])); // (it closes later)
           break;
         }
@@ -1448,11 +1448,24 @@
 
     const draw = typeof o.tex === "function" ? o.tex : o.tex ? (t, display) => esc(display ? `$$${t}$$` : `$${t}$`) : (t, display, as) => tex(t, display, as, !o.note);
     const wait = (display) => keep(`<span class="tex-wait${display ? "" : " inline"}"></span>`);
+    if (live) {
+      // $$ … $: half of its closing $$
+      const m = s.match(/(?<!\\)\$\$(?:\\[^]|[^$\\])+\$$/);
+      if (m && (s.slice(0, m.index).match(/(?<!\\)\$\$/g) || []).length % 2 === 0) s = s.slice(0, -1);
+      // $2 \cdot …: one that starts with a number. ($2 alone is a price, unless there are formulas already)
+      lastLine((l) =>
+        l.replace(/(?<![\\$\w])\$(\d[^$\n]*)$/, (x, t, at) => {
+          if ((l.slice(0, at).match(/(?<!\\)\$/g) || []).length % 2 || wordy(t)) return x;
+          const maths = /(?<!\\)\$[^\s\d$][^$\n]*\$|(?<!\\)\$\$|\\[([]/.test(s.slice(0, s.length - x.length));
+          return /[\\^{]/.test(t) || (maths && !/[.,;:!?)]\s*$|\s[A-Za-z]{2}/.test(t)) ? wait(false) : x;
+        })
+      );
+    }
     s = eachMath(s, (t, display, as) => (t == null ? wait(display) : keep(draw(t, display, as))), live);
     if (live) {
       // a formula still being written is a quiet placeholder, not raw TeX (finished ones are kept by now)
       const at = s.search(/(?<!\\)\$\$|(?<!\\)\\[[(]|\\begin\{/);
-      if (at >= 0) s = s.slice(0, at) + keep('<span class="tex-wait"></span>');
+      if (at >= 0) s = s.slice(0, at) + wait(!s.startsWith("\\(", at));
       else lastLine((l) => l.replace(/(?<![\\$])\$(?=[^\s$\d])(?!_[A-Z]{3})(?=[^$\n]*[\\^_{])[^$\n]*$|(?<![\\$\w])\$(?:(?=[A-Za-z(|-])(?:(?![A-Za-z]{3,}\s)[^$\n]){1,40})?$/, (x) => (x.length > 1 ? keep('<span class="tex-wait inline"></span>') : "")).replace(/\\$/, ""));
     }
 
@@ -1512,14 +1525,16 @@
     if (live) {
       const last = lines.length - 1;
       const prev = lines.slice(0, last).reverse().find((l) => l.trim()) || "";
+      const count = lines.slice(0, last).reverse().find((l) => /^\s*\d{1,3}[.)]\s/.test(l)); // (what stands under a step can be in between)
+      const step = count && String(parseInt(count, 10) + 1).startsWith(lines[last].trim());
       const rule = /^[\s|:-]+$/.test(lines[last]) && lines[last].includes("|"); // (a table's |---|---|, on its way)
-      if (rule || NOT_YET.test(lines[last]) || (/^\s*\d{1,3}$/.test(lines[last]) && (lines[last].trim() === "1" ? prev : /^\s*\d{1,3}[.)]\s/.test(prev)))) lines[last] = "";
+      if (rule || NOT_YET.test(lines[last]) || (/^\s*\d{1,3}$/.test(lines[last]) && (step || (lines[last].trim() === "1" ? prev : /^\s*\d{1,3}[.)]\s/.test(prev))))) lines[last] = "";
       else lines[last] += END;
     }
 
     const ownLine = (l) => {
       const m = l.match(/^\s*\u0000(\d+)\u0000\s*\u0001?$/);
-      return !!m && /^<(?:pre|span class="katex-display")/.test(stash[+m[1]]);
+      return !!m && /^<(?:pre|span class="(?:katex-display|tex-wait)")/.test(stash[+m[1]]);
     };
     const tableAt = (ls, i) => {
       if (!ls[i].includes("|")) return false;
@@ -1603,7 +1618,7 @@
         if (!para.length) return;
         const h = text(para.map((l) => l.trim().replace(/\\$/, "")).join("\n")).replace(/\n/g, "<br>");
         const wide = /\u0000/.test(h) && [...h.matchAll(/\u0000(\d+)\u0000/g)].some((m) => /^<span class="katex"[^>]* data-wide>/.test(stash[+m[1]]));
-        if (h) out.push(`<p${o.note && allBold(h) ? ' class="h"' : wide ? ' class="wide"' : ""}${way(para.join(" "), around)}>${h}</p>`);
+        if (h) out.push(`<p${o.note && allBold(h) && !para[para.length - 1].endsWith(END) ? ' class="h"' : wide ? ' class="wide"' : ""}${way(para.join(" "), around)}>${h}</p>`);
         para = [];
       };
       for (let i = 0; i < ls.length; ) {
@@ -2038,14 +2053,14 @@ del .katex .base { background: linear-gradient(currentColor, currentColor) 0 55%
 }
 @keyframes goes-on { from { mask-size: 100% 100%; } to { mask-size: calc(100% + 28px) 100%; } }
 /* while an answer arrives: a formula still being written is a quiet placeholder, and a small dot
-   breathes at the end of the text (it takes no room, so it never sends a word to the next line) */
+   breathes at the end of the text (it takes no room, so it never sends a word to the next line; none under a placeholder) */
 .tex-wait { display: block; height: 22px; margin: 8px auto; width: 40%; border-radius: 6px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
 .tex-said.display { display: block; margin: 8px 0; text-align: center; }
 .tex-wait.inline { display: inline-block; height: .9em; width: 3em; margin: 0 2px; vertical-align: -.05em; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-.card.busy .turns > .a:last-child > p:last-child::after,
-.card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, pre, table, .katex-display):last-child))::after,
-.card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, pre, table, .katex-display):last-child))::after,
+.card.busy .turns > .a:last-child > p:last-child:not(:has(> .tex-wait:not(.inline):last-child))::after,
+.card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, pre, table, .katex-display, .tex-wait:not(.inline)):last-child))::after,
+.card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, pre, table, .katex-display, .tex-wait:not(.inline)):last-child))::after,
 .card.busy .turns > .a:last-child > blockquote:last-child > p:last-child::after {
   content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-inline: 5px -11px; vertical-align: .1em;
   background: var(--accent); animation: breathe 1.4s ease-in-out infinite;

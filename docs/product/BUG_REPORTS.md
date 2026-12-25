@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Answers with formulas flickered while they arrived** (found Dec 25, on v1.4.0): a `$` flashed by, the note jumped up to 38 px | Fixed. Next release | Half of a closing `$$` was shown. Formulas that start with a number showed raw. The placeholder took more room than its formula. | Held back until it's a formula. A check writes nine answers sign by sign: 35 flashes and jumps before, none now. |
 | **A crossed-out formula didn't look crossed out** (found Dec 25, on v1.4.0): a wrong step read like a right one | Fixed. Next release | The browser's line doesn't reach into a formula. | Margin draws the line itself. A check in `unit-render`. |
 | **Long paths and code broke in the middle of a word** (found Dec 25, on v1.4.0): `/Applicatio` · `n Support` | Fixed. Next release | Code could break anywhere, and lost its rounded edges there. | It breaks after a `/`, `.` or `_`, with rounded edges. Two checks in `unit-render`. |
 | **The result of a long formula hid past the edge** (found Dec 25, on v1.4.0): `… = 0 ⟹`, and `x = −b/2a` out of sight | Fixed. Next release | A formula on its own line never went on in the next one. You had to scroll it. | It goes on after an `=` or `⟹`, in a long sum after a `+`. Four checks in `unit-render`, all fail on the old code. |
