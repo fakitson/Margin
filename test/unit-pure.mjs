@@ -560,12 +560,15 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
     for (const q of ["one", "two <b>", "three"]) queue.add(n, q);
     const html = queue.html(n);
     ok(queue.take(n, 1) === "two <b>" && n.queue.map((x) => x.q).join() === "one,three" && /two &lt;b&gt;/.test(html), "the next questions: taken out by their place, and shown as plain text", { n, html });
-    const was = n.queue;
-    const t = { queue: [{ q: "one" }, { q: "from the other tab" }] };
+    const was = queue.of(n);
+    const t = { queue: [{ ...n.queue[0] }, { q: "from the other tab", id: "o" }] };
     queue.keep(t, was);
     ok(t.queue.map((x) => x.q).join() === "one,from the other tab,three", "...another tab's news: what you typed here still waits, and nothing twice", t.queue);
-    queue.keep(t, [{ q: "read from storage" }]);
+    queue.keep(t, { queue: [{ q: "read from storage", id: "s" }] });
     ok(t.queue.length === 3, "...and what this tab only had from storage isn't put back", t.queue);
+    const other = { queue: t.queue.slice(0, 2), took: [t.queue[2].id] };
+    queue.join(t, other);
+    ok(t.queue.map((x) => x.q).join() === "one,from the other tab" && !queue.join(t, other), "...one you took back in another tab goes here too", t);
     ok(queue.take(n) === "one" && queue.take(n) === "three" && !("queue" in n), "...none left: the note is as it was before", n);
     ok([null, {}, [], [{}], [null], "x"].every((q) => !("queue" in queue.tidy({ queue: q }))) && queue.tidy({ queue: [{ q: "ok" }, 5] }).queue.length === 1, "...odd ones in storage never keep a note off the page");
   }

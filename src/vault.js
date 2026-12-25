@@ -254,7 +254,7 @@
       const asked = m ? mine.turns.slice(m.turns.length).filter((x) => !said.turns.some((y) => y.q === x.q)) : [];
       const note = { ...restOf(rest), ...only(looks, (f) => LOOKS.includes(f)), ...said };
       if (asked.length) Object.assign(note, { turns: [...said.turns, ...asked], unfinished: mine.unfinished });
-      if (mine.queue) note.queue = mine.queue;
+      if (mine.queue) note.queue = mine.queue; if (mine.took) note.took = mine.took;
       const now1 = print(said);
       n[their.id] = [now1, now1 === q1 ? (p1 === q1 ? Math.max(s1, t1) : s1) : now1 === p1 ? t1 : Math.max(s1, t1) + 1, rest === their ? p2 : q2, Math.max(t2, s2)];
       if (i >= 0) {
