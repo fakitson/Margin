@@ -34,6 +34,39 @@ window.MarginLines = {
         k.replaceWith(document.createTextNode(t));
       }
     }
+    // A main point with points under it, a step with code under it: a line too. What it says, and where it is,
+    // is without what's under it. (A formula in the middle of its sentence belongs to it.)
+    const UNDER_SEL = `ol, ul, table, p, li, h1, h2, h3, h4, h5, h6, blockquote, ${CODE_SEL}`;
+    const NOT_SAID = 'button, [role="button"], svg, style, script';
+    const holds = (el) => !el.matches(ATOMIC_SEL) && !!el.querySelector(UNDER_SEL);
+    const ownWords = (el, skip) => document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (n) => (n.nodeType === 3 ? NodeFilter.FILTER_ACCEPT : n.matches(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP));
+    const SAYS = /[\p{L}\p{N}]/u;
+    function saysMore(el) {
+      const w = ownWords(el, `${UNDER_SEL}, ${NOT_SAID}, .katex-display`);
+      for (let n = w.nextNode(); n; n = w.nextNode()) if (SAYS.test(n.data)) return true;
+      return false;
+    }
+    const ownSeen = new WeakMap(); // a line -> { gen, r }
+    function ownRange(el) {
+      const c = ownSeen.get(el);
+      if (c && c.gen === gen()) return c.r;
+      let r = null;
+      if (holds(el)) {
+        const under = [...el.querySelectorAll(UNDER_SEL)];
+        const w = ownWords(el, `${UNDER_SEL}, ${NOT_SAID}`);
+        let last = null;
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          if (last && under.some((u) => last.compareDocumentPosition(u) & 4 && u.compareDocumentPosition(n) & 4)) break; // (what's after it again isn't beside it)
+          if (!SAYS.test(n.data) && !r) continue;
+          if (!r) (r = document.createRange()).setStart(n, 0);
+          r.setEnd(n, n.data.length);
+          last = n;
+        }
+      }
+      ownSeen.set(el, { gen: gen(), r });
+      return r;
+    }
+
     // A line break, or a list in a table's cell, stands between two words: they're never glued together.
     const BREAK_SEL = "br, li, p, div";
     function spaced(root) {
@@ -44,8 +77,10 @@ window.MarginLines = {
       const wrap = el.parentElement && el.parentElement.closest("[data-math]");
       if (wrap) return norm(`$$${wrap.getAttribute("data-math")}$$`);
       const row = el.tagName === "TR";
-      if (!row && !el.querySelector(`${MATH_SEL}, ${BREAK_SEL}`)) return norm(el.textContent); // plain text: no copy needed
+      const under = holds(el) && saysMore(el);
+      if (!row && !under && !el.querySelector(`${MATH_SEL}, ${BREAK_SEL}`)) return norm(el.textContent); // plain text: no copy needed
       const clone = el.cloneNode(true);
+      if (under) for (const u of clone.querySelectorAll(`${UNDER_SEL}, ${NOT_SAID}`)) u.replaceWith(" ");
       mathToTex(clone);
       spaced(clone);
       // a table row reads "cell | cell", not the cells run together
@@ -292,7 +327,8 @@ window.MarginLines = {
     // something else now, and all of it is marked instead.
     const partSeen = new WeakMap(); // a part -> { el, r }
     function partRange(lineEl, part) {
-      if (!part || !lineEl) return null;
+      if (!lineEl) return null;
+      if (!part) return ownRange(lineEl);
       const same = (r) => r.startContainer.isConnected && r.toString().slice(0, 600) === part.raw;
       const was = partSeen.get(part);
       if (was && was.el === lineEl && same(was.r)) return was.r;
@@ -328,7 +364,7 @@ window.MarginLines = {
     // Where a note's line is on the screen: of a long paragraph or a code block, the words it's about
     function boxOf(el, part) {
       const r = el.getBoundingClientRect();
-      const range = partRange(el, part);
+      const range = partRange(el, part) || partRange(el);
       const q = range && range.getBoundingClientRect();
       if (!q || !q.height) return r;
       const top = Math.min(Math.max(r.top, q.top), r.bottom);
@@ -349,13 +385,17 @@ window.MarginLines = {
         return []; // markup Margin can't read: no ✎ on this answer, never an error
       }
     }
+    const holders = new WeakSet(); // lines with other lines in them
+    const hasUnder = (el) => holders.has(el);
     function computeLines0(msg) {
       const all = [...msg.querySelectorAll(LINE_SEL)];
       return all.filter((el) => {
         if (el.parentElement && el.parentElement.closest(ATOMIC_SEL) && msg.contains(el.parentElement.closest(ATOMIC_SEL))) return false;
         if (el.matches(ATOMIC_SEL)) return true;
-        // leaf-ish: skip containers that hold other line blocks (e.g. <li><p>..</p></li>)
-        return !el.querySelector(LINE_SEL);
+        // leaf-ish: skip containers that only hold other line blocks (e.g. <li><p>..</p></li>)
+        holders.delete(el);
+        if (!el.querySelector(LINE_SEL)) return true;
+        return saysMore(el) && !!holders.add(el);
       }).filter((el) => norm(el.textContent).length > 0);
     }
     // The page changed: code that did is read again (code it was put back with, too)
@@ -372,7 +412,7 @@ window.MarginLines = {
     };
 
     return {
-      CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, lineText, lineSaid, looseLine,
+      CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, hasUnder, lineText, lineSaid, looseLine,
       isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange,
       boxOf, pickedText,
       selectionText, mathToTex, // (for the checks)

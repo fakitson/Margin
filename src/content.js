@@ -58,7 +58,7 @@ var __marginMain = () => {
   let domGen = 0;
   let domGenAt = 0; // when it last changed
   const {
-    CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, lineText, lineSaid, looseLine,
+    CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, hasUnder, lineText, lineSaid, looseLine,
     isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange,
     boxOf, pickedText,
   } = window.MarginLines.create(() => domGen);
@@ -363,7 +363,7 @@ var __marginMain = () => {
     aroundOf, agrees, nearOf, copyCame, forget,
   } = window.MarginAnchors.create({
     site, chat: () => chat, gen: () => domGen, changedAt: () => domGenAt, openedAt: () => openedAt, settleUntil: () => settleUntil,
-    schedule: () => schedule(), barSoon: () => barSoon(), CODE_SEL, linesOf, lineText, looseLine, sayLine: (l) => sayLine(l), codeIn,
+    schedule: () => schedule(), barSoon: () => barSoon(), CODE_SEL, linesOf, hasUnder, lineText, looseLine, sayLine: (l) => sayLine(l), codeIn,
   });
   const msgOfCache = new WeakMap();
   function msgOf(el) {
@@ -418,6 +418,7 @@ var __marginMain = () => {
     if (!msg) return null;
     let el = target.closest(LINE_SEL);
     if (!el || !msg.contains(el)) return null;
+    if (target !== el && hasUnder(el) && el.contains(target.closest("ol, ul, table"))) return null; // (between the points under it)
     const atomic = el.parentElement && el.parentElement.closest(ATOMIC_SEL);
     if (atomic && msg.contains(atomic)) el = atomic;
     // climb to the leaf-ish block we track
@@ -445,7 +446,7 @@ var __marginMain = () => {
   };
   const sameLine = (a, b) => !!a && !!b && a.el === b.el && (a.row || {}).from === (b.row || {}).from;
   const hitBox = (hit) => {
-    if (!hit.row) return hit.el.getBoundingClientRect();
+    if (!hit.row) return boxOf(hit.el);
     // (a line of code lights up from one side of its block to the other, as in an editor)
     const v = viewOf(hit.el);
     const r = rowRect(codeOf(hit.el), hit.row);
@@ -1289,7 +1290,7 @@ var __marginMain = () => {
   const C = window.MarginContext;
   const CAP = site.usesHelper ? 60000 : 120000; // characters of conversation sent along
   const chat = window.MarginChat.create({
-    site, host, linesOf, lineText, codeText, scrollerOf,
+    site, host, linesOf, hasUnder, lineText, codeText, scrollerOf,
     copy: { claude: API, chatgpt: window.MarginChatGPT }[site.name],
     cap: CAP,
     key: () => convKey,
@@ -1472,7 +1473,7 @@ var __marginMain = () => {
     let screens = 0;
     try {
       const box = lineEl && scrollerOf(lineEl);
-      const r = lineEl && lineEl.getBoundingClientRect();
+      const r = lineEl && boxOf(lineEl);
       if (box) screens = (box.scrollHeight - (r.bottom - box.getBoundingClientRect().top + box.scrollTop)) / box.clientHeight;
       else if (r) screens = (document.documentElement.scrollHeight - (r.bottom + scrollY)) / innerHeight;
     } catch {
@@ -4277,7 +4278,7 @@ ${followRule(note, turn.q)}`;
         const strong = it.composer || it.note.id === focusedId;
         const inside = it.el.matches(CODE_SEL) && partRange(it.el, it.composer ? composer.part : it.note.part);
         if (inside) svg += elbow(it.r.left - 7, it.r.top + midOf(it.r), mr.left + 20, top + HEAD_Y, colorOf(it.note), strong);
-        else svg += elbow((markStart(it.el) ?? it.r.left - 8) + 1, it.el.getBoundingClientRect().bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
+        else svg += elbow((markStart(it.el) ?? it.r.left - 8) + 1, boxOf(it.el).bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
       });
     }
     if (shown && !closes) scrollAlong(...shown, scroller, vpTop, vpBottom); // (first the text closes up, then the chat scrolls to show it: one thing at a time)

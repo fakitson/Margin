@@ -63,6 +63,12 @@ const S = (sel) => page.locator("margin-notes").locator(sel);
 const nAnswers = await page.locator("[data-margin-answer]").count();
 if (nAnswers !== 1) console.log(await page.evaluate(() => [...document.querySelectorAll("[data-margin-answer]")].map((e) => e.outerHTML.slice(0, 120))));
 ok(nAnswers === 1, `finds Gemini's answer (message-content), not your question (${nAnswers})`);
+// (a main point with points under it: its words have to go along too)
+await page.locator(ANSWER).evaluate((a) => {
+  const el = (tag, ...in_) => (tag = document.createElement(tag), tag.append(...in_), tag);
+  a.querySelector("p").before(el("ul", el("li", "Sort the loads first", el("ul", el("li", "Dead load of the slab")))));
+});
+await page.waitForTimeout(600);
 const line = page.locator(`${ANSWER} p`, { hasText: "cosine coefficient" });
 const b = await line.boundingBox();
 await page.mouse.move(b.x + 100, b.y + b.height / 2, { steps: 5 });
@@ -94,6 +100,7 @@ ok(!!helper && (await page.evaluate(() => document.visibilityState)) === "visibl
 ok(!!helper && (await helper.evaluate(() => !!document.querySelector("margin-notes"))) === false, "no Margin UI inside the helper tab");
 const sentQ = helper ? await helper.evaluate(() => window.__lastQ || "") : "";
 ok(/What is the Fourier series/.test(sentQ) && /THE ANSWER MY QUESTION IS ABOUT/.test(sentQ) && /cosine coefficient/.test(sentQ), "Gemini gets the whole conversation, with the answer marked");
+ok(/- Sort the loads first\s+- Dead load of the slab/.test(sentQ), "a main point goes along, not just what's under it", sentQ.slice(0, 900));
 ok(/\$\$b_n = \\frac/.test(sentQ), "math goes along as TeX, not as rendered symbols");
 ok((await page.locator(R("user-query")).count()) === 1, "main chat untouched");
 await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy):has(.turns)"), null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));

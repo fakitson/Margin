@@ -14,7 +14,7 @@
   // nothing). cap: how long a chat can be before it's cut down. key(), gen(): the chat that's open,
   // and a number that goes up when the page changes. moved(): the chat that was here without an
   // address has this one now. nowhere: the key of a chat without one. The rest reads a line, a code block and the lines of an answer.
-  function create({ site, host, copy, cap, key, gen, moved, nowhere, linesOf, lineText, codeText, scrollerOf }) {
+  function create({ site, host, copy, cap, key, gen, moved, nowhere, linesOf, hasUnder = () => false, lineText, codeText, scrollerOf }) {
     // ---------- what the page has shown ----------
     // The page holds only the messages near the screen: the others are taken out as you scroll, and
     // come back as new elements. So what it has shown of this chat is kept here, in order.
@@ -25,13 +25,14 @@
     const others = new WeakMap(); // …of one that Margin doesn't know as an answer
 
     const ASIDE = ".sr-only, .cdk-visually-hidden"; // "You said:", for screen readers
+    const inSentence = (l) => l.matches(".katex-display") && !!l.parentElement && hasUnder(l.parentElement.closest("p, li")); // (its sentence has it)
     const texts = new WeakMap(); // an element -> { raw, text }
     function textOf(role, el) {
       const raw = el.textContent || "";
       const was = texts.get(el);
       if (was && was.raw === raw) return was.text;
       let text = "";
-      if (role === "assistant") text = linesOf(el).filter((l) => !l.closest(ASIDE)).map((l) => (l.matches("pre, [data-code-block]") ? codeText(l) : (l.matches("li") ? "- " : "") + lineText(l))).join("\n\n");
+      if (role === "assistant") text = linesOf(el).filter((l) => !l.closest(ASIDE) && !inSentence(l)).map((l) => (l.matches("pre, [data-code-block]") ? codeText(l) : (l.matches("li") ? "- " : "") + (hasUnder(l) ? lineText(l).replace(/\s*(\$\$.+?\$\$)\s*/g, "\n$1\n").trim() : lineText(l)))).join("\n\n");
       else {
         // (read the same whether it's still in the page or not: its lines are its blocks)
         const c = el.cloneNode(true);
