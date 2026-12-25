@@ -442,6 +442,70 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- a pop-up window of the site's, full screen, a page zoomed by its own code ----------
+{
+  await dbl("#short", "band");
+  await ask("why?");
+  await page.evaluate(() => {
+    const d = document.createElement("dialog");
+    d.id = "win";
+    d.style.width = "480px";
+    d.innerHTML = "<h2>Terms</h2><p id=\"inwin\">A limpet returns to its own scar.</p>";
+    document.body.append(d);
+    d.showModal();
+  });
+  await dbl("#inwin", "limpet");
+  await page.keyboard.type("LONG which?");
+  const box = await page.evaluate(() => {
+    const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => getComputedStyle(c).visibility + ":" + c.querySelector("input").value);
+    return { cards, win: document.querySelector("#win").open };
+  });
+  ok(box.cards.join() === "hidden:,visible:LONG which?", "in a site's pop-up window: you can type in the question box, the page's own notes wait behind it", box);
+  await page.keyboard.press("Enter");
+  await pause(1500);
+  const read = await S(".card").last().locator(".turns .a").innerText();
+  await S(".card input").last().focus();
+  await page.keyboard.press("Escape");
+  await pause(200);
+  ok(/Point 1/.test(read) && (await page.evaluate(() => document.querySelector("#win").open)), "the answer comes there, and Esc in the note leaves the site's window open", read.slice(0, 60));
+  await page.evaluate(() => document.querySelector("#win").close());
+  await pause(400);
+  const back = await page.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => getComputedStyle(c).visibility).join());
+  ok(back === "visible,hidden", "once it's closed, the page's notes are back", back);
+  await clearAll();
+
+  const seen = () => page.evaluate(() => {
+    const c = document.querySelector("margin-page").shadowRoot.querySelector(".card");
+    const b = c.getBoundingClientRect();
+    const l = document.querySelector("#short").getBoundingClientRect();
+    return { on: document.elementFromPoint(b.left + b.width / 2, b.top + 20)?.localName, off: Math.round(b.top - l.top), wide: Math.round(b.width) };
+  });
+  await page.evaluate(() => {
+    const m = document.querySelector("#short").parentElement;
+    m.style.cssText += ";background:#fff;overflow:auto";
+    return m.requestFullscreen();
+  });
+  await pause(400);
+  await dbl("#short", "band");
+  const full = await seen();
+  ok(full.on === "margin-page" && Math.abs(full.off) < 60, "in full screen the question box shows, beside its line", full);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    const m = document.querySelector("#short").parentElement;
+    m.style.background = m.style.overflow = "";
+    return document.fullscreenElement && document.exitFullscreen();
+  });
+  await pause(400);
+  await clearAll();
+  await page.evaluate(() => (document.documentElement.style.zoom = 0.8));
+  await pause(300);
+  await dbl("#short", "band");
+  const zoomed = await seen();
+  ok(Math.abs(zoomed.off) < 40 && zoomed.wide >= 240, "a page zoomed by its own code: the box is beside its line, at its own size", zoomed);
+  await page.evaluate(() => (document.documentElement.style.zoom = ""));
+  await clearAll();
+}
+
 // ---------- with the keyboard: a note's buttons don't lose your place ----------
 {
   await dbl("#short", "band");

@@ -63,6 +63,8 @@
   // The browser itself keeps this above everything (a modal dialog, a popover, something in full screen): above Margin too.
   const ON_TOP = [":modal", ":popover-open", ":fullscreen"].filter((s) => CSS.supports(`selector(${s})`)).join();
   const onTop = (el) => !!ON_TOP && !!el.closest(ON_TOP);
+  // …and what of it this is in (null: just in the page)
+  const heldUp = (node, el = node && (node.nodeType === 1 ? node : node.parentElement)) => ((up) => (up && up !== document.documentElement ? up : null))(ON_TOP && el && el.closest(ON_TOP));
   // Is it laid over the page the text is in (it stays on screen, or sits at a place of its own), rather than part of it?
   function laidOver(el, text, how = /fixed|sticky|absolute/) {
     for (let p = el; p && p !== document.body && !p.contains(text); p = p.parentElement) if (how.test(getComputedStyle(p).position)) return p;
@@ -239,5 +241,5 @@
     return z - 1 >= mine.z ? z - 1 : null; // (as high as the text's is enough: Margin's element comes last in the page)
   }
 
-  globalThis.MarginLayer = { surfaceOf, layerOf, laidOver, go, lookout, opens, covers, bars, between, under, forget: () => (painted = new WeakMap()) };
+  globalThis.MarginLayer = { heldUp, surfaceOf, layerOf, laidOver, go, lookout, opens, covers, bars, between, under, forget: () => (painted = new WeakMap()) };
 })();

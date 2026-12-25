@@ -7,6 +7,7 @@
 - **More websites:** tables and texts built in unusual ways work too.
 - **Touch screens:** a tap can't delete a note by accident. Chats: still to do.
 - **High contrast (Windows):** notes, settings and the notes page have edges, and you see which switches are on. Chats: not looked at yet.
+- **A site's pop-up windows, full screen, pages with their own zoom:** you can ask there too.
 - **Keyboard only:** pressing a note's button keeps you in the note. Chats: not looked at yet.
 
 **Done, in the PDF part. Not on GitHub yet.**
