@@ -3,7 +3,7 @@
 // chat(): the whole chat (chat.js). gen, changedAt: how often, and when, the page changed.
 // openedAt: when you came to this chat; settleUntil: till then its messages may still be coming in.
 window.MarginAnchors = {
-  create({ site, chat, gen, changedAt, openedAt, settleUntil, schedule, barSoon, CODE_SEL, linesOf, lineText, looseLine, sayLine, codeIn }) {
+  create({ site, chat, gen, changedAt, openedAt, settleUntil, schedule, barSoon, CODE_SEL, linesOf, hasUnder, lineText, looseLine, sayLine, codeIn }) {
     const anchorCache = new Map(); // note id -> element
     const anchorMiss = new Map(); // note id -> { gen, ver, t, n } when last not found
     const hiddenLook = new Map(); // note id -> when its line, found but not shown, was last looked for elsewhere
@@ -133,8 +133,7 @@ window.MarginAnchors = {
       return (x >>> 0).toString(36);
     };
     const printOf = (l) => (l.matches(CODE_SEL) ? `{${print(texKey(sayLine(l)))}` : print(texKey(lineTextNow(l)))); // (code without its "Copied!")
-    function aroundOf(line, msg) {
-      const lines = linesOf(msg);
+    function aroundOf(line, msg, lines = linesOf(msg)) {
       const i = lines.indexOf(line);
       if (i < 0) return null;
       const end = lines.length - 1;
@@ -144,7 +143,12 @@ window.MarginAnchors = {
     }
     // 4 … -4: is that around this line too? Below 0: it's another one with the same words. 0: nothing's known.
     function agrees(near, line, msg) {
-      const now = aroundOf(line, msg);
+      const s = agrees0(near, aroundOf(line, msg));
+      // (notes from before main points were lines of their own: what's around it without those)
+      const lines = near && s < 4 ? linesOf(msg) : [];
+      return lines.some(hasUnder) && !hasUnder(line) ? Math.max(s, agrees0(near, aroundOf(line, msg, lines.filter((l) => !hasUnder(l))))) : s;
+    }
+    function agrees0(near, now) {
       if (!near || !now) return 0;
       const code = (p) => p[0] === "{"; // (of long code the page may hold a part, another one each time)
       const same = now.map((p, i) => (!p || !near[i] || (p === near[i] && p.length < 2) || (p !== near[i] && code(p) && code(near[i])) ? 0 : p === near[i] ? 1 : -1));

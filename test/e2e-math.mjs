@@ -39,14 +39,14 @@ const content = read("src/content.js");
 const helper = read("src/helper.js");
 const UNIT_SRC = [
   read("src/lines.js"), // (the lines of an answer, as Margin reads them)
-  "const { lineText, selectionText, mathToTex } = window.MarginLines.create(() => 0);",
+  "const { lineText, lineSaid, selectionText, mathToTex } = window.MarginLines.create(() => 0);",
   read("src/note.js"),
   "const { norm, trimTo } = globalThis.MarginNote.create();",
   slice(content, "  const esc = ", "  const h = "),
   slice(content, "  // ---------- answers (drawn by src/md.js", "  // ---------- state ----------"),
   'const SITE = { body: "div[data-response-body], .markdown, message-content" };', // toMd's stand-in for the site's answer bodies
   slice(helper, "    const TEX = ", "    // The answer's text: every body"),
-  "return { renderMd, quoteHtml, lineText, selectionText, mathToTex, toMd, plain: MarginMd.plain };",
+  "return { renderMd, quoteHtml, lineText, lineSaid, selectionText, mathToTex, toMd, plain: MarginMd.plain };",
 ].join("\n");
 
 // ---------------------------------------------------------------- 1. unit checks
@@ -61,6 +61,26 @@ const UNIT_SRC = [
   await page.addScriptTag({ path: path.join(ext, "vendor/katex/contrib/mhchem.min.js") });
   await page.addScriptTag({ path: path.join(ext, "src/md.js") });
   await page.evaluate((src) => (window.M = new Function(src)()), UNIT_SRC);
+
+  // A short formula never breaks over two lines, wherever the line ends; a long one may.
+  const broken = await page.evaluate(() => {
+    const css = document.head.appendChild(document.createElement("style"));
+    css.textContent = MarginMd.css;
+    const box = document.getElementById("host").appendChild(document.createElement("div"));
+    box.className = "a";
+    const lines = (md, w) => {
+      box.style.width = `${w}px`;
+      box.innerHTML = M.renderMd(md);
+      return new Set([...box.querySelectorAll(".base")].map((b) => Math.round(b.getBoundingClientRect().bottom / 12))).size;
+    };
+    const out = [];
+    for (const t of ["C_1 = 0", "x < y", "a^2 + b^2 = c^2", "\\alpha \\to \\beta"]) for (let w = 150; w < 330; w += 5) if (lines(`The answer is in the wall, since $${t}$.`, w) > 1) out.push(`${t} at ${w}`);
+    const long = lines("Since $a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 = b_1 + b_2 + b_3 + b_4$.", 200);
+    box.remove();
+    css.remove();
+    return { out, long };
+  });
+  ok(!broken.out.length && broken.long > 1, `a short formula stays on one line, a long one wraps ${broken.out.length ? JSON.stringify(broken).slice(0, 200) : ""}`);
 
   // renderMd: input -> { tex: the formulas KaTeX rendered (in order), text: what must read,
   // not: what must not appear in the visible text, html: what the HTML must contain, src: raw-TeX fallbacks }
@@ -228,12 +248,37 @@ const UNIT_SRC = [
     sel.addRange(r3);
     const s3 = M.selectionText(sel);
     sel.removeAllRanges();
-    return { l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2, s3 };
+    // line breaks inside a line (AIs love them in table cells)
+    const brs = document.createElement("div");
+    brs.innerHTML = "<table><tbody><tr><td>Wall</td><td>fixed<br>no slope</td><td><ul><li>one</li><li>two</li></ul></td></tr></tbody></table><p>Cut the beam.<br>Sum the moments.</p><blockquote><p>First.</p><p>Second.</p></blockquote>";
+    const breaks = ["tr", "p", "blockquote"].map((q) => M.lineText(brs.querySelector(q))).join(" / ");
+    // a source's pill in a sentence, as ChatGPT and Gemini draw them
+    const src = document.createElement("div");
+    const pill = (n) => `<span data-testid="webpage-citation-pill"><a href="#"><span>${n}</span><span>+2</span></a></span>`;
+    src.innerHTML = `<p>The code says so ${pill("Wikipedia")} and it is used. ${pill("BBC")}</p><p>It was 1671<source-footnote><sup>1</sup></source-footnote>, they say.</p><p>${pill("Only")}</p>`;
+    document.body.append(src);
+    const said = [...src.children].map((p) => M.lineSaid(p)).join(" / ");
+    r3.selectNodeContents(src.firstChild);
+    sel.removeAllRanges();
+    sel.addRange(r3);
+    const saidSel = M.selectionText(sel);
+    // from a main point into the point under it
+    src.innerHTML = "<ul><li>Main point<ul><li>Dead load</li><li>Live load</li></ul></li></ul>";
+    r3.selectNodeContents(src.firstChild);
+    sel.removeAllRanges();
+    sel.addRange(r3);
+    const nested = M.selectionText(sel);
+    sel.removeAllRanges();
+    src.remove();
+    return { said, saidSel, nested, breaks, l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2, s3 };
   });
   ok(/^“.+” in \$f\(x\) = x\^2\$$/.test(ln.s3), `a symbol inside a formula: just that symbol, with its formula for context (${ln.s3})`);
   ok(ln.l1 === "Let $f(x) = x^2$ and y2 too.", `lineText: TeX once, html-only formula once (${ln.l1})`);
   ok(ln.disp === "$$b_n = \\frac{4}{n\\pi}$$", `lineText: display line (${ln.disp})`);
   ok(ln.tr === "1 | $\\frac{4}{\\pi}$", `lineText: table row reads cell | cell (${ln.tr})`);
+  ok(ln.said === "The code says so and it is used. / It was 1671, they say. / Only+2" && ln.saidSel === "The code says so and it is used.", `a source's little pill isn't part of what a line says (${ln.said}; selected: ${ln.saidSel})`);
+  ok(ln.nested === "Main point Dead load Live load", `selectionText: a main point and the points under it keep a space between them (${ln.nested})`);
+  ok(ln.breaks === "Wall | fixed no slope | one two / Cut the beam. Sum the moments. / First. Second.", `lineText: words on either side of a line break stay apart (${ln.breaks})`);
   ok(ln.s1 === "$f(x) = x^2$ and y2 to", `selectionText: a selection starting inside a formula takes the whole formula (${ln.s1})`);
   ok(ln.s2 === "is high. Next", `selectionText: paragraphs keep a space between them (${ln.s2})`);
 

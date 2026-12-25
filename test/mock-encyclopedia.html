@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harbour city - The Example Encyclopedia</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* A plain stand-in for an encyclopedia: a click on a picture opens it large, like on Wikipedia. Around it, the
+     pictures nobody asks about: a logo, a menu's, an advert, one that leads to another story. (Tests only.) */
+  body { margin: 0; font: 16px/1.6 sans-serif; color: #202122; background: #fff; }
+  header { display: flex; align-items: center; height: 130px; padding: 0 24px; border-bottom: 1px solid #ccc; }
+  .page { display: flex; }
+  nav { width: 220px; padding: 20px; flex: none; }
+  main { width: 760px; padding: 20px 24px; }
+  figure { margin: 18px 0; width: 252px; border: 1px solid #c8ccd1; padding: 3px; background: #f8f9fa; }
+  figure img { display: block; }
+  figcaption { font-size: 13px; line-height: 1.4; padding: 3px; }
+  .zoom { position: relative; width: 480px; margin: 20px 0; }
+  .zoom img { display: block; width: 480px; height: 300px; }
+  .zoom button { position: absolute; right: 0; top: 0; width: 72px; height: 44px; border: 0; background: rgba(0,0,0,.7); color: #fff; font: 13px sans-serif; }
+  .teasers { display: flex; gap: 20px; }
+  .lightbox { position: fixed; inset: 0; z-index: 1001; background: #000; display: grid; place-items: center; }
+  .lightbox img { width: 900px; height: 562px; }
+  .lightbox .close { position: absolute; right: 16px; top: 16px; width: 40px; height: 40px; }
+  aside { width: 260px; padding: 20px 0; }
+  footer { padding: 20px; border-top: 1px solid #ccc; }
+</style>
+</head>
+<body>
+<header><a href="/wiki/Main_Page"><img id="logo" alt="The Example Encyclopedia" width="190" height="118" src="https://cdn.example/img/harbour-640.png?logo"></a></header>
+<div class="page">
+<nav><a href="/wiki/Portal"><img id="menu-pic" alt="Portal" width="200" height="125" src="https://cdn.example/img/harbour-640.png?menu"></a></nav>
+<main>
+  <h1>Harbour city</h1>
+  <p id="w1">The harbour city is a port on the north coast with almost half a million people, most of them in the districts along the river.</p>
+  <figure id="wiki-fig"><a class="file" href="/wiki/File:Harbour.png"><img id="wiki-pic" alt="The harbour at dusk" width="250" height="156" src="https://cdn.example/img/harbour-640.png"></a><figcaption>The harbour at dusk in 1932</figcaption></figure>
+  <p id="w2">Until the 1950s it lived from fishing. When the fish stocks collapsed, the warehouses along the quay became flats and offices, and the city grew inland.</p>
+  <div class="zoom"><img id="zoom-pic" alt="The new districts" src="https://cdn.example/img/harbour-1280.png?new"><button>Enlarge</button></div>
+  <p id="w3">Planners expect the population to pass half a million by 2030, mostly in the new districts.</p>
+  <svg id="deco" aria-hidden="true" width="300" height="160"><circle cx="150" cy="80" r="70" fill="#dde"/><path d="M80 80H220" stroke="#88a"/></svg>
+  <h2>Read next</h2>
+  <div class="teasers"><a href="/wiki/Fishing"><img id="teaser" alt="Fishing" width="300" height="188" src="https://cdn.example/img/harbour-640.png?teaser"></a><a href="/wiki/Quay"><img id="teaser2" alt="Quay" width="300" height="188" src="https://cdn.example/img/harbour-640.png?teaser2"></a></div>
+</main>
+<aside><img id="advert" alt="Boat trips" width="250" height="156" src="https://cdn.example/img/harbour-640.png?ad"></aside>
+</div>
+<footer><img id="foot-pic" alt="Partners" width="300" height="188" src="https://cdn.example/img/harbour-640.png?foot"></footer>
+<script>
+  // (a click opens the picture large, on the same page)
+  for (const a of document.querySelectorAll("a.file"))
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      history.pushState({}, "", "#/media/File:Harbour.png");
+      const box = document.createElement("div");
+      box.className = "lightbox";
+      box.innerHTML = '<img id="large" alt="The harbour at dusk" src="https://cdn.example/img/harbour-1280.png"><button class="close">x</button>';
+      box.querySelector(".close").onclick = () => (box.remove(), history.pushState({}, "", location.pathname));
+      document.body.append(box);
+    });
+</script>
+</body>
+</html>

@@ -869,6 +869,11 @@ if (!record) {
   await page.keyboard.press("Shift+B");
   await page.waitForTimeout(400);
   ok((await S(".mb-bar.mb-off").count()) === 0, "typing capitals (Shift with a letter) doesn't count as a double tap");
+  // a Chinese keyboard switches language with Shift: with a letter in between, that isn't meant for Margin
+  await page.waitForTimeout(500);
+  for (const k of ["Shift", "x", "Shift"]) await page.keyboard.press(k);
+  await page.waitForTimeout(500);
+  ok((await S(".mb-bar.mb-off").count()) === 0, "Shift, a letter, Shift (switching language as you type) doesn't turn Margin off");
   // the next new note uses Haiku
   const nBodies = bodies.length;
   const fourth = page.locator((markup === "known" ? ".font-claude-response" : ".prose-x") + " p", { hasText: "8 times larger" });
@@ -896,14 +901,14 @@ if (!record) {
   await page.waitForTimeout(300);
   ok(await S(".palette.menu").isVisible(), "clicking the model's name opens a model menu");
   await shot("8-model-menu");
-  await S('.palette.menu [data-m="claude-opus-5-5"]').click();
+  await S('.palette.menu [data-m="claude-opus-5-6"]').click();
   await page.waitForTimeout(300);
   ok((await newCard.locator(".meta").textContent()).includes("→ Opus"), "the note shows its next answer will come from Opus");
   await newCard.locator(".foot input").fill("And for 3L?");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(2600);
-  ok(bodies[bodies.length - 1].model === "claude-opus-5-5", `the follow-up goes to Opus (${bodies[bodies.length - 1].model})`);
-  ok((await newCard.locator(".meta").textContent()).includes("Opus 5.5"), "and the note now says Opus 5.5");
+  ok(bodies[bodies.length - 1].model === "claude-opus-5-6", `the follow-up goes to Opus (${bodies[bodies.length - 1].model})`);
+  ok((await newCard.locator(".meta").textContent()).includes("Opus 5.6"), "and the note now says Opus 5.6");
 
   // Test me: one multiple-choice question about the note; tap an answer, the note's colour follows at once
   {

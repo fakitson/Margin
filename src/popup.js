@@ -92,15 +92,10 @@ const LENGTHS = [
 chrome.storage.local.get(["length", "model"]).then(({ length, model }) => {
   const setModel = seg(
     $("model"),
-    [
-      { id: "", name: "Auto", hint: "Same as claude.ai" },
-      { id: "claude-haiku-5-5", name: "Haiku", hint: "Fastest" },
-      { id: "claude-sonnet-5-5", name: "Sonnet", hint: "Balanced" },
-      { id: "claude-opus-5-5", name: "Opus", hint: "Thinks the deepest" },
-    ],
+    globalThis.MarginModels.list,
     (v) => chrome.storage.local.set({ model: v })
   );
-  setModel(model || "");
+  setModel(globalThis.MarginModels.newest(model));
   const says = (v) => ($("lengthSays").textContent = LENGTHS[v].says);
   const setSeg = seg(
     $("length"),
@@ -119,7 +114,7 @@ chrome.storage.local.get(["length", "model"]).then(({ length, model }) => {
   chrome.storage.onChanged &&
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== "local") return;
-      if (ch.model) setModel(ch.model.newValue || "");
+      if (ch.model) setModel(globalThis.MarginModels.newest(ch.model.newValue));
       if (ch.length && LENGTHS[ch.length.newValue]) setLen(ch.length.newValue);
     });
 });
@@ -359,8 +354,8 @@ document.body.classList.add("weboff"); // (until the setting is read)
 {
   let has = false; // the browser lets Margin onto websites
   let quiet = false; // it does, but you want Margin there only by right-click
-  const read = () => chrome.storage.local.get(["everywhere", "pageEngine", "summaryChip", "web"]);
-  const show = ({ everywhere, pageEngine, summaryChip, web }) => {
+  const read = () => chrome.storage.local.get(["everywhere", "pageEngine", "summaryChip", "pictureAsk", "web"]);
+  const show = ({ everywhere, pageEngine, summaryChip, pictureAsk, web }) => {
     quiet = has && everywhere === false;
     $("web").checked = web === true;
     $("webSays").textContent = web && quiet ? "Right-click some text on any page and choose Ask Margin." : "Double-click a line on any page and ask about it, like in your chats.";
@@ -368,6 +363,7 @@ document.body.classList.add("weboff"); // (until the setting is read)
     $("everywhere").checked = has && !quiet;
     $("allowRow").classList.toggle("hide", has);
     $("sumChip").checked = summaryChip !== false;
+    $("picAsk").checked = pictureAsk !== false;
     $("engine").value = pageEngine || "auto";
   };
   const again = async () => {
@@ -387,18 +383,28 @@ document.body.classList.add("weboff"); // (until the setting is read)
   $("allow").onclick = allow;
   $("everywhere").onchange = () => ($("everywhere").checked ? allow() : chrome.storage.local.set({ everywhere: false }));
   $("sumChip").onchange = () => chrome.storage.local.set({ summaryChip: $("sumChip").checked });
+  $("picAsk").onchange = () => chrome.storage.local.set({ pictureAsk: $("picAsk").checked });
   $("engine").onchange = () => chrome.storage.local.set({ pageEngine: $("engine").value });
-  chrome.storage.onChanged.addListener((ch, area) => area === "local" && (ch.web || ch.everywhere || ch.summaryChip || ch.pageEngine) && again());
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && (ch.web || ch.everywhere || ch.summaryChip || ch.pictureAsk || ch.pageEngine) && again());
 }
 // In the toolbar popup on a website: a switch just for this site.
 if (!document.body.classList.contains("page") && chrome.tabs)
   chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
+    // A PDF in the browser's own viewer: open it with Margin (also the way back to it after the ✕
+    // on its corner button).
+    const withMargin = () => {
+      $("withMargin").classList.remove("hide");
+      $("withMargin").onclick = () => chrome.tabs.update(tab.id, { url: `${chrome.runtime.getURL("src/pdf.html")}?${new URLSearchParams({ file: tab.url, from: "viewer" })}` }).then(() => window.close()).catch(() => {});
+    };
     let host = "";
     try {
       const u = new URL(tab.url);
+      if (u.protocol === "file:" && /\.pdf$/i.test(u.pathname)) return withMargin();
       if (/^https?:$/.test(u.protocol) && !/(^|\.)(claude\.ai|chatgpt\.com|gemini\.google\.com)$/.test(u.hostname)) host = u.hostname;
     } catch {}
     if (!host) return;
+    // (clicking Margin's button lets Margin see what kind of page this is)
+    if (await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => document.contentType }).then(([r]) => !!r && r.result === "application/pdf", () => false)) return withMargin();
     $("summ").classList.remove("hide");
     $("summ").onclick = () => chrome.runtime.sendMessage({ type: "summarise-tab", tabId: tab.id }).then(() => window.close()).catch(() => {});
     // Notes made on this page? Put them on one printable study sheet.
@@ -568,4 +574,8 @@ if ($("sess") && globalThis.MarginSessions && !document.body.classList.contains(
   const openNotes = (id) => chrome.runtime.sendMessage({ type: "open-notes", session: id }).then(() => !isPage && window.close(), () => {});
   $("sessSee").onclick = () => openNotes(on && on.id);
   $("allNotes").onclick = () => openNotes(); // (your notes page: the session that's on, else your newest note's folder)
+  // Margin's PDF viewer, to choose a PDF from your computer
+  chrome.storage.local.get("pdfButton").then(({ pdfButton }) => ($("pdfBtn").checked = pdfButton !== false));
+  $("pdfBtn").onchange = () => chrome.storage.local.set({ pdfButton: $("pdfBtn").checked });
+  $("openPdf").onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL("src/pdf.html") }).then(() => window.close()).catch(() => {});
 }

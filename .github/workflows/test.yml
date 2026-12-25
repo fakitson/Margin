@@ -26,6 +26,7 @@ jobs:
       - run: node test/check.mjs
       - run: node test/unit-api.mjs
       - run: node test/unit-pure.mjs
+      - run: node test/unit-pdf-text.mjs
       - run: node test/unit-formulas.mjs
       - run: node test/unit-sync.mjs
       - run: node test/unit-context.mjs
@@ -66,6 +67,10 @@ jobs:
           - e2e-perf.mjs
           - e2e-web.mjs
           - e2e-web-lines.mjs
+          - e2e-pdf.mjs
+          - e2e-pdf-zoom.mjs
+          - e2e-pdf-pictures.mjs
+          - e2e-pdf-notes.mjs
           - e2e-web-kept.mjs
           - e2e-smooth.mjs
           - e2e-open-tabs.mjs

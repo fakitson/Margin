@@ -1,0 +1,48 @@
+# Dec 25: tried on real pages and papers
+
+**Done, on the branch. Not released.**
+
+- **Offline while asking:** Margin waits for the internet, then asks by itself. ChatGPT and Gemini too.
+- **The right line:** a heading's "#" is left out. "Z1, . . . , Zn" doesn't cut a sentence any more. Nor do hidden words for screen readers. Japanese reading aids stay out.
+- **More websites:** tables and texts built in unusual ways work too.
+- **Touch screens:** a tap can't delete a note by accident. Chats too.
+- **High contrast (Windows):** notes, settings and the notes page have edges, and you see which switches are on. Chats too.
+- **A site's pop-up windows, full screen, pages with their own zoom:** you can ask there too.
+- **Sentences:** a double-click no longer takes two when the page forgot a space, or after "100 °C.".
+- **Side notes and hover tips** inside a paragraph no longer cut the sentence.
+- **Very big code blocks:** asking froze the page for up to 30 seconds. Now under one.
+- **Opus and Sonnet are 5.6 now,** also if you picked them before. One list, in `src/models.js`. Not tried on the real claude.ai; if it says no, your usual model answers.
+- **Line breaks in tables and paragraphs:** the words no longer stick together in a chat's quote.
+- **Sources inside a sentence** ("Wikipedia +2"): no longer in a chat's quote.
+- **Main points in a chat** (a point with points, a formula or code under it): a double-click asks about that one, not the first thing under it. The AI gets them too.
+- **Selecting over more lines** in a chat lights up all of them.
+- **Printing a website:** no pink marking on paper. Selecting words on websites: ten kinds tried, all right.
+- **Formulas in notes stay in one piece.** Before, a line's end could cut one in two.
+- **Chats at every browser zoom,** 50% to 200%: notes never over the text, over each other or off the screen.
+- **A follow-up on a website no longer pushes down the answer above it.** Same as chats now.
+- **Long reactions fit.** Chemistry was drawn right, but ran off the edge of a narrow note.
+- **Long answers fade where they go on,** above and below. Before, a line was cut in half.
+- **Split screen:** four notes and a follow-up at 720 and 900 px, in a chat and on a website. Calm, nothing overlaps another note.
+- **Follow-ups are calm.** The note glides up once to make room. No more up and back.
+- **Answers with formulas arrive calmly.** No `$` flashing by, no jumps.
+- **Crossed-out formulas look crossed out.** Long paths break after a `/`, not in a word.
+- **Long formulas go on in the next line,** so their result is in sight.
+- **Too-wide formulas:** only their own line scrolls, not the note.
+- **Websites at every browser zoom,** 50% to 200%: the question box opens at the right line and stays on screen.
+- **Seen once, not again (4 more runs):** in `e2e-canvas` a note 2 px off while scrolling, with four suites running at once. Cause unknown.
+- **Chinese keyboards:** switching language with Shift while you type no longer turns Margin off.
+- **Keyboard only:** pressing a note's button keeps you in the note. Chats too.
+
+**Done, in the PDF part. Not on GitHub yet.**
+
+- **Older LaTeX:** no letters missing in what you ask about.
+- **Slides:** points without a dot are a line each.
+- **Tables:** long ones get an *Ask*. Title bars and menu logos don't.
+- **Code:** each command is a line of its own.
+- **Landscape pages** stored turned: every line answers now.
+- **Handouts:** each slide on the page is looked at by itself.
+- **Diagrams:** each box answers for itself.
+
+**Checked:** the website and PDF suites, the main chat suites, and copies of real websites, papers and slides.
+
+**Not checked:** the smaller chat suites after the last fixes, and the real claude.ai, chatgpt.com and gemini.google.com ([#35](https://github.com/fakitson/margin/issues/35)).

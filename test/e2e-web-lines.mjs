@@ -1,8 +1,7 @@
 // Double-click a line on any website, as in the chats (mocked, offline): which line you get, the
 // question box beside it, the thin line that joins a note to its text, notes that make room for
 // each other, narrow windows, boxes that scroll on their own, dark pages, coming back later, what
-// you copy (out of a note, and off a page with notes on it), and what Margin says on a PDF (it can't
-// read those).
+// you copy (out of a note, and off a page with notes on it), and Summarise on a PDF (it can't yet).
 // The page is a stand-in encyclopedia article laid out like Wikipedia's (mock-wiki.html).
 // Run: node test/e2e-web-lines.mjs
 import { createRequire } from "node:module";
@@ -46,6 +45,12 @@ trailer<</Root 1 0 R>>
 // a page with a note on every few words of it
 const POOLS = Array.from({ length: 70 }, (_, i) => `Pool number ${i + 1} sits ${i * 3 + 4} cm above low water.`);
 const MANY = `<!doctype html><title>Many pools</title><style>body{font:16px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 80px 180px}</style><main><h1>Many pools</h1>${POOLS.map((t) => `<p>${t}</p>`).join("")}</main>`;
+// formulas the two usual ways: pictures, as on Wikipedia, and typeset with KaTeX
+const katex = createRequire(import.meta.url)("../vendor/katex/katex.min.js");
+const K = (tex, displayMode) => katex.renderToString(tex, { displayMode, output: "htmlAndMathml" });
+const W = (tex) => `<span class="mwe-math-element"><span style="display:none"><math alttext="{\\displaystyle ${tex}}"><mi>x</mi></math></span><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="180" height="60" alt="{\\displaystyle ${tex}}"></span>`;
+const MATHS_PAGE = `<!doctype html><title>Pool maths</title><style>${fs.readFileSync(path.join(src, "vendor/katex/katex.min.css"), "utf8")}body{font:16px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 80px 180px}</style><main><h1>Pool maths</h1><p>What a pool loses in an hour is found from its size and how long the sea stays away.</p><dl><dd>${W("E={\\frac {V}{2t}}")}</dd></dl><p>Here ${W("V")} is the water in it, and ${W("t")} the hours it lies dry.</p>${Array.from({ length: 6 }, (_, i) => `<p>Pool ${i + 1} was measured twice a day for a month, in all weathers.</p>`).join("")}<p>The salt left is ${K("S_0 = m/V")}, and after a day:</p>${K("S = \\frac{m}{V - Et}", true)}<p><svg width="20" height="20"><title>An icon nobody reads</title><rect width="9" height="9"/></svg><video width="40" height="20">Your browser can't play this.</video>With ${K("z")} litres.</p><div class="MathJax_Display"><span class="MathJax">d = 4 m</span></div><script type="math/tex; mode=display">d = 4m</script><div>Loose words <br>on two lines with ${K("q")} in them<ul><li>first ${K("r")}</li><li>second</li></ul></div><p>Above the cliff the rate r is low. Call ${K("S_9")} the last.</p><table><tr><td>rate</td><td>${K("k_r")}</td></tr></table><dl>${["a=1", "b=2", "c=3"].map((t) => `<dd>${W(t)}</dd>`).join("")}</dl><pre>def pool(n):
+    return n</pre><p>Nobody has counted what lives in them.</p><p id="alone">${K("S_9")}</p><p id="end">So the last pools of summer hold ${K("S_9")}</p></main>`;
 // a site that tells its pages apart by "?v=…" alone, as many video sites, forums and course sites do
 const TALKS = { crab: ["How crabs count", "Fiddler crabs know how many steps they are from home, even when they can't see the burrow.", "They were made to walk over sandpaper, and came home just as straight."], kelp: ["Why kelp is not a plant", "Kelp has no roots at all, only a claw that holds on to the rock while the blades do the eating.", "It can grow half a metre in a single day."] };
 const talk = (v) => `<div id="talk"><h1>${TALKS[v][0]}</h1>${TALKS[v].slice(1).map((t, i) => `<p id="t${i + 1}">${t}</p>`).join("")}<p>${"Subscribe for a new talk every week, and tell us what you'd like to hear about next. ".repeat(3)}</p></div>`;
@@ -57,6 +62,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   req.on("end", async () => {
     if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
     if (p === "/watch") return res.writeHead(200, { "content-type": "text/html" }), res.end(`<!doctype html><title>${TALKS[searchParams.get("v")][0]} - Talks</title><style>body{font:17px/1.6 sans-serif;margin:0}#talk{width:660px;margin:30px 0 900px 200px}</style>${talk(searchParams.get("v"))}`);
+    if (p.endsWith("/Pool_maths")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MATHS_PAGE);
     if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
     if (!(req.headers.host || "").startsWith("claude.ai")) return res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-wiki.html")));
     if (p.startsWith("/api/")) calls.push(`${req.method} ${p}`);
@@ -80,6 +86,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       res.write(event("content_block_delta", { index: 0, delta: { type: "text_delta", text: t } }));
       await new Promise((r) => setTimeout(r, 12));
     }
+    if (/HOLD/.test(b.prompt)) await new Promise((r) => setTimeout(r, 1800)); // (all there, and not done yet)
     res.end(event("message_stop", {}));
   });
 });
@@ -236,6 +243,62 @@ const near = (a, b, d = 2) => Math.abs(a - b) <= d;
   await page.mouse.dblclick(r.right - 60, (r.top + r.bottom) / 2);
   await pause(140);
   ok(!(await look()).notes.length, "nor on a blank spot beside a short line");
+  // (many docs sites put a "#" or "¶" that links to the heading right behind it)
+  await page.evaluate(() => (document.querySelector("#zones").innerHTML = 'Zones <a href="#zones">#</a>'));
+  await dbl("#zones", "Zones");
+  const signed = (await look()).notes[0];
+  ok(signed && signed.quote === "Zones", "a heading's link sign (\"#\") isn't part of the line", signed && signed.quote);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => (document.querySelector("#zones").textContent = "Zones"));
+  await pause(300);
+  // words only a screen reader gets, in the middle of a sentence; and a big first letter, as in magazines
+  {
+    const was = await page.evaluate(() => {
+      const [a, b, c, d] = ["#short", "#tail", "#second", "#br"].map((x) => document.querySelector(x));
+      const old = [a, b, c, d].map((x) => x.innerHTML);
+      c.innerHTML = "これは<ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>の test です。";
+      d.innerHTML = '<span role="table" style="display:block"><span role="row" style="display:flex"><span role="cell" style="width:200px">Osmosis</span><span role="cell">Moves water</span></span></span>';
+      a.innerHTML = 'The price fell<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"> (opens a chart)</span> sharply in spring.';
+      b.innerHTML = '<span style="float:left;font-size:50px;line-height:44px">T</span>he pools are easy to visit at low tide.';
+      return old;
+    });
+    const got = [];
+    for (const [sel, word] of [["#short", "sharply"], ["#tail", "visit"], ["#second", "test"], ["#br", "water"]]) {
+      if (sel === "#br") await page.evaluate(() => scrollTo(0, 0));
+      await dbl(sel, word);
+      got.push(((await look()).notes[0] || {}).quote);
+      await page.keyboard.press("Escape");
+      await pause(60);
+    }
+    await page.evaluate((o) => ["#short", "#tail", "#second", "#br"].forEach((x, i) => (document.querySelector(x).innerHTML = o[i])), was);
+    await page.evaluate(() => document.querySelector("#short").scrollIntoView({ block: "center" }));
+    await pause(300);
+    ok(got[0] === "The price fell sharply in spring.", "words nobody sees (for screen readers) don't cut a sentence in two", got[0]);
+    ok(got[2] === "これは漢字の test です。", "Japanese: the small reading aids aren't mixed into the words", got[2]);
+    ok(got[3] === "Osmosis | Moves water", "a table a site builds without table tags: its row", got[3]);
+    ok(got[1] === "The pools are easy to visit at low tide.", "a big first letter is part of the line", got[1]);
+  }
+  // words a site shows through a component of its own (a glossary term, a post); one that's a button stays one
+  {
+    const was = await page.evaluate(() => {
+      const make = (name, html) => customElements.define(name, class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = html; } }); // prettier-ignore
+      make("my-term", "<b><slot></slot></b>");
+      make("my-button", "<button><slot></slot></button>");
+      const p = document.querySelector("#short");
+      const old = p.innerHTML;
+      p.innerHTML = "Each <my-term>zone</my-term> has its own name. <my-button>Remember</my-button>";
+      return old;
+    });
+    await dbl("#short", "zone");
+    const term = ((await look()).notes[0] || {}).quote;
+    await page.keyboard.press("Escape");
+    await dbl("#short", "Remember");
+    const pressed = await look();
+    await page.keyboard.press("Escape");
+    await page.evaluate((o) => (document.querySelector("#short").innerHTML = o), was);
+    await pause(300);
+    ok(/^Each zone has its own name\./.test(term || "") && !pressed.notes.length && !pressed.pill, "words in a site's own component are a line too, its buttons aren't", { term, pressed });
+  }
   await page.evaluate(() => (window.__ownDbl = true));
   await dbl("#short", "band");
   ok(!(await look()).notes.length, "a page that uses the double-click itself keeps it");
@@ -356,6 +419,225 @@ await clearAll();
   await pause(80);
 }
 
+// ---------- with a finger ----------
+{
+  await clearAll();
+  await dbl("#short", "band");
+  await ask("why?");
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  const tap = async (x, y) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await tap(600, 850);
+  await pause(400);
+  const buttons = () => S(".card .hbs").evaluateAll((all) => all.map((h) => +getComputedStyle(h).opacity));
+  const x = await S(".card .hb").last().boundingBox();
+  const [px, py] = [x.x + x.width / 2, x.y + x.height / 2];
+  const rest = await buttons();
+  await tap(px, py);
+  await pause(500);
+  const first = await buttons();
+  await tap(px, py);
+  await pause(700);
+  const second = await S(".card").count();
+  ok(rest[0] === 0 && first.length === 1 && first[0] === 1 && !second, "a finger on a note's corner: its buttons come up; only the next tap presses one", { rest, first, second });
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await cdp.detach();
+  await clearAll();
+}
+
+// ---------- something set aside in the middle of a sentence: a hover tip, a side note ----------
+{
+  const add = () => page.evaluate(() => {
+    const p = document.createElement("div");
+    p.id = "aside";
+    p.innerHTML = `<p style="position:relative;width:520px">Anemones close when the water drains away and trap a little of it inside their bodies. Mussels do much the same with their <span style="position:relative">shells<span id="tip" style="position:absolute;top:22px;left:0;opacity:0">A tip you see on hover</span></span> until the sea<span id="side" style="float:right;width:130px;margin-right:-150px;font-size:12px">A side note about tides.</span> returns to them at last. Limpets clamp down on the rock instead of closing up like that.</p>`;
+    document.querySelector("#short").after(p);
+  });
+  await add();
+  const quote = () => S(".card.asking .quote").innerText();
+  await dbl("#aside", "Mussels");
+  const q1 = await quote();
+  await page.keyboard.press("Escape");
+  await pause(200);
+  await dbl("#aside", "returns");
+  const q2 = await quote();
+  const whole = "Mussels do much the same with their shells until the sea returns to them at last.";
+  ok(q1.trim() === whole && q2.trim() === whole, "a hover tip and a side note don't cut the sentence they stand in", [q1, q2]);
+  await ask("why?");
+  const tinted = () => page.evaluate(() => {
+    const rs = [...CSS.highlights.get("margin-note")];
+    return { text: rs.map(String).join("").replace(/\s+/g, " "), side: rs.some((r) => r.intersectsNode(document.querySelector("#side").firstChild)) };
+  });
+  const tint = await tinted();
+  ok(tint.text === whole && !tint.side, "only the sentence is tinted, not what stands in it", tint);
+  await page.reload();
+  await add();
+  await pause(1500);
+  const again = await tinted();
+  ok(again.text === whole && !again.side, "and the note finds it again after a reload", again);
+  await clearAll();
+  await page.evaluate(() => document.querySelector("#aside")?.remove());
+}
+
+// ---------- a page with a very big block of code, every word in a colour of its own ----------
+{
+  await page.evaluate(() => {
+    const pre = document.createElement("pre");
+    pre.id = "bigpre";
+    pre.innerHTML = Array.from({ length: 12000 }, (_, i) => `<span>word${i}</span> = ${i}${i % 6 ? " " : "\n"}`).join("");
+    document.querySelector("#short").parentElement.append(pre);
+  });
+  await pause(500);
+  const took = [];
+  for (const [sel, word] of [["#short", "band"], ["#bigpre", "word6003"]]) {
+    const t = Date.now();
+    await dbl(sel, word);
+    await S(".card.asking").waitFor({ timeout: 15000 }).catch(() => {});
+    took.push(Date.now() - t);
+    if (sel === "#bigpre") ok(/^word6001 .*word6006 = 6006$/.test((await S(".card.asking .quote").innerText()).trim()), "in a very big block of code: that line", await S(".card.asking .quote").innerText());
+    await page.keyboard.press("Escape");
+    await pause(200);
+  }
+  ok(Math.max(...took) < 2500, "a page with a very big block of code doesn't stand still when you ask", took);
+  await page.evaluate(() => document.querySelector("#bigpre").remove());
+  await clearAll();
+}
+
+// ---------- a pop-up window of the site's, full screen, a page zoomed by its own code ----------
+{
+  await dbl("#short", "band");
+  await ask("why?");
+  await page.evaluate(() => {
+    const d = document.createElement("dialog");
+    d.id = "win";
+    d.style.width = "480px";
+    d.innerHTML = "<h2>Terms</h2><p id=\"inwin\">A limpet returns to its own scar.</p>";
+    document.body.append(d);
+    d.showModal();
+  });
+  const w1 = await at("#inwin", "limpet");
+  const w2 = await at("#inwin", "scar");
+  await page.mouse.move(w1.x, w1.y);
+  await page.mouse.down();
+  await page.mouse.move(w2.x, w2.y, { steps: 5 });
+  await page.mouse.up();
+  await pause(700);
+  const pill = (await S(".pill .ask").count()) ? await S(".pill .ask").boundingBox() : null;
+  const on = pill && (await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.localName, [pill.x + 20, pill.y + 12]));
+  ok(on === "margin-page", "in a site's pop-up window: highlight something, and its Ask Margin can be pressed", { on });
+  await dbl("#inwin", "limpet");
+  await page.keyboard.type("LONG which?");
+  const box = await page.evaluate(() => {
+    const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => getComputedStyle(c).visibility + ":" + c.querySelector("input").value);
+    return { cards, win: document.querySelector("#win").open };
+  });
+  ok(box.cards.join() === "hidden:,visible:LONG which?", "in a site's pop-up window: you can type in the question box, the page's own notes wait behind it", box);
+  await page.keyboard.press("Enter");
+  await pause(1500);
+  const read = await S(".card").last().locator(".turns .a").innerText();
+  await S(".card input").last().focus();
+  await page.keyboard.press("Escape");
+  await pause(200);
+  ok(/Point 1/.test(read) && (await page.evaluate(() => document.querySelector("#win").open)), "the answer comes there, and Esc in the note leaves the site's window open", read.slice(0, 60));
+  await page.evaluate(() => document.querySelector("#win").close());
+  await pause(400);
+  const back = await page.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => getComputedStyle(c).visibility).join());
+  ok(back === "visible,hidden", "once it's closed, the page's notes are back", back);
+  await clearAll();
+
+  const seen = () => page.evaluate(() => {
+    const c = document.querySelector("margin-page").shadowRoot.querySelector(".card");
+    const b = c.getBoundingClientRect();
+    const l = document.querySelector("#short").getBoundingClientRect();
+    return { on: document.elementFromPoint(b.left + b.width / 2, b.top + 20)?.localName, off: Math.round(b.top - l.top), wide: Math.round(b.width) };
+  });
+  await page.evaluate(() => {
+    const m = document.querySelector("#short").parentElement;
+    m.style.cssText += ";background:#fff;overflow:auto";
+    return m.requestFullscreen();
+  });
+  await pause(400);
+  await dbl("#short", "band");
+  const full = await seen();
+  ok(full.on === "margin-page" && Math.abs(full.off) < 60, "in full screen the question box shows, beside its line", full);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    const m = document.querySelector("#short").parentElement;
+    m.style.background = m.style.overflow = "";
+    return document.fullscreenElement && document.exitFullscreen();
+  });
+  await pause(400);
+  await clearAll();
+  await page.evaluate(() => (document.documentElement.style.zoom = 0.8));
+  await pause(300);
+  await dbl("#short", "band");
+  const zoomed = await seen();
+  ok(Math.abs(zoomed.off) < 40 && zoomed.wide >= 240, "a page zoomed by its own code: the box is beside its line, at its own size", zoomed);
+  await page.evaluate(() => (document.documentElement.style.zoom = ""));
+  await clearAll();
+}
+
+// ---------- a picture in a site's pop-up window (how many sites show one large) ----------
+{
+  await page.evaluate(() => {
+    const d = document.createElement("dialog");
+    d.innerHTML = `<img id="large" width="420" height="260" src="${[...document.images].find((i) => i.width > 100).src}">`;
+    document.body.append(d);
+    d.showModal();
+  });
+  await pause(400);
+  const b = await page.locator("#large").boundingBox();
+  await page.mouse.move(b.x + 150, b.y + 120, { steps: 4 });
+  await pause(700);
+  const q = (await S(".askpic .ask").count()) ? await S(".askpic .ask").boundingBox() : null;
+  if (q) await page.mouse.click(q.x + q.width / 2, q.y + q.height / 2);
+  await pause(500);
+  await page.keyboard.type("what?");
+  const typed = await page.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector(".card.asking input")?.value);
+  ok(!!q && typed === "what?", "a picture shown large in a site's window: its Ask works there", { q, typed });
+  await clearAll();
+}
+
+// ---------- with the keyboard: a note's buttons don't lose your place ----------
+{
+  await dbl("#short", "band");
+  await ask("why?");
+  const on = () => page.evaluate(() => ((a) => (a ? a.dataset.act || (a.matches("input") ? "field" : a.textContent) : "page"))(document.querySelector("margin-page").shadowRoot.activeElement));
+  await page.keyboard.press("Tab");
+  const next = await on();
+  await S('.card [data-act="pin"]').focus();
+  await page.keyboard.press("Enter");
+  await pause(400);
+  const pinned = await on();
+  await page.keyboard.press("Enter");
+  await pause(400);
+  await S('.card .more button:has-text("Simpler")').focus();
+  await page.keyboard.press("Enter");
+  await pause(1500);
+  const asked = await on();
+  ok(next === "Simpler", "Tab after the field goes to a button you can see", { next });
+  ok(pinned === "pin" && asked === "field", "pressing a note's button with the keyboard keeps you in that note", { pinned, asked });
+  await clearAll();
+}
+
+// ---------- Windows' high contrast: no shadows, no tints ----------
+{
+  await page.emulateMedia({ forcedColors: "active" });
+  await dbl("#short", "band");
+  const edge = (sel) => S(sel).first().evaluate((el) => ((c) => c.outlineStyle === "solid" && parseFloat(c.outlineWidth) >= 1)(getComputedStyle(el)));
+  const edges = {};
+  for (const sel of [".card", ".field", ".more button"]) edges[sel] = await edge(sel);
+  await ask("why?");
+  edges.note = await edge(".card");
+  await page.emulateMedia({ forcedColors: "none" });
+  const plain = await S(".card").first().evaluate((el) => getComputedStyle(el).outlineStyle);
+  ok(Object.values(edges).every(Boolean) && plain === "none", "in Windows' high contrast the box, its field, its buttons and the note have an edge", { edges, plain });
+  await clearAll();
+}
+
 // ---------- copying ----------
 await clearAll();
 {
@@ -387,6 +669,26 @@ await clearAll();
   };
   const dragged = await copied(drag);
   ok(dragged.text === WORDS && dragged.html.includes("<strong>twice</strong>") && !/style=|class=|katex/.test(dragged.html), "select a line of a note and copy it: its formula as you'd type it, bold kept, none of the note's font and colours", dragged);
+  // the same while an answer is still coming: what you selected stays selected when it ends
+  await clearAll();
+  await dbl("#lead", "cupful", false);
+  await page.keyboard.type("HOLD MATHS please");
+  await page.keyboard.press("Enter");
+  await S(".card.busy .a .katex").first().waitFor({ timeout: 8000 });
+  await pause(400);
+  const early = await S(".card .a p").first().boundingBox();
+  await page.mouse.move(early.x + 1, early.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(early.x + early.width - 2, early.y + early.height - 6, { steps: 8 });
+  await page.mouse.up();
+  const picked = () => page.evaluate(() => { const r = document.querySelector("margin-page").shadowRoot; return (r.getSelection ? r.getSelection() : getSelection()).toString().trim(); }); // prettier-ignore
+  const [during, coming] = [await picked(), await S(".card.busy").count()];
+  await S(".card.busy").waitFor({ state: "detached", timeout: 8000 });
+  await pause(300);
+  ok(coming === 1 && during.length > 20 && (await picked()) === during, "select words while the answer is still coming: they stay selected when it's done", [coming, during, await picked()]);
+  await clearAll();
+  await dbl("#lead", "cupful", false);
+  await ask("MATHS please");
   const inNote = await copied(async () => {
     await page.mouse.click(line.x + 30, line.y + 8);
     await press("ControlOrMeta+a");
@@ -409,6 +711,13 @@ await clearAll();
   ok(all.text.startsWith(NOTE) && all.text.endsWith(` (${URL1})`) && /^<blockquote>Some pools.*<\/blockquote><p><strong>MATHS please<\/strong><\/p>.*<ol><li>Measure V\.<\/li>/.test(all.html), "Copy this note: the line, your question, the answer and where it's from", all);
   await page.emulateMedia({ media: "print" });
   ok((await S(".root").evaluate((el) => getComputedStyle(el).display)) === "none", "printing the page prints the page: no notes across its text");
+  // (what a noted line looks like: its colour, under any highlight there is)
+  const tinted = () => page.evaluate(() => [...CSS.highlights].flatMap(([name, h]) => [...h].map((r) => getComputedStyle(r.startContainer.parentElement, `::highlight(${name})`).backgroundColor)).filter((c) => !/, 0\)$|transparent/.test(c)).length);
+  const onPaper = await tinted();
+  await page.emulateMedia({ media: "screen" });
+  const onScreen = await tinted();
+  await page.emulateMedia({ media: "print" });
+  ok(onScreen > 0 && onPaper === 0, "...and no tint on the lines with a note", { onScreen, onPaper });
   await page.emulateMedia({ media: null });
   // on a page that isn't https (read back on one that is)
   await forget();
@@ -1087,27 +1396,38 @@ await clearAll();
   await book.close();
 }
 
-// ---------- a PDF in the browser's own viewer: Margin can't see inside it, and says so ----------
+// ---------- a page with formulas: the assistant gets each of them, once ----------
+{
+  await page.goto("https://wiki.example/wiki/Pool_maths");
+  await pause(700);
+  await dbl("#end", "summer");
+  await ask("why?");
+  const whole = (/<the_page>\n([^]*?)\n<\/the_page>/.exec(bodies.at(-1)) || [])[1] || "";
+  ok(whole.includes("stays away.\n$E={\\frac {V}{2t}}$\n") && whole.includes("Here $V$ is the water in it, and $t$ the hours"), "a page whose formulas are pictures (Wikipedia): they're in what the assistant reads, in their place", whole);
+  ok(whole.includes("The salt left is $S_0 = m/V$, and after a day:") && whole.includes("$S = \\frac{m}{V - Et}$") && !/S0|m\/V\s*S|V−Et/.test(whole) && whole.endsWith("⟦So the last pools of summer hold $S_9$⟧"), "...typeset ones too, once each, not in bits, also in the line you ask about", whole);
+  ok(whole.includes("Loose words\non two lines with $q$ in them\nfirst $r$\nsecond\n") && whole.includes("Above the cliff the rate r is low. Call $S_9$ the last.") && /rate\s+\$k_r\$/.test(whole) && whole.includes("$a=1$\n$b=2$\n$c=3$\n") && whole.includes("def pool(n):\n    return n") && whole.includes("With $z$ litres.\n\n$d = 4m$\n"), "...and the rest of the page stays as it was, line by line", whole);
+  // the same formula twice: the one you asked about is marked
+  const f = await page.locator("#alone .katex-html").boundingBox();
+  await page.mouse.move(f.x + 4, f.y + f.height / 2);
+  await page.mouse.dblclick(f.x + 6, f.y + f.height / 2);
+  await pause(140);
+  await ask("what is it?");
+  const alone = (/<the_page>\n([^]*?)\n<\/the_page>/.exec(bodies.at(-1)) || [])[1] || "";
+  ok(alone.includes("lives in them.\n\n⟦$S_9$⟧\n\nSo the last") && alone.split("⟦").length === 2, "...and a formula on a line of its own is marked where you asked", alone.slice(-300));
+}
+
+// ---------- a PDF: Margin's own viewer opens (e2e-pdf checks the rest); it can't summarise yet ----------
 {
   await page.goto("https://wiki.example/tides.pdf").catch(() => {});
-  await page.waitForFunction(() => document.contentType === "application/pdf" && !!document.querySelector("margin-page"), null, { timeout: 8000 });
-  await pause(500);
-  const says = () => S(".toast").innerText({ timeout: 2500 }).catch(() => "");
+  await page.waitForFunction(() => document.contentType === "application/pdf" && !!document.querySelector("margin-pdf-button"), null, { timeout: 8000 });
   const before = bodies.length;
-  // right-click → Ask Margin: the click comes from a frame of the viewer that no extension may touch
-  await sw.evaluate(async () => {
-    const [tab] = await chrome.tabs.query({ url: "https://wiki.example/*" });
-    chrome.contextMenus.onClicked.dispatch({ menuItemId: "ask-margin", frameId: 999999, selectionText: "Tides and the moon" }, tab);
-  });
-  const asked = await says();
-  ok(/can't read PDFs/.test(asked), "a PDF, right-click → Ask Margin: it says Margin can't read PDFs yet, and what to do instead", asked);
+  await sw.evaluate(async () => intoTab((await chrome.tabs.query({ url: "https://wiki.example/*" }))[0].id, 0, { type: "page-summary" }));
+  await page.waitForURL(/src\/pdf\.html/, { timeout: 8000 }).catch(() => {});
+  const says = await S(".toast").innerText({ timeout: 10000 }).catch(() => "");
+  ok(/can't summarise PDFs yet/.test(says) && bodies.length === before && !(await S(".card").count()), "Summarise on a PDF: Margin's viewer says it can't yet (no question about an empty page)", { says, asked: bodies.length - before });
   await pause(400);
   const msg = await S(".toast").boundingBox();
   ok(msg && near(msg.x + msg.width / 2, 720, 1), "...in the middle of the window, at the bottom", msg);
-  await S(".toast").evaluateAll((all) => all.forEach((t) => t.remove()));
-  await sw.evaluate(async () => intoTab((await chrome.tabs.query({ url: "https://wiki.example/*" }))[0].id, 0, { type: "page-summary" }));
-  const summed = await says();
-  ok(/can't read PDFs/.test(summed) && bodies.length === before && !(await S(".card").count()), "...Summarise there says the same (no question about an empty page)", { summed, asked: bodies.length - before });
 }
 
 await ctx.close();

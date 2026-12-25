@@ -166,6 +166,11 @@ async function freshChat(st, url, originTab, force) {
   if (ok && ok.limit) throw new Error(`${name} says you've hit a limit: "${String(ok.limit).slice(0, 110)}"`);
   if (ok && ok.nobox) throw new Error(`Margin couldn't find the chat box on ${name}. Open ${name} to see, then try again.`);
   if (ok && ok.timeout) throw new Error(`${name} took too long to open. Try again.`);
+  if (ok && ok.away) {
+    const at = await chrome.tabs.get(st.workerTabId).then((t) => siteOfUrl(t.url || t.pendingUrl || ""), () => null);
+    // (unopened: still at the site's own address, so it didn't load. Elsewhere, it's a login page.)
+    throw Object.assign(new Error(`${name} didn't open. Check that you're online and logged in, then try again.`), { unopened: at === siteOfUrl(url) });
+  }
   throw new Error(`${name} didn't open. Check that you're online and logged in, then try again.`);
 }
 
@@ -182,8 +187,8 @@ function relay(tabId, msg) {
   if (cap) return void cap(msg);
   if (msg && msg.type === "gpt-progress") {
     tabId = backIn.get(msg.reqId) || tabId;
-    if (msg.done) lately.set(msg.reqId, msg);
-    if (msg.done || msg.error) setTimeout(() => (lately.delete(msg.reqId), backIn.delete(msg.reqId)), 10 * 60e3);
+    if (msg.done) lately.set(msg.reqId, msg), keepLately();
+    if (msg.done || msg.error) setTimeout(() => (lately.delete(msg.reqId), backIn.delete(msg.reqId), keepLately()), 10 * 60e3);
   }
   chrome.tabs.sendMessage(tabId, msg).catch(() => {});
 }
@@ -191,11 +196,19 @@ function relay(tabId, msg) {
 // for the answer again, under the same name (reqId). That isn't asked twice: one on its way goes
 // on, to the tab the page is in now, and one that's finished meanwhile is there.
 const lately = new Map(); // reqId -> its finished answer
+// (the browser stops this background part after half a minute with nothing to do: they're kept, the last 30)
+const keepLately = () => loadLately.then(() => chrome.storage.session.set({ lately: [...lately].slice(-30) })).catch(() => {});
+const loadLately = chrome.storage.session
+  .get("lately")
+  .then((r) => (r.lately || []).forEach(([id, m]) => lately.has(id) || lately.set(id, m)))
+  .catch(() => {});
 const backIn = new Map(); // reqId -> the tab its page came back in
 const onItsWay = new Set(); // questions from websites being answered
+const strays = new Map(); // reqId -> when Claude's tab last spoke of a question from before this part was stopped
+const knows = (id) => active.has(id) || pending.has(id) || onItsWay.has(id) || Date.now() - (strays.get(id) || 0) < 15000;
 function haveIt(msg, tabId) {
   const done = lately.get(msg.reqId);
-  if (!done && !active.has(msg.reqId) && !pending.has(msg.reqId) && !onItsWay.has(msg.reqId)) return false;
+  if (!done && !knows(msg.reqId)) return false;
   backIn.set(msg.reqId, tabId);
   if (done) relay(tabId, done);
   return true;
@@ -324,6 +337,8 @@ function runJob(d, pickedUp) {
     const restart = async (url, force) => {
       reloading = true;
       try {
+        await backOnline(d.site); // (a short drop is waited out)
+        if (ended) return;
         await freshChat(st, url, d.origin, force);
         if (ended) return;
         st.url = d.url;
@@ -360,6 +375,7 @@ function runJob(d, pickedUp) {
         lastHeard = Date.now();
         if (m.error) {
           if (m.transient && !d.gotText && !d.retried) return void retry();
+          if (m.transient) return void answers(d.site).then((there) => (there ? finish(m.error, m.tooLong) : finish(NO_NET)));
           return finish(m.error, m.tooLong);
         }
         if (m.sent && !d.sent) {
@@ -486,8 +502,8 @@ async function getReady(msg, originTab, site, project, slot) {
   } catch (e) {
     // Kept for a moment: a question asked right after gets the same answer (log in, no chat
     // box, …) at once, instead of loading the page again and waiting as long a second time.
-    // (Not when you closed the tab: then the question opens a new one.)
-    if (!/was closed/.test(e.message)) st.warmError = { at: Date.now(), url, message: e.message };
+    // (Not when you closed the tab, or it had no connection: then the question opens it anew.)
+    if (!e.unopened && !/was closed/.test(e.message)) st.warmError = { at: Date.now(), url, message: e.message };
   }
 }
 
@@ -661,7 +677,7 @@ if (globalThis.MarginSessions) {
   // being written when this part last stopped were lost with it)
   sessionsWrite((v) => globalThis.MarginSessions.stopMaking(v, "Margin stopped before your session notes were done. Try again."));
 }
-const NOTE_KEY = /^margin:(claude|chatgpt|gemini):.|^margin-web:https?:\/\/./;
+const NOTE_KEY = /^margin:(claude|chatgpt|gemini):.|^margin-web:(https?|file):\/\/./;
 const sessionReply = (r) => {
   const s = r && r.v && globalThis.MarginSessions.info(r.v);
   return { ok: true, session: s || null };
@@ -891,23 +907,37 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   openNotesPage(hash, sender).then(() => reply(true), () => reply(false));
   return true;
 });
+// ---------- PDFs: Margin's own viewer (src/pdf.html) ----------
+// "Open with Margin" in the corner of the browser's own PDF viewer (page.js), or right-click →
+// Ask Margin on a line there: the PDF opens in Margin's viewer, in the same tab. It's opened from
+// here, not by the website's page, so no website can open or detect it, and reloading works.
+const pdfViewer = (params) => `${chrome.runtime.getURL("src/pdf.html")}?${new URLSearchParams(params)}`;
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || msg.type !== "pdf-open" || !sender.tab || sender.frameId || !/^(https?|file):\/\//.test(sender.url || "")) return;
+  const ask = typeof msg.ask === "string" ? msg.ask.slice(0, 1500) : "";
+  chrome.tabs.update(sender.tab.id, { url: pdfViewer({ file: sender.url, from: "viewer", ...(ask ? { ask } : {}), ...(msg.summary ? { summary: "1" } : {}) }) }).catch(() => {});
+});
+
 // From your notes page: open a note's chat (the tab it's in already, if it's open) and show the
 // note beside its line. Margin can't read tab addresses, so it asks the tabs, like Revise does.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "open-note" || !String(sender.url || "").startsWith(chrome.runtime.getURL("src/"))) return;
   const chat = /^margin:(claude|chatgpt|gemini):./.test(msg.key || "") && /^https:\/\/(claude\.ai|chatgpt\.com|gemini\.google\.com)\//.test(msg.url || "");
   const web = /^margin-web:https?:\/\/./.test(msg.key || "") && /^https?:\/\//.test(msg.url || "");
-  if (!chat && !web) return;
+  const file = /^margin-web:file:\/\/./.test(msg.key || "");
+  if (!chat && !web && !file) return;
   (async () => {
     const id = String(msg.id || "");
     await chrome.storage.local.set({ jumpOnOpen: { key: msg.key, id, at: Date.now() } });
+    // (a PDF's notes live in Margin's PDF viewer)
+    const saved = (await chrome.storage.local.get(msg.key).catch(() => ({})))[msg.key] || {};
     const tabs = await chrome.tabs.query({}).catch(() => []);
     const asks = tabs.map((t) => chrome.tabs.sendMessage(t.id, { type: "margin-jump", key: msg.key, id, url: msg.url }).then((r) => (r && r.here ? t : null), () => null));
     const open = (await Promise.all(asks)).find(Boolean);
     if (open) {
       await chrome.tabs.update(open.id, { active: true });
       await chrome.windows.update(open.windowId, { focused: true }).catch(() => {});
-    } else await chrome.tabs.create({ url: msg.url });
+    } else await chrome.tabs.create({ url: file ? pdfViewer({ name: saved.title || "your PDF" }) : saved.pdf ? pdfViewer({ file: msg.url }) : msg.url }); // (a file from your computer: you pick it again)
   })().then(() => reply(true), () => reply(false));
   return true;
 });
@@ -953,18 +983,19 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "gpt-status") {
     // the page hasn't heard from us in a while: do we still have its question?
-    loadJobs.then(() => reply({ known: active.has(msg.reqId) || pending.has(msg.reqId) }));
+    loadJobs.then(() => reply({ known: knows(msg.reqId) }));
     return true;
   }
   if (msg.type === "gpt-ask" && sender.tab) {
     const origin = sender.tab;
-    if (haveIt(msg, origin.id)) return void reply({ queued: true }); // sent again
-    const stopBeat = heartbeat(origin.id, msg.reqId);
-    inLane(msg, origin, siteOf(sender))
-      .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
-      .finally(stopBeat);
     reply({ queued: true });
-    return;
+    return void loadLately.then(() => {
+      if (haveIt(msg, origin.id)) return; // sent again
+      const stopBeat = heartbeat(origin.id, msg.reqId);
+      inLane(msg, origin, siteOf(sender))
+        .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
+        .finally(stopBeat);
+    });
   }
   if (msg.type === "gpt-warm" && sender.tab) {
     warm(msg, sender.tab, siteOf(sender));
@@ -1125,6 +1156,24 @@ const PAGE_SCRIPT = {
   persistAcrossSessions: true,
 };
 
+// "Open with Margin" on PDFs (pdf-button.js; it does nothing on anything else). PDFs from your
+// computer have it from the start (manifest.json). On websites it's where Margin may look: all of
+// them with "Ask Margin on every website", else the ones you said yes for in Margin's PDF viewer.
+const PDF_SCRIPT = { id: "margin-pdf", js: ["src/pdf-button.js"], excludeMatches: PAGE_SCRIPT.excludeMatches, runAt: "document_idle", allFrames: false, persistAcrossSessions: true };
+async function syncPdfButton(all) {
+  const { origins = [] } = await chrome.permissions.getAll();
+  const matches = all ? EVERYWHERE : origins.filter((o) => /^https?:/.test(o) && !EVERYWHERE.includes(o) && !CHAT_RE.test(o));
+  await chrome.storage.local.set({ pdfOn: all ? "all" : matches }); // (for the PDFs open now)
+  const [reg] = await chrome.scripting.getRegisteredContentScripts({ ids: [PDF_SCRIPT.id] });
+  if (!matches.length) return void (reg && (await chrome.scripting.unregisterContentScripts({ ids: [PDF_SCRIPT.id] })));
+  if (!reg) await chrome.scripting.registerContentScripts([{ ...PDF_SCRIPT, matches }]);
+  else if (String(reg.matches) !== String(matches) || String(reg.js) !== String(PDF_SCRIPT.js)) await chrome.scripting.updateContentScripts([{ ...PDF_SCRIPT, matches }]);
+}
+// (PDFs you had open when you installed Margin get it too, without a reload)
+async function pdfTabs() {
+  for (const t of await chrome.tabs.query({ url: ["file:///*.pdf", "file:///*.PDF"] }).catch(() => [])) if (!t.discarded) chrome.scripting.executeScript({ target: { tabId: t.id }, files: PDF_SCRIPT.js }).catch(() => {});
+}
+
 // "On every website": needs the browser's permission (asked once, from the welcome page or
 // Settings). Margin then shows a small "Ask Margin" button when you highlight text.
 let syncing = Promise.resolve(); // (one at a time: two at once would both try to register it)
@@ -1140,6 +1189,7 @@ async function syncNow(injectOpenTabs) {
     // registered by an older Margin with fewer files: bring the list up to date
     if (on && reg.length && String(reg[0].js) !== String(PAGE_SCRIPT.js)) await chrome.scripting.updateContentScripts([{ id: PAGE_SCRIPT.id, js: PAGE_SCRIPT.js }]);
     if (!on && reg.length) await chrome.scripting.unregisterContentScripts({ ids: [PAGE_SCRIPT.id] });
+    await syncPdfButton(on);
     if (on && injectOpenTabs) {
       // tabs that were already open get it too, without a reload
       const sensitive = new RegExp(`(^|\\.)(${SENSITIVE_HOSTS.map((h) => h.replace(/\./g, "\\.")).join("|")})$`, "i");
@@ -1149,7 +1199,7 @@ async function syncNow(injectOpenTabs) {
           host = new URL(t.url).hostname;
         } catch {}
         if (!t.url || CHAT_RE.test(t.url) || sensitive.test(host)) continue;
-        putInto(t.id, PAGE_SCRIPT.js, "__marginPage");
+        putInto(t.id, [...PDF_SCRIPT.js, ...PAGE_SCRIPT.js], "__marginPage");
       }
     }
     return on;
@@ -1159,7 +1209,7 @@ async function syncNow(injectOpenTabs) {
 }
 chrome.permissions.onAdded.addListener(async (p) => {
   // you just said yes in the browser's prompt: that means on (even if the Settings popup closed meanwhile)
-  if ((p.origins || []).length) await chrome.storage.local.set({ everywhere: true }).catch(() => {});
+  if ((p.origins || []).some((o) => EVERYWHERE.includes(o))) await chrome.storage.local.set({ everywhere: true }).catch(() => {});
   syncEverywhere(true);
 });
 chrome.permissions.onRemoved.addListener(() => syncEverywhere(false));
@@ -1178,7 +1228,12 @@ chrome.storage.onChanged.addListener((ch, area) => {
 // clicking it lets Margin into that one tab, that one time.
 function makeMenu() {
   chrome.contextMenus.removeAll(async () => {
-    if (!(await webOn())) return;
+    // a PDF, or a link to one: open it with Margin (with "Margin on websites" off too: you ask for it)
+    const pdfs = ["https://*/*.pdf", "https://*/*.pdf?*", "http://*/*.pdf", "http://*/*.pdf?*", "https://*/*.PDF", "https://arxiv.org/pdf/*", "https://openreview.net/pdf*"];
+    const web = await webOn();
+    chrome.contextMenus.create({ id: "open-pdf", title: "Open this PDF with Margin", contexts: ["page", "frame", ...(web ? [] : ["selection"])], documentUrlPatterns: ["file:///*.pdf", "file:///*.PDF", ...pdfs] }, () => void chrome.runtime.lastError);
+    chrome.contextMenus.create({ id: "open-pdf-link", title: "Open this PDF with Margin", contexts: ["link"], targetUrlPatterns: pdfs }, () => void chrome.runtime.lastError);
+    if (!web) return;
     const where = ["https://*/*", "http://*/*", "file:///*"];
     chrome.contextMenus.create({ id: "ask-margin", title: "Ask Margin about “%s”", contexts: ["selection"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
     chrome.contextMenus.create({ id: "ask-picture", title: "Ask Margin about this picture", contexts: ["image"], documentUrlPatterns: where }, () => void chrome.runtime.lastError);
@@ -1186,15 +1241,17 @@ function makeMenu() {
   });
 }
 // Right-click says what it would summarise ("Summarise this email with Margin"): the page
-// tells us just before the menu opens.
+// tells us just before the menu opens. On a PDF it's only "Open this PDF with Margin" (one item
+// stands in the menu itself; two would go into a "Margin" submenu, a step further away).
 chrome.runtime.onMessage.addListener((msg) => {
   if (!msg || msg.type !== "menu-word") return;
   const word = /^(article|post|email|recipe|job ad|paper|thread|product page)$/.test(msg.word) ? msg.word : "page";
-  chrome.contextMenus.update("summarise", { title: `Summarise this ${word} with Margin` }, () => void chrome.runtime.lastError);
+  chrome.contextMenus.update("summarise", { title: `Summarise this ${word} with Margin`, visible: msg.word !== "pdf" }, () => void chrome.runtime.lastError);
 });
 chrome.runtime.onInstalled.addListener(() => {
   makeMenu();
   syncEverywhere(false);
+  pdfTabs();
 });
 // (also after an update or a reinstall: Margin restarts then too, and forgets the tabs it had open)
 chrome.runtime.onInstalled.addListener(() => closeLeftoverHelpers());
@@ -1244,15 +1301,46 @@ async function intoTab(tabId, frameId, msg) {
   await chrome.tabs.sendMessage(tabId, msg, { frameId }).catch(() => {});
   return true;
 }
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (!tab || tab.id == null) return;
-  if (info.menuItemId === "ask-margin") {
-    const ask = { type: "page-open", text: info.selectionText || "" };
-    // (the browser's own PDF viewer is a frame no extension may touch: the tab answers for it)
-    if (!(await intoTab(tab.id, info.frameId || 0, ask)) && info.frameId) intoTab(tab.id, 0, { ...ask, inFrame: true });
+// The tab you right-clicked in. Inside its own PDF viewer Edge names none, and the viewer's page
+// where the PDF's address should be: then it's the tab you're looking at.
+const PDF_VIEWER = /^(chrome-)?extension:\/\/mhjfbmdgcfjbbpaeojofohoefgiehjai\//;
+const bare = (url) => String(url || "").split("#")[0];
+async function clickedTab(info, tab) {
+  if (tab && tab.id >= 0) return { id: tab.id, index: tab.index, url: tab.url || info.pageUrl || "" };
+  if (!PDF_VIEWER.test(info.pageUrl || "") || !info.frameUrl) return null;
+  const active = await chrome.tabs.query({ active: true }).catch(() => []);
+  const [front] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+  const t = front || active.find((x) => bare(x.url) === bare(info.frameUrl));
+  return t && { id: t.id, index: t.index, url: t.url || info.frameUrl, inViewer: true };
+}
+chrome.contextMenus.onClicked.addListener(async (info, from) => {
+  const tab = await clickedTab(info, from);
+  if (!tab) return;
+  const what = info.menuItemId;
+  // in the same tab; a PDF shown inside a page (a course site) gets a tab of its own beside it
+  const withMargin = (url, more = {}) => {
+    if (!/^(https?|file):/.test(url || "")) return;
+    const own = bare(tab.url) === bare(url);
+    const to = pdfViewer({ file: url, ...(own ? { from: "viewer" } : {}), ...more });
+    (own ? chrome.tabs.update(tab.id, { url: to }) : chrome.tabs.create({ url: to, index: tab.index + 1, openerTabId: tab.id })).catch(() => {});
+  };
+  const said = String(info.selectionText || "").slice(0, 1500);
+  const ask = said ? { ask: said } : {};
+  if (what === "open-pdf") return withMargin(info.frameUrl || tab.url, ask);
+  if (what === "open-pdf-link") return withMargin(info.linkUrl);
+  if (tab.inViewer) {
+    if (what === "ask-margin") withMargin(info.frameUrl, ask);
+    if (what === "summarise") withMargin(info.frameUrl, { summary: "1" });
+    return;
   }
-  if (info.menuItemId === "ask-picture") intoTab(tab.id, info.frameId || 0, { type: "page-picture-open", src: info.srcUrl || "" });
-  if (info.menuItemId === "summarise") intoTab(tab.id, 0, { type: "page-summary" });
+  if (what === "ask-margin") {
+    if (info.frameId && /^[^?#]+\.pdf([?#]|$)/i.test(info.frameUrl || "") && bare(info.frameUrl) !== bare(tab.url)) return withMargin(info.frameUrl, ask);
+    const open = { type: "page-open", text: info.selectionText || "" };
+    // (the browser's own PDF viewer is a frame no extension may touch: the tab answers for it)
+    if (!(await intoTab(tab.id, info.frameId || 0, open)) && info.frameId) intoTab(tab.id, 0, { ...open, inFrame: true });
+  }
+  if (what === "ask-picture") intoTab(tab.id, info.frameId || 0, { type: "page-picture-open", src: info.srcUrl || "" });
+  if (what === "summarise") intoTab(tab.id, 0, { type: "page-summary" });
 });
 // The keyboard shortcut (Alt+Shift+S unless you changed it): summarise the page you're on.
 // Pressing it lets Margin into that one tab, like clicking its button.
@@ -1293,7 +1381,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 async function toClaudeTab(tabId, msg) {
   const r = await chrome.tabs.sendMessage(tabId, msg).catch(() => null);
   if (r) return r;
-  const ok = await chrome.scripting.executeScript({ target: { tabId }, files: ["src/claude-api.js", "src/claude-proxy.js"] }).then(() => true, () => false);
+  const ok = await chrome.scripting.executeScript({ target: { tabId }, files: ["src/models.js", "src/claude-api.js", "src/claude-proxy.js"] }).then(() => true, () => false);
   return ok ? chrome.tabs.sendMessage(tabId, msg).catch(() => null) : null;
 }
 async function claudeTab(originTab, skip) {
@@ -1306,7 +1394,18 @@ async function claudeTab(originTab, skip) {
   return st.workerTabId;
 }
 
-// (ms: how long that tab may stay silent. It gives a sign of life every 20 s; how long an answer may
+const passOn = (tabId, m) => relay(tabId, { type: "gpt-progress", reqId: m.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, noPicture: !!m.noPicture, engine: "claude" } : {}) });
+// The browser stopped this background part while Claude was answering: that tab goes on, and its
+// answer still gets to your page. (If it fails, the page asks once more: see send in page.js.)
+const viaProxy = new Set(); // questions askViaProxy is seeing to
+chrome.runtime.onMessage.addListener((m, sender) => {
+  if (!m || m.type !== "proxy-progress" || !m.to || !sender.tab || viaProxy.has(m.reqId) || onItsWay.has(m.reqId)) return;
+  if (m.done || m.error) strays.delete(m.reqId);
+  else strays.set(m.reqId, Date.now());
+  if (typeof m.text === "string" && !m.error) passOn(m.to, m);
+});
+
+// (ms: how long that tab may stay silent. It gives a sign of life every 5 s; how long an answer may
 // take is up to claude-api.js.)
 function askViaProxy(msg, originTab, tabId, ms = 180000) {
   return new Promise((resolve, reject) => {
@@ -1317,15 +1416,17 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
       chrome.runtime.onMessage.removeListener(listener);
       chrome.tabs.onRemoved.removeListener(gone);
       clearTimeout(timer);
+      viaProxy.delete(msg.reqId);
       fn(v);
     };
+    viaProxy.add(msg.reqId);
     const listener = (m, sender) => {
       if (!m || m.type !== "proxy-progress" || m.reqId !== msg.reqId || !sender.tab || sender.tab.id !== tabId) return;
       wait();
       if (m.alive) return;
       if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0, noUpload: !!m.noUpload, partial: m.partial || "" }));
       if (m.step) return relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: m.step });
-      relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, engine: "claude" } : {}) });
+      passOn(originTab.id, m);
       if (m.done) end(resolve);
     };
     const gone = (id) => id === tabId && end(reject, Object.assign(new Error("tab closed"), { status: 0 }));
@@ -1334,7 +1435,7 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
     wait();
     chrome.runtime.onMessage.addListener(listener);
     chrome.tabs.onRemoved.addListener(gone);
-    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
+    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, to: originTab.id, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
       (r) => r || end(reject, Object.assign(new Error("no Margin in that claude.ai tab"), { status: 0, noProxy: true, tabId }))
     );
   });
@@ -1374,6 +1475,16 @@ async function pageWarm(sure, originTab) {
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
   await toClaudeTab(await claudeTab(originTab), { type: "proxy-warm" });
 }
+// The connection dropped while the AI was asked. A short drop is waited out, a longer one is said:
+// a question typed into a background tab wouldn't get anywhere either.
+const NO_NET = "You were offline."; // (the note asks again by itself: page.js)
+const answers = (engine) => fetch(new URL("/favicon.ico", URLS[engine]), { method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(4000) }).then(() => true, () => false); // prettier-ignore
+async function backOnline(engine) {
+  for (const until = Date.now() + 20e3; ; await new Promise((r) => setTimeout(r, 1000))) {
+    if (await answers(engine)) return;
+    if (navigator.onLine === false || Date.now() > until) throw new Error(NO_NET);
+  }
+}
 // pick: the assistant to ask (else the one for websites); ms: how long Claude's tab may stay silent
 async function pageAsk(msg, originTab, pick, ms) {
   const engine = URLS[pick] ? pick : await pageEngine();
@@ -1399,6 +1510,7 @@ async function pageAsk(msg, originTab, pick, ms) {
         }
         if (e.status === 401) throw new Error("Log in to claude.ai in this browser, then try again.");
         if (e.status >= 500 || !e.status) {
+          if (!e.status) await backOnline(engine);
           if (i === 0) {
             relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: "again" });
             continue; // busy or the network blinked: once more
@@ -1415,7 +1527,14 @@ async function pageAsk(msg, originTab, pick, ms) {
   // Type the question into a background tab of the site, like a person would, in the same
   // lanes as notes on the chat sites. (The whole question every time: a website note doesn't
   // keep a chat in that tab.)
-  await inLane({ reqId: msg.reqId, key: `page:${msg.key}:${msg.reqId}`, prompt: msg.fullPrompt, fullPrompt: msg.fullPrompt, project: null, image: msg.image || null }, originTab, engine);
+  const typeIt = () => inLane({ reqId: msg.reqId, key: `page:${msg.key}:${msg.reqId}`, prompt: msg.fullPrompt, fullPrompt: msg.fullPrompt, project: null, image: msg.image || null }, originTab, engine);
+  try {
+    await typeIt();
+  } catch (e) {
+    if (!e.unopened && (await answers(engine))) throw e;
+    await backOnline(engine);
+    await typeIt();
+  }
 }
 
 // ---------- a picture you asked about, ready to send ----------
@@ -1488,8 +1607,9 @@ async function mathFiles() {
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "page-math" || !sender.tab) return;
-  chrome.scripting
-    .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js", "vendor/katex/contrib/mhchem.min.js"] })
+  // (Margin's own PDF viewer loads KaTeX itself, and needs only its style and fonts)
+  const own = String(sender.url).startsWith(chrome.runtime.getURL(""));
+  (own ? Promise.resolve() : chrome.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] }, files: ["vendor/katex/katex.min.js", "vendor/katex/contrib/mhchem.min.js"] }))
     .then(mathFiles)
     .then(reply, (e) => reply({ error: String((e && e.message) || e) }));
   return true;
@@ -1505,16 +1625,17 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !sender.tab) return;
   if (msg.type === "page-ask") {
     const origin = sender.tab;
-    if (haveIt(msg, origin.id)) return void reply({ queued: true, engine: null });
-    if (globalThis.MarginUsage) usageWrite((u) => MarginUsage.add(u, {})); // a question on a website: a day you used Margin
-    onItsWay.add(msg.reqId);
-    const stopBeat = heartbeat(origin.id, msg.reqId);
-    // (Claude answers through its web API in parallel; typed questions wait for a free lane.)
-    pageAsk(msg, origin)
-      .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
-      .finally(() => (onItsWay.delete(msg.reqId), stopBeat()));
     reply({ queued: true, engine: null });
-    return;
+    return void loadLately.then(() => {
+      if (haveIt(msg, origin.id)) return;
+      if (globalThis.MarginUsage) usageWrite((u) => MarginUsage.add(u, {})); // a question on a website: a day you used Margin
+      onItsWay.add(msg.reqId);
+      const stopBeat = heartbeat(origin.id, msg.reqId);
+      // (Claude answers through its web API in parallel; typed questions wait for a free lane.)
+      pageAsk(msg, origin)
+        .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
+        .finally(() => (onItsWay.delete(msg.reqId), stopBeat()));
+    });
   }
   if (msg.type === "page-warm") return void pageWarm(!!msg.sure, sender.tab).catch(() => {}); // (if it can't, the question itself will say why)
   if (msg.type === "page-engine") {

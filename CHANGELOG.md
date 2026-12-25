@@ -2,6 +2,27 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## v1.5.0
+
+**Margin on PDFs. Any lecture, any line.**
+
+- **PDFs.** Open one in your browser, press *Open with Margin* in the corner. Then double-click any line, as in a chat. *Keep* the answers you want.
+- **Answers made for that lecture.** The AI reads the whole PDF, sees the slide you're on, and sends you to the page that explains more.
+- **Your notes on a PDF.** Bottom right: ↑ ↓ go from note to note. *Create your notes* puts all you asked on one page, slide by slide, to print or save.
+- **Ask about a picture, a graph, a table.** Point at it, press *Ask* in its corner. In PDFs and on websites.
+- **Nothing you ask on a website gets lost.** Leave, come back, use two windows: your question and its answer are there.
+- **Formulas on websites:** the AI now reads all of them, on Wikipedia too.
+- **Ask anywhere on a website.** In its pop-up windows and in full screen too.
+- **Big pages stay quick.** No more freeze on very long code.
+- **The right sentence.** One double-click, one sentence, side notes left out.
+- **Internet drops on a website?** Margin asks once you're back.
+- **Touch screens and high contrast** work in chats and on websites.
+- **Newest Opus and Sonnet,** by themselves. Not on your plan? Your usual Claude answers.
+- **Main points in lists.** Double-click one: Margin asks about it, not the point under it.
+- **Follow-ups are calm.** Ask again and the note glides to make room. No more bobbing. A long answer fades where it goes on.
+- **Formulas read right in narrow notes.** Short ones stay in one piece, long ones go on in the next line, chemical reactions too. The result is always in sight. Crossed out looks crossed out. No flicker while they arrive.
+- **Cleaner quotes in chats.** No source labels ("Wikipedia +2"), no words stuck together.
+
 ## v1.4.0
 
 **Rock solid. Long chats too.**

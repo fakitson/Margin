@@ -52,12 +52,14 @@ Don't trust us? The code is public. Ask your AI to check it.
 | --- | --- |
 | claude.ai, chatgpt.com, gemini.google.com | The AIs' desktop and phone apps |
 | Any website (one switch in Settings) | Bank, payment and sign-in pages |
+| PDFs: press *Open with Margin* in the corner | Scanned pages |
 | Chrome, Edge, Brave, Arc. Firefox: experimental | Safari |
 
 ## More, if you want it
 
 - **Follow up** in the note: *Simpler*, *More detail*, or your own words.
-- **Only a few words?** Select them, click **✎ Ask Margin**. On websites, pictures too.
+- **Only a few words?** Select them, click **✎ Ask Margin**.
+- **A picture, a graph, a table?** Point at it, press **Ask**. In PDFs and on websites.
 - **All your notes** on one page, in folders, with search.
 - **Study mode:** colours from red to green, quick tests, flashcards, a study sheet.
 
@@ -77,6 +79,6 @@ Don't trust us? The code is public. Ask your AI to check it.
 Saved you some scrolling? A ⭐ helps others find Margin.<br>
 [Share on X](https://twitter.com/intent/tweet?text=Long%20AI%20chats%20are%20one%20endless%20scroll.%20This%20free%20extension%20puts%20a%20quick%20answer%20right%20beside%20the%20line%20you%27re%20stuck%20on%3A&url=https%3A%2F%2Fgithub.com%2Ffakitson%2Fmargin) · [Share on Reddit](https://www.reddit.com/submit?url=https%3A%2F%2Fgithub.com%2Ffakitson%2Fmargin&title=Margin%3A%20double-click%20a%20line%20of%20a%20Claude%2FChatGPT%2FGemini%20answer%20and%20get%20a%20quick%20answer%20right%20beside%20it)
 
-MIT license. Bundles [KaTeX](https://katex.org), with mhchem for chemistry. Thanks to [@Kopamed](https://github.com/Kopamed) for the ChatGPT fixes.
+MIT license. Bundles [KaTeX](https://katex.org), with mhchem for chemistry, and [PDF.js](https://mozilla.github.io/pdf.js/). Thanks to [@Kopamed](https://github.com/Kopamed) for the ChatGPT fixes.
 
 </div>

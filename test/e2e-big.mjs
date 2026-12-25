@@ -180,6 +180,226 @@ for (const [way, back] of [
   ok(!a.big && !a.shade && a.notes === 4 && same(a.places, before.places) && a.scrolled === before.scrolled && !a.asking, `chat: ${way} puts it back exactly where it was, and nothing is left over`, { places: a.places, before: before.places, notes: a.notes, shade: a.shade });
 }
 
+// A source's little pill in the sentence you double-click isn't part of the quote, and the note stays beside its line
+{
+  await chat([]);
+  const at = await page.evaluate(() => {
+    const p = [...document.querySelectorAll(".font-claude-response > p")].find((e) => /^For small deflections/.test(e.textContent));
+    p.insertAdjacentHTML("beforeend", ' <span data-testid="webpage-citation-pill"><a href="#"><span>Wikipedia</span><span>+2</span></a></span>');
+    const r = p.getBoundingClientRect();
+    return [r.left + 60, r.top + 12];
+  });
+  await wait(400);
+  await page.mouse.dblclick(...at);
+  await wait(settled);
+  const quote = await S(".composer .quote").innerText();
+  await page.keyboard.type("why?");
+  await page.keyboard.press("Enter");
+  await S(".card[data-id] .a").first().waitFor();
+  await wait(900);
+  const top = (await S(".card[data-id]").first().boundingBox()).y;
+  ok(/^For small deflections/.test(quote) && !/Wikipedia/.test(quote) && Math.abs(top - at[1]) < 60, "chat: a source's little pill stays out of the quote, and the note stands beside its line", { quote, top, at });
+}
+
+// A main point with points under it, a step with a formula or code under it: a double-click asks about that one,
+// not about the first thing under it; and an older note on a point under it still stands beside its line
+{
+  await chat([]);
+  await page.evaluate(() => {
+    const r = [...document.querySelectorAll(".font-claude-response")].pop();
+    const eq = (t) => `<span class="katex-display"><span class="katex"><span class="katex-html"><span class="mord">${t}</span></span></span></span>`;
+    r.innerHTML = `<p>Two parts.</p><ul><li id="m1">Main point about loads<ul><li id="m2">Dead load</li><li>Live load</li></ul></li></ul><ol><li id="m3">Integrate twice:${eq("EIv")}</li></ol><p id="m4">The moment is ${eq("M=Px")} where P is the load.</p><ol><li id="m5">Run this:<pre><code>pip install x</code></pre></li></ol><ul><li><p id="m6">Its own paragraph</p><ul><li>Under it</li></ul></li></ul>`;
+    r.scrollIntoView();
+  });
+  await wait(600);
+  const got = {};
+  for (const id of ["m1", "m2", "m3", "m4", "m5", "m6"]) {
+    const [x, y] = await page.evaluate((id) => {
+      const g = document.createRange();
+      g.selectNodeContents(document.getElementById(id).firstChild);
+      const r = g.getBoundingClientRect();
+      return [r.left + 20, r.top + r.height / 2];
+    }, id);
+    await page.mouse.move(x, y);
+    await wait(150);
+    await page.mouse.dblclick(x, y);
+    await wait(450);
+    const box = S(".composer");
+    got[id] = (await box.count()) ? [(await box.locator(".quote").innerText()).replace(/\s+/g, " "), Math.abs((await box.boundingBox()).y - y) < 40] : null;
+    await page.keyboard.press("Escape");
+    await wait(200);
+  }
+  const want = { m1: "Main point about loads", m2: "Dead load", m3: "Integrate twice: EIv", m4: "The moment is M=Px where P is the load.", m5: "Run this:", m6: "Its own paragraph" };
+  ok(Object.keys(want).every((k) => got[k] && got[k][0] === want[k] && got[k][1]), "chat: a double-click on a main point asks about it, beside it, not about the first point under it", got);
+
+  // (what a note from before knew: the line before and after its own, main points not among them)
+  const print = (t) => {
+    let x = 5381;
+    for (const c of t.replace(/\s/g, "")) x = (x * 33) ^ c.charCodeAt(0);
+    return (x >>> 0).toString(36);
+  };
+  const same = "Check the units of the load";
+  await chat([]);
+  await page.evaluate((same) => {
+    const r = [...document.querySelectorAll(".font-claude-response")].pop();
+    r.innerHTML = `<p>Two parts.</p><ul>${["One", "Two", "Three"].map((t) => `<li>Case ${t}<ul><li id="c${t}">${same}</li></ul></li>`).join("")}</ul><p>Done.</p>`;
+  }, same);
+  await wait(400);
+  await sw.evaluate(([k, note]) => chrome.storage.local.set({ [k]: { sideConvId: null, chatTitle: "Beam", notes: [note], updated: Date.now() + 1000 } }), [KEY, { ...noteOf(0), id: "older", lineText: same, quote: same, near: [print("Two parts."), print(same), print(same), ""] }]);
+  await S('.card[data-id="older"]').waitFor({ timeout: 5000 }).catch(() => {});
+  await wait(900);
+  const top = async (sel) => (await page.locator(sel).boundingBox()).y;
+  const note = (await S('.card[data-id="older"]').count()) ? await S('.card[data-id="older"]').first().boundingBox() : null;
+  const at = { one: await top("#cOne"), two: await top("#cTwo"), three: await top("#cThree") };
+  const lostNote = await S(".mb-pill").innerText().catch(() => "");
+  const marked = await page.evaluate(() => [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg .mk rect, svg .mk path")].map((e) => Math.round(e.getBoundingClientRect().top)));
+  ok(!!note && marked.some((y) => Math.abs(y - at.two) < 12) && !marked.some((y) => Math.abs(y - at.one) < 12 || Math.abs(y - at.three) < 12), "chat: an older note on a point under a main point still finds its own, among others that say the same", { note, at, marked, lostNote });
+}
+
+// Words selected over more lines: all of them light up, in the question box, in the note and after a reload; a click on any of them goes to the note
+{
+  await chat([]);
+  const fill = () => page.evaluate(() => {
+    const r = [...document.querySelectorAll(".font-claude-response")].pop();
+    r.innerHTML = `<p id="w1">First paragraph about beams and loads.</p><p id="w2">Second paragraph about moments.</p><ul><li id="w3">Main point about shear<ul><li id="w4">Under it</li></ul></li></ul><p id="w5">The last one stays as it is.</p>`;
+  });
+  await fill();
+  await wait(500);
+  // where the words sit: [left, right] of the text of a line, from its n-th letter to its m-th
+  const words = (id, a, b) =>
+    page.evaluate(([id, a, b]) => {
+      const n = document.getElementById(id).firstChild;
+      const g = document.createRange();
+      g.setStart(n, a);
+      g.setEnd(n, b ?? n.data.length);
+      const r = g.getBoundingClientRect();
+      return { left: r.left, right: r.right, y: r.top + r.height / 2 };
+    }, [id, a, b]);
+  const from = await words("w1", 6);
+  const to = await words("w3", 0, 10);
+  await page.mouse.move(from.left + 1, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.left + 5, to.y, { steps: 4 });
+  await page.mouse.move(to.right - 1, to.y, { steps: 3 });
+  await page.mouse.up();
+  await wait(400);
+  await S(".sel-chip").click();
+  await wait(settled);
+  // what's lit up: one [left, right, middle] per row of words
+  const lit = () =>
+    page.evaluate(() =>
+      [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg g.mk")].map((g) => {
+        const r = g.getBoundingClientRect();
+        return [r.left, r.right, r.top + r.height / 2];
+      })
+    );
+  const second = await words("w2", 0);
+  const want = [from, second, to];
+  const right = (got) => got.length === 3 && want.every((w) => got.some(([l, r, y]) => Math.abs(l - w.left) < 6 && Math.abs(r - w.right) < 6 && Math.abs(y - w.y) < 8));
+  const inBox = await lit();
+  await page.keyboard.type("why?");
+  await page.keyboard.press("Enter");
+  await S(".card[data-id] .a").first().waitFor();
+  await wait(900);
+  const inNote = await lit();
+  await page.mouse.click(700, 20);
+  await wait(300);
+  await page.mouse.click(second.left + 40, second.y);
+  await wait(700);
+  const opened = await S(".card[data-id].focus").count();
+  await page.reload();
+  await page.waitForSelector(".font-claude-response .katex");
+  await fill();
+  await wait(1200);
+  const again = await lit();
+  ok(right(inBox) && right(inNote) && opened === 1 && right(again), "chat: words selected over more lines all light up, and a click on any of them goes to the note", { want, inBox, inNote, opened, again });
+}
+
+// Every button in the row has its words in the middle: with Study mode's "Test me" too
+{
+  await sw.evaluate(() => chrome.storage.local.set({ studyMode: true }));
+  await chat(four());
+  await card(0).locator(".a").first().click({ position: { x: 5, y: 5 } });
+  await wait(settled);
+  // (where its capitals are: the baseline, an empty box stands on it, less half their height)
+  const off = await card(0).locator(".more-row > button").evaluateAll((all) =>
+    all.map((b) => {
+      const words = b.querySelector(":scope > span:not(.roomy)") || b;
+      const mark = Object.assign(document.createElement("i"), { style: "display:inline-block;width:0;height:0" });
+      words.prepend(mark);
+      const s = getComputedStyle(words);
+      const g = document.createElement("canvas").getContext("2d");
+      g.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      const r = b.getBoundingClientRect();
+      const d = mark.getBoundingClientRect().bottom - g.measureText("H").actualBoundingBoxAscent / 2 - (r.top + r.height / 2);
+      mark.remove();
+      return Math.round(d * 10) / 10;
+    })
+  );
+  ok(off.length === 3 && off.every((d) => Math.abs(d) < 1.2 && Math.abs(d - off[0]) < 0.3), "chat: the words on a note's small buttons sit in the middle of them, all at one height", off);
+  await sw.evaluate(() => chrome.storage.local.set({ studyMode: false }));
+  await chat(four());
+}
+
+// With a finger, with the keyboard, in Windows' high contrast (websites: test/e2e-web-lines.mjs)
+{
+  await chat(four());
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  const b = await card(0).locator('.hb[data-act="del"]').boundingBox();
+  const tap = async () => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await wait(700);
+  };
+  await tap();
+  const first = [await card(0).count(), await card(0).locator(".hbs").evaluate((h) => +getComputedStyle(h).opacity).catch(() => 0)];
+  await tap();
+  ok(first.join() === "1,1" && !(await card(0).count()), "chat: a finger on a note's corner: its buttons come up; only the next tap presses one", first);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await cdp.detach();
+
+  await chat(four());
+  await card(0).locator(".foot input").focus();
+  await page.keyboard.press("Tab");
+  const next = () => page.evaluate(() => (document.querySelector("margin-notes").shadowRoot.activeElement || {}).className || "");
+  const empty = await next();
+  await card(0).locator(".foot input").focus();
+  await page.keyboard.type("why?");
+  await page.keyboard.press("Tab");
+  ok(!/\bgo\b/.test(empty) && /\bgo\b/.test(await next()), "chat: Tab goes to the send button only once there's something to send", { empty });
+
+  await chat(four());
+  await card(0).locator(".a").first().click({ position: { x: 5, y: 5 } });
+  await wait(settled);
+  await page.keyboard.press("Tab"); // (from here on it's the keyboard)
+  const on = () => page.evaluate(() => {
+    const a = document.querySelector("margin-notes").shadowRoot.activeElement;
+    return a ? a.dataset.act || a.localName : "nothing";
+  }); // prettier-ignore
+  const kept = [];
+  for (const act of ["pin", "pin"]) {
+    await card(0).locator(`.hb[data-act="${act}"]`).focus();
+    await page.keyboard.press("Enter");
+    await wait(settled);
+    kept.push(await on());
+  }
+  await card(0).locator(".more-row > button").first().focus();
+  await page.keyboard.press("Enter");
+  await wait(settled);
+  kept.push(await on());
+  ok(kept.join() === "pin,pin,input", "chat: pressing a note's button with the keyboard keeps you in that note", kept);
+
+  await chat(four());
+  await page.emulateMedia({ forcedColors: "active" });
+  await S(".mb-pill").click();
+  await wait(500);
+  const edges = await page.evaluate(() => [".card", ".field", ".mb-pill", ".mb-tray"].filter((q) => getComputedStyle(document.querySelector("margin-notes").shadowRoot.querySelector(q)).outlineStyle !== "solid"));
+  ok(!edges.length, "chat: in Windows' high contrast, notes, fields and the list keep an edge", edges);
+  await page.emulateMedia({ forcedColors: null });
+  await chat(four());
+}
+
 // Study mode's suggestions take two rows in a slim note. The last notes of a chat keep that much room
 // from the start, so nothing slips when you get to one, make it big and put it back.
 {

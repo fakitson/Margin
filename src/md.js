@@ -470,7 +470,7 @@
           i = put(i, i + m[0].length, m[2], /\[|\$\$/.test(m[1]));
           continue;
         }
-        if (live && (m = at(/\\\\[([]|\\[$([]|\$\$?(?!\d)/y, s, i)) && (m[0].length > 2 || /\\[A-Za-z]|[\^_]\{/.test(s.slice(i + 2))) && !/\n[^\S\n]*\n/.test(s.slice(i))) {
+        if (live && (m = at(/\\\\[([]|\\[$([]|\$\$?(?!\d)/y, s, i)) && (m[0].length > 2 || /\\[A-Za-z]|[\^_]\{/.test(s.slice(i + m[0].length))) && !/\n[^\S\n]*\n/.test(s.slice(i))) {
           put(i, s.length, null, /\[|\$\$/.test(m[0])); // (it closes later)
           break;
         }
@@ -803,6 +803,89 @@
     }
     return false;
   };
+  // A formula in a sentence stays in one piece, with the bracket or full stop that touches it. One
+  // too long for a narrow note may go on in the next line, but not in the middle of its brackets.
+  const FORM = 'class="katex-html"';
+  const size = (h) => h.slice(h.indexOf(FORM)).replace(/^[^>]*>|<[^>]*>|&nbsp;|[\s\u200b]/g, "").length;
+  function together(h) {
+    const end = "</span></span>"; // (of .katex-html and .katex)
+    const [head, ...parts] = h.slice(0, -end.length).split(/(?=<span class="base">)/);
+    const out = []; // what stays together
+    let deep = 0;
+    let held = [];
+    for (const p of parts) {
+      held.push(p);
+      deep += (p.match(/class="mopen"/g) || []).length - (p.match(/class="mclose"/g) || []).length;
+      if (deep > 0) continue;
+      const one = held.join("");
+      out.push(...(size(`${FORM}>${one}`) <= 18 ? [one] : held));
+      held = [];
+    }
+    return head + [...out, ...held].join("<wbr>") + end;
+  }
+  // A reaction (\ce{… -> …}) comes as one box: opened, it has the same places to go on in the next
+  // line as any formula, and one after its arrow. So has a wide space: "…, ΔH = −92 kJ".
+  const kids = (h) => {
+    const out = [];
+    let deep = 0;
+    let from = 0;
+    for (const m of h.matchAll(/<(\/?)span\b[^>]*>/g)) {
+      deep += m[1] ? -1 : 1;
+      if (deep < 0) return null;
+      if (!deep) out.push(h.slice(from, (from = m.index + m[0].length)));
+    }
+    return deep || from !== h.length ? null : out;
+  };
+  const ARROW = '<span class="mrel x-arrow">';
+  const WIDE = /^<span class="mspace" style="margin-right:[12]em;">/;
+  const ON = "<!--on-->"; // (after it the next line can start)
+  function apart(h) {
+    if (!h.includes(ARROW) && !/margin-right:[12]em/.test(h)) return h;
+    const end = "</span>".repeat(h.startsWith('<span class="katex-display"') ? 3 : 2);
+    const [head, ...bases] = h.slice(0, h.length - end.length).split(/(?=<span class="base">)/);
+    const open = (k) => (k.startsWith('<span class="mord">') && k.includes(ARROW) && kids(k.slice(19, -7))) || [k];
+    const cut = (p) => {
+      const [strut, ...rest] = kids(p.slice(19, -7)) || [];
+      const all = rest.flatMap(open);
+      const parts = [""];
+      all.forEach((k, i) => {
+        parts[parts.length - 1] += k;
+        const sign = k.startsWith('<span class="mspace"') && (all[i - 1] || "").match(/^<span class="m(?:rel|bin)\b/);
+        const on = WIDE.test(k) || (sign && all[i - 1].startsWith(ARROW));
+        if (on) parts[parts.length - 1] += ON;
+        if (i < all.length - 1 && (on || sign)) parts.push("");
+      });
+      return strut ? parts.map((x) => `<span class="base">${strut}${x}</span>`).join("") : p;
+    };
+    return head + bases.map(cut).join("") + end;
+  }
+  // One on a line of its own, too long for the note: after an = or a ⟹ it goes on in the next line
+  // (in a long sum after a + too), so what comes out of it is never past the edge.
+  function steps(whole) {
+    const h = apart(whole);
+    const [head, ...parts] = h.split(/(?=<span class="base">)/);
+    let deep = 0;
+    let long = 0; // since the last = or ⟹
+    let sum = []; // where that stretch can go on in the next line
+    const ends = new Set();
+    parts.forEach((p, i) => {
+      const last = i === parts.length - 1;
+      deep += (p.match(/class="mopen"/g) || []).length - (p.match(/class="mclose"/g) || []).length;
+      long += size(`${FORM}>${p}`);
+      const rel = deep <= 0 && (p.includes(ON) || /(?:[=<>≤≥≈≡∼≃≅∝→⇒⟹⟶⇔⟺]|&[lg]t;)$/.test(p.replace(/<[^>]*>|&nbsp;|[\s\u200b]/g, "")));
+      if (rel || last) {
+        if (long > 24) sum.forEach((k) => ends.add(k));
+        if (rel && !last) ends.add(i);
+        long = 0;
+        sum = [];
+      } else if (deep <= 0) sum.push(i);
+    });
+    return head + parts.map((p, i) => (ends.has(i) ? `${p}<wbr>` : p)).join("").replaceAll(ON, "");
+  }
+  const FX = /(?:[(\[“„‘«¿¡]|&quot;|&#39;)*(?:<(strong|em)>\u0000(\d+)\u0000<\/\1>|\u0000(\d+)\u0000)(?:[\w)\]”’».,;:!?…%°/-]|&quot;|&#39;){0,8}/g;
+  const uncut = (s, piece) =>
+    s.replace(FX, (as, _, bold, i) => (piece(bold || i).startsWith('<span class="katex"') ? `<span class="fx">${as}</span>` : as));
+
   function typeset(t, display, mathml) {
     if (endless(t)) return null;
     // numbered environments without their "(1)": a note has nothing to refer to
@@ -818,7 +901,11 @@
         return (why = e), "";
       }
     };
-    const done = (h) => h.replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // (its TeX, for copying and tests)
+    const done = (h) => {
+      const long = !display && !h.startsWith('<span class="katex-display"') && size(h) > 18;
+      const wide = long && h.split(/(?=<span class="base">)/).some((p, i) => i && size(`${FORM}>${p}`) > 14); // (a piece of it that can't be broken)
+      return (long ? together(apart(h).replaceAll(ON, "")) : h.startsWith('<span class="katex-display"') ? steps(h) : h).replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"${wide ? " data-wide" : ""}`); // (its TeX, for copying and tests)
+    };
     for (const x of new Set([x0, x1])) {
       const h = html(x);
       if (h) return done(h);
@@ -840,6 +927,8 @@
   function tex(t, display, src, mathml) {
     t = String(t).trim();
     if (!t) return `<span class="tex-src">${esc(src)}</span>`;
+    const words = !display && t.match(/^\\(?:text|textrm|textnormal|mbox)\{([^{}\\$]*\s[^{}\\$]*)\}$/);
+    if (words && words[1].length > 14) return esc(words[1].trim()); // (no formula, only words: they go on in the next line)
     const key = `${globalThis.katex ? "" : "-"}${display ? "d" : "i"}${mathml ? "m" : ""} ${t}`;
     let html = drawn.get(key);
     if (html === undefined) {
@@ -1348,8 +1437,10 @@
     const live = !!o.live;
     const stash = []; // finished pieces, put back at the end: nothing below touches them
     const keep = (html) => `\u0000${stash.push(html) - 1}\u0000`;
-    const fill = (s) => s.replace(/\u0000(\d+)\u0000/g, (_, i) => fill(stash[+i]));
-    const code = (c) => keep(`<code>${esc(c.replace(/^ (.*[^ ].*) $/, "$1"))}</code>`);
+    const fill = (s) => (s.includes("\u0000") ? uncut(s, (i) => stash[+i]).replace(/\u0000(\d+)\u0000/g, (_, i) => fill(stash[+i])) : s);
+    // (a long path or name goes on in the next line after a / . or _, not in the middle of a word)
+    const parted = (h) => h.replace(/[^\s]{18,}/g, (w) => w.replace(/([/\\._])(?=[^/\\._\s]{2})/g, "$1<wbr>"));
+    const code = (c) => keep(`<code>${parted(esc(c.replace(/^ (.*[^ ].*) $/, "$1")))}</code>`);
     let s = String(src == null ? "" : src).replace(/\r\n?/g, "\n").replace(/[\u0000\u0001]/g, "");
     const lastLine = (f) => {
       const at = s.lastIndexOf("\n") + 1;
@@ -1394,11 +1485,24 @@
 
     const draw = typeof o.tex === "function" ? o.tex : o.tex ? (t, display) => esc(display ? `$$${t}$$` : `$${t}$`) : (t, display, as) => tex(t, display, as, !o.note);
     const wait = (display) => keep(`<span class="tex-wait${display ? "" : " inline"}"></span>`);
+    if (live) {
+      // $$ … $: half of its closing $$
+      const m = s.match(/(?<!\\)\$\$(?:\\[^]|[^$\\])+\$$/);
+      if (m && (s.slice(0, m.index).match(/(?<!\\)\$\$/g) || []).length % 2 === 0) s = s.slice(0, -1);
+      // $2 \cdot …: one that starts with a number. ($2 alone is a price, unless there are formulas already)
+      lastLine((l) =>
+        l.replace(/(?<![\\$\w])\$(\d[^$\n]*)$/, (x, t, at) => {
+          if ((l.slice(0, at).match(/(?<!\\)\$/g) || []).length % 2 || wordy(t)) return x;
+          const maths = /(?<!\\)\$[^\s\d$][^$\n]*\$|(?<!\\)\$\$|\\[([]/.test(s.slice(0, s.length - x.length));
+          return /[\\^{]/.test(t) || (maths && !/[.,;:!?)]\s*$|\s[A-Za-z]{2}/.test(t)) ? wait(false) : x;
+        })
+      );
+    }
     s = eachMath(s, (t, display, as) => (t == null ? wait(display) : keep(draw(t, display, as))), live);
     if (live) {
       // a formula still being written is a quiet placeholder, not raw TeX (finished ones are kept by now)
       const at = s.search(/(?<!\\)\$\$|(?<!\\)\\[[(]|\\begin\{/);
-      if (at >= 0) s = s.slice(0, at) + keep('<span class="tex-wait"></span>');
+      if (at >= 0) s = s.slice(0, at) + wait(!s.startsWith("\\(", at));
       else lastLine((l) => l.replace(/(?<![\\$])\$(?=[^\s$\d])(?!_[A-Z]{3})(?=[^$\n]*[\\^_{])[^$\n]*$|(?<![\\$\w])\$(?:(?=[A-Za-z(|-])(?:(?![A-Za-z]{3,}\s)[^$\n]){1,40})?$/, (x) => (x.length > 1 ? keep('<span class="tex-wait inline"></span>') : "")).replace(/\\$/, ""));
     }
 
@@ -1458,14 +1562,16 @@
     if (live) {
       const last = lines.length - 1;
       const prev = lines.slice(0, last).reverse().find((l) => l.trim()) || "";
+      const count = lines.slice(0, last).reverse().find((l) => /^\s*\d{1,3}[.)]\s/.test(l)); // (what stands under a step can be in between)
+      const step = count && String(parseInt(count, 10) + 1).startsWith(lines[last].trim());
       const rule = /^[\s|:-]+$/.test(lines[last]) && lines[last].includes("|"); // (a table's |---|---|, on its way)
-      if (rule || NOT_YET.test(lines[last]) || (/^\s*\d{1,3}$/.test(lines[last]) && (lines[last].trim() === "1" ? prev : /^\s*\d{1,3}[.)]\s/.test(prev)))) lines[last] = "";
+      if (rule || NOT_YET.test(lines[last]) || (/^\s*\d{1,3}$/.test(lines[last]) && (step || (lines[last].trim() === "1" ? prev : /^\s*\d{1,3}[.)]\s/.test(prev))))) lines[last] = "";
       else lines[last] += END;
     }
 
     const ownLine = (l) => {
       const m = l.match(/^\s*\u0000(\d+)\u0000\s*\u0001?$/);
-      return !!m && /^<(?:pre|span class="katex-display")/.test(stash[+m[1]]);
+      return !!m && /^<(?:pre|span class="(?:katex-display|tex-wait)")/.test(stash[+m[1]]);
     };
     const tableAt = (ls, i) => {
       if (!ls[i].includes("|")) return false;
@@ -1548,7 +1654,8 @@
       const flush = () => {
         if (!para.length) return;
         const h = text(para.map((l) => l.trim().replace(/\\$/, "")).join("\n")).replace(/\n/g, "<br>");
-        if (h) out.push(`<p${o.note && allBold(h) ? ' class="h"' : ""}${way(para.join(" "), around)}>${h}</p>`);
+        const wide = /\u0000/.test(h) && [...h.matchAll(/\u0000(\d+)\u0000/g)].some((m) => /^<span class="katex"[^>]* data-wide>/.test(stash[+m[1]]));
+        if (h) out.push(`<p${o.note && allBold(h) && !para[para.length - 1].endsWith(END) ? ' class="h"' : wide ? ' class="wide"' : ""}${way(para.join(" "), around)}>${h}</p>`);
         para = [];
       };
       for (let i = 0; i < ls.length; ) {
@@ -1582,7 +1689,7 @@
       while (out[out.length - 1] === "<hr>") out.pop(); // (a line with nothing under it)
       return out.join("");
     }
-    return fill(blocks(lines, 0, "ltr")).replace(/\u0001/g, "");
+    return fill(blocks(lines, 0, "ltr").replace(/\u0001/g, "")).replace(/\u0001/g, "");
   }
 
   // The line a note is about, as it is on the page (it's no Markdown), its formulas typeset in the
@@ -1595,7 +1702,7 @@
     const math = [];
     const draw = typeof o.tex === "function" ? o.tex : (t, display, as) => tex(t, display, as, !o.note);
     const t = eachMath(String(q == null ? "" : q).replace(/\u0000/g, ""), (t, _, as) => `\u0000${math.push(draw(t, false, as)) - 1}\u0000`);
-    return esc(t).replace(/\u0000(\d+)\u0000/g, (_, i) => math[+i]);
+    return uncut(esc(t), (i) => math[+i]).replace(/\u0000(\d+)\u0000/g, (_, i) => math[+i]);
   }
 
   // Puts an answer's HTML into el, touching only what changed. While an answer arrives, the part
@@ -1617,8 +1724,7 @@
         if (n.data.startsWith(o.data)) o.appendData(n.data.slice(o.data.length));
         else o.data = n.data;
       } else if (o.nodeName === n.nodeName && SAME.test(n.nodeName)) {
-        for (const a of [...o.attributes]) if (!n.hasAttribute(a.name)) o.removeAttribute(a.name);
-        for (const a of n.attributes) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+        sameLook(o, n);
         merge(o, n);
       } else o.replaceWith(n);
     });
@@ -1942,12 +2048,19 @@
 .a li > p { margin: 5px 0 0; }
 .a li::marker { color: var(--quiet, var(--muted)); }
 .a ol > li::marker { font-variant-numeric: tabular-nums; font-size: .92em; }
-.a code { background: color-mix(in srgb, var(--ink) 6.5%, transparent); padding: 1.5px 5px; border-radius: 5px; font: .89em/1.4 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.a code { background: color-mix(in srgb, var(--ink) 6.5%, transparent); padding: 1.5px 5px; border-radius: 5px; font: .89em/1.4 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .a pre { margin: 6px 0 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: inset 0 0 0 .5px var(--line); padding: 10px 12px; border-radius: 10px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; tab-size: 4; }
 .a pre code { background: none; padding: 0; line-height: 1.55; overflow-wrap: normal; }
 .a blockquote { margin: 4px 0 8px; padding: 0; padding-inline-start: 8px; color: var(--muted); border: 0 solid var(--line); border-inline-start-width: 2px; }
 /* (formulas and code read from left to right in every language) */
 .katex, .a :is(code, pre), .tex-src { direction: ltr; unicode-bidi: isolate; }
+.fx { white-space: nowrap; }
+/* (a formula the AI crossed out: the browser's own line doesn't reach into it) */
+del .katex .base { background: linear-gradient(currentColor, currentColor) 0 55% / 100% 1px no-repeat; }
+.katex-display .base:has(~ wbr), .katex-display wbr ~ .base { margin: .12em 0; }
+/* (a line with a formula too wide for the note: that line scrolls, not the note) */
+.a .wide { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.a li > .wide:first-child { margin: 0; }
 .a pre { text-align: left; }
 .a hr { border: 0; height: 1px; background: var(--hair, var(--line)); margin: 12px 0; }
 .a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; padding: 3px 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -1971,20 +2084,24 @@
 @media print { :host .root { display: none; } }
 @media screen {
   @supports (animation-timeline: scroll()) {
-    .a :is(table, pre, .katex-display) { mask: linear-gradient(90deg, #000 calc(100% - 28px), transparent) 0 0 / calc(100% + 28px) 100% no-repeat; animation: goes-on linear both; animation-timeline: scroll(self inline); }
+    .a :is(table, pre, .katex-display, .wide) { mask: linear-gradient(90deg, #000 calc(100% - 28px), transparent) 0 0 / calc(100% + 28px) 100% no-repeat; animation: goes-on linear both; animation-timeline: scroll(self inline); }
+    /* an answer longer than its note: it fades where it goes on, above and below */
+    .card:not(.short, .folding) > .body { animation: goes-down linear both, goes-up linear both; animation-timeline: scroll(self); animation-range: calc(100% - 26px) 100%, 0 14px; }
     .a :is(table[dir="rtl"], [dir="rtl"] table) { mask-image: linear-gradient(-90deg, #000 calc(100% - 28px), transparent); mask-position: 100% 0; }
   }
 }
+@keyframes goes-down { from, to { mask: linear-gradient(#000 calc(100% - 26px), transparent) no-repeat, linear-gradient(transparent, #000 14px) no-repeat; mask-composite: intersect; mask-size: 100% 100%, 100% calc(100% + 14px); } to { mask-size: 100% calc(100% + 26px), 100% calc(100% + 14px); } }
+@keyframes goes-up { from { mask-position: 0 0, 0 -14px; } to { mask-position: 0 0, 0 0; } }
 @keyframes goes-on { from { mask-size: 100% 100%; } to { mask-size: calc(100% + 28px) 100%; } }
 /* while an answer arrives: a formula still being written is a quiet placeholder, and a small dot
-   breathes at the end of the text (it takes no room, so it never sends a word to the next line) */
+   breathes at the end of the text (it takes no room, so it never sends a word to the next line; none under a placeholder) */
 .tex-wait { display: block; height: 22px; margin: 8px auto; width: 40%; border-radius: 6px; background: linear-gradient(90deg, var(--chip) 0%, color-mix(in srgb, var(--accent) 12%, var(--chip)) 50%, var(--chip) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
 .tex-said.display { display: block; margin: 8px 0; text-align: center; }
 .tex-wait.inline { display: inline-block; height: .9em; width: 3em; margin: 0 2px; vertical-align: -.05em; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-.card.busy .turns > .a:last-child > p:last-child::after,
-.card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, pre, table, .katex-display):last-child))::after,
-.card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, pre, table, .katex-display):last-child))::after,
+.card.busy .turns > .a:last-child > p:last-child:not(:has(> .tex-wait:not(.inline):last-child))::after,
+.card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, pre, table, .katex-display, .tex-wait:not(.inline)):last-child))::after,
+.card.busy .turns > .a:last-child > :is(ul, ol):last-child > li:last-child > :is(ul, ol):last-child > li:last-child:not(:has(> :is(ul, ol, pre, table, .katex-display, .tex-wait:not(.inline)):last-child))::after,
 .card.busy .turns > .a:last-child > blockquote:last-child > p:last-child::after {
   content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-inline: 5px -11px; vertical-align: .1em;
   background: var(--accent); animation: breathe 1.4s ease-in-out infinite;
@@ -2350,8 +2467,31 @@ ${swirlPath()}
       // (true: save it. Also when both saved at the same moment, and what you typed here isn't in theirs)
       return (note.queue || []).map((x) => x.id).join() !== had || without(note.queue, other.queue).some((x) => typedHere.has(x));
     },
+    same: (a, b) => [a, b].map((n) => (n.queue || []).map((x) => x.id).join()).every((x, _, all) => x === all[0]),
     html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
   };
+  function sameLook(o, n) {
+    for (const a of [...o.attributes]) if (!n.hasAttribute(a.name)) o.removeAttribute(a.name);
+    for (const a of n.attributes) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+  }
+  // A note's text: what's above and below its answers is new, its answers and questions change in place
+  function redrawText(body, fresh) {
+    sameLook(body, fresh);
+    const [turns, now] = [body, fresh].map((b) => b.querySelector(":scope > .turns"));
+    for (const c of [...body.childNodes]) if (c !== turns) c.remove();
+    const all = [...fresh.childNodes];
+    turns.before(...all.slice(0, all.indexOf(now)));
+    turns.after(...all.slice(all.indexOf(now) + 1));
+    sameLook(turns, now);
+    const [was, to] = [turns, now].map((t) => [...t.children]);
+    to.forEach((n, i) => {
+      const o = was[i];
+      if (!o) turns.append(n);
+      else if (o.nodeName === "DIV" && n.nodeName === "DIV" && o.classList[0] === n.classList[0]) sameLook(o, n), merge(o, n);
+      else o.replaceWith(n);
+    });
+    for (const o of was.slice(to.length)) o.remove();
+  }
   // Draws a note anew around its field: what you're typing there goes on as if nothing had happened
   // (your words, the cursor, a character you're still choosing). Gives back the field.
   function redraw(card, html) {
@@ -2364,11 +2504,23 @@ ${swirlPath()}
       const [was, now] = [foot, next].map((f) => f.querySelector("input"));
       for (const { name } of [...was.attributes]) if (!now.hasAttribute(name)) was.removeAttribute(name);
       for (const { name, value } of now.attributes) if (was.getAttribute(name) !== value) was.setAttribute(name, value);
-      foot.querySelector(".queue").replaceWith(next.querySelector(".queue"));
+      const [field, newField] = [foot, next].map((f) => f.querySelector(":scope > .field"));
+      const around = [...next.children];
+      for (const el of [...foot.children]) if (el !== field) el.remove();
+      field.before(...around.slice(0, around.indexOf(newField)));
+      field.after(...around.slice(around.indexOf(newField) + 1));
       const parts = [...t.content.children];
       const at = parts.indexOf(next);
-      for (const el of [...card.children]) if (el !== foot) el.remove();
-      foot.before(...parts.slice(0, at));
+      // the answers stay where they are, only what's new in them changes: what you've selected stays selected
+      const [old, fresh] = [[...card.children], parts].map((list) => list.find((e) => e.matches(".body") && e.querySelector(":scope > .turns")));
+      const stays = old && fresh && at > parts.indexOf(fresh) ? old : null;
+      for (const el of [...card.children]) if (el !== foot && el !== stays) el.remove();
+      if (stays) {
+        const i = parts.indexOf(fresh);
+        redrawText(stays, fresh);
+        stays.before(...parts.slice(0, i));
+        foot.before(...parts.slice(i + 1, at));
+      } else foot.before(...parts.slice(0, at));
       foot.after(...parts.slice(at + 1));
     }
     return card.querySelector(".foot input");

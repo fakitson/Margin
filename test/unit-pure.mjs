@@ -390,6 +390,9 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   const split = (t) => sentenceEnds(t).map((end, i, all) => t.slice(i ? all[i - 1] : 0, end).trim());
   for (const [what, ...want] of [
     ["plain sentences", "The tide went out.", "Was it cold?", "Very!", "We stayed until dark."],
+    ["a quote closed the French way", "Il a dit « oui. »", "Puis il est parti."],
+    ["degrees and vitamins", "Water boils at 100 °C.", "Ice melts at 0 °C.", "Lemons have vitamin C.", "Then there is iron."],
+    ["names that start small", "The iPhone sold well.", "iPads did too.", "eBay followed."],
     ["titles and initials", "Dr. Marsh met Prof. J. K. Lee and Mrs. Ito near St. Ives.", "They had never spoken before.", "Mr. Lee took notes."],
     ["short forms inside a sentence", "It was built c. 1931 for Smith & Co. by hand, e.g. the walls, the roof, etc. and it still stands.", "Few others do."],
     ["short forms that end a sentence", "They sold lamps, chairs, etc.", "The shop closed in May."],
@@ -412,12 +415,16 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
     ["companies", "Apple Inc. said it would, and Alphabet Inc. did not.", "Both rose."],
     ["German", "Am 3. Oktober war es z. B. in Bonn kalt.", "Dr. Weber blieb zu Hause.", "Das war klug."],
     ["French", "M. Dupont est arriv\u00e9 \u00e0 l'heure\u00a0!", "Personne ne l'attendait.", "Il est reparti."],
+    ["Chinese, then a word in small Latin letters", "叶子里有很多水。", "pH值很重要。", "然后结束。"],
+    ["dots LaTeX spaces out", "Let (Z1, . . . , Zn) be a sample from the model.", "The sum a1 + . . . + an is finite for i = 1, . . . , K.", "It goes on . . .", "The rest is clear."],
     ["Japanese", "\u6f6e\u304c\u5f15\u3044\u305f\u3002", "\u5ca9\u306e\u4e0a\u306b\u6c34\u304c\u6b8b\u308b\u3002", "\u9b5a\u3082\u3044\u308b\uff01"],
   ]) {
     const cjk = what === "Japanese";
     const got = split(want.join(cjk ? "" : " "));
     ok(JSON.stringify(got) === JSON.stringify(want), `sentences: ${what}`, got);
   }
+  ok(split("The pool warms up.The tide then returns.[2]It cools again. She said “no.”Nobody spoke.").join("|") === "The pool warms up.|The tide then returns.[2]|It cools again.|She said “no.”|Nobody spoke.", "sentences: a site that forgot the space after a full stop");
+  ok(split("Use Node.js or e.g.this one with Math.Random and example.com/The page.").length === 1, "sentences: ...but names with a dot inside stay whole");
   ok(JSON.stringify(Array.from(sentenceEnds("no full stop at all"))) === "[19]" && sentenceEnds("").length === 1, "sentences: text without an ending is one sentence");
 }
 
@@ -854,7 +861,7 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
 // Asking Claude from a website: background.js asks claude-proxy.js, in a claude.ai tab. (On a clock of
 // its own: an answer here takes minutes.)
 {
-  const askOnce = async ({ send, dead = false }, minutes) => {
+  const askOnce = async ({ send, dead = false, twice = false }, minutes) => {
     let now = 0;
     let n = 0;
     const due = new Map();
@@ -867,15 +874,17 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
     const tab = vm.createContext({ ...clock, console, chrome: { storage: { local: { get: async () => ({ sideChats: { _i: "a", "_i~1": "b", "_i~2": "c" } }), set: async () => {} } }, runtime: { sendMessage: async (m) => void heard.forEach((f) => f(m, { tab: { id: 7 } })), onMessage: { addListener: (f) => (inTab = f) } } } });
     vm.runInContext("var window = globalThis; window.top = window;", tab);
     tab.MarginClaude = { send: (o) => send(o, { now: () => now, wait: (ms) => new Promise((r) => clock.setTimeout(r, ms)) }) };
-    vm.runInContext(read("src/claude-proxy.js"), tab);
+    vm.runInContext(`${read("src/models.js")}\n${read("src/claude-proxy.js")}`, tab);
     const relayed = [];
     const back = vm.createContext({
       ...clock, relay: (_, m) => relayed.push(m), toClaudeTab: async (_, m) => (dead || inTab(m, {}, () => {}), { ok: true }),
       chrome: { runtime: { onMessage: { addListener: (f) => heard.add(f), removeListener: (f) => heard.delete(f) } }, tabs: { onRemoved: event() } },
     });
-    vm.runInContext(cut("askViaProxy", read("src/background.js")), back);
+    const bg = read("src/background.js"); // (with the two lines it leans on)
+    vm.runInContext(`${bg.match(/^const passOn = .*$/m)[0]}\n${bg.match(/^const viaProxy = .*$/m)[0]}\n${cut("askViaProxy", bg)}`, back);
     let end = null;
     back.askViaProxy({ reqId: "r", fullPrompt: "why?" }, { id: 1 }, 7).then(() => (end = `answered: ${relayed.at(-1).text}`), (e) => (end = `no: ${e.message}`));
+    if (twice) await settle(), inTab({ type: "proxy-ask", reqId: "r", fullPrompt: "why?" }, {}, () => {});
     for (await settle(); !end && now < minutes * 60e3; await settle()) {
       const [id, t] = [...due].sort((a, b) => a[1].at - b[1].at)[0] || [];
       if (!t) break;
@@ -890,6 +899,9 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   ok(long === "answered: a long one", "websites: an answer Claude writes for five minutes comes too", long);
   const busy = await askOnce({ send: async (o, { now }) => { if (now() < 90e3) throw Object.assign(new Error("busy"), { status: 409 }); return { text: "at last" }; } }, 8);
   ok(busy === "answered: at last", "websites: all of Claude's side chats are busy for a while: your question waits", busy);
+  let asks = 0;
+  const again = await askOnce({ twice: true, send: async (o, { wait }) => (asks++, await wait(60e3), { text: "once", convId: o.convId }) }, 8);
+  ok(again === "answered: once" && asks === 1, "websites: a question sent again while Claude is at it isn't asked twice", { again, asks });
   const dead = await askOnce({ dead: true }, 8);
   ok(dead === "no: timeout", "websites: a claude.ai tab that gives no sign of life isn't waited for", dead);
 }

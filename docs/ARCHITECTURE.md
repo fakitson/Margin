@@ -35,6 +35,19 @@ Only `md.js` knows Markdown and formulas. It draws every answer: in chats, on we
 - **Under the site's own things:** notes belong to the text, so whatever lies over the text lies over them: a header, the message box, a menu, a dialog. `layer.js` finds it and says how high Margin's layer may be. No room in between? They're away until it's closed.
 - **A sidebar closes, a panel opens:** notes move in the same frame (`reshape`), and stay beside the chat's text, never on the panel.
 
+## PDFs
+
+The browser's own viewer is closed to extensions: no text, no idea where you've scrolled to. So `pdf-button.js` puts one small button on it (*Open with Margin*), and that opens `pdf.html` in the same tab.
+
+- PDF.js (`vendor/pdfjs`) draws the pages, `pdf.js` works out lines, paragraphs, table rows and formulas, and `page.js` runs on top as on any website. `window.__marginPdf` tells it what the PDF is.
+- **What the AI gets** (`pdf-text.js`): the whole text, page by page with titles, your line marked; what you asked before; the slide as a picture, your line framed. A book is too long for that: how it begins, the pages around yours, the pages where the same things come up. Of the rest, the titles.
+- **That picture** goes along by itself only with Claude. ChatGPT and Gemini count your pictures: there, only for a formula.
+- **"See p. 7"** in an answer is a link. It goes there, and one press brings you back.
+- A PDF doesn't say where its graphs and tables are, only what to draw where. `figures.js` works it out from that: what's drawn together belongs together. Ask about one, and the AI sees it sharp, with the whole slide under it.
+- Only notes you *Keep* are saved.
+- **Your notes:** the chats' list (`notes-bar.js`), fed by `page.js`. *Create your notes* hands all of them to `sheet.html` in the browser's memory (`storage.session`), so it works for notes you didn't keep, and is gone when the browser closes.
+- **Files on your computer:** need *Allow access to file URLs*. Without it, and in Firefox, you pick the file yourself.
+
 ## Which chat or page it belongs to
 
 - **Chat:** the id in the address. None yet (temporary, no login, just begun)? Its notes live on the page only (`here`) and move to the id once there is one.
@@ -55,9 +68,10 @@ One switch, read in one place: `MarginStudy.mode()` in `study.js`. Off, there's 
 | Key | What |
 | --- | --- |
 | `margin:<site>:<chat>` | A chat's notes: `{ notes, chatTitle, url, updated }` |
-| `margin-web:<origin + path>` | A page's notes |
+| `margin-web:<origin + path>` | A page's notes. A PDF's kept ones too (`pdf: true`); a file's are under `file:///<name>~<a bit of its fingerprint>` |
 | `sessions` | Study sessions. They only list notes (`{ key, id }`), they never hold them |
 | `folders` | Folders you renamed and notes you moved. The notes themselves aren't touched |
-| `length`, `web`, `studyMode`, … | Settings |
+| `pdfHidden`, `pdfUsed`, `pdfOn` | PDFs where you closed the button, how often you've used it, the websites it's on |
+| `length`, `web`, `studyMode`, `pdfButton`, … | Settings |
 
 **Sync** (`vault.js`): newest notes first, within the browser's 100 KB. Two computers' copies are put together note by note (`merge`). `syncState` remembers what was deleted, so it stays deleted.

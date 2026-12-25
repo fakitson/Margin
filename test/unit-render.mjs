@@ -631,5 +631,216 @@ for (const [name, md] of Object.entries(WIDE)) {
   }, md);
   ok(r.worst <= 1 && r.bodyScroll <= 1, `${name} stays inside the note (sticks out ${r.worst}px, note scrolls sideways ${r.bodyScroll}px)`);
 }
+// Formulas in a sentence, in notes of many widths: in one piece, the bracket or full stop that
+// touches them on the same line. One wider than a note may break, but not inside its brackets.
+{
+  const r = await page.evaluate(() => {
+    const SHORT = ["M(x) = -P(L - x)", "E = mc^2", "\\frac{PL^3}{3EI}", "x", "\\int_0^L (L-x)\\,dx"];
+    const LONG = ["f(x) = a_0 + a_1x + a_2x^2 + a_3x^3 + a_4x^4 + a_5x^5 + a_6x^6 + a_7x^7", "S = 2\\pi r(h + r) + 4(a + b)(c - d) + 3(x + y)"];
+    const seen = { cut: [], alone: [], brackets: [], out: [], broke: 0 };
+    const at = (n, i) => {
+      const g = document.createRange();
+      g.setStart(n, i);
+      g.setEnd(n, i + 1);
+      return g.getBoundingClientRect();
+    };
+    for (const f of [...SHORT, ...LONG]) {
+      window.A.innerHTML = window.M.renderMd(`Hogging moments count as negative here, so $${f}$. Then again, ($${f}$) and so on, "$${f}$", which is why it bends.\n\n- It's **$${f}$**.`);
+      const nodes = [];
+      for (let w = document.createTreeWalker(window.A, 4), n; (n = w.nextNode()); ) if (!n.parentElement.closest(".katex-mathml")) nodes.push(n);
+      for (let w = 200; w <= 320; w += 6) {
+        window.A.style.width = `${w}px`;
+        const right = window.A.getBoundingClientRect().right;
+        for (const k of window.A.querySelectorAll(".katex")) {
+          const parts = [...k.querySelectorAll(".base")];
+          const b = parts.map((e) => e.getBoundingClientRect());
+          const newLine = (i) => i > 0 && b[i].left < b[i - 1].left;
+          const breaks = b.filter((_, i) => newLine(i)).length;
+          if (breaks && SHORT.includes(f)) seen.cut.push(`${f} at ${w}`);
+          else seen.broke += breaks;
+          if (b.some((x) => x.right > right + 1)) seen.out.push(`${f} at ${w}`);
+          let deep = 0;
+          parts.forEach((e, i) => {
+            if (deep > 0 && newLine(i)) seen.brackets.push(`${f} at ${w}`);
+            deep += e.querySelectorAll('[class="mopen"]').length - e.querySelectorAll('[class="mclose"]').length;
+          });
+          const mine = nodes.filter((n) => k.contains(n));
+          const next = nodes[nodes.indexOf(mine.at(-1)) + 1];
+          const before = nodes[nodes.indexOf(mine[0]) - 1];
+          if (next && /^[.,)"]/.test(next.data) && at(next, 0).left < b.at(-1).left) seen.alone.push(`${next.data[0]} after ${f} at ${w}`);
+          if (before && /[("]$/.test(before.data) && at(before, before.data.length - 1).left > b[0].right) seen.alone.push(`${before.data.at(-1)} before ${f} at ${w}`);
+        }
+      }
+    }
+    window.A.style.width = "";
+    return seen;
+  });
+  const few = (l) => (l.length ? ` (${l.length}: ${l.slice(0, 3).join("; ")})` : "");
+  ok(!r.cut.length, `a formula in a sentence is never cut in two${few(r.cut)}`);
+  ok(!r.alone.length, `its bracket, quote mark or full stop is on the same line${few(r.alone)}`);
+  ok(r.broke > 0 && !r.brackets.length && !r.out.length, `one wider than the note goes on in the next line, not in the middle of its brackets${few(r.brackets)}${few(r.out)}`);
+}
+// A formula too wide for a narrow note, also in a point: its own line scrolls, never the note.
+// Words written as a formula are words: they go on in the next line.
+{
+  const r = await page.evaluate(() => {
+    const root = "\\sqrt{(x_1 - x_2)^2 + (y_1 - y_2)^2 + (z_1 - z_2)^2 + \\epsilon}";
+    const card = window.BODY.closest(".card");
+    card.style.width = "248px";
+    window.A.innerHTML = window.M.renderMd(`The distance is $${root}$, so.\n\n- First $${root}$, then more.\n- Second, short.\n  1. Under it: $${root}$.\n- Short: $x$.`);
+    const lines = [...window.A.querySelectorAll(".katex")].filter((k) => k.dataset.tex === root).map((k) => k.closest("p"));
+    const own = lines.map((p) => !!p && p.scrollWidth > p.clientWidth && getComputedStyle(p).overflowX === "auto" && getComputedStyle(p).maskImage !== "none");
+    const note = window.BODY.scrollWidth - window.BODY.clientWidth;
+    const plain = !window.A.querySelector(":scope > ul > li:last-child p");
+    window.A.innerHTML = window.M.renderMd("So $\\text{where every load on the beam is counted only once}$.\n\n- And $\\text{the same words, but in a point of a list}$.");
+    const words = window.BODY.scrollWidth - window.BODY.clientWidth;
+    const inLine = [...window.A.querySelectorAll("p")].every((p) => p.scrollWidth <= p.clientWidth);
+    card.style.width = "340px";
+    return { own, note, plain, words, inLine, said: window.A.innerText };
+  });
+  ok(r.own.length === 3 && r.own.every(Boolean) && r.note <= 0 && r.plain, `a formula too wide for the note: only its own line scrolls, fading at the edge (${JSON.stringify([r.own, r.note, r.plain])})`);
+  ok(r.words <= 0 && r.inLine && /counted only once\./.test(r.said), `words written as a formula go on in the next line (${r.words}px too wide)`);
+}
+// A formula on a line of its own, too long for a narrow note: it goes on in the next line after an
+// = or a ⟹ (in a long sum after a +), so its result is in sight. With room it stays on one line.
+{
+  const r = await page.evaluate(() => {
+    const card = window.BODY.closest(".card");
+    const at = (f, w) => {
+      card.style.width = `${w}px`;
+      window.A.innerHTML = window.M.renderMd(`So:\n\n$$${f}$$\n\nDone.`);
+      const d = window.A.querySelector(".katex-display");
+      const b = [...d.querySelectorAll(".base")];
+      const box = b.map((e) => e.getBoundingClientRect());
+      const ends = b.filter((_, i) => i < b.length - 1 && box[i + 1].left < box[i].left).map((e) => e.textContent.replace(/[\s\u200b]/g, "").slice(-1));
+      let deep = 0;
+      const inside = b.some((e, i) => ((deep += e.querySelectorAll('[class="mopen"]').length - e.querySelectorAll('[class="mclose"]').length), deep > 0 && i < b.length - 1 && box[i + 1].left < box[i].left));
+      return { over: d.scrollWidth - d.clientWidth, ends: ends.join(""), inside };
+    };
+    const F = {
+      "a result after ⟹": "\\frac{d}{dx}\\left(ax^2 + bx + c\\right) = 2ax + b = 0 \\implies x = -\\frac{b}{2a}",
+      "a row of =": "\\sigma = \\frac{M y}{I} = \\frac{12 \\cdot 10^6 \\cdot 150}{4.5 \\cdot 10^7} = 40\\ \\mathrm{N/mm^2} < 235\\ \\mathrm{N/mm^2}",
+      "a long sum": "S = a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10}",
+      "= inside brackets": "P(A = 1, B = 2, C = 3, D = 4) = P(A = 1) P(B = 2)",
+    };
+    const out = Object.entries(F).map(([n, f]) => [n, at(f, 248), at(f, 700)]);
+    card.style.width = "340px";
+    return out;
+  });
+  for (const [name, narrow, roomy] of r)
+    ok(narrow.over <= 0 && /^[=<>⟹+]+$/.test(narrow.ends) && !narrow.inside && roomy.over <= 0 && !roomy.ends, `a long formula goes on in the next line, whole and in sight: ${name} (${JSON.stringify([narrow, roomy])})`);
+}
+// Reactions too: after the arrow, in a long side after a +, and before a remark like "ΔH = …".
+// Where there's room they look exactly as KaTeX draws them.
+{
+  const r = await page.evaluate(() => {
+    const card = window.BODY.closest(".card");
+    const at = (f, w) => {
+      card.style.width = `${w}px`;
+      window.A.innerHTML = window.M.renderMd(`So:\n\n$$${f}$$\n\nDone.`);
+      const d = window.A.querySelector(".katex-display");
+      const b = [...d.querySelectorAll(".base")];
+      const box = b.map((e) => e.getBoundingClientRect());
+      const last = (e) => (e.lastElementChild.previousElementSibling?.matches(".x-arrow") ? "→" : /^[12]em$/.test(e.lastElementChild.style.marginRight) ? "_" : e.textContent.replace(/[\s\u200b]/g, "").slice(-1));
+      const ends = b.filter((_, i) => i < b.length - 1 && box[i + 1].left < box[i].left).map(last).join("");
+      return { over: d.scrollWidth - d.clientWidth, ends, wide: Math.round(box.at(-1).right - box[0].left), text: d.querySelector(".katex-html").textContent };
+    };
+    const F = {
+      "an ion too many": ["\\ce{MnO4- + 8H+ + 5Fe^{2+} -> Mn^{2+} + 5Fe^{3+} + 4H2O}", "→"],
+      "both ways": ["\\ce{CH3COOH + H2O <=> CH3COO^- + H3O^+}", "→"],
+      "with its heat": ["\\ce{N2(g) + 3H2(g) <=>[Fe][450\\,°C] 2NH3(g)} \\quad \\Delta H = -92\\ \\text{kJ/mol}", "_"],
+      "an arrow with words": ["6\\,\\mathrm{CO_2(g)} + 6\\,\\mathrm{H_2O(l)} \\xrightarrow{\\text{light}} \\mathrm{C_6H_{12}O_6(aq)} + 6\\,\\mathrm{O_2(g)}", "→"],
+      "a long side": ["\\ce{A2B3C4 + D2E3F4 + G2H3I4 + J2K3L4 + M2N3O4 -> P}", "+"],
+    };
+    const out = Object.entries(F).map(([n, [f, end]]) => {
+      const narrow = at(f, 248);
+      const roomy = at(f, 700);
+      window.A.innerHTML = katex.renderToString(f, { displayMode: true, output: "html" });
+      const b = [...window.A.querySelectorAll(".base")].map((e) => e.getBoundingClientRect());
+      const same = Math.abs(roomy.wide - (b.at(-1).right - b[0].left)) < 1.5 && roomy.text === window.A.querySelector(".katex-html").textContent;
+      return { n, over: narrow.over, ends: narrow.ends, right: narrow.ends.includes(end), roomy: roomy.over <= 0 && !roomy.ends, same };
+    });
+    card.style.width = "340px";
+    return out;
+  });
+  for (const x of r) ok(x.over <= 0 && x.right && x.roomy && x.same, `a long reaction goes on in the next line, whole and in sight: ${x.n} (${JSON.stringify(x)})`);
+}
+// Crossed-out formulas show their line, and code that goes on in the next line does it at a / or
+// a dot, with its rounded edges on both lines. Its text stays the same (for copying).
+{
+  const r = await page.evaluate(() => {
+    const card = window.BODY.closest(".card");
+    card.style.width = "248px";
+    const path = "/Users/you/Library/Application Support/App/config.json";
+    window.A.innerHTML = window.M.renderMd(`No: ~~$\\sin(2x) = \\cos(2x)$~~\n\nThe file is at \`${path}\`, not in \`a/b\`.`);
+    const struck = [...window.A.querySelectorAll("del .katex .base")].map((e) => getComputedStyle(e).backgroundImage);
+    const code = window.A.querySelector("code");
+    const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    let last = null;
+    let ch = "";
+    const cuts = [];
+    for (let n; (n = walk.nextNode()); )
+      for (let i = 0; i < n.length; i++) {
+        const g = document.createRange();
+        g.setStart(n, i);
+        g.setEnd(n, i + 1);
+        const top = Math.round(g.getBoundingClientRect().top);
+        if (last !== null && top > last + 5) cuts.push(ch);
+        last = top;
+        ch = n.data[i];
+      }
+    const out = { struck, cuts: cuts.join(""), same: code.textContent === path, edges: getComputedStyle(code).webkitBoxDecorationBreak, short: window.A.querySelectorAll("code")[1].innerHTML };
+    card.style.width = "340px";
+    return out;
+  });
+  ok(r.struck.length > 0 && r.struck.every((b) => b.includes("gradient")), `a crossed-out formula is shown crossed out (${JSON.stringify(r.struck).slice(0, 80)})`);
+  ok(r.cuts && /^[/. ]+$/.test(r.cuts) && r.same && r.short === "a/b", `a long path goes on in the next line after a / or a dot, its text unchanged (${JSON.stringify(r)})`);
+  ok(r.edges === "clone", `code over two lines keeps its rounded edges (${r.edges})`);
+}
+// Answers full of formulas, sign by sign, in a narrow note: no $ flashes by, nothing shown goes away
+// again, and the note only ever grows. (A price keeps its $.)
+{
+  const T = [
+    "It depends on the **boundary conditions**:\n\n1. **Fixed end:** $v(0) = 0$ and $v'(0) = 0$\n2. **Free end:** $M(L) = 0$, $V(L) = P$\n3. **Pinned:** $v = 0$, $M = 0$\n\n**Tip:** draw the shape first.",
+    "Yes. Take the derivative and set it to zero:\n\n$$\\frac{d}{dx}\\left(ax^2 + bx + c\\right) = 2ax + b = 0 \\implies x = -\\frac{b}{2a}$$\n\nThis is the **vertex**, the lowest point if $a > 0$.",
+    "1. Start with the equation:\n\n   $$EI\\frac{d^2v}{dx^2} = M(x)$$\n\n2. Integrate once:\n\n   $$EI\\frac{dv}{dx} = \\int M(x)\\,dx + C_1$$\n\n3. Use $v'(0)=0$, so $C_1 = 0$.\n\n✅ **Done**",
+    "Your step is **wrong**: you forgot the chain rule.\n\n~~$\\frac{d}{dx}\\sin(2x) = \\cos(2x)$~~\n\n$$\\frac{d}{dx}\\sin(2x) = 2\\cos(2x)$$\n\nThe inner function $2x$ gives the extra **2**.",
+    "| Feature | TCP | UDP | Best for |\n|---|:-:|:-:|---|\n| Reliable | ✅ | ❌ | Files, web pages |\n| Fast | ❌ | ✅ | Games, video calls |\n\n**Bottom line:** need every byte? TCP.",
+    "The integral is \\(\\int_0^1 x^2\\,dx = \\tfrac{1}{3}\\).\n\n\\[\n\\sigma = \\frac{M y}{I} = \\frac{12 \\cdot 10^6 \\cdot 150}{4.5 \\cdot 10^7} = 40\\ \\mathrm{N/mm^2} < 235\\ \\mathrm{N/mm^2}\n\\]\n\nSo it holds.",
+    "$$\\begin{aligned}\n2x + 3 &= 7 \\\\\n2x &= 4 \\\\\nx &= 2\n\\end{aligned}$$\n\nCheck: $2 \\cdot 2 + 3 = 7$ ✓",
+    "The matrix $A = \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}$ has determinant $\\det A = 1\\cdot4 - 2\\cdot3 = -2$, so it's *invertible*.",
+    "It costs $20 a month, or $200 a year. That's $40 less.",
+  ];
+  const r = await page.evaluate((T) => {
+    const card = window.BODY.closest(".card");
+    const busy = card.classList.contains("busy");
+    card.classList.add("busy");
+    card.style.width = "248px";
+    const a = window.A;
+    const seen = [];
+    for (const t of T) {
+      let high = 0;
+      let long = 0;
+      for (let i = 1; i <= t.length; i++) {
+        a.innerHTML = window.M.renderMd(t.slice(0, i), i < t.length);
+        const c = a.cloneNode(true);
+        c.querySelectorAll(".katex-mathml").forEach((e) => e.replaceWith(""));
+        const x = c.textContent;
+        const h = Math.round(a.getBoundingClientRect().height);
+        const at = t.slice(Math.max(0, i - 20), i);
+        if (/\\[a-zA-Z([]|\*\*|~~|\$(?!\d)/.test(x) || (!t.includes("costs") && x.includes("$"))) seen.push(["raw", at]);
+        if (h < high - 2) seen.push([`${high}→${h}px`, at]);
+        if (x.length < long - 3) seen.push(["gone", at]);
+        high = h;
+        long = x.length;
+      }
+      if (t.includes("costs") && !a.textContent.includes("$20 a month, or $200 a year. That's $40 less.")) seen.push(["price", a.textContent]);
+    }
+    if (!busy) card.classList.remove("busy");
+    card.style.width = "340px";
+    return seen;
+  }, T);
+  ok(!r.length, `answers with formulas arrive without a flash or a jump (${r.length}: ${JSON.stringify(r.slice(0, 6))})`);
+}
 ok(!errors.length, `no page errors${errors.length ? `: ${errors[0]}` : ""}`);
 await browser.close();

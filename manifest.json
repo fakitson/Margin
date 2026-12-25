@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Margin: quick answers beside the line, in Claude, ChatGPT and Gemini",
   "short_name": "Margin",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Stuck on a line of a long AI answer? Double-click it and get a quick answer right beside it. No scrolling, no losing your place.",
   "icons": {
     "16": "icons/16.png",
@@ -23,7 +23,8 @@
   "host_permissions": [
     "https://claude.ai/*",
     "https://chatgpt.com/*",
-    "https://gemini.google.com/*"
+    "https://gemini.google.com/*",
+    "file:///*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -38,6 +39,15 @@
     }
   },
   "content_scripts": [
+    {
+      "matches": [
+        "file:///*"
+      ],
+      "js": [
+        "src/pdf-button.js"
+      ],
+      "run_at": "document_idle"
+    },
     {
       "matches": [
         "https://chatgpt.com/*",
@@ -58,6 +68,7 @@
         "vendor/katex/contrib/mhchem.min.js",
         "src/md.js",
         "src/words.js",
+        "src/models.js",
         "src/note.js",
         "src/lines.js",
         "src/site.js",
@@ -92,6 +103,7 @@
         "vendor/katex/contrib/mhchem.min.js",
         "src/md.js",
         "src/words.js",
+        "src/models.js",
         "src/note.js",
         "src/lines.js",
         "src/site.js",
@@ -125,6 +137,7 @@
         "vendor/katex/contrib/mhchem.min.js",
         "src/md.js",
         "src/words.js",
+        "src/models.js",
         "src/note.js",
         "src/lines.js",
         "src/site.js",
@@ -162,6 +175,9 @@
       ]
     }
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "background": {
     "service_worker": "src/background.js"
   },

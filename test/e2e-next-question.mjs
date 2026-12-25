@@ -410,6 +410,111 @@ for (const h of ["margin-notes", "margin-page"]) {
   await wait(400);
   await sw.evaluate(() => chrome.storage.local.remove("studyMode"));
 }
+// Near the foot of the window, one question after the other: the note makes room for each answer by
+// gliding up, never by a leap, and never up and back down again
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  const at = await page.evaluate((sel) => {
+    const b = [...document.querySelectorAll(sel)].map((p) => p.getBoundingClientRect()).find((b) => b.width > 200 && b.top > 540 && b.top < 700);
+    return { x: b.left + 60, y: b.top + 12 };
+  }, where[h].lines);
+  await page.mouse.dblclick(at.x, at.y);
+  await wait(300);
+  await page.keyboard.type("Why there?");
+  await page.keyboard.press("Enter");
+  await page.mouse.move(700, 880);
+  const ANSWERS = [
+    "Because the wall holds the beam there: it can't turn, so the moment is largest at the wall, and it falls to zero at the free end.",
+    "Yes. Take two metres and one kilonewton:\n\n- the moment is minus two\n- twice the length, twice the moment\n\nThat's all there is to it, for a load at the tip.",
+    "- **Hogging:** the beam bends like a frown.\n- **Sagging:** it bends like a smile.\n\nA cantilever only ever frowns, whatever hangs on it.",
+    "Then the wall has nothing to hold.",
+  ];
+  const trips = [];
+  for (const [i, answer] of ANSWERS.entries()) {
+    const a = await next();
+    if (a) a.done(answer);
+    await until2((l) => !l.busy);
+    await wait(700);
+    if (i === ANSWERS.length - 1) break;
+    await page.evaluate((h) => {
+      const c = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns)");
+      const tops = (window.__tops = []);
+      const go = () => {
+        tops.push(Math.round(c.getBoundingClientRect().top));
+        if (window.__tops === tops) setTimeout(() => requestAnimationFrame(go));
+      };
+      go();
+    }, h);
+    await page.keyboard.type(["with numbers?", "what's hogging again?", "and with no load at all, is the moment still there, or does it go away?"][i]);
+    await page.keyboard.press("Enter");
+    await wait(550);
+    trips.push(await page.evaluate(() => [window.__tops, (window.__tops = null)][0].filter((t, i, all) => t !== all[i - 1])));
+  }
+  const back = trips.map((t) => t.at(-1) - Math.min(...t));
+  const leaps = trips.filter((t) => t[0] - t.at(-1) > 25 && t.length < 5);
+  ok(trips.length === 3 && trips.some((t) => t[0] - t.at(-1) > 25), `${name}: near the foot of the window a note makes room for the next answer`, trips);
+  ok(!leaps.length && Math.max(...back) <= 3, `${name}: ...it glides there, and never goes up and back again`, trips);
+}
+// An answer longer than its note: the last line in sight fades (there's more), at its end it doesn't.
+// A short one never fades, not even for a moment while it grows.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why long?");
+  const a = await next();
+  const fade = () =>
+    page.evaluate((h) => {
+      const b = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns) .body");
+      const { maskImage, maskSize, maskPosition } = getComputedStyle(b);
+      const past = +(maskSize.match(/\+ ([\d.]+)px/) || [0, 0])[1]; // (how far the fade is moved out of sight)
+      const above = maskImage !== "none" && Math.abs(parseFloat(maskPosition.split(",").pop().trim().split(" ").pop())) < 4;
+      return { above, fades: maskImage !== "none" && past < 20, left: Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) };
+    }, h);
+  let early = 0;
+  for (const line of ["Because the wall holds the beam there. ", "It can't turn, so the moment is largest at the wall. ", "And it falls to zero at the free end."]) {
+    a.say(line);
+    for (let i = 0; i < 10; i++) (early += (await fade()).fades), await wait(30);
+  }
+  ok(!early, `${name}: a short answer never fades, not while it grows either`, early);
+  a.done(`\n\n${"Twice the length, twice the moment. Twice the load, twice the moment too.\n\n".repeat(12)}`);
+  await until2((l) => !l.busy);
+  await wait(600);
+  await page.evaluate((h) => (document.querySelector(h).shadowRoot.querySelector(".card:has(.turns) .body").scrollTop = 0), h);
+  await wait(200);
+  const top = await fade();
+  await page.evaluate((h) => (document.querySelector(h).shadowRoot.querySelector(".card:has(.turns) .body").scrollTop = 1e6), h);
+  await wait(200);
+  const bottom = await fade();
+  ok(top.left > 100 && top.fades && !bottom.left && !bottom.fades, `${name}: a long one fades where it goes on, until you're at its end`, { top, bottom });
+  ok(!top.above && bottom.above, `${name}: and at the top, once you've scrolled down`, { top, bottom });
+}
+// Asking the next question leaves the answer you're reading where it is: your first question
+// isn't put above it then (the note's title says what it's about).
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  const a = await next();
+  a.say("Because the wall holds the beam there.");
+  a.done("");
+  await until2((l) => !l.busy);
+  await wait(700);
+  const first = () =>
+    page.evaluate((h) => {
+      const c = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns)");
+      return Math.round(c.querySelector(".turns .a").getBoundingClientRect().top - c.getBoundingClientRect().top + c.querySelector(".body").scrollTop);
+    }, h);
+  const before = await first();
+  await page.locator(h).locator(".card:has(.turns) .foot input").click();
+  await page.keyboard.type("And at the tip?");
+  await page.keyboard.press("Enter");
+  const b = await next();
+  await wait(300);
+  const asked = await first();
+  b.say("None at all.");
+  b.done("");
+  await wait(700);
+  const shown = await page.evaluate((h) => [...document.querySelector(h).shadowRoot.querySelectorAll(".card .turns > .q")].filter((q) => q.offsetHeight).map((q) => q.textContent), h);
+  ok(Math.abs(asked - before) <= 1 && Math.abs((await first()) - before) <= 1 && shown.join() === "And at the tip?", `${name}: a follow-up doesn't push down the answer above it`, { before, asked, shown });
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

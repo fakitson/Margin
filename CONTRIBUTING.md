@@ -21,11 +21,15 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | `marks.js` | The tint on a noted line, and the line to its note |
 | `quiz.js`, `cards.js` | *Test me*: the questions and how they're read. Flashcards |
 | `note.js`, `words.js` | What chats and websites share: how a note behaves, what an AI is told |
+| `models.js` | The Claude models you can pick: a new version goes here |
 | `chat.js`, `context.js` | What the AI gets of a chat: reads it, and picks what matters from a long one |
 | `page.js`, `place.js` | Notes on any other website |
+| `pdf.*`, `pdf-button.js` | Margin's PDF viewer (PDF.js draws, `page.js` runs on top), and the button that opens it |
+| `figures.js` | Finds the pictures, graphs and tables on a PDF's page |
+| `pdf-text.js` | What the AI gets to read of a PDF: page titles, the whole text, or what matters of a book |
 | `md.js` | How every answer looks: text, tables, code, formulas |
 | `layer.js` | What of the site lies over its text (header, menu, dialog): notes go under it |
-| `notes-bar.js` | The notes list and its ⋯ |
+| `notes-bar.js` | The notes list and its ⋯ (chats, PDFs) |
 | `claude-api.js`, `claude-proxy.js` | Asks Claude, through claude.ai's own web API |
 | `side-chats.js` | Which of Margin's chats on Claude a question goes to |
 | `trouble.js` | When no answer came: why, and what the note says |

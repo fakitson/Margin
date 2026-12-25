@@ -44,8 +44,9 @@
     try {
       // a question about a picture: the picture is uploaded first and the message points to it
       if (opts.picture) {
-        const { picture, ...rest } = opts;
-        opts = { ...rest, files: await picture(convId) };
+        const { picture, without, ...rest } = opts;
+        const files = await (without ? Promise.race([picture(convId), sleep(8000)]).catch((e) => { if (e.status === 401) throw e; }) : picture(convId)); // prettier-ignore
+        opts = files ? { ...rest, files } : { ...rest, prompt: without() };
       }
       return await withModel({ ...opts, convId });
     } catch (e) {
@@ -80,19 +81,26 @@
     throw Object.assign(new Error("Claude is still answering other notes. Try again in a moment."), { status: 409 });
   }
 
+  const refused = new Set(); // models claude.ai didn't take: not tried again in this tab
   async function withModel(opts) {
-    const { model } = await chrome.storage.local.get("model").catch(() => ({}));
-    if (!model) return API.send(opts);
+    const model = globalThis.MarginModels.newest((await chrome.storage.local.get("model").catch(() => ({}))).model);
+    if (!model || refused.has(model)) return API.send(opts);
     try {
       return await API.send({ ...opts, model });
     } catch (e) {
-      if (!(e.status >= 400 && e.status < 500) || [401, 403, 429].includes(e.status)) throw e;
-      return API.send(opts); // claude.ai didn't take that model: your usual one
+      // (a 403 is about your login, unless claude.ai says it's the model: not on your plan)
+      if (!(e.status >= 400 && e.status < 500) || [401, 429].includes(e.status) || (e.status === 403 && !/model/i.test(e.detail || e.body || ""))) throw e;
+      const res = await API.send(opts); // claude.ai didn't take that model: your usual one
+      if (e.status === 403) refused.add(model);
+      return res;
     }
   }
 
+  const going = new Set(); // the questions being answered here (sent again, one of them isn't asked twice)
   async function run(m) {
-    const post = (x) => chrome.runtime.sendMessage({ type: "proxy-progress", reqId: m.reqId, ...x }).catch(() => {});
+    if (going.has(m.reqId)) return;
+    going.add(m.reqId);
+    const post = (x) => chrome.runtime.sendMessage({ type: "proxy-progress", reqId: m.reqId, to: m.to, ...x }).catch(() => {});
     let last = 0;
     const onText = (t) => {
       // at most ~12 updates a second (the whole answer comes again at the end)
@@ -102,7 +110,7 @@
         post({ text: t });
       }
     };
-    const alive = setInterval(() => post({ alive: true }), 20000);
+    const alive = setInterval(() => post({ alive: true }), 5000);
     const onStep = (step) => post({ step }); // what's being done for it, before its first words
     // (uploaded once per side chat tried: the upload may belong to that chat, so another chat
     // can't point to it)
@@ -114,9 +122,12 @@
             return uploaded.get(convId);
           }
         : null;
+    // (the slide a line is on: good to have, never worth a wait. If claude.ai won't take it, the question goes without)
+    let left = false;
+    const without = picture && m.image.extra && Array.isArray(m.image.swap) ? () => ((left = true), m.fullPrompt.split(m.image.swap[0]).join(m.image.swap[1])) : null;
     try {
       let res;
-      const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText, onStep, ...(picture ? { picture } : {}) });
+      const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText, onStep, ...(picture ? { picture, without } : {}) });
       if (m.convId && m.parentUuid) {
         // a follow-up continues the note's own branch; if that chat is busy, wait for it a little
         for (let i = 0; ; i++) {
@@ -142,8 +153,10 @@
       if (!res.text) throw Object.assign(new Error("empty answer"), { status: 502 });
       // the stream closed without claude.ai saying the answer was done: it broke off (asked once more: pageAsk)
       if (res.cutOff) throw Object.assign(new Error("cut off"), { status: 0, partial: res.text });
-      post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null });
+      going.delete(m.reqId);
+      post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null, noPicture: left });
     } catch (e) {
+      going.delete(m.reqId);
       post({ error: String((e && e.message) || e), status: (e && e.status) || 0, ...(e && e.noUpload ? { noUpload: true } : {}), ...(e && e.partial ? { partial: e.partial } : {}) });
     } finally {
       clearInterval(alive);

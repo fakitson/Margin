@@ -224,6 +224,16 @@
   .sess-t .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--on); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 22%, transparent); }
   #sessOn .hint { margin-top: 3px; }
   #keep.flash .card { box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 60%, transparent); transition: box-shadow .4s ease; }
+  /* Windows' high contrast switches shadows and tints off: lines instead, and a switch that's on is filled */
+  @media (forced-colors: active) {
+    .card, .note, .share, .seg, .try, .try-q, .try .ln.invite, .sess-row input { outline: 1px solid CanvasText; outline-offset: -1px; }
+    :is(.pill, .summ, .sheet-here, .all-notes, .big, .start a, .more > summary, .btns button, .sess-row .go, .share-acts button, select):not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -1px; }
+    .seg .thumb { outline: 2px solid Highlight; outline-offset: -2px; }
+    input[type=checkbox]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -1px; }
+    input[type=checkbox]::after { background: CanvasText; }
+    input[type=checkbox]:checked { background: Highlight; }
+    input[type=checkbox]:checked::after { background: HighlightText; }
+  }
   @media (prefers-reduced-motion: reduce) { .seg .thumb, input[type=checkbox], input[type=checkbox]::after, .try, .try p { transition: none; } .ln.invite { animation: none; background: color-mix(in srgb, var(--focus) 12%, transparent); } }
 </style>
 </head>
@@ -255,7 +265,7 @@
         <li>Only some words? Select them, then press <kbd>Alt</kbd> <kbd>Q</kbd>.</li>
         <li><b>Drag</b> a note by its title. The pin keeps it on screen while you scroll.</li>
         <li>Point at the round <b>✎</b> to turn Margin off or change something. Drag it anywhere.</li>
-        <li>On other websites it works the same once you turn on <b>Use Margin on any website</b> in Settings. There you can also double-click a <b>picture</b>, or tap <b>Summarise</b>.</li>
+        <li>On other websites it works the same once you turn on <b>Use Margin on any website</b> in Settings. There you can also point at a <b>picture</b> and tap <b>Ask</b>, or tap <b>Summarise</b>.</li>
         <li><b>Study mode</b> in Settings adds the rest: colours, Test me, flashcards, study sheets and study sessions.</li>
       </ul>
     </details>
@@ -263,6 +273,7 @@
   </div>
   <main>
     <button class="summ hide webdep" id="summ">✎ Summarise this page</button>
+    <button class="summ hide" id="withMargin" title="Double-click any line of it, and the answer appears beside it">✎ Open this PDF with Margin</button>
     <button class="sheet-here hide study-only" id="sheetHere" title="This page's notes on one printable page">Study sheet for this page</button>
 
     <button class="all-notes hide" id="allNotes" type="button"><span><b>Your notes</b><small>Everything you've asked, in one place</small></span><i aria-hidden="true">›</i></button>
@@ -343,6 +354,7 @@
         <div class="card">
           <label class="row"><span>Double-click on every page<small class="hint">Off: only when you right-click some text and choose Ask Margin. Never on banking or sign-in pages.</small></span><input type="checkbox" id="everywhere"></label>
           <label class="row"><span>Summarise button<small class="hint">Beside the headline of an article, an email, a recipe or a job ad. On any other page, right-click and choose Summarise, or press <span id="sumKey">Alt+Shift+S</span>.</small></span><input type="checkbox" id="sumChip"></label>
+          <label class="row"><span>Ask on pictures<small class="hint">Point at a picture or a graph: a small Ask shows in its corner. Off: right-click it.</small></span><input type="checkbox" id="picAsk"></label>
           <label class="row"><span>Answers from</span>
             <select id="engine" aria-label="Answers on websites come from">
               <option value="auto">The one I used last</option>
@@ -351,6 +363,14 @@
               <option value="gemini">Gemini</option>
             </select>
           </label>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>PDFs</h2>
+        <div class="card">
+          <div class="row"><span>Open a PDF<small class="hint">From your computer. Double-click any line.</small></span><button class="pill" id="openPdf" type="button">Open…</button></div>
+          <label class="row"><span>“Open with Margin” button<small class="hint">In the corner of every PDF. Its ✕ hides it there.</small></span><input type="checkbox" id="pdfBtn"></label>
         </div>
       </section>
 
@@ -410,6 +430,7 @@
   <script src="usage.js"></script>
   <script src="sessions.js"></script>
   <script src="place.js"></script>
+  <script src="models.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -2,7 +2,8 @@
 // Docked bottom-right. Collapsed it's a pill ("✎ Margin · 5 notes"); open it's a tray:
 // the title, the next useful step when there is one, and your notes, grouped by how well
 // you understand them (Focus, Review, not sorted, Got it). Everything else is in its ⋯ menu.
-// It only draws; content.js owns the notes and passes actions in.
+// It only draws; content.js owns the notes and passes actions in. (On a PDF: page.js. No ✎ there, but ↑ ↓
+// to go from note to note, and Create your notes.)
 // Plain JS, no dependencies. Everything is prefixed mb- so it can't clash.
 (() => {
   if (window.MarginBar) return;
@@ -192,12 +193,17 @@
 
 /* the next step: at most two buttons, and only when there's something to do */
 .mb-next { flex: none; display: flex; gap: 8px; padding: 0 22px; }
-.mb-revise, .mb-send {
+.mb-revise, .mb-send, .mb-make {
   flex: 1 1 0; min-width: 0; height: 34px; margin-bottom: 16px; padding: 0 12px; border-radius: 11px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   color: var(--focus); background: color-mix(in srgb, var(--focus) 13%, transparent); transition: background-color .15s ease, transform .2s var(--spring);
 }
-.mb-revise:hover, .mb-send:hover { background: color-mix(in srgb, var(--focus) 20%, transparent); }
-.mb-bar .mb-revise:active, .mb-bar .mb-send:active { transform: scale(.97); }
+.mb-next .mb-make { margin-bottom: 0; text-box: trim-both cap alphabetic; }
+/* on a PDF: from note to note, beside the pill */
+.mb-steps { pointer-events: auto; display: flex; height: 32px; border-radius: 999px; background: var(--glass-strong); box-shadow: var(--shadow); color: var(--muted); }
+.mb-bar .mb-steps button { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; transition: color .15s ease, background-color .15s ease; }
+.mb-bar .mb-steps button:hover { color: var(--focus); background: color-mix(in srgb, var(--focus) 11%, transparent); }
+.mb-revise:hover, .mb-send:hover, .mb-make:hover { background: color-mix(in srgb, var(--focus) 20%, transparent); }
+.mb-bar .mb-revise:active, .mb-bar .mb-send:active, .mb-bar .mb-make:active { transform: scale(.97); }
 .mb-next .mb-quiet { color: var(--muted); background: var(--chip); }
 .mb-next .mb-quiet:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
 
@@ -365,6 +371,7 @@
 .mb-quote::before { content: "“"; }
 .mb-quote::after { content: "”"; }
 .mb-quote:empty, .mb-qs:empty { display: none; }
+.mb-quote:empty + .mb-qs { margin-left: 0; }
 .mb-qs { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
 .mb-status { grid-area: 1 / 2; display: flex; margin-left: 12px; align-items: center; gap: 7px; min-height: 20px; font-size: 12px; color: var(--muted); white-space: nowrap; transition: opacity .12s ease; }
 .mb-status:empty { display: none; }
@@ -471,6 +478,12 @@
   .mb-asking .mb-pick-ask { flex: 1 0 100%; padding: 0 2px 2px; }
   .mb-asking :is(.mb-pick-no, .mb-pick-yes) { flex: 1; }
 }
+/* Windows' high contrast: see ui-css.js */
+@media (forced-colors: active) {
+  .mb-bar :is(.mb-pill, .mb-power, .mb-tray, .mb-pop, .mb-quick, .mb-menu-card, .mb-pick-row button):not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .mb-seg button[aria-checked="true"], .mb-bar :is(.mb-mi, .mb-tool, .mb-main):is(:hover, :focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mb-sw, .mb-tick i { forced-color-adjust: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .mb-menu, .mb-menu-open .mb-menu, .mb-quick, .mb-quick-open .mb-quick, .mb-seg-thumb, .mb-sw::after { transition: none; }
   .mb-tray, .mb-open .mb-tray, .mb-pop, .mb-more-open .mb-pop, .mb-caret, .mb-main, .mb-acts, .mb-status, .mb-tick i { transition: none; }
@@ -490,6 +503,7 @@
     power: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2v5.3"/><path d="M4.6 4.4a5 5 0 1 0 6.8 0"/></svg>',
     sliders:
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h6M12 4.5h1.5M2.5 11.5h1.5M7.5 11.5h6"/><circle cx="10.2" cy="4.5" r="1.7"/><circle cx="5.8" cy="11.5" r="1.7"/></svg>',
+    up: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 9.5L8 6l3.5 3.5"/></svg>',
     down: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>',
     tick: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4 6.6 11.3 12.5 4.9"/></svg>',
     search: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg>',
@@ -526,6 +540,7 @@
     const getNotes = opts.getNotes || (() => []);
     const actions = opts.actions || {};
     const label = opts.label || "Claude";
+    const W = { list: "Notes in this chat", pill: `Margin notes for this ${label} chat`, all: "All notes in this chat", copy: "This chat's notes as text, to paste anywhere", del: "Delete (it goes to Recently deleted)", some: "Pick the ones you don't need, or all of them. They go to Recently deleted, so you can get them back", ...opts.words };
     const call = (name, ...args) => {
       try {
         return actions[name] && actions[name](...args);
@@ -558,7 +573,7 @@
     const bar = el("div", "mb-bar");
     const tray = el("div", "mb-tray");
     tray.setAttribute("role", "dialog");
-    tray.setAttribute("aria-label", "Notes in this chat");
+    tray.setAttribute("aria-label", W.list);
 
     const noticeBox = el("div", "mb-notice");
     noticeBox.setAttribute("role", "status");
@@ -573,7 +588,7 @@
     // The title, and under it one quiet line: how many notes, or how many of them you've got
     const head = el("div", "mb-head");
     const heads = el("div", "mb-heads");
-    const title = el("span", "mb-title", "Notes in this chat");
+    const title = el("span", "mb-title", W.list);
     const sub = el("div", "mb-sub");
     const count = el("span", "mb-count");
     const progTxt = el("span", "mb-prog-txt");
@@ -590,7 +605,10 @@
     const progRev = button("mb-revise", "Revise", "Test yourself on these notes, one at a time: red ones first, green ones when they're due again");
     // Send to chat: what you got stuck on, as one ready prompt in the main chat box (you check it, then send)
     const progSend = button("mb-send", "Send to chat", "");
-    next.append(progSend, progRev);
+    // Create your notes (on a PDF): what you asked and learned, as one page to keep or print
+    const makeBtn = button("mb-make", "Create your notes", "Everything you asked on this PDF on one page, to print or save");
+    makeBtn.addEventListener("click", () => call("make"));
+    next.append(makeBtn, progSend, progRev);
     const moreBtn = button("mb-close mb-more", null, "More");
     moreBtn.innerHTML = ICON.more;
     moreBtn.setAttribute("aria-label", "More: copy, share, fold, settings");
@@ -718,8 +736,8 @@
     // all the notes of this chat
     const foldBtn = tile("mb-fold", ICON.fold, "Fold", "Fold all notes", "");
     const hideBtn = tile("mb-hide", ICON.eyeOff, "Hide", "Hide all notes", "");
-    const copyBtn = tile("mb-copy", ICON.copy, "Copy", "Copy all notes", "This chat's notes as text, to paste anywhere");
-    const delBtn = tile("mb-del-some", ICON.bin, "Delete…", "Delete notes…", "Pick the ones you don't need, or all of them. They go to Recently deleted, so you can get them back");
+    const copyBtn = tile("mb-copy", ICON.copy, "Copy", "Copy all notes", W.copy);
+    const delBtn = tile("mb-del-some", ICON.bin, "Delete…", "Delete notes…", W.some);
     const tidyBtn = tool("mb-tidy", ICON.back, "Put notes back", "Every note back beside its line, folded except the newest");
     // take them with you
     const shareBtn = tool("mb-share", ICON.share, "Share a summary", "This chat's notes as a short summary for your group: the line, your question, the key answer. Copy it or save it");
@@ -737,7 +755,7 @@
     ].map((items) => {
       const g = el("div", "mb-pop-g");
       g.setAttribute("role", "group");
-      if (items.includes(foldBtn)) (g.classList.add("mb-tiles"), g.setAttribute("aria-label", "All notes in this chat"));
+      if (items.includes(foldBtn)) (g.classList.add("mb-tiles"), g.setAttribute("aria-label", W.all));
       g.append(...items);
       pop.append(g);
       return { g, items };
@@ -878,7 +896,7 @@
     const pill = button("mb-pill");
     pill.setAttribute("aria-expanded", "false");
     pill.setAttribute("aria-haspopup", "dialog");
-    pill.title = `Margin notes for this ${label} chat`;
+    pill.title = W.pill;
     const pillText = el("span", "mb-pill-text");
     const pulse = el("span", "mb-pulse");
     pulse.title = "Answering…";
@@ -904,6 +922,18 @@
     penWrap.append(menu, power);
     const row = el("div", "mb-row");
     row.append(penWrap, pill);
+    penWrap.hidden = !actions.setOn;
+    if (actions.step) {
+      const steps = el("div", "mb-steps");
+      for (const [cls, icon, name, by] of [["mb-prev", ICON.up, "Previous note", -1], ["mb-nextn", ICON.down, "Next note", 1]]) {
+        const b = button(cls, null, name);
+        b.innerHTML = icon;
+        b.setAttribute("aria-label", name);
+        b.addEventListener("click", () => call("step", by));
+        steps.append(b);
+      }
+      row.append(steps);
+    }
 
     // quick settings: the model, how detailed answers are, colours
     const quick = el("div", "mb-quick");
@@ -991,7 +1021,8 @@
       sheetBtn.hidden = !any || !study.on || !has("studySheet");
       cardsBtn.hidden = !study.on || !study.cards || !has("exportCards");
       stuckBtn.hidden = !study.on || !has("stuckFile") || !notes.some((n) => n.stuck);
-      foldBtn.hidden = hideBtn.hidden = !any;
+      foldBtn.hidden = !any;
+      hideBtn.hidden = !any || !has("setAllHidden");
       delBtn.hidden = !any || !has("removeMany");
       tidyBtn.hidden = !notes.some((n) => n.moved);
       allBtn.hidden = !has("allNotes");
@@ -1331,7 +1362,7 @@
 
     // ---- rendering ----
     const noteSig = (n) =>
-      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost || 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0, n.topic || "", n.stuck ? 1 : 0, n.moved ? 1 : 0].join("\u0001");
+      [n.id, n.color, n.level || "", n.askedAt || 0, n.title, n.quote, n.questions || 1, n.answered ? 1 : 0, n.busy ? 1 : 0, n.error || "", n.pinned ? 1 : 0, n.hidden ? 1 : 0, n.lost || 0, n.focused ? 1 : 0, n.key ? 1 : 0, n.due ? 1 : 0, n.topic || "", n.stuck ? 1 : 0, n.moved ? 1 : 0].join("\u0001");
 
     function makeRow(n) {
       const row = el("div", "mb-item");
@@ -1347,7 +1378,7 @@
       const tick = button("mb-tick");
       tick.innerHTML = `<i>${ICON.tick}</i>`;
       const acts = el("span", "mb-acts");
-      const del = button("mb-act mb-del", null, "Delete (it goes to Recently deleted)");
+      const del = button("mb-act mb-del", null, W.del);
       del.setAttribute("aria-label", "Delete note");
       del.innerHTML = ICON.x;
       acts.append(del);
@@ -1374,7 +1405,7 @@
       row.classList.toggle("mb-rtl", !!q.dir);
       under.children[0].textContent = quoteText;
       under.dir = dir(quoteText) && "rtl";
-      under.children[1].textContent = n.questions > 1 ? `${n.questions} questions` : "";
+      under.children[1].textContent = [n.place, n.questions > 1 ? `${n.questions} questions` : ""].filter(Boolean).join(" · ");
       const asked = String(n.asked || "").replace(/\s+/g, " ").trim();
       main.title = [titleText, asked && asked !== titleText ? `You asked: ${asked}` : "", quoteText ? `On: “${quoteText}”` : ""].filter(Boolean).join("\n");
       main.setAttribute("aria-label", `${titleText}${quoteText ? `, on “${quoteText}”` : ""}${n.key ? ", key idea" : ""}${n.busy ? ", thinking" : ""}${n.error ? ", error" : ""}${n.hidden ? ", hidden" : ""}${n.lost === "which" ? ", which line?" : n.lost ? ", line not found" : ""}`);
@@ -1633,7 +1664,8 @@
       progRev.textContent = `Revise ${due} note${due === 1 ? "" : "s"}`;
       progSend.classList.toggle("mb-quiet", sent);
       progRev.classList.toggle("mb-quiet", !progSend.hidden && !sent);
-      next.hidden = progSend.hidden && progRev.hidden;
+      makeBtn.hidden = !actions.make || !notes.some((n) => n.answered);
+      next.hidden = progSend.hidden && progRev.hidden && makeBtn.hidden;
     }
 
     function renderSections() {
