@@ -9,7 +9,7 @@ var __marginMain = () => {
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-    stranded, sign, isOwn, wrote,
+    stranded, sign, isOwn, wrote, firstTap,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
@@ -215,6 +215,7 @@ var __marginMain = () => {
   // ---------- overlay UI ----------
   const host = document.createElement("margin-notes");
   const shadow = host.attachShadow({ mode: "open" });
+  firstTap(shadow); // (with a finger: never a button you can't see yet)
   copying(shadow, hear); // (what you copy out of a note pastes the way it reads)
   const style = document.createElement("style");
   style.textContent = window.MarginCSS + (window.MarginBar ? window.MarginBar.css || "" : "");

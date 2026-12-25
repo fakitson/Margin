@@ -5,8 +5,8 @@
 - **Offline while asking:** Margin waits for the internet, then asks by itself. ChatGPT and Gemini too.
 - **The right line:** a heading's "#" is left out. "Z1, . . . , Zn" doesn't cut a sentence any more. Nor do hidden words for screen readers. Japanese reading aids stay out.
 - **More websites:** tables and texts built in unusual ways work too.
-- **Touch screens:** a tap can't delete a note by accident. Chats: still to do.
-- **High contrast (Windows):** notes, settings and the notes page have edges, and you see which switches are on. Chats: not looked at yet.
+- **Touch screens:** a tap can't delete a note by accident. Chats too.
+- **High contrast (Windows):** notes, settings and the notes page have edges, and you see which switches are on. Chats too.
 - **A site's pop-up windows, full screen, pages with their own zoom:** you can ask there too.
 - **Sentences:** a double-click no longer takes two when the page forgot a space, or after "100 °C.".
 - **Side notes and hover tips** inside a paragraph no longer cut the sentence.

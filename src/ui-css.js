@@ -371,11 +371,11 @@ ${window.MarginMd.css}
 .go {
   position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
   background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center;
-  opacity: 0; transform: scale(.6); pointer-events: none; transition: opacity .18s ease, transform .25s var(--spring), filter .15s ease;
+  opacity: 0; visibility: hidden; transform: scale(.6); pointer-events: none; transition: opacity .18s ease, visibility 0s linear .18s, transform .25s var(--spring), filter .15s ease;
 }
 .go svg { width: 13px; height: 13px; }
 .go:hover { filter: brightness(1.08); }
-.field.has-text .go { opacity: 1; transform: none; pointer-events: auto; }
+.field.has-text .go { opacity: 1; visibility: visible; transition-delay: 0s; transform: none; pointer-events: auto; }
 .icon {
   flex: none; text-decoration: none; border: 0; background: none; color: var(--faint); cursor: pointer; font: inherit; font-size: 13px;
   width: 28px; height: 28px; padding: 0; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; transition: background .15s ease, color .15s ease;
@@ -489,6 +489,13 @@ ${window.MarginMd.css}
 .card.tinted .a code, .card.tinted .a pre { background: color-mix(in srgb, var(--accent) 9%, var(--chip)); }
 .card.tinted .hb:hover, .card.tinted .icon:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 
+/* Windows' high contrast takes the colours and shadows away: an edge around what floats and what you press */
+@media (forced-colors: active) {
+  .card, .palette, .welcome, .toast, .mcard, .field, .err, .more-row > button, .chips button, .lv button { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .hover-mark, .field:focus-within, :is(.more-row > button, .chips button, .lv button):is(:hover, :focus-visible), .lv button.on { outline: 2px solid Highlight; outline-offset: -2px; }
+  .hb:focus-visible, .icon:focus-visible, .meta .model:focus-visible, .mi:focus-visible, .len:focus-visible, .sw:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .swirl, .dot, .sw, .lv button i { forced-color-adjust: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .tex-wait, .card.busy .turns > .a:last-child *::after, .more.fresh { animation: none !important; }
   .more, .card.focus .more { transition: none; }
