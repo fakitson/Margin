@@ -47,6 +47,7 @@ const hostOf = (url) => {
   }
 };
 const titleOf = (n) => n.title || String((n.turns && n.turns[0] && n.turns[0].q) || n.quote || "Untitled note").replace(/\s+/g, " ").trim();
+const isTitle = (n, q) => titleOf(n) === String(q).replace(/\s+/g, " ").trim(); // (then the question isn't shown again under it)
 const clock = (t) => (t ? new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
 function day(t, now = Date.now()) {
   if (!t) return "";
@@ -192,7 +193,8 @@ function noteHtml(it, o = {}) {
   const ref = refOf(it);
   const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q"${dir(note.quote)}>${line(note.quote, { max: 400 })}</blockquote>` : "";
   const turn = (t) => `<div class="ask"${dir(t.q)}>${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
-  const firstTurn = `<div class="ask"${dir(first.q)}>${esc(first.q)}</div><div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
+  // (a note without a title of its own shows its question as one: not twice)
+  const firstTurn = `${isTitle(note, first.q) ? "" : `<div class="ask"${dir(first.q)}>${esc(first.q)}</div>`}<div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
   const more = rest.length ? `<details class="more"${openedMore.has(ref) ? " open" : ""}><summary>${plural(rest.length, "more question")}</summary>${rest.map(turn).join("")}</details>` : "";
   const from = o.from ? `<div class="from">${aiLabel(it.chat)}<span class="ct">${esc(it.chat.title)}</span>${o.folder ? `<span class="in">· ${esc(label(it.folder))}</span>` : ""}</div>` : "";
   const when = o.time ? clock(o.at || it.at) : day(it.at);
@@ -772,7 +774,7 @@ function noteMd(out, it, h) {
   const note = it.note;
   out.push(`${h} ${titleOf(note)}`, "", `_${it.chat.site === "web" ? hostOf(it.chat.url) : AI[it.chat.site]} · ${it.chat.title}_`, "");
   if (note.quote && note.kind !== "summary") out.push(`> ${String(note.quote).replace(/\n/g, "\n> ")}`, "");
-  for (const t of said(note)) out.push(`**${t.q}**`, "", signed(t.a).trim(), "");
+  said(note).forEach((t, i) => out.push(...(!i && isTitle(note, t.q) ? [] : [`**${t.q}**`, ""]), signed(t.a).trim(), ""));
 }
 const tidy = (out) => out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 // A folder: its name, then its notes by topic
@@ -805,7 +807,7 @@ function sessionMarkdown(s, groups) {
       const note = it.note;
       out.push(`### ${titleOf(note)}`, "");
       if (note.quote && note.kind !== "summary") out.push(`> ${String(note.quote).replace(/\n/g, "\n> ")}`, "");
-      for (const t of said(note)) out.push(`**${t.q}**`, "", signed(t.a).trim(), "");
+      said(note).forEach((t, i) => out.push(...(!i && isTitle(note, t.q) ? [] : [`**${t.q}**`, ""]), signed(t.a).trim(), ""));
     }
   }
   return tidy(out);

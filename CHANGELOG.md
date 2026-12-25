@@ -4,15 +4,27 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 ## Next release
 
-- **Keep asking.** Type your next question while an answer is still coming. It goes out by itself.
+- **Ask anywhere on a website.** In its pop-up windows and in full screen too.
+- **Big pages stay quick.** No more freeze on very long code.
+- **The right sentence.** One double-click, one sentence, side notes left out.
+- **Internet drops on a website?** Margin asks once you're back.
+
+## v1.4.0
+
+**Rock solid. Long chats too.**
+
+- **Long chats: a note knows all of it.** What you said a hundred messages ago counts too, on ChatGPT and Claude.
+- **A note stays at its own line.** Click it in the list: Margin scrolls there, however long the chat.
+- **Nothing gets lost.** Not your notes, not what you're typing, not half an answer.
+- **Too long, or slow?** Margin asks again with less of the chat, and waits as long as the AI is working.
+- **If it does fail, one short line** says so. Then *Try again*.
+- **Keep asking.** Type your next question while an answer is still coming, in as many notes as you like.
 - **Formulas always look right,** also when the AI writes them sloppily. Chemistry too.
 - **Notes stay out of the way.** The site's menus, pop-ups and header lie over them. Open or close a sidebar: notes move along.
-- **Long chats and big pages stay quick,** also when you type in the chat's own box.
-- **Half an answer is never lost.** On a website, one that breaks off is asked for again. Internet drops? It asks once you're back.
-- **Copy a word in a chat:** double-click it, Ctrl+C.
-- **Links to Margin's website work.**
+- **Works with ChatGPT's newest look,** code too.
 - **Notes catch mistakes.** Ask about a step: a wrong one is corrected first, a right one isn't doubted.
-- **Brief has room for a step.** Why a step in a derivation follows gets the few lines it needs.
+- **Long chats stay quick,** also when you type in the chat's own box.
+- **Copy a word in a chat:** double-click it, Ctrl+C.
 
 ## v1.3.1
 

@@ -28,6 +28,9 @@ jobs:
       - run: node test/unit-pure.mjs
       - run: node test/unit-formulas.mjs
       - run: node test/unit-sync.mjs
+      - run: node test/unit-context.mjs
+      - run: node test/unit-chat.mjs
+      - run: node test/unit-chatgpt-api.mjs
 
   e2e:
     name: e2e ${{ matrix.suite }}
@@ -49,7 +52,11 @@ jobs:
           - e2e-gemini.mjs --markup=unknown
           - e2e-helper.mjs
           - e2e-claude-fallback.mjs
+          - e2e-new-pages.mjs
           - e2e-reliability.mjs
+          - e2e-context.mjs --site=chatgpt
+          - e2e-context.mjs --site=claude
+          - e2e-context.mjs --site=gemini
           - e2e-projects.mjs
           - e2e-bar.mjs
           - e2e-parity.mjs
@@ -59,14 +66,17 @@ jobs:
           - e2e-perf.mjs
           - e2e-web.mjs
           - e2e-web-lines.mjs
+          - e2e-web-kept.mjs
           - e2e-smooth.mjs
           - e2e-open-tabs.mjs
           - e2e-no-address.mjs
           - e2e-two-tabs.mjs
+          - e2e-kept.mjs
           - e2e-vault.mjs
           - e2e-two-computers.mjs
           - e2e-languages.mjs
           - e2e-code-lines.mjs
+          - e2e-own-line.mjs
           - e2e-open-notes.mjs
           - e2e-big.mjs
           - e2e-next-question.mjs
@@ -77,6 +87,7 @@ jobs:
           - e2e-sort.mjs
           - e2e-share.mjs
           - e2e-waiting.mjs
+          - e2e-live.mjs
           - e2e-background.mjs
           - e2e-tabgroup.mjs
           - unit-render.mjs

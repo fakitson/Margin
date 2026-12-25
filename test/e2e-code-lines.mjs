@@ -59,7 +59,9 @@ const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const span = (s) => esc(s).split(/("""[^"]*"""|"[a-z]+")/).map((t, i) => (i % 2 ? `<span class="s">${t}</span>` : t.replace(/\b(import|as|def|if|for|in|return)\b/g, '<span class="k">$1</span>'))).join("");
 const CSS = "<style>.k{color:#a626a4}.s{color:#50a14f}pre{margin:0}code{font:13px/1.6 monospace}.box{border:1px solid #8883;border-radius:12px;background:#8881;margin:12px 0;position:relative}.box .top{font:12px sans-serif;color:#888;padding:10px 14px 0;display:flex;justify-content:space-between}.box button{font:12px sans-serif}</style>";
 // what a code block is on each site, as far as we know, and in an editor (CodeMirror)
+// (box: ChatGPT since autumn 2026, no <pre> and no <code>)
 const BLOCK = {
+  box: (c, lang = "python") => `<div class="box" data-code-block=""><div class="top"><span>${lang}</span><button aria-label="Copy">Copy code</button></div><div class="cm-editor"><div class="cm-announced" aria-live="polite"></div><div class="cm-scroller" style="overflow-x:auto;padding:14px"><div class="cm-content" contenteditable="false" role="textbox" aria-readonly="true" style="font:13px/1.6 monospace;white-space:pre">${c.split("\n").map((l) => `<div class="cm-line">${span(l) || "<br>"}</div>`).join("")}</div></div></div></div>`,
   claude: (c, lang = "python") => `<div class="box" role="group"><div class="top"><span>${lang}</span><button aria-label="Copy to clipboard">Copy</button></div><div style="overflow-x:auto"><pre style="padding:14px"><code class="language-${lang}" style="white-space:pre"><span>${c.split("\n").map((l) => `<span>${span(l)}\n</span>`).join("")}</span></code></pre></div></div>`,
   chatgpt: (c, lang = "python") => `<pre style="white-space:normal"><div class="box"><div class="top"><span>${lang}</span></div><div><div style="position:absolute;right:10px;top:8px"><button aria-label="Copy">Copy code</button></div></div><div dir="ltr" style="overflow-y:auto;padding:14px"><code class="language-${lang}" style="white-space:pre">${span(c)}\n</code></div></div></pre>`,
   gemini: (c, lang = "Python") => `<code-block><div class="code-block box"><div class="code-block-decoration top"><span>${lang}</span><div class="buttons"><button aria-label="Copy code">⧉</button></div></div><div class="formatted-code-block-internal-container"><pre style="padding:14px"><code role="text" class="code-container formatted">${span(c)}</code></pre></div></div></code-block>`,
@@ -195,7 +197,7 @@ const on = (r, at, slack = 5) => !!r && r.top < at.y && r.bottom > at.y && r.top
 const V = "np.cumsum(theta)";
 
 // ---------- each site's markup: point, double-click ----------
-for (const [kind, host] of [["claude", "claude.ai"], ["chatgpt", "chatgpt.com"], ["gemini", "gemini.google.com"], ["editor", "claude.ai"]]) {
+for (const [kind, host] of [["claude", "claude.ai"], ["chatgpt", "chatgpt.com"], ["box", "chatgpt.com"], ["gemini", "gemini.google.com"], ["editor", "claude.ai"]]) {
   const page = await openChat(host, answer(kind, PY));
   const tag = `[${kind}]`;
   let at = await where(page, V);
@@ -208,7 +210,7 @@ for (const [kind, host] of [["claude", "claude.ai"], ["chatgpt", "chatgpt.com"],
   m = await lit(page);
   ok(on(m, next), `${tag} ...and the next one you point at`, { m, next });
   // what the site puts around the code isn't code
-  const head = await where(page, kind === "claude" || kind === "chatgpt" ? "python" : "Python");
+  const head = await where(page, ["claude", "chatgpt", "box"].includes(kind) ? "python" : "Python");
   await toward(page, head);
   ok(!(await lit(page)), `${tag} its language, above the code, doesn't light up`, await lit(page));
   const copy = await page.evaluate(() => { const r = document.querySelector(".box button").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });

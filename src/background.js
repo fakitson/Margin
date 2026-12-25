@@ -70,7 +70,7 @@ const GONE_MS = 20000;
 const BUSY_MS = 45000;
 const ASLEEP_MS = 8000;
 // You closed the helper tab (or its window) while it was asking. Try again opens a new one.
-const CLOSED = (name) => `The ${name} tab Margin asks in was closed before the answer came. Try again.`;
+const CLOSED = (name) => `Margin's ${name} tab was closed. Try again.`;
 
 const loadState = chrome.storage.session
   .get("helpers")
@@ -161,15 +161,17 @@ async function freshChat(st, url, originTab, force) {
   const name = NAMES[siteOfUrl(url)];
   if (ok && ok.ok) return;
   if (ok && ok.closed) throw new Error(CLOSED(name));
-  if (ok && ok.login) throw new Error(`${name} wants you to log in. Open ${name} in this browser, log in, then try again.`);
-  if (ok && ok.limit) throw new Error(`${name} says you've hit a limit: "${String(ok.limit).slice(0, 200)}". Wait until it resets, then try again.`);
-  if (ok && ok.nobox) throw new Error(`Margin couldn't find the chat box in the ${name} tab. ${name} may have changed its page, or it's showing something else: open the tab to see, then try again.`);
+  // (one short line each, the same words as in helper.js)
+  if (ok && ok.login) throw new Error(`${name} wants you to log in. Log in there, then try again.`);
+  if (ok && ok.limit) throw new Error(`${name} says you've hit a limit: "${String(ok.limit).slice(0, 110)}"`);
+  if (ok && ok.nobox) throw new Error(`Margin couldn't find the chat box on ${name}. Open ${name} to see, then try again.`);
+  if (ok && ok.timeout) throw new Error(`${name} took too long to open. Try again.`);
   if (ok && ok.away) {
     const at = await chrome.tabs.get(st.workerTabId).then((t) => siteOfUrl(t.url || t.pendingUrl || ""), () => null);
     // (unopened: still at the site's own address, so it didn't load. Elsewhere, it's a login page.)
-    throw Object.assign(new Error(`${name} didn't open in the helper tab. Check that you're online and logged in to ${name} in this browser, then try again.`), { unopened: at === siteOfUrl(url) });
+    throw Object.assign(new Error(`${name} didn't open. Check that you're online and logged in, then try again.`), { unopened: at === siteOfUrl(url) });
   }
-  throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
+  throw new Error(`${name} didn't open. Check that you're online and logged in, then try again.`);
 }
 
 // A tab of Margin's that it can't use any more: closed, unless you're looking at it.
@@ -306,7 +308,7 @@ function runJob(d, pickedUp) {
     let lastHeard = Date.now();
     let reloading = false;
     const stopBeat = pickedUp ? heartbeat(d.origin.id, d.reqId) : () => {};
-    const finish = (error) => {
+    const finish = (error, tooLong) => {
       if (ended) return;
       ended = true;
       if (awake.delete(d.workerTabId)) wakeGroups(false);
@@ -319,12 +321,12 @@ function runJob(d, pickedUp) {
       if (error) {
         if (st.workerTabId === d.workerTabId) st.heldKey = null;
         saveState();
-        relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, error });
+        relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, error, tooLong });
       }
       resolve();
     };
     // the same question again, from the start, in a fresh chat (or as a ?q= link)
-    const restart = async (url, why, force) => {
+    const restart = async (url, force) => {
       reloading = true;
       try {
         await backOnline(d.site); // (a short drop is waited out)
@@ -338,7 +340,7 @@ function runJob(d, pickedUp) {
         saveJobs();
         return true;
       } catch (e) {
-        finish(e.message === NO_NET ? NO_NET : `${why} (${e.message})`);
+        finish(e.message);
       } finally {
         reloading = false;
         lastHeard = Date.now();
@@ -352,11 +354,11 @@ function runJob(d, pickedUp) {
       d.picSwap = null;
       relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, noPicture: true });
     };
-    const retry = async (why) => {
+    const retry = async () => {
       d.retried = true;
       pictureLost();
       saveJobs();
-      if (await restart(d.url, why)) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.fullPrompt, wantUrl: !isTemporary(d.url), image: d.image || null });
+      if (await restart(d.url)) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.fullPrompt, wantUrl: !isTemporary(d.url), image: d.image || null });
     };
     const job = {
       data: d,
@@ -364,9 +366,9 @@ function runJob(d, pickedUp) {
       onProgress(m) {
         lastHeard = Date.now();
         if (m.error) {
-          if (m.transient && !d.gotText && !d.retried) return void retry(m.error);
-          if (m.transient) return void answers(d.site).then((there) => finish(there ? m.error : NO_NET));
-          return finish(m.error);
+          if (m.transient && !d.gotText && !d.retried) return void retry();
+          if (m.transient) return void answers(d.site).then((there) => (there ? finish(m.error, m.tooLong) : finish(NO_NET)));
+          return finish(m.error, m.tooLong);
         }
         if (m.sent && !d.sent) {
           d.sent = true;
@@ -425,14 +427,14 @@ function runJob(d, pickedUp) {
         // browser unloaded it: lost after a few seconds. Nobody there: longer (a page can take a
         // while to load). Silent: longer still (a busy page used to be reloaded, losing a question
         // that was going out).
-        if (!d.gotText && !d.retried) retry(`${name} lost your question`);
-        else if (t && (t.discarded || t.frozen)) finish(`The browser put the ${name} tab to sleep before the answer was done. Try again.`);
-        else if (r === undefined) finish(`The ${name} tab stopped responding before the answer was done (this computer may have a lot to do right now). Try again.`);
-        else finish(`The ${name} tab stopped answering before the answer was done (it reloaded or crashed). Try again.`);
+        // (put to sleep, too busy, reloaded or crashed: what you can do is the same)
+        if (!d.gotText && !d.retried) retry();
+        else finish(`${name} stopped answering. Try again.`);
       }
     }, 250);
-    // the helper tab gives up on an answer after 4 minutes and says why; this is the backstop
-    const limit = setTimeout(() => finish(`${name} took more than 5 minutes to answer. Open the ${name} tab to see, or try again.`), 300000);
+    // the helper tab sees whether the site still works on it, and gives up after 30 minutes; this
+    // is the backstop
+    const limit = setTimeout(() => finish(`${name} took too long. Try again.`), 35 * 60000);
     active.set(d.reqId, job);
     saveJobs();
     if (!pickedUp) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), image: d.image || null });
@@ -1020,10 +1022,15 @@ chrome.tabs.onRemoved.addListener((id) => {
 // Close the helper tabs after a while without questions, so they don't pile up.
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name !== "helper-idle" && a.name !== "helper-extra") return;
-  await loadState;
+  await loadJobs;
   for (const [k, st] of Object.entries(state)) {
     // the extra tabs go as soon as they're quiet; the first one waits the full idle time
-    if (a.name === "helper-extra" && (!k.includes("#") || laneLoad.get(k) || queues.has(k))) continue;
+    if (a.name === "helper-extra" && !k.includes("#")) continue;
+    if (laneLoad.get(k) || queues.has(k)) {
+      // (a model can think for longer than that)
+      if (a.name === "helper-idle") chrome.alarms.create(a.name, { delayInMinutes: IDLE_MINUTES });
+      continue;
+    }
     if (st.workerTabId != null && (await tabAlive(st.workerTabId))) {
       try {
         const tab = await chrome.tabs.get(st.workerTabId);
@@ -1120,7 +1127,7 @@ const PAGE_SCRIPT = {
     "https://claude.ai/*", "https://*.claude.ai/*", "https://chatgpt.com/*", "https://*.chatgpt.com/*", "https://gemini.google.com/*",
     ...SENSITIVE_HOSTS.flatMap((h) => [`https://${h}/*`, `https://*.${h}/*`]),
   ],
-  js: ["src/md.js", "src/layer.js", "src/place.js", "src/page.js"],
+  js: ["src/md.js", "src/words.js", "src/note.js", "src/layer.js", "src/place.js", "src/page.js"],
   runAt: "document_idle",
   allFrames: false,
   persistAcrossSessions: true,
@@ -1307,6 +1314,8 @@ async function claudeTab(originTab, skip) {
   return st.workerTabId;
 }
 
+// (ms: how long that tab may stay silent. It gives a sign of life every 20 s; how long an answer may
+// take is up to claude-api.js.)
 function askViaProxy(msg, originTab, tabId, ms = 180000) {
   return new Promise((resolve, reject) => {
     let done = false;
@@ -1320,13 +1329,17 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
     };
     const listener = (m, sender) => {
       if (!m || m.type !== "proxy-progress" || m.reqId !== msg.reqId || !sender.tab || sender.tab.id !== tabId) return;
+      wait();
+      if (m.alive) return;
       if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0, noUpload: !!m.noUpload, partial: m.partial || "" }));
       if (m.step) return relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: m.step });
       relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, engine: "claude" } : {}) });
       if (m.done) end(resolve);
     };
     const gone = (id) => id === tabId && end(reject, Object.assign(new Error("tab closed"), { status: 0 }));
-    const timer = setTimeout(() => end(reject, Object.assign(new Error("timeout"), { status: 0 })), ms);
+    let timer = 0;
+    const wait = () => (clearTimeout(timer), (timer = setTimeout(() => end(reject, Object.assign(new Error("timeout"), { status: 0 })), ms)));
+    wait();
     chrome.runtime.onMessage.addListener(listener);
     chrome.tabs.onRemoved.addListener(gone);
     toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
@@ -1369,7 +1382,6 @@ async function pageWarm(sure, originTab) {
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
   await toClaudeTab(await claudeTab(originTab), { type: "proxy-warm" });
 }
-// pick: the assistant to ask (else the one for websites); ms: how long Claude's web API may take
 // The connection dropped while the AI was asked. A short drop is waited out, a longer one is said:
 // a question typed into a background tab wouldn't get anywhere either.
 const NO_NET = "You were offline."; // (the note asks again by itself: page.js)
@@ -1380,6 +1392,7 @@ async function backOnline(engine) {
     if (navigator.onLine === false || Date.now() > until) throw new Error(NO_NET);
   }
 }
+// pick: the assistant to ask (else the one for websites); ms: how long Claude's tab may stay silent
 async function pageAsk(msg, originTab, pick, ms) {
   const engine = URLS[pick] ? pick : await pageEngine();
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });

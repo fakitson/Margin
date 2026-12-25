@@ -1,0 +1,337 @@
+<!doctype html>
+<html class="light">
+<head><meta charset="utf-8"><title>Fourier series - ChatGPT</title>
+<link rel="stylesheet" href="/__mock/katex.min.css"><script src="/__mock/katex.min.js"></script>
+<style>
+ /* Stand-in for chatgpt.com as it has looked since autumn 2026, only used to test Margin offline.
+    (mock-chatgpt.html is the page from before, which some people still get.) Several pages are live
+    at the same time. ?layout=… picks one, and the site remembers it (so the tab Margin asks in is
+    the same); a test's server can also write data-layout on <html>.
+      shell     the "app shell": one [data-turn-key] holds your message AND the answer, each a
+                "search unit"; the answer's text is [data-markdown-text-style]. Done: Stop goes away.
+      response  the same shell in another build and in Turkish: the answer is a
+                div[data-chatgpt-assistant-response] inside its unit, and the TURN gets
+                data-final-response once it's done. The newest turn comes first in the page (the
+                box turns them round). The chat box's form is [data-composer-placement]; Send is
+                just its submit button.
+      twice     like shell, but the whole thread is in the page twice, the first copy hidden.
+      list      guests and phones: li[data-message-role], done once it has data-message-complete;
+                the chat box is a <textarea>.
+    What they share: the thread scrolls in a column-reverse box (scrollTop is 0 at the newest end,
+    negative upwards) that keeps only the turns near the screen in the page and makes them anew when
+    you scroll back; code blocks are CodeMirror editors; a line "Worked for 12s" sits beside the
+    answer; the chat box is in the middle of an empty chat and is made anew at the bottom once you've
+    asked; only a real key press or a real click sends. */
+ body{margin:0;background:#fff;color:#0d0d0d;font:16px/1.7 system-ui,sans-serif}
+ .app{display:flex;height:100vh}
+ .side{width:260px;flex:none;box-sizing:border-box;padding:12px;background:#f9f9f9;overflow:auto}.side a{display:block;color:inherit;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+ .scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column-reverse}
+ .col{width:700px;max-width:100%;box-sizing:border-box;margin:0 auto;padding:0 24px;flex:none}
+ ol.col{list-style:none}
+ .turn,.msg{padding:12px 0}
+ .bubble{background:#f4f4f4;border-radius:18px;padding:8px 16px;margin:0 0 0 auto;width:fit-content;max-width:80%;white-space:pre-wrap;overflow-wrap:anywhere}
+ .worked{color:#777;font-size:14px;margin:12px 0 4px}
+ .acts{height:28px;display:flex;gap:6px}
+ .start{flex:1;display:flex;flex-direction:column;justify-content:center;text-align:center}
+ form{width:700px;max-width:calc(100% - 48px);box-sizing:border-box;margin:12px auto;border:1px solid #ddd;border-radius:24px;padding:12px 16px;display:flex;align-items:flex-end;gap:8px;text-align:left}
+ form .box{flex:1;min-height:24px;max-height:200px;overflow:auto;outline:none}form .box p{margin:0}form textarea{flex:1;border:0;outline:none;font:inherit;resize:none;height:26px}
+ .foot{text-align:center;color:#777;font-size:12px;margin:0 0 8px}
+ .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+ .cb{border:1px solid #ddd;border-radius:12px;margin:12px 0}.cb-head{display:flex;justify-content:space-between;padding:4px 12px;color:#777;font-size:13px}
+ .cm-editor{font:14px/1.5 monospace}.cm-scroller{display:flex;overflow-x:auto;padding:8px 12px}.cm-gutters{color:#aaa;padding-right:12px;text-align:right}.cm-content{white-space:pre;outline:none}
+ .copy2{position:absolute;inset:0;visibility:hidden;overflow:hidden;pointer-events:none}
+</style></head>
+<body><div class="app">
+ <nav class="side" aria-label="Chat history"><p>Chats</p><a href="#">Beam bending</a><a href="#">Solve T25 T26</a></nav>
+ <main></main>
+</div>
+<script>
+const P = new URLSearchParams(location.search);
+if (P.has('layout')) localStorage.setItem('layout', P.get('layout'));
+const LAYOUT = document.documentElement.dataset.layout || localStorage.getItem('layout') || 'shell';
+const LIST = LAYOUT === 'list';
+const RESPONSE = LAYOUT === 'response';
+const T = RESPONSE
+  ? { you: 'Dedin ki:', it: 'ChatGPT dedi ki:', send: 'Gönder', stop: 'Durdur', add: 'Dosya ekle', copy: 'Kopyala', edit: 'Düzenle', more: 'Daha fazla göster', think: 'Düşünüyor', worked: '3 sn çalıştı', hi: 'Bugün aklında ne var?', foot: 'ChatGPT hata yapabilir. Önemli bilgileri kontrol edin.' }
+  : { you: 'You said:', it: 'ChatGPT said:', send: 'Send', stop: 'Stop answering', add: 'Add files and more', copy: 'Copy', edit: 'Edit', more: 'Show more', think: 'Thinking', worked: 'Worked for 12s', hi: "What's on your mind today?", foot: 'ChatGPT can make mistakes. Check important info.' };
+const main = document.querySelector('main');
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) e.setAttribute(k, v === true ? '' : v);
+  e.append(...kids.filter((k) => k != null));
+  return e;
+};
+const inl = (s) => s.replace(/\$([^$]+)\$/g, (_, t) => katex.renderToString(t, { throwOnError: false }));
+const big = (t) => katex.renderToString(t, { displayMode: true, throwOnError: false });
+const btn = (label, attrs = {}) => h('button', { type: 'button', 'aria-label': label, ...attrs });
+// a code block: a CodeMirror 6 editor you can't write in, its line numbers beside it
+const code = (lang, src) => {
+  const lines = src.split('\n');
+  return `<div data-code-block class="cb"><div class="cb-head"><span>${lang}</span><button type="button">${T.copy} code</button></div><div class="cm-editor"><div class="cm-scroller"><div class="cm-gutters" aria-hidden="true">${lines.map((_, i) => `<div>${i + 1}</div>`).join('')}</div><div class="cm-content" role="textbox" aria-multiline="true" aria-readonly="true" contenteditable="true" spellcheck="false">${lines.map((l) => `<div class="cm-line">${l.replace(/&/g, '&amp;').replace(/</g, '&lt;') || '<br>'}</div>`).join('')}</div></div></div></div>`;
+};
+
+// ---------- the thread ----------
+// turns: { key, ids, user, parts: [html…], status, done }. A row is what the list puts in and takes
+// out as one: a turn (a message, in the list layout).
+const turns = [];
+const rows = []; // { turn, who, h, els: [one per copy of the thread] }
+let scroller = null;
+let cols = []; // where the rows go: the thread, and its hidden copy before it (twice)
+const NEAR = 500; // how far beyond the screen turns stay in the page
+const unitKey = RESPONSE ? 'data-content-search-unit-key' : 'data-chatgpt-search-unit-key';
+const shorten = (t) => (t.length > 600 ? t.slice(0, 600) + '…' : t);
+const picture = () => h('img', { width: 200, height: 120, alt: '', src: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="#ddd"/></svg>') });
+
+function drawUser(t) {
+  const words = [t.picture ? picture() : null, shorten(t.user), t.user.length > 600 ? h('button', { type: 'button' }, T.more) : null];
+  if (LIST) return h('li', { 'data-message-role': 'user', class: 'msg' }, h('div', { class: 'bubble' }, ...words));
+  return h('div', { [unitKey]: `${t.key}:0:user`, 'data-chatgpt-search-message-ids': t.ids[0] },
+    h('h4', { class: 'sr-only' }, T.you),
+    h('div', { 'data-user-message-bubble': 'true', class: 'bubble' }, ...words),
+    h('div', { class: 'acts' }, btn(T.copy), btn(T.edit)));
+}
+// the answer's parts, brought up to date in place (el: what's in the page of it now, or null)
+function drawAnswer(t, el) {
+  if (LIST) {
+    el = el || h('li', { 'data-message-role': 'assistant', class: 'msg' }, h('div', { 'data-assistant-markdown-root': true }), h('div', { class: 'acts' }, btn(T.copy)));
+    el.firstChild.innerHTML = t.parts.join('');
+    el.toggleAttribute('data-message-complete', t.done);
+    return el;
+  }
+  t.parts.forEach((html, i) => {
+    let unit = el.querySelector(`[${unitKey}="${t.key}:${i + 1}:assistant"]`);
+    if (t.apart && !i && /Line 40 /.test(t.parts[1])) return void (unit && unit.replaceWith(h('div', { style: `height:${unit.offsetHeight}px` })));
+    if (!unit) {
+      const text = RESPONSE
+        ? h('div', { 'data-chatgpt-assistant-response': true }, h('h4', { class: 'sr-only' }, T.it), h('div', { 'data-response-body': true }))
+        : h('div', { 'data-markdown-text-style': 'assistant-message' });
+      unit = h('div', { [unitKey]: `${t.key}:${i + 1}:assistant`, 'data-chatgpt-search-message-ids': t.ids[i + 1] || `${t.key}-${i + 1}` }, RESPONSE ? null : h('h4', { class: 'sr-only' }, T.it), text);
+      if (i) el.append(h('div', { class: 'worked' }, 'Searched the web')); // (a tool it used in between)
+      el.append(unit);
+    }
+    const body = unit.querySelector('[data-response-body], [data-markdown-text-style]');
+    if (body.__html !== html) body.innerHTML = body.__html = html;
+  });
+  const line = el.querySelector('.worked');
+  if (line && t.parts.length) line.textContent = T.worked;
+  if (RESPONSE) el.toggleAttribute('data-final-response', t.done);
+  if (t.done && !el.querySelector('.acts.end')) el.append(h('div', { class: 'acts end' }, btn(T.copy)));
+  return el;
+}
+function drawRow(r) {
+  if (LIST) return r.who === 'user' ? drawUser(r.turn) : drawAnswer(r.turn, null);
+  const el = h('div', { 'data-turn-key': r.turn.key, class: RESPONSE ? 'turn col' : 'turn' }, drawUser(r.turn), h('div', { class: 'worked' }, T.think));
+  return drawAnswer(r.turn, el);
+}
+// The rows near the screen are in the page, the others leave blank space.
+function near() {
+  if (!scroller) return;
+  const up = -scroller.scrollTop; // how far you've scrolled up from the newest end
+  let y = 0;
+  let above = 0;
+  let below = 0;
+  rows.forEach((r) => (r.h = r.els.length ? r.els.at(-1).offsetHeight : r.h));
+  for (const r of [...rows].reverse()) {
+    const show = y <= up + scroller.clientHeight + NEAR && y + r.h >= up - NEAR;
+    if (!show && y < up) below += r.h;
+    else if (!show) above += r.h;
+    if (show && !r.els.length) r.els = cols.map(() => drawRow(r));
+    if (!show && r.els.length) r.els.forEach((e) => e.remove()), (r.els = []);
+    y += r.h;
+  }
+  cols.forEach((col, c) => {
+    const [older, newer] = [col.__older, col.__newer];
+    older.style.height = `${above}px`;
+    newer.style.height = `${below}px`;
+    const list = [older, ...rows.filter((r) => r.els.length).map((r) => r.els[c]), newer];
+    if (RESPONSE) list.reverse(); // (newest first in the page; the box turns them round)
+    list.forEach((e, i) => col.children[i] !== e && col.insertBefore(e, col.children[i] || null));
+    while (col.children.length > list.length) col.lastElementChild.remove();
+  });
+}
+const repaint = (t) => {
+  for (const r of rows) if (r.turn === t && r.who !== 'user') r.els.forEach((el) => drawAnswer(t, el));
+  near();
+};
+function openThread() {
+  if (scroller) return;
+  main.replaceChildren();
+  const column = () => (LIST ? h('ol', { class: 'col' }) : RESPONSE ? null : h('div', { class: 'col' }));
+  scroller = h('div', { 'data-app-action-timeline-scroll': !LIST, class: 'scroll thread-scroll-container' });
+  // (in the "response" build the turns are the box's own children)
+  const shown = column() || scroller;
+  if (shown !== scroller) scroller.append(shown);
+  cols = [shown];
+  if (LAYOUT === 'twice') {
+    const copy = column();
+    main.append(h('div', { class: 'copy2', 'aria-hidden': 'true' }, copy));
+    cols.unshift(copy);
+  }
+  for (const col of cols) {
+    col.__older = h('div', { class: 'gap' });
+    col.__newer = h('div', { class: 'gap' });
+  }
+  main.append(scroller);
+  makeBox(main);
+  main.append(h('p', { class: 'foot' }, T.foot));
+  scroller.addEventListener('scroll', near);
+}
+function addTurn(user, extra = {}) {
+  const t = { key: crypto.randomUUID(), ids: [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()], user, parts: [], done: false, ...extra };
+  turns.push(t);
+  if (LIST) rows.push({ turn: t, who: 'user', h: 80, els: [] }, { turn: t, who: 'assistant', h: 80, els: [] });
+  else rows.push({ turn: t, h: 160, els: [] });
+  openThread();
+  scroller.scrollTop = 0;
+  near();
+  near(); // (once more, with the real heights)
+  return t;
+}
+
+// ---------- the chat box ----------
+let form = null;
+const box = () => form.querySelector('.box, textarea');
+const boxText = () => (LIST ? box().value : box().innerText || '').trim();
+let stopBtn = null;
+function makeBox(where) {
+  const send = h('button', { type: LIST || RESPONSE ? 'submit' : 'button', 'data-composer-submit': LIST, 'aria-label': T.send, class: 'send' });
+  form = h('form', LIST ? { 'data-mobile-composer': true } : RESPONSE ? { 'data-composer-placement': 'thread' } : { 'data-chatgpt-composer': true },
+    btn(T.add),
+    LIST ? h('textarea', { name: 'prompt', rows: 1, placeholder: 'Ask anything' }) : h('div', { class: `box${RESPONSE ? '' : ' ProseMirror'}`, contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Ask anything' }),
+    send);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault(); // (sent by a script: the site takes no notice)
+    if (e.submitter && window.__trusted) sendIt('click');
+  });
+  send.addEventListener('click', (e) => {
+    window.__trusted = e.isTrusted;
+    if (e.isTrusted && send.type === 'button') sendIt('click');
+  });
+  box().addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || !e.isTrusted) return;
+    e.preventDefault();
+    sendIt('enter');
+  });
+  form.addEventListener('input', refresh);
+  where.append(form);
+  refresh();
+}
+// Send shows up once there's something to send
+function refresh() {
+  const send = form.querySelector('.send');
+  send.style.display = !stopBtn && boxText() ? '' : 'none';
+  const has = !!boxText();
+  if (REFUSE === 'late') setTimeout(() => (late = has), 2500);
+  send.disabled = REFUSE === 'late' ? !late : tooLong(boxText()) && REFUSE === 'off';
+}
+// data-max on <html>: the longest question it takes. data-refuse="off": Send stays off for a longer
+// one, without a word; "late": it turns on 2.5 s after there's text; without it, the question is sent and a
+// notice says it was too long.
+var late;
+const REFUSE = document.documentElement.dataset.refuse;
+const tooLong = (q) => q.length > (+document.documentElement.dataset.max || Infinity);
+setInterval(refresh, 150);
+function sendIt(how) {
+  const q = boxText();
+  if (!q || stopBtn || (tooLong(q) && REFUSE === 'off')) return;
+  if (how === 'enter') window.__realEnter = true;
+  else window.__realClick = true;
+  window.__sends = (window.__sends || 0) + 1;
+  window.__sentAt = Date.now();
+  window.__lastQ = q;
+  if (LIST) box().value = '';
+  else box().textContent = '';
+  refresh();
+  if (tooLong(q)) return addTurn(q), void main.append(h('div', { role: 'alert' }, 'The message you submitted was too long, please reload the conversation and submit something shorter.'));
+  // a new saved chat gets its own address, and stands in the sidebar by its first words
+  if (!/\/c\//.test(location.pathname) && !P.has('temporary-chat')) {
+    history.replaceState(null, '', `${(location.pathname.match(/^\/g\/g-p-[^/]+/) || [''])[0]}/c/${crypto.randomUUID()}`);
+    document.querySelector('.side p').after(h('a', { href: '#' }, q.slice(0, 60)));
+  }
+  answer(q);
+}
+
+// ---------- the answers ----------
+// the question itself (Margin's prompt also carries the chat and other notes)
+const asked = (q) => q.split('My question about that part:').pop();
+const SIMPLY = '<p>Simply: a square wave is symmetric so that only the odd sine waves line up with it.</p>';
+const EVEN = `<p>Because $(-1)^n = 1$ for even $n$, so $1 - (-1)^n = 0$. For odd $n$ it is $2$:</p>${'BIG'}<p>That gives <strong>$b_n = 4/(n\\pi)$</strong>.</p>`;
+const RICH = '<p>Here is code <span data-testid="webpage-citation-pill"><a href="https://en.wikipedia.org/wiki/Fourier_series?utm_source=chatgpt.com">wikipedia +1</a></span>:</p>'
+  + code('python', 'def b(n):\n    if n % 2 == 0:\n        return 0\n\n    return 4 / (n * pi)')
+  + '<ul><li>one $x^2$</li><li>two</li></ul>'
+  + '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table><p>Done here.</p>';
+// a long answer, several screens high: the turns before it leave the page while it's written
+let longs = 0;
+const long = () => (longs++, Array.from({ length: 60 }, (_, i) => `<p>Line ${i + 1} of long answer ${longs}.</p>`).join('') + `<p>End of long answer ${longs}.</p>`);
+// RICH: code, a list, a table, a source. LONG: see above. TWOPARTS: text, a tool, text. SLOWLY: a
+// slow answer. PAUSE: stops writing for 2.5 s half-way, its Stop button still up (PAUSE7: 7 s).
+// THINK: 12 s without a word, the line above it counting. HANG: never a word, and nothing moves.
+// STALL: stops half-way for good. (Stop stays up in all of them.)
+// APART: in two parts, and the first leaves the page once the second has pushed it far up.
+function answer(q) {
+  const t = addTurn(q);
+  const mine = asked(q);
+  const html = /RICH/.test(mine) ? inl(RICH)
+    : /LONG/.test(mine) ? long()
+    : /odd/i.test(mine) && !/simpl/i.test(mine) ? inl(EVEN).replace('BIG', big('b_n = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)'))
+    : SIMPLY;
+  t.apart = /APART/.test(mine);
+  const full = /TWOPARTS|APART/.test(mine) ? ['<p>First, a look at the coefficients.</p>', html] : [html];
+  stopBtn = btn(T.stop);
+  form.append(stopBtn);
+  refresh();
+  const step = /SLOWLY/.test(mine) ? 40 : 400;
+  let part = 0;
+  let i = 0;
+  const began = Date.now();
+  let wait = began + (/THINK/.test(mine) ? 12000 : /HANG/.test(mine) ? 1e9 : 400); // (it thinks for a moment)
+  let paused = false;
+  writing = () => {
+    if (/THINK/.test(mine) && !t.parts.length) for (const r of rows) if (r.turn === t) r.els.forEach((el) => (el.querySelector('.worked').textContent = `${T.think} ${Math.floor((Date.now() - began) / 1000)} s`));
+    if (Date.now() < wait) return;
+    if (/STALL/.test(mine) && i >= full[part].length / 2) return;
+    if (/PAUSE/.test(mine) && !paused && i >= full[part].length / 2) return (paused = true), void (wait = Date.now() + (/PAUSE7/.test(mine) ? 7000 : 2500));
+    i += step;
+    const whole = i >= full[part].length;
+    t.parts[part] = whole ? full[part] : full[part].slice(0, i).replace(/<[^>]*$/, '');
+    if (whole && part < full.length - 1) {
+      part++;
+      i = 0;
+      wait = Date.now() + 600;
+    } else if (whole) {
+      writing = null;
+      t.done = true;
+      stopBtn.remove();
+      stopBtn = null;
+      window.__finishedAt = Date.now();
+    }
+    repaint(t);
+    refresh();
+  };
+}
+// (the words come over the network, so in a background tab too, where a page's own timers crawl)
+let writing = null;
+new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 80)']))).onmessage = () => writing && writing();
+
+// ---------- the page as it opens ----------
+if (/\/c\//.test(location.pathname)) {
+  // a chat you had: a few older turns, then the one the tests ask about
+  for (let i = 1; i <= 6; i++) addTurn(`Older question ${i}: how do I get the cosine coefficients?`, { parts: [inl(`<p>Older answer ${i}: multiply by $\\cos(nx)$ and integrate over one period.</p>`) + '<p>The other terms drop out, because sines and cosines are orthogonal.</p>'.repeat(4)], done: true });
+  addTurn('What is the Fourier series of a square wave?', {
+    picture: true,
+    done: true,
+    parts: [[
+      '<p>Take the odd square wave $f(x) = 1$ on $(0, \\pi)$ and $-1$ on $(-\\pi, 0)$.</p>',
+      '<p>Because it is odd, every cosine coefficient vanishes: $a_n = 0$.</p>',
+      big('b_n = \\frac{2}{\\pi}\\int_0^{\\pi} \\sin(nx)\\,dx = \\frac{2}{n\\pi}\\left(1 - (-1)^n\\right)'),
+      '<p>So only odd $n$ survive, with $b_n = \\frac{4}{n\\pi}$:</p>',
+      big('f(x) = \\frac{4}{\\pi}\\sum_{k=0}^{\\infty} \\frac{\\sin((2k+1)x)}{2k+1}'),
+    ].map(inl).join('')],
+  });
+} else {
+  const start = h('div', { class: 'start' }, h('h1', {}, T.hi), P.has('temporary-chat') ? h('p', {}, "Temporary chat: this chat won't appear in history, use or create memories.") : null);
+  main.append(start);
+  makeBox(start);
+}
+</script></body></html>
