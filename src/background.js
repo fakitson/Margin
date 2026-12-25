@@ -327,6 +327,8 @@ function runJob(d, pickedUp) {
     const restart = async (url, why, force) => {
       reloading = true;
       try {
+        await backOnline(d.site); // (a short drop is waited out)
+        if (ended) return;
         await freshChat(st, url, d.origin, force);
         if (ended) return;
         st.url = d.url;
@@ -336,7 +338,7 @@ function runJob(d, pickedUp) {
         saveJobs();
         return true;
       } catch (e) {
-        finish(`${why} (${e.message})`);
+        finish(e.message === NO_NET ? NO_NET : `${why} (${e.message})`);
       } finally {
         reloading = false;
         lastHeard = Date.now();
@@ -363,6 +365,7 @@ function runJob(d, pickedUp) {
         lastHeard = Date.now();
         if (m.error) {
           if (m.transient && !d.gotText && !d.retried) return void retry(m.error);
+          if (m.transient) return void answers(d.site).then((there) => finish(there ? m.error : NO_NET));
           return finish(m.error);
         }
         if (m.sent && !d.sent) {
