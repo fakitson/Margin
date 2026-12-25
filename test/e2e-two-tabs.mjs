@@ -203,15 +203,60 @@ const two = await open(CHAT);
   ok(has(here, ...all) && has(there, ...all) && kept(s, ...all), "a follow-up in one tab and a question in the other at the same moment: both tabs have both, and both are saved", { here, there, s });
 }
 {
+  // one tab is getting an answer; you type your next question in the other, and that one is reloaded
+  hold = 2500;
+  await dbl(one, 6);
+  await one.keyboard.type("why Q7?");
+  await one.keyboard.press("Enter");
+  await until(two, (l) => l.notes.some((n) => /Q7/.test(n.q)), 2000);
+  await two.bringToFront();
+  await card(two, "Q7").locator(".foot input").fill("and Q8?");
+  await card(two, "Q7").locator(".foot input").press("Enter");
+  await pause(500);
+  await two.reload();
+  hold = 0;
+  const all = ["Q2", "Q3", "Q4+Q5", "Q6", "Q7+Q8"];
+  const [here, there] = await Promise.all([one, two].map((p) => until(p, (l) => has(l, ...all), 8000)));
+  await pause(600);
+  ok(has(here, ...all) && has(there, ...all) && kept(await saved(), ...all), "a next question typed in one tab while the other gets the answer is asked, even if you reload", { here, there });
+  ok(asked.filter((q) => q === "Q8").length === 1, "...once", asked);
+}
+{
+  // ...and one you take back, in either tab, isn't asked by the other
+  hold = 3500;
+  await dbl(one, 7);
+  await one.keyboard.type("why Q9?");
+  await one.keyboard.press("Enter");
+  await until(two, (l) => l.notes.some((n) => /Q9/.test(n.q)), 2000);
+  await two.bringToFront();
+  const back = async (page) => {
+    await card(two, "Q9").locator(".foot input").fill("and Q10?");
+    await card(two, "Q9").locator(".foot input").press("Enter");
+    const waits = card(page, "Q9").locator('[data-act="unqueue"]');
+    await card(one, "Q9").locator('[data-act="unqueue"]').waitFor({ timeout: 2500 });
+    await page.bringToFront();
+    await waits.click();
+    await card(page, "Q9").locator(".foot input").fill("");
+    await pause(300);
+  };
+  await back(two);
+  await back(one);
+  hold = 0;
+  const all = ["Q2", "Q3", "Q4+Q5", "Q6", "Q7+Q8", "Q9"];
+  await Promise.all([one, two].map((p) => until(p, (l) => has(l, ...all), 8000)));
+  await pause(1200);
+  ok(!asked.includes("Q10") && kept(await saved(), ...all), "a next question you take back, in either tab, isn't asked by the other", { asked, saved: await saved() });
+}
+{
   // opened again: nothing was lost on the way
   await one.reload();
-  const again = await until(one, (l) => has(l, "Q2", "Q3", "Q4+Q5", "Q6"));
-  ok(has(again, "Q2", "Q3", "Q4+Q5", "Q6"), "the chat opened again has all of them", again);
-  ok(asked.length === 6, "...and no question went out twice", asked);
+  const again = await until(one, (l) => has(l, "Q2", "Q3", "Q4+Q5", "Q6", "Q7+Q8", "Q9"));
+  ok(has(again, "Q2", "Q3", "Q4+Q5", "Q6", "Q7+Q8", "Q9"), "the chat opened again has all of them", again);
+  ok(asked.length === 9, "...and no question went out twice", asked);
   // a tab you close takes nothing with it
   await two.close();
   await pause(400);
-  ok(kept(await saved(), "Q2", "Q3", "Q4+Q5", "Q6"), "...nor does closing the other tab lose any", await saved());
+  ok(kept(await saved(), "Q2", "Q3", "Q4+Q5", "Q6", "Q7+Q8", "Q9"), "...nor does closing the other tab lose any", await saved());
 }
 {
   // a lot of notes, deleted in one go from the notes list (⋯, Delete notes…), and Undo: more than

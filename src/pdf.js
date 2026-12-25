@@ -1500,7 +1500,7 @@ function startMargin() {
     seenFigure,
   };
   // (one after the other, as on a website)
-  for (const src of ["md.js", "layer.js", "place.js", "notes-bar.js", "page.js"]) document.body.append(Object.assign(document.createElement("script"), { src, async: false }));
+  for (const src of ["md.js", "words.js", "note.js", "layer.js", "place.js", "notes-bar.js", "page.js"]) document.body.append(Object.assign(document.createElement("script"), { src, async: false }));
 }
 
 // ---------- a quiet first-time line in the room for notes ----------

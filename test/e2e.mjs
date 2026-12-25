@@ -370,6 +370,7 @@ await page.waitForTimeout(150);
 ok((await first.locator(".title").innerText()).trim() === "Sign of the bending moment, simply", "a follow-up updates the title to cover the whole note");
 ok(!/Note title/i.test(await first.locator(".body").innerText()), "no title lines in the note's answers");
 if (!record) ok(/<new_messages>[\s\S]*distributed load/.test((bodies[2] || {}).prompt || ""), "a follow-up also gets what was added to the main chat since");
+if (!record) ok(!/<new_messages>[\s\S]*Bernoulli/.test((bodies[2] || {}).prompt || ""), "...and not the answer it's about once more");
 ok(/^a-/.test((bodies[2] || {}).parent_message_uuid || "") && !((bodies[2] || {}).attachments || []).length && (bodies[2] || {}).prompt.length < 2000, "a follow-up continues the note's branch (small prompt, no conversation resent)");
 await page.waitForTimeout(900);
 await shot("4-notes");

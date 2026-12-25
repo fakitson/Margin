@@ -18,6 +18,8 @@
 
 ChatGPT and Gemini answer in a background tab next to yours.
 
+**Long chats:** the page holds only a part of them. So on Claude and ChatGPT, Margin reads the chat from the site itself, the way the page does, with your own login. That login is never saved and never sent anywhere else.
+
 ## Where your notes go
 
 They're saved in your browser. With sync on, they follow your browser login (Chrome or Edge) to your other computers, newest first: browsers give extensions only 100 KB for that. Settings can also keep a copy in a folder, as plain text files.

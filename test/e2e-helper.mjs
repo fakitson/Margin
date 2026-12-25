@@ -96,6 +96,7 @@ async function closeHelpers() {
   }
 }
 
+const told = new Set(); // every error a note showed
 async function open(name) {
   const site = SITES[name];
   const page = await ctx.newPage();
@@ -141,6 +142,7 @@ async function open(name) {
       }
       if (st.err) {
         error = st.err;
+        told.add(st.err.split("\n")[0]);
         done = Date.now() - t0;
         break;
       }
@@ -455,11 +457,7 @@ if (timingOnly) {
   ok(/couldn.t find the chat box/.test(nb.error) && !/logged in/.test(nb.error) && nb.done < 20000, `a helper page with no chat box is said in ${nb.done} ms: ${nb.error.split("\n")[0].slice(0, 120)}`);
   helperPage = "chat";
 
-  // An answer that stops half-way for good, ChatGPT's Stop button still up: what arrived, said
-  // to be unfinished, in under a minute (this used to wait 3 minutes and then pass half an
-  // answer off as the whole).
-  const st = await ask("STALL why do only odd n survive?", { wait: 90000 });
-  ok(/cut off/.test(st.error) && st.text.trim().length > 0 && st.done > 40000 && st.done < 75000, `an answer that stalls keeps what arrived and says it was cut off, in ${st.done} ms: ${st.error.split("\n")[0].slice(0, 100)} / ${JSON.stringify(st.text.slice(0, 40))}`);
+  // (an answer that stops half-way for good: see "slow" in e2e-new-pages.mjs)
   const back = await ask("Why do only odd n survive?");
   ok(!back.error && /for even/.test(back.text), `and the next question works ${back.error}`);
   await page.close();
@@ -530,6 +528,11 @@ if (timingOnly) {
   ok(!r.error && /print\(1\)/.test(r.text) && /<pre|<code/.test(html) && /<ol|<li/.test(html) && /Done here/.test(r.text), "Gemini: code block and list survive");
   ok(!/Copy|Show thinking|Secret reasoning|wikipedia|Python\s*\n\s*print/i.test(r.text), `none of Gemini's own UI (code header, Show thinking, sources): ${JSON.stringify(r.text.slice(0, 160))}`);
   await page.close();
+}
+// What a note says when it fails: one short line, in plain words. (The site's own words can make it a bit longer.)
+if (!timingOnly) {
+  const wordy = [...told].filter((t) => t.replace(/".*"/, "").length > 75 || /[()]|got stuck|helper tab/.test(t));
+  ok(told.size >= 5 && !wordy.length, `every error is one short line (${told.size} of them${wordy.length ? `; too much: ${wordy.join(" | ")}` : ""})`);
 }
 await ctx.close();
 server.close();

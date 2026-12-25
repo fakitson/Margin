@@ -146,7 +146,7 @@ await page.keyboard.type("STUCKSEND why?");
 await page.keyboard.press("Enter");
 await S(".card .err").waitFor({ state: "attached", timeout: 60000 });
 const err = await S(".card .err").innerText();
-ok(/Gemini got stuck sending your question/.test(err), `clear error: ${err.split("\n")[0].slice(0, 120)}`);
+ok(err.split("\n")[0] === "Margin couldn't ask Gemini. Try again, or ask in the main chat.", `one short line says it couldn't be sent: ${err.split("\n")[0].slice(0, 120)}`);
 ok(!frames.some((u) => /[?&]q=/.test(u)), "no ?q= link on Gemini");
 await S('[data-act="peek"]').click();
 await page.waitForTimeout(800);
