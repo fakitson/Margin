@@ -5,6 +5,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { firefoxManifest, backgroundImports } from "../scripts/firefox.mjs";
+import { siteFiles } from "../scripts/site.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ok = (cond, msg) => {
@@ -72,3 +73,6 @@ for (const f of ["src/popup.html", "src/notebook.html", "src/sheet.html", "src/s
 // "never by itself on a bank's site": the PDF button goes by the same list as the rest
 const hosts = ["src/page.js", "src/pdf-button.js"].map((f) => (/const SENSITIVE_HOST = .*/.exec(fs.readFileSync(path.join(root, f), "utf8")) || [])[0]);
 ok(hosts[0] && hosts[0] === hosts[1], "page.js and pdf-button.js leave the same sites alone");
+// The website opens shared links with Margin's own code: its copy (docs/share/) is the same
+const stale = siteFiles(root).filter(([f, data]) => !fs.existsSync(path.join(root, "docs/share", f)) || !data.equals(fs.readFileSync(path.join(root, "docs/share", f)))).map(([f]) => f);
+ok(!stale.length, `docs/share/ is up to date${stale.length ? ` (${stale.join(", ")}: run node scripts/site.mjs)` : ""}`);

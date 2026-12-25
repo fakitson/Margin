@@ -8,6 +8,7 @@
 | ask on a website | your question, the line or picture, the page's text, title and address (nothing after `?`) | the AI you picked |
 | ask on a bank, payment or sign-in page (only by right-click) | your question, that paragraph, the page's title and address. Never its text, never a picture | the AI you picked |
 | ask on a PDF | your question, the line, the PDF's text (a long one: the pages that matter for your line), its title and address (nothing after `?`), a picture of the slide or page you're asking on, what you asked on this PDF before. Never the file | the AI you picked |
+| copy a link to your notes | nothing. The notes are inside the link: whoever has the link can read them | nobody |
 | do nothing | "Is there a new version?", twice a day | GitHub |
 
 ## Where the side chats go

@@ -91,6 +91,7 @@ jobs:
           - e2e-session-notes.mjs
           - e2e-sort.mjs
           - e2e-share.mjs
+          - e2e-share-link.mjs
           - e2e-waiting.mjs
           - e2e-live.mjs
           - e2e-background.mjs

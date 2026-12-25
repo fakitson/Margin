@@ -37,9 +37,9 @@ ok(isTemporary("https://chatgpt.com/?temporary-chat=true") && !isTemporary("http
 // ---------- the website ----------
 // GitHub serves it under the project's exact name: with a small m the address is a 404
 {
-  const files = ["README.md", "CONTRIBUTING.md", "docs/index.html", ...fs.readdirSync(path.join(here, "../src")).map((f) => `src/${f}`)];
+  const files = ["README.md", "CONTRIBUTING.md", "docs/index.html", "docs/share.html", ...fs.readdirSync(path.join(here, "../src")).map((f) => `src/${f}`)];
   const links = files.flatMap((f) => [...read(f).matchAll(/https?:\/\/fakitson\.github\.io\/[^\s"')<`]*/g)].map((m) => `${f}: ${m[0]}`));
-  ok(links.length > 4 && links.every((l) => /github\.io\/Margin\/(?:$|social\.png$)/.test(l)), "website: every link to it is spelled as GitHub has it", links);
+  ok(links.length > 4 && links.every((l) => /github\.io\/Margin\/(?:$|(?:social\.png|share\.html)$)/.test(l)), "website: every link to it is spelled as GitHub has it", links);
   const page = read("docs/index.html");
   const needs = [...page.matchAll(/(?:src|href|poster)="(?!https?:|#|data:|mailto:)([^"]+)"|github\.io\/Margin\/([\w.-]+)"/g)].map((m) => m[1] || m[2]);
   ok(needs.length > 2 && needs.every((f) => fs.existsSync(path.join(here, "../docs", f))), "website: everything its page shows is in docs/", needs);
