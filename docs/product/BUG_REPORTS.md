@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **A long answer looked finished, or cut in half** (found Dec 25, on v1.4.0): its last line in sight was sliced by the field | Fixed. Next release | Nothing said there was more. | The last line fades softly, until you're at the end. Two checks per place in `e2e-next-question`. |
 | **A follow-up made the note bob up and down** (found Dec 25, on v1.4.0): low in the window it leapt up to 60 px, then came back | Fixed. Next release | The buttons under the answer go when you ask. Margin still counted them, plus room for new ones. | It counts them as gone, and glides. Two checks per place (chat, website) in `e2e-next-question`. |
 | **Answers with formulas flickered while they arrived** (found Dec 25, on v1.4.0): a `$` flashed by, the note jumped up to 38 px | Fixed. Next release | Half of a closing `$$` was shown. Formulas that start with a number showed raw. The placeholder took more room than its formula. | Held back until it's a formula. A check writes nine answers sign by sign: 35 flashes and jumps before, none now. |
 | **A crossed-out formula didn't look crossed out** (found Dec 25, on v1.4.0): a wrong step read like a right one | Fixed. Next release | The browser's line doesn't reach into a formula. | Margin draws the line itself. A check in `unit-render`. |

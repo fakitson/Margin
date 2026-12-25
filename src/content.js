@@ -2329,7 +2329,7 @@ ${followRule(note, turn.q)}`;
     const folds = to < from && card.matches(".folded, .tight");
     rec.glide = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)", fill: folds ? "forwards" : "none" });
     const body = card.querySelector(".body");
-    if (body) body.animate({ scrollbarWidth: ["none", "none"] }, 240); // (what doesn't fit yet will in a moment: no scrollbar for that)
+    if (body) body.animate({ scrollbarWidth: ["none", "none"], maskImage: ["none", "none"] }, 240); // (what doesn't fit yet will in a moment: no scrollbar for that, and no fade)
     if (!folds) return;
     card.classList.add("folding");
     if (body && !body.scrollTop) body.scrollTop = rec.bodyScroll || 0;
