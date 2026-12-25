@@ -9,6 +9,8 @@
 - **High contrast (Windows):** notes, settings and the notes page have edges, and you see which switches are on. Chats: not looked at yet.
 - **A site's pop-up windows, full screen, pages with their own zoom:** you can ask there too.
 - **Sentences:** a double-click no longer takes two when the page forgot a space, or after "100 °C.".
+- **Side notes and hover tips** inside a paragraph no longer cut the sentence.
+- **Very big code blocks:** asking froze the page for up to 30 seconds. Now under one.
 - **Keyboard only:** pressing a note's button keeps you in the note. Chats: not looked at yet.
 
 **Done, in the PDF part. Not on GitHub yet.**

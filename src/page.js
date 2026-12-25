@@ -526,7 +526,7 @@ ${globalThis.MarginMd.css}
     const d = getComputedStyle(el).display;
     if (/^(none|inline|contents|ruby|math)/.test(d)) return /^inline-/.test(d) && el.textContent.length > SHORT_LINE;
     // (a big first letter, as in magazines, is still part of its word)
-    return el.textContent.trim().length > 2 || getComputedStyle(el).cssFloat === "none";
+    return getComputedStyle(el).cssFloat === "none" || el.textContent.trim().length > 2;
   };
   // Words only a screen reader gets: a box a pixel small, somewhere in the middle of a sentence.
   const unseen = (el) => {
@@ -534,6 +534,47 @@ ${globalThis.MarginMd.css}
     const cs = getComputedStyle(el);
     return /^(absolute|fixed)$/.test(cs.position) && cs.display !== "none" && (cs.overflow !== "visible" || cs.clip !== "auto" || cs.clipPath !== "none");
   };
+  // Something set aside in the middle of a sentence, not part of it: a hover tip, a footnote that pops
+  // up, a note or a photo's caption floating beside the text.
+  function aside(el) {
+    let p = el.previousSibling;
+    if (!p) return false;
+    const cs = getComputedStyle(el);
+    if (!/^(absolute|fixed)$/.test(cs.position) && cs.cssFloat === "none") return false;
+    while (p && (p.nodeType === 3 ? !/\S/.test(p.data) : p.nodeType !== 1 || p.matches("input") || getComputedStyle(p).display === "none")) p = p.previousSibling;
+    if (!p || p.nodeName === "BR" || ![...el.parentElement.childNodes].some((n) => n.nodeType === 3 && /\S/.test(n.data))) return false;
+    const long = el.textContent.trim().length;
+    return long > 2 && long < 1200 && !el.closest(FORMULA) && !texOf(el) && (p.nodeType === 3 || !isBlock(p) || aside(p));
+  }
+  // The pieces of a line, without what's set aside in it: usually just the one.
+  const cutUp = new WeakMap();
+  function pieces(range) {
+    let out = cutUp.get(range);
+    if (out) return out;
+    out = [];
+    let from = null; // (where the next piece starts, once something is left out)
+    const w = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_ELEMENT);
+    const end = range.endContainer;
+    w.currentNode = range.startContainer; // (from there to where it ends, not through all of a long page)
+    for (let el = w.nextNode(); el; el = w.nextNode()) {
+      if (end.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && !end.contains(el)) break;
+      if (!range.intersectsNode(el) || el.contains(range.startContainer) || (from && from.contains(el)) || !aside(el)) continue;
+      const r = range.cloneRange();
+      if (from) r.setStartAfter(from);
+      r.setEndBefore(el);
+      out.push(r);
+      from = el;
+    }
+    if (from && !from.contains(range.endContainer)) {
+      const r = range.cloneRange();
+      r.setStartAfter(from);
+      out.push(r);
+    }
+    if (!from) out.push(range);
+    cutUp.set(range, out);
+    return out;
+  }
+  const rectsOf = (range) => pieces(range).flatMap((r) => [...r.getClientRects()]);
   const blockAt = (node) => {
     let el = node.nodeType === 1 ? node : node.parentElement;
     while (el && el !== document.body && !isBlock(el)) el = el.parentElement;
@@ -552,8 +593,20 @@ ${globalThis.MarginMd.css}
       last = b;
       out.push(t);
     };
+    // From the child the stretch starts in to the one it ends in. (Asking the browser about each child
+    // takes longer the more there are: a page with a very big block of code stood still.)
+    const { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = range;
+    const inside = (n, x) => {
+      while (x && x.parentNode !== n) x = x.parentNode;
+      return x;
+    };
+    const visitAll = (n) => {
+      let c = n === sc ? n.childNodes[so] : n.contains(sc) ? inside(n, sc) : n.firstChild;
+      const last = n === ec ? n.childNodes[eo - 1] : n.contains(ec) ? inside(n, ec) : n.lastChild;
+      if (!last || (n === sc && n === ec && so >= eo)) return;
+      for (; c; c = c === last ? null : c.nextSibling) visit(c);
+    };
     const visit = (n) => {
-      if (!range.intersectsNode(n)) return;
       if (n.nodeType === 3) {
         const t = n.data.slice(n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : undefined);
         if (/\S/.test(t)) say(t, n);
@@ -561,9 +614,9 @@ ${globalThis.MarginMd.css}
       } else if (n.nodeType === 1 && !n.matches(UNREAD) && getComputedStyle(n).display !== "none") {
         const f = texOf(n);
         if (f) say(`$${f}$`, n.parentElement);
-        else if (unseen(n)) return;
+        else if (unseen(n) || (!n.contains(range.startContainer) && aside(n))) return;
         else if (n.tagName === "BR") out.push(" ");
-        else n.childNodes.forEach(visit);
+        else visitAll(n);
       }
     };
     visit(range.commonAncestorContainer);
@@ -626,7 +679,7 @@ ${globalThis.MarginMd.css}
         else if (c.tagName === "BR") put(null, "\n");
         else {
           const tex = texOf(c);
-          if (!tex && unseen(c)) continue;
+          if (!tex && (unseen(c) || aside(c))) continue;
           const own = isBlock(c);
           if (own) put(null, "\n");
           if (tex) put(c, "\uFFFC");
@@ -663,7 +716,7 @@ ${globalThis.MarginMd.css}
     return r;
   }
   // is the mouse on this text, not on a blank spot beside or below it?
-  const onText = (range, e) => [...range.getClientRects()].some((q) => q.width && e.clientX > q.left - 6 && e.clientX < q.right + 6 && e.clientY > q.top - q.height * 0.45 && e.clientY < q.bottom + q.height * 0.45);
+  const onText = (range, e) => rectsOf(range).some((q) => q.width && e.clientX > q.left - 6 && e.clientX < q.right + 6 && e.clientY > q.top - q.height * 0.45 && e.clientY < q.bottom + q.height * 0.45);
   // A word worth a "What does it mean?" of its own (not "the" or "of").
   const COMMON = new Set("the and for are but not you all any can had her was one our out has him his how its may new now old see two way who did get got let put say she too use that with have this will your from they know want been good much some time very when come here just like long make many more only over such take than them well were what also into then there these those their which while where would could should about after again being below between both does down during each further most once other same under until each every because before since still upon than though through".split(" "));
   const askable = (w) => (/^\p{L}[\p{L}\p{M}'’-]{2,29}$/u.test(w) && !COMMON.has(w.toLowerCase())) || /^[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]{2,12}$/.test(w);
@@ -1773,7 +1826,7 @@ ${globalThis.MarginMd.css}
     const hides = new Map();
     const hidden = (el) => {
       if (!el || el === document.body) return false;
-      if (!hides.has(el)) hides.set(el, hidden(el.parentElement) || el.matches("rt, rp") || (unseen(el) && !el.closest(FORMULA)));
+      if (!hides.has(el)) hides.set(el, hidden(el.parentElement) || el.matches("rt, rp") || (unseen(el) && !el.closest(FORMULA)) || aside(el));
       return hides.get(el);
     };
     const nodes = [];
@@ -1851,12 +1904,12 @@ ${globalThis.MarginMd.css}
     rec.range = r;
     rec.words = r ? r.toString() : "";
     rec.home = null;
-    if (r && marks && note.kind !== "summary" && note.kind !== "picture") marks.add(r); // (a summary doesn't highlight the headline; a picture has no words to)
-    if (r && markOn && note.id === focusedId && marks.has(r)) markOn.add(r);
+    if (r && marks && note.kind !== "summary" && note.kind !== "picture") pieces(r).forEach((q) => marks.add(q)); // (a summary doesn't highlight the headline; a picture has no words to)
+    if (r && markOn && note.id === focusedId && marks.has(pieces(r)[0])) pieces(r).forEach((q) => markOn.add(q));
     if (!cards.has(note.id)) cards.set(note.id, rec);
   }
   const unmark = (rec) => {
-    if (rec.range && marks) marks.delete(rec.range), markOn.delete(rec.range);
+    if (rec.range && marks) for (const q of pieces(rec.range)) marks.delete(q), markOn.delete(q);
   };
 
   // ---------- the note you're on ----------
@@ -1881,7 +1934,7 @@ ${globalThis.MarginMd.css}
       focusedId = id;
       if (markOn) {
         markOn.clear();
-        if (now && now.range && marks.has(now.range)) markOn.add(now.range);
+        if (now && now.range && marks.has(pieces(now.range)[0])) pieces(now.range).forEach((q) => markOn.add(q));
       }
       // its suggestions open, the last one's close
       for (const rec of [old, now]) if (rec && rec.card && rec.card.isConnected) grow(rec, () => rec.card.classList.toggle("on", rec === now)), (rec.closing = rec === old);
@@ -1946,6 +1999,19 @@ ${globalThis.MarginMd.css}
     const d = x1 === x2 ? `M${R(x1)},${R(y1)} L${R(x2)},${R(y2)}` : `M${R(x1)},${R(y1)} L${R(x1)},${R(y2 - sy * rr)} Q${R(x1)},${R(y2)} ${R(x1 + sx * rr)},${R(y2)} L${R(x2)},${R(y2)}`;
     return wire(d, dot ? x1 : null, y1, strong);
   };
+  // The block a line is in; of a very long one, only what's around the line.
+  function nearby(range) {
+    const block = blockAt(range.startContainer);
+    const all = rangeOf(block);
+    if (block.childNodes.length < 400) return all;
+    for (const [end, back] of [["startContainer", true], ["endContainer", false]]) {
+      let n = range[end];
+      while (n && n.parentNode !== block) n = n.parentNode;
+      for (let i = 0; n && i < 80; i++) n = back ? n.previousSibling : n.nextSibling;
+      if (n) back ? all.setStartBefore(n) : all.setEndAfter(n);
+    }
+    return all;
+  }
   // The column of text a line is in, so its note clears all of it: a table can be much narrower than
   // the text above and below it, and a quote or a list is set in a little. (from, to: where the text
   // starts and ends on the line's first row: a sentence can end halfway along it, and a fact box can
@@ -1956,7 +2022,7 @@ ${globalThis.MarginMd.css}
     const [first] = rects;
     let from = first.left;
     let to = first.right;
-    for (const q of el === document.body ? rects : [...rects, ...rangeOf(blockAt(range.startContainer)).getClientRects()])
+    for (const q of el === document.body ? rects : [...rects, ...nearby(range).getClientRects()])
       if (q.width > 0.5 && q.top < first.bottom - 3 && q.bottom > first.top + 3) (from = Math.min(from, q.left)), (to = Math.max(to, q.right));
     const vw = document.documentElement.clientWidth;
     const widen = (box, most) => {
@@ -2059,7 +2125,7 @@ ${globalThis.MarginMd.css}
       if (rec.stand) rec = rec.stand; // (big, in the middle of the screen: its place stays free)
       const it = { n, rec, card: rec.card };
       items.push(it);
-      const rects = rec.range ? [...rec.range.getClientRects()].filter((q) => q.width > 0.5 && q.height > 0.5) : [];
+      const rects = rec.range ? rectsOf(rec.range).filter((q) => q.width > 0.5 && q.height > 0.5) : [];
       if (rects.length) {
         const page = (q) => ({ left: q.left + sx, right: q.right + sx, top: q.top + sy, bottom: q.bottom + sy });
         it.first = page(rects[0]);

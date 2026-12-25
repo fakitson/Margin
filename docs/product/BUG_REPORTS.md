@@ -6,6 +6,8 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites: a page with a very big code block froze when you asked, up to 30 seconds** (found Dec 25) | Fixed. Next release | Reading the text around your line got far slower the longer the block. | Under a second now. 2 checks in `e2e-web-lines`; the old code takes 13 seconds there. |
+| **Websites: a hover tip or a side note cut a sentence in half** (found Dec 25) | Fixed. Next release | Margin took it for the end of the line. | It's left out: whole sentence picked, only the sentence tinted. 3 checks in `e2e-web-lines`, all fail on the old code. Still to do (rare): an ad put inside a paragraph, and each word in a box of its own. |
 | **Websites and PDFs: two sentences picked instead of one** (found Dec 25) | Fixed. Next release | No space after the full stop, « oui. », "100 °C.", or a next sentence starting with "iPads". | Each is its own sentence now. 5 checks in `unit-pure`, 4 of them fail on the old code. |
 | **Websites: the question box was dead in a site's pop-up window, and invisible in full screen** (found Dec 25) | Fixed. Next release | The browser draws those above everything, and locks what's outside such a window. | Margin moves in there while you ask, and back when it closes. Pages zoomed by their own code: the box is beside its line again. 6 checks in `e2e-web-lines`; the old code fails in all three places. |
 | **Windows' high contrast: switches in the settings were invisible** (found Dec 25) | Fixed, also on the first page and the notes page. Next release | Same cause as the notes: only shadows and tints. | Lines, a filled switch when it's on, a frame around what's picked. Check in `e2e-web`, failed before. |
