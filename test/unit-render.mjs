@@ -680,5 +680,26 @@ for (const [name, md] of Object.entries(WIDE)) {
   ok(!r.alone.length, `its bracket, quote mark or full stop is on the same line${few(r.alone)}`);
   ok(r.broke > 0 && !r.brackets.length && !r.out.length, `one wider than the note goes on in the next line, not in the middle of its brackets${few(r.brackets)}${few(r.out)}`);
 }
+// A formula too wide for a narrow note, also in a point: its own line scrolls, never the note.
+// Words written as a formula are words: they go on in the next line.
+{
+  const r = await page.evaluate(() => {
+    const root = "\\sqrt{(x_1 - x_2)^2 + (y_1 - y_2)^2 + (z_1 - z_2)^2 + \\epsilon}";
+    const card = window.BODY.closest(".card");
+    card.style.width = "248px";
+    window.A.innerHTML = window.M.renderMd(`The distance is $${root}$, so.\n\n- First $${root}$, then more.\n- Second, short.\n  1. Under it: $${root}$.\n- Short: $x$.`);
+    const lines = [...window.A.querySelectorAll(".katex")].filter((k) => k.dataset.tex === root).map((k) => k.closest("p"));
+    const own = lines.map((p) => !!p && p.scrollWidth > p.clientWidth && getComputedStyle(p).overflowX === "auto" && getComputedStyle(p).maskImage !== "none");
+    const note = window.BODY.scrollWidth - window.BODY.clientWidth;
+    const plain = !window.A.querySelector(":scope > ul > li:last-child p");
+    window.A.innerHTML = window.M.renderMd("So $\\text{where every load on the beam is counted only once}$.\n\n- And $\\text{the same words, but in a point of a list}$.");
+    const words = window.BODY.scrollWidth - window.BODY.clientWidth;
+    const inLine = [...window.A.querySelectorAll("p")].every((p) => p.scrollWidth <= p.clientWidth);
+    card.style.width = "340px";
+    return { own, note, plain, words, inLine, said: window.A.innerText };
+  });
+  ok(r.own.length === 3 && r.own.every(Boolean) && r.note <= 0 && r.plain, `a formula too wide for the note: only its own line scrolls, fading at the edge (${JSON.stringify([r.own, r.note, r.plain])})`);
+  ok(r.words <= 0 && r.inLine && /counted only once\./.test(r.said), `words written as a formula go on in the next line (${r.words}px too wide)`);
+}
 ok(!errors.length, `no page errors${errors.length ? `: ${errors[0]}` : ""}`);
 await browser.close();
