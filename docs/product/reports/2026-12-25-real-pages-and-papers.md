@@ -11,6 +11,7 @@
 - **Slides:** points without a dot are a line each.
 - **Tables:** long ones get an *Ask*. Title bars and menu logos don't.
 - **Code:** each command is a line of its own.
+- **Landscape pages** stored turned: every line answers now.
 
 **Checked:** the website and PDF suites, the main chat suites, and copies of real websites, papers and slides.
 

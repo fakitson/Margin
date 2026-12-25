@@ -108,6 +108,18 @@ endstream endobj
 6 0 obj<</Type/Font/Subtype/Type1/BaseFont/Courier>>endobj
 trailer<</Root 1 0 R>>
 %%EOF`);
+// (landscape pages, stored upright and turned: 90, 180 and 270 degrees)
+const TURNS = [[90, "0 1 -1 0 72 72", "612 792"], [180, "-1 0 0 -1 720 72", "792 612"], [270, "0 -1 1 0 540 720", "612 792"]];
+const TURNED = Buffer.from(`%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[${TURNS.map((_, i) => `${4 + 2 * i} 0 R`).join(" ")}]/Count 3>>endobj
+3 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+${TURNS.map(([deg, m, size], i) => {
+  const text = `BT /F1 20 Tf ${m} Tm (This page is stored turned by ${deg} degrees.) Tj 0 -60 Td (The second line says something else.) Tj ET`;
+  return `${4 + 2 * i} 0 obj<</Type/Page/Parent 2 0 R/Rotate ${deg}/MediaBox[0 0 ${size}]/Contents ${5 + 2 * i} 0 R/Resources<</Font<</F1 3 0 R>>>>>>endobj\n${5 + 2 * i} 0 obj<</Length ${text.length}>>stream\n${text}\nendstream endobj`;
+}).join("\n")}
+trailer<</Root 1 0 R>>
+%%EOF`);
 // (one page with a password on it, "open sesame")
 const PROTECTED = Buffer.from("JVBERi0xLjMKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSCj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9CYXNlRm9udCAvSGVsdmV0aWNhIC9FbmNvZGluZyAvV2luQW5zaUVuY29kaW5nIC9OYW1lIC9GMSAvU3VidHlwZSAvVHlwZTEgL1R5cGUgL0ZvbnQKPj4KZW5kb2JqCjMgMCBvYmoKPDwKL0NvbnRlbnRzIDggMCBSIC9NZWRpYUJveCBbIDAgMCA2MTIgNzkyIF0gL1BhcmVudCA3IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9QYWdlTW9kZSAvVXNlTm9uZSAvUGFnZXMgNyAwIFIgL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL0F1dGhvciAoXDI2MFwwMDBNXDMxMmRcMjIwXDMxNVwwMjRhKSAvQ3JlYXRpb25EYXRlIChcMjI1VFwwMjBcMjI0L1wzMTNcMjIzUyBcMDM0XDIyMFwyNzByXDMxNlwyNDB3IFwzMDJkN1wyNDNyXDI0NykgL0NyZWF0b3IgKFwyNjBcMDAwTVwzMTJkXDIyMFwzMTVcMDI0YSkgL0tleXdvcmRzICgpIC9Nb2REYXRlIChcMjI1VFwwMjBcMjI0L1wzMTNcMjIzUyBcMDM0XDIyMFwyNzByXDMxNlwyNDB3IFwzMDJkN1wyNDNyXDI0NykgL1Byb2R1Y2VyIChcMjAzXDAxM1JcMzEzb1wyMTFcMzU2XDAwMHBcMDE3XDM2MFwzMTRcMDA3XDMzMFwzMzZcKGlcMjAwNWJcMzUyYlwyNTVcMjI1XDAyNFFzXDAxN1wyMjZcMjAwUS1aXDI3M1wyNjVNKSAKICAvU3ViamVjdCAoXDI0NFwwMDBRXDMyNHhcMjM2XDMxM1wwMDd7SlwzMDQpIC9UaXRsZSAoXDIyNFwwMjZDXDMxMT1cMjM0XDMxNFwwMjJlSlwzMjJcMzczKSAvVHJhcHBlZCAvRmFsc2UKPj4KZW5kb2JqCjYgMCBvYmoKPDwKL0ZpbHRlciAvU3RhbmRhcmQgL0xlbmd0aCAxMjggL08gPDlGNTREQTc0QUI2RDlCN0M5MUU1QUNGQkZGRjJEQkNEMUQzM0E5NzkzMUU0MjE4REU2NzUyMkU0RDFGRTU3MTA+IC9QIC00IC9SIDMgL1UgPDQ1QTdDMEE2MjYzMTg1MUIzRkY0RjFEMEREQjdDMzFFMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA+IAogIC9WIDIKPj4KZW5kb2JqCjcgMCBvYmoKPDwKL0NvdW50IDEgL0tpZHMgWyAzIDAgUiBdIC9UeXBlIC9QYWdlcwo+PgplbmRvYmoKOCAwIG9iago8PAovRmlsdGVyIFsgL0FTQ0lJODVEZWNvZGUgL0ZsYXRlRGVjb2RlIF0gL0xlbmd0aCAxMTYKPj4Kc3RyZWFtChJ4ICnvJdnzBztOWUWPnVPPcSG2FOxO7qgBqJjsxRQ8IGlkxl77dxfqQdm9aM+evI/WpJgE0WkduNp0Sz/HLo9lGR7kLQxqe49IIT0I30kUx8iAnJwsFLf7kCdM2dQhr/x8Hq2V8DvAydOZY/JxyXjWGSdFZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgOQowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwNjEgMDAwMDAgbiAKMDAwMDAwMDA5MiAwMDAwMCBuIAowMDAwMDAwMTk5IDAwMDAwIG4gCjAwMDAwMDAzOTIgMDAwMDAgbiAKMDAwMDAwMDQ2MCAwMDAwMCBuIAowMDAwMDAwOTQ5IDAwMDAwIG4gCjAwMDAwMDExNTkgMDAwMDAgbiAKMDAwMDAwMTIxOCAwMDAwMCBuIAp0cmFpbGVyCjw8Ci9FbmNyeXB0IDYgMCBSCi9JRCAKWzw5YTFkOGIyNjkxYTgxMTQxNTg4YzAxZjExMjAwY2E2ZT48OWExZDhiMjY5MWE4MTE0MTU4OGMwMWYxMTIwMGNhNmU+XQolIFJlcG9ydExhYiBnZW5lcmF0ZWQgUERGIGRvY3VtZW50IC0tIGRpZ2VzdCAob3BlbnNvdXJjZSkKCi9JbmZvIDUgMCBSCi9Sb290IDQgMCBSCi9TaXplIDkKPj4Kc3RhcnR4cmVmCjE0MjQKJSVFT0YK", "base64");
 
@@ -122,7 +134,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // pictures uploaded to claude.ai
 const pdfGets = []; // the course site's PDFs, fetched: { path, cookie }
-const FILES = { "/files/onepage.pdf": ONEPAGE, "/files/oldtex.pdf": OLDTEX, "/files/points.pdf": POINTS, "/files/lecture.pdf": LECTURE, "/files/42/download": LECTURE, "/files/slides.pdf": SLIDES, "/files/handout.pdf": HANDOUT, "/files/scan.pdf": SCAN, "/files/columns.pdf": COLUMNS, "/files/protected.pdf": PROTECTED };
+const FILES = { "/files/onepage.pdf": ONEPAGE, "/files/oldtex.pdf": OLDTEX, "/files/points.pdf": POINTS, "/files/turned.pdf": TURNED, "/files/lecture.pdf": LECTURE, "/files/42/download": LECTURE, "/files/slides.pdf": SLIDES, "/files/handout.pdf": HANDOUT, "/files/scan.pdf": SCAN, "/files/columns.pdf": COLUMNS, "/files/protected.pdf": PROTECTED };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = req.headers.host || "";
   const u = new URL(req.url, "https://x");
@@ -687,6 +699,20 @@ await ready(page);
   await esc(page);
   const long = await dbl(page, 1, "shops");
   ok(/^> first <- lm\(sales ~ year,\s+data = shops\)$/.test(long.line), "...with all of its lines when it goes on, and not the sentence above it", long.line);
+  await esc(page);
+}
+
+await page.goto(viewer({ file: "https://school.example/files/turned.pdf" }));
+await ready(page);
+for (const [i, [deg]] of TURNS.entries()) {
+  await page.evaluate((n) => { const r = document.querySelector(`.page[data-page="${n}"]`).getBoundingClientRect(); scrollTo(0, scrollY + r.top - 100); }, i + 1); // prettier-ignore
+  await page.waitForFunction((n) => document.querySelector(`.page[data-page="${n}"] .textLayer span`), i + 1);
+  // (where the words are on the picture of the page: 72 in, and 72 down)
+  const spot = await page.evaluate((n) => { const r = document.querySelector(`.page[data-page="${n}"]`).getBoundingClientRect(); return { x: r.left + (110 / 792) * r.width, y: r.top + (66 / 612) * r.height, wide: r.width > r.height }; }, i + 1); // prettier-ignore
+  await page.mouse.dblclick(spot.x, spot.y);
+  await page.waitForTimeout(400);
+  const quote = await page.evaluate(() => document.querySelector("margin-page")?.shadowRoot.querySelector(".card.asking")?.innerText || "");
+  ok(spot.wide && quote.includes(`This page is stored turned by ${deg} degrees.`) && !quote.includes("second"), `a page that's stored turned (${deg} degrees): double-click a line, and it's that line`, quote);
   await esc(page);
 }
 
