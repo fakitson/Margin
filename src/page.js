@@ -454,7 +454,9 @@ ${globalThis.MarginMd.css}
   // line itself; in a longer paragraph it's the sentence; in a table, the row; in code, that line of
   // code. Never on something you click, move or type in, and never where there's no text.
   const NOT_A_LINE = 'a[href], button, input, textarea, select, option, label, summary, video, audio, [draggable="true"], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="textbox"], [role="combobox"], [role="gridcell"], [role="treeitem"], margin-page';
-  const UNREAD = "script, style, noscript, template, margin-page"; // text in the page that nobody sees
+  const UNREAD = "script, style, noscript, template, margin-page, rt, rp"; // text nobody sees, and the small reading aids over Japanese words
+  const CELL = "td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]"; // (some sites build a table without the table tags)
+  const ROW = "tr, [role=row]";
   const SHORT_LINE = 140; // up to this many letters, a paragraph is one line
   // Formulas on the page, as TeX: KaTeX, MathJax, MathML, and Wikipedia's (a picture whose
   // description is the TeX). "": it isn't one, or it doesn't say its TeX (then its text is read as it is).
@@ -500,8 +502,8 @@ ${globalThis.MarginMd.css}
     const say = (t, at) => {
       const b = blockAt(at);
       if (last && b && b !== last) {
-        const [c1, c2] = [last.closest("td, th"), b.closest("td, th")];
-        out.push(c1 && c2 && c1 !== c2 && c1.parentElement === c2.parentElement ? " | " : " ");
+        const [c1, c2] = [last.closest(CELL), b.closest(CELL)];
+        out.push(c1 && c2 && c1 !== c2 && c1.closest(ROW) === c2.closest(ROW) ? " | " : " ");
       }
       last = b;
       out.push(t);
@@ -547,7 +549,7 @@ ${globalThis.MarginMd.css}
       const rest = text.slice(end, end + 40).trimStart();
       const before = text.slice(Math.max(0, m.index - 16), m.index);
       if (rest) {
-        if (/^\p{Ll}/u.test(rest)) continue; // it goes on in small letters
+        if (/^\p{Ll}/u.test(rest) && !/^[。！？]/.test(m[0])) continue; // it goes on in small letters
         if (/^[.,;:)\]]/.test(rest)) continue; // "Z1, . . . , Zn": LaTeX spaces its dots
         if (/\.\s+$/.test(before) && m[0] === "." && !STARTS.test(rest)) continue; // "a1 + . . . + an"
         if (/^\.(?!\.)/.test(m[0])) {
@@ -605,8 +607,8 @@ ${globalThis.MarginMd.css}
   }
   // A row of a table of facts (not a table that only lays out the page), or null.
   function rowOf(block) {
-    const row = block.closest("td, th") && block.closest("tr");
-    const cells = row ? [...row.cells].filter((c) => /\S/.test(c.textContent)) : [];
+    const row = block.closest(CELL) && block.closest(ROW);
+    const cells = row ? [...(row.cells || row.querySelectorAll(CELL))].filter((c) => /\S/.test(c.textContent)) : [];
     if (cells.length < 2 || norm(row.textContent).length > 300 || row.querySelector("table") || /^(presentation|none)$/.test(row.closest("table")?.getAttribute("role") || "")) return null;
     const r = document.createRange();
     r.setStart(cells[0], 0);
@@ -628,7 +630,9 @@ ${globalThis.MarginMd.css}
     const picked = norm(sel.toString());
     if (!f && /\s/.test(picked)) return null; // you went on to select more than a word: that's what you mean
     const r = sel.rangeCount ? sel.getRangeAt(0) : null;
-    const at = f || (r && r.startContainer);
+    let at = f || (r && r.startContainer);
+    const aid = at && !f && at.parentElement && at.parentElement.closest("rt"); // (a reading aid: the word it's over)
+    if (aid) at = document.createTreeWalker(aid.closest("ruby") || aid, NodeFilter.SHOW_TEXT).nextNode();
     if (!at || (!f && at.nodeType !== 3)) return null;
     const block = blockAt(f ? f.parentElement : at);
     if (!block || !block.contains(el)) return null;
@@ -732,7 +736,8 @@ ${globalThis.MarginMd.css}
       const re = seek(q, "\\s+", "[\\s\\S]{0,400}?");
       const code = codeIn(q) != null;
       if (re) re.lastIndex = Math.max(0, para ? t.indexOf(para) : 0);
-      const m = re && (re.exec(t) || re.exec(t)); // (from there; else, the second time, from the top)
+      const whole = seek(norm((cards.get(note.id) || {}).words) || q, "\\s+", "[\\s\\S]{0,400}?"); // (with the words in it that nobody sees)
+      const m = (re && (re.exec(t) || re.exec(t))) || (whole && whole.exec(t)); // (from there; else, the second time, from the top)
       at = m ? m.index : -1;
       if (m) t = `${t.slice(0, at)}⟦${code ? m[0] : q}⟧${t.slice(at + m[0].length)}`;
     }
@@ -1717,7 +1722,7 @@ ${globalThis.MarginMd.css}
     const hides = new Map();
     const hidden = (el) => {
       if (!el || el === document.body) return false;
-      if (!hides.has(el)) hides.set(el, hidden(el.parentElement) || (unseen(el) && !el.closest(FORMULA)));
+      if (!hides.has(el)) hides.set(el, hidden(el.parentElement) || el.matches("rt, rp") || (unseen(el) && !el.closest(FORMULA)));
       return hides.get(el);
     };
     const nodes = [];
