@@ -926,12 +926,14 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
   await page.waitForTimeout(600);
   ok(bodies.length === n + 1 && (await M(".card .err").count()) === 2, `...back online: asked and answered without a click (${bodies.length - n} asked, ${await M(".card .err").count()} notes without an answer)`);
   // the connection drops right after you asked: never typed into a background tab, answered once it's back
-  for (const [how, wait] of [["your computer says it's offline", 3000], ["Wi-Fi without internet, for a moment", 2500]]) {
+  for (const [how, wait] of [["your computer says it's offline", 3000], ["Wi-Fi without internet, for a moment", 2500], ["your question goes to ChatGPT", 4500]]) {
     const had = bodies.length;
     const tabs = await sw.evaluate(async () => (await chrome.tabs.query({})).length);
-    const whole = how.startsWith("your");
+    const whole = how === "your computer says it's offline";
+    const typed = /ChatGPT/.test(how); // (asked in a tab: there it's only counted by its answer)
+    if (typed) await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "chatgpt" }));
     drop = true;
-    await askOne(whole ? "labour market" : "one economist said", whole ? 1 : 3);
+    await askOne(whole ? "labour market" : typed ? "the decision had been widely expected" : "one economist said", whole ? 1 : 3);
     await page.waitForTimeout(300);
     if (whole) await ctx.setOffline(true);
     await page.waitForTimeout(wait);
@@ -940,9 +942,10 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
     const waits = whole ? gone.some((c) => /^You're offline/.test(c.says)) : gone.some((c) => c.busy);
     drop = false;
     if (whole) await ctx.setOffline(false);
-    for (let i = 0; i < 100 && (bodies.length === had || (await last()).some((c) => c.busy)); i++) await page.waitForTimeout(100);
+    for (let i = 0; i < 100 && ((!typed && bodies.length === had) || (await last()).some((c) => c.busy)); i++) await page.waitForTimeout(100);
     const after = await last();
-    ok(waits && bodies.length === had + 1 && !after.some((c) => c.busy || /offline|helper tab/i.test(c.text)) && (await sw.evaluate(async () => (await chrome.tabs.query({})).length)) === tabs, `the connection drops right after you asked (${how}): the answer comes by itself once it's back`); // prettier-ignore
+    ok(waits && bodies.length === had + (typed ? 0 : 1) && !after.some((c) => c.busy || /offline|helper tab/i.test(c.text)) && (typed || (await sw.evaluate(async () => (await chrome.tabs.query({})).length)) === tabs), `the connection drops right after you asked (${how}): the answer comes by itself once it's back`); // prettier-ignore
+    if (typed) await sw.evaluate(() => chrome.storage.local.remove("pageEngine"));
   }
   await page.goto("about:blank");
   await page.waitForTimeout(300);
