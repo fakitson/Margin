@@ -180,6 +180,32 @@ for (const [way, back] of [
   ok(!a.big && !a.shade && a.notes === 4 && same(a.places, before.places) && a.scrolled === before.scrolled && !a.asking, `chat: ${way} puts it back exactly where it was, and nothing is left over`, { places: a.places, before: before.places, notes: a.notes, shade: a.shade });
 }
 
+// Every button in the row has its words in the middle: with Study mode's "Test me" too
+{
+  await sw.evaluate(() => chrome.storage.local.set({ studyMode: true }));
+  await chat(four());
+  await card(0).locator(".a").first().click({ position: { x: 5, y: 5 } });
+  await wait(settled);
+  // (where its capitals are: the baseline, an empty box stands on it, less half their height)
+  const off = await card(0).locator(".more-row > button").evaluateAll((all) =>
+    all.map((b) => {
+      const words = b.querySelector(":scope > span:not(.roomy)") || b;
+      const mark = Object.assign(document.createElement("i"), { style: "display:inline-block;width:0;height:0" });
+      words.prepend(mark);
+      const s = getComputedStyle(words);
+      const g = document.createElement("canvas").getContext("2d");
+      g.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      const r = b.getBoundingClientRect();
+      const d = mark.getBoundingClientRect().bottom - g.measureText("H").actualBoundingBoxAscent / 2 - (r.top + r.height / 2);
+      mark.remove();
+      return Math.round(d * 10) / 10;
+    })
+  );
+  ok(off.length === 3 && off.every((d) => Math.abs(d) < 1.2 && Math.abs(d - off[0]) < 0.3), "chat: the words on a note's small buttons sit in the middle of them, all at one height", off);
+  await sw.evaluate(() => chrome.storage.local.set({ studyMode: false }));
+  await chat(four());
+}
+
 // With a finger, with the keyboard, in Windows' high contrast (websites: test/e2e-web-lines.mjs)
 {
   await chat(four());

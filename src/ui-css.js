@@ -289,6 +289,8 @@ ${window.MarginMd.css}
 .card.focus .more { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows .26s var(--ease), opacity .2s ease .05s, visibility 0s; }
 .card.focus .more.fresh { animation: grow .3s var(--ease) both; }
 @keyframes grow { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+/* a button's words sit exactly in its middle, whatever the font (older browsers: a hair too high) */
+.more-row > button, .more-row > button > span, .chips button { text-box: trim-both cap alphabetic; }
 .more-row > button, .chips button {
   border: 0; background: var(--chip); color: var(--muted); border-radius: 999px; height: 28px; line-height: 28px; white-space: nowrap;
   font: inherit; font-size: 12.5px; font-weight: 500; padding: 0 12px; cursor: pointer; transition: background .15s ease, color .15s ease, box-shadow .15s ease, transform .15s var(--spring);

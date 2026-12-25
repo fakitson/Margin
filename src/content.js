@@ -2425,11 +2425,11 @@ ${followRule(note, turn.q)}`;
     // One-click follow-ups sit under the follow-up field and open up only on the note you're
     // working with (the one you clicked or just asked), so a page of notes stays calm and
     // nothing above them moves when they appear.
-    const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}${SEND_LABEL}</button>` : "";
+    const toSession = inCode() ? `<button class="to-session" data-act="main" title="Put this line and your question into the session's chat box, so Claude Code can act on it">${ICON.send}<span>${SEND_LABEL}</span></button>` : "";
     const checked = revisingNote(note) && lastTurn(note).kind === "check"; // Revise: this one's marked, on to the next
     const asks = note.error || !last.a ? "" : [
-      checked ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `Next (${revising.i + 2} of ${revising.ids.length}) →` : "Finish revising"}</button>` : "",
-      worthTest(note) && !awaitingAnswer(note) && !checked ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}Test me</button>` : "",
+      checked ? `<button class="quiz next" data-act="rev-next" title="On to the next note to revise">${revising.i + 1 < revising.ids.length ? `<span>Next (${revising.i + 2} of ${revising.ids.length}) →</span>` : "<span>Finish revising</span>"}</button>` : "",
+      worthTest(note) && !awaitingAnswer(note) && !checked ? `<button class="quiz" data-act="quiz" title="Check yourself: one question about this part, and Margin marks your answer">${ICON.tick}<span>Test me</span></button>` : "",
       awaitingAnswer(note) ? "" : MORE.map((m) => `<button data-more="${esc(m)}" title="${esc(m)}">${esc(m).replace(" detail", '<span class="roomy"> detail</span>')}</button>`).join(""),
       toSession,
     ].join("");
@@ -4730,7 +4730,10 @@ ${followRule(note, turn.q)}`;
         tapKey = e.key;
         tapDown = Date.now();
         tapClean = true;
-      } else tapClean = false; // another key: it's a shortcut, not a tap
+      } else {
+        tapClean = false; // another key: it's a shortcut, not a tap
+        lastTap = 0; // (nor are the taps before and after it one double tap: a Chinese keyboard switches language with Shift)
+      }
     },
     true
   );

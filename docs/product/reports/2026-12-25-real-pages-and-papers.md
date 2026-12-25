@@ -12,6 +12,7 @@
 - **Side notes and hover tips** inside a paragraph no longer cut the sentence.
 - **Very big code blocks:** asking froze the page for up to 30 seconds. Now under one.
 - **Opus and Sonnet are 5.6 now,** also if you picked them before. One list, in `src/models.js`. Not tried on the real claude.ai; if it says no, your usual model answers.
+- **Chinese keyboards:** switching language with Shift while you type no longer turns Margin off.
 - **Keyboard only:** pressing a note's button keeps you in the note. Chats too.
 
 **Done, in the PDF part. Not on GitHub yet.**
