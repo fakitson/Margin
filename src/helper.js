@@ -19,18 +19,21 @@
     // ChatGPT's 2026 markup (thanks to Kopamed): the composer is a ProseMirror editor
     // (so is every answer), the site keeps a hidden copy of the composer, and the
     // answer lives in a data-response-body inside an assistant turn that is marked
-    // final once it is done. Older selectors stay as fallbacks.
+    // final once it is done. Older selectors stay as fallbacks. Since autumn 2026 several
+    // pages are live at once (content.js knows the same names): only the chat box's form has a
+    // name, the answer is a data-markdown-text-style or a list item, and the final mark can be
+    // on the whole turn.
     chatgpt: {
       // Late 2026 ChatGPT also ships a plain <textarea name="prompt"> composer whose Send
       // button (data-composer-submit) stays hidden until the text arrives as real typing.
-      composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, div.ProseMirror[contenteditable="true"], textarea[name="prompt"], textarea[data-mobile-composer-prompt]',
-      send: 'button[data-testid="send-button"], #composer-submit-button, button[data-composer-submit][aria-label*="Send" i], button[aria-label="Send"], button[aria-label*="Send" i]',
-      stop: 'button[data-testid="stop-button"], button[aria-label="Stop"], button[aria-label*="Stop" i]',
-      busy: "div[data-chatgpt-assistant-response]:not([data-final-response])",
-      final: "[data-final-response]",
-      replies: 'div[data-chatgpt-assistant-response], [data-message-author-role="assistant"]',
-      users: 'div[data-user-message-bubble], [data-message-author-role="user"]',
-      body: "div[data-response-body], .markdown",
+      composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, form[data-chatgpt-composer] [contenteditable="true"], form[data-composer-placement] [contenteditable="true"], div.ProseMirror[contenteditable="true"], textarea[name="prompt"], textarea[data-mobile-composer-prompt]',
+      send: 'button[data-testid="send-button"], #composer-submit-button, button[data-composer-submit][aria-label*="Send" i], button[aria-label="Send"], button[aria-label*="Send" i], form[data-chatgpt-composer] button[type="submit"], form[data-composer-placement] button[type="submit"], form[data-mobile-composer] button[type="submit"]',
+      stop: 'button[data-testid="stop-button"], button[aria-label="Stop"], button[aria-label*="Stop" i], [data-is-streaming="true"]',
+      busy: 'div[data-chatgpt-assistant-response]:not([data-final-response]):not([data-final-response] *), [data-message-role="assistant"]:not([data-message-complete])',
+      final: "[data-final-response], [data-message-complete]",
+      replies: 'div[data-chatgpt-assistant-response], [data-message-author-role="assistant"], [data-markdown-text-style="assistant-message"], [data-message-role="assistant"]',
+      users: 'div[data-user-message-bubble], [data-message-author-role="user"], [data-chatgpt-search-unit-key$=":user"]:not(:has([data-user-message-bubble])), [data-message-role="user"]',
+      body: 'div[data-response-body], .markdown, [data-markdown-text-style="assistant-message"], [data-assistant-markdown-root]',
     },
     // Gemini: Quill editor inside <rich-textarea>; while answering, its Send button
     // turns into "Stop response" (button.send-button.stop).
@@ -185,15 +188,18 @@
     const STOPISH = /\bstop|stopp|arrêter|detener|interromp|anhalten|停止|중지/i;
     const NOT_SEND = /stop|voice|dictat|record|mic|attach|upload|file|image|tool|plus|search|model|menu|more/i;
     const label = (b) => `${b.getAttribute("aria-label") || ""} ${b.getAttribute("title") || ""} ${b.getAttribute("data-testid") || ""}`;
-    function guessSend() {
+    // the buttons around the chat box: in its form, or the nearest few wrappers
+    const byBox = () => {
       const box = composer();
-      if (!box) return null;
-      // the buttons around the chat box: its form, or the nearest few wrappers
-      let scope = box.closest("form");
-      for (let p = box.parentElement, i = 0; !scope && p && i < 6; p = p.parentElement, i++) if (p.querySelector("button")) scope = p;
-      if (!scope) return null;
-      return [...scope.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && SENDISH.test(label(b)) && !NOT_SEND.test(label(b).replace(SENDISH, ""))) || null;
-    }
+      let scope = box && box.closest("form");
+      for (let p = box && box.parentElement, i = 0; !scope && p && i < 6; p = p.parentElement, i++) if (p.querySelector("button")) scope = p;
+      return scope ? [...scope.querySelectorAll('button, [role="button"]')].filter(visible) : [];
+    };
+    const guessSend = () => byBox().find((b) => SENDISH.test(label(b)) && !NOT_SEND.test(label(b).replace(SENDISH, ""))) || null;
+    // A Stop button in a language Margin doesn't know: a button at the chat box that wasn't there
+    // when nothing was being written, before you asked.
+    const atRest = new Set(); // (what the buttons there say then)
+    const newButton = () => atRest.size > 0 && byBox().some((b) => !atRest.has(label(b)));
     const guessStop = () => [...document.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && STOPISH.test(label(b)) && !/voice|dictat|record|shar/i.test(label(b))) || null;
     const sendBtn = () => first(SITE.send) || guessSend();
     const stopBtn = () => first(SITE.stop) || guessStop();
@@ -227,6 +233,9 @@
     };
     const idOf = (m) => keyOf(m) || squash(m.textContent).slice(0, 160);
     const had = new Set(); // the messages this chat already had when you asked
+    // your questions here so far: a long answer pushes its own out of the page, so the next time you
+    // ask it isn't there to be seen, and must not pass for the new one when it's put back
+    const asked = new Set();
     const isOld = (m, old) => old.has(m) || had.has(idOf(m));
 
     // The answer by its shape, for when the site renamed its answers: every new block after your
@@ -309,7 +318,7 @@
     const loginWall = () =>
       /\/(auth|login|log-in|signin|sign-in)\b/i.test(location.pathname) ||
       (!composer() && [...document.querySelectorAll('a, button, [role="button"]')].some((b) => visible(b) && LOGIN.test(norm(b.innerText))));
-    const LOGIN_MSG = `${NAME} wants you to log in. Open ${NAME} in this browser, log in, then try again.`;
+    const LOGIN_MSG = `${NAME} wants you to log in. Log in there, then try again.`;
     // A login asked for in a pop-up over the chat (the session ran out while the tab was open).
     const loginAsked = () => loginWall() || dialogs().some((d) => [...d.querySelectorAll('a, button, [role="button"]')].some((b) => visible(b) && LOGIN.test(norm(b.innerText))));
 
@@ -321,17 +330,23 @@
     // (it still answers then).
     const LIMIT = /\byou(?:'ve|’ve| have| are| hit| reached)\b.{0,50}\b(?:limit|quota|usage cap)\b|\bout of (?:free )?messages\b|\btoo many (?:requests|messages)\b|\b(?:message|usage|rate) limit (?:reached|exceeded)\b|\breached (?:our|your|the) (?:\S+ ){0,4}limit\b/i;
     const SOFT_LIMIT = /another model|will use|switch/i;
+    // Or a notice that the question is longer than the site takes: then Margin asks with less of
+    // the chat. (Never "this is taking too long".)
+    const TOO_LONG = /\b(?:message|text|input|prompt|question|conversation|content)\b[^.]{0,60}\btoo (?:long|large)\b|\b(?:exceeds?|over|above)\b.{0,40}\b(?:length|characters?|tokens?)\b|\bmaximum (?:message )?length\b|zu lang\b|trop long\b|demasiado larg|muito long|troppo lung|\bte lang\b|za długi|слишком длин|çok uzun|过长|過長|太长|太長|長すぎ|너무 [길깁]/i;
     let asking = ""; // the question being asked now (its words never count as a notice)
     let limitAt = 0;
     let limitSeen = "";
+    let longSeen = false;
+    const saysTooLong = () => (limitNotice(), longSeen);
     const limitNotice = () => {
       if (Date.now() - limitAt < 400) return limitSeen; // (looked a moment ago)
       limitAt = Date.now();
       limitSeen = "";
+      longSeen = false;
       const skip = `${SITE.replies}, ${SITE.users}, ${EDITABLE}, nav, aside, margin-notes, script, style, noscript, template`;
       const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let t = tw.nextNode(); t; t = tw.nextNode()) {
-        if (!/limit|messages|requests|quota/i.test(t.textContent)) continue;
+        if (!/limit|messages|requests|quota/i.test(t.textContent) && !(t.length < 300 && TOO_LONG.test(t.textContent))) continue;
         let el = t.parentElement;
         if (!el || el.closest(skip)) continue;
         if (t.length > 25 && asking.includes(norm(t.textContent))) continue; // a line of your own question
@@ -339,22 +354,32 @@
         // and holds nothing else (no chat messages, no sidebar)
         for (let i = 0, p = el.parentElement; i < 4 && p && p !== document.body && p.textContent.length <= 2000 && norm(p.innerText).length <= 300 && !p.querySelector(skip.replace(`${EDITABLE}, `, "")); i++, p = p.parentElement) el = p;
         const s = norm(el.innerText);
-        if (s && visible(el) && LIMIT.test(s) && !SOFT_LIMIT.test(s) && !asking.includes(s)) return (limitSeen = s.slice(0, 200));
+        if (!s || !visible(el) || asking.includes(s)) continue;
+        if (TOO_LONG.test(s)) longSeen = true;
+        else if (LIMIT.test(s) && !SOFT_LIMIT.test(s)) return (limitSeen = s.slice(0, 200));
       }
       return "";
     };
-    const limitMsg = (said) => `${NAME} says you've hit a limit: "${said}". Wait until it resets, then try again.`;
+    // What people read when it fails: one short line. (The button under it says "Try again".)
+    const quote = (said) => (said.length > 110 ? `"${said.slice(0, 109).trimEnd()}…"` : `"${said}"`);
+    const limitMsg = (said) => `${NAME} says you've hit a limit: ${quote(said)}`;
     // typed but never sent: most likely the site changed its chat box or its Send button
-    const CHANGED = `${NAME} may have changed its page: open the ${NAME} tab to see, or ask in the main chat.`;
-    const NO_BOX = `Margin couldn't find the chat box in the ${NAME} tab. ${NAME} may have changed its page, or it's showing something else: open the tab to see, then try again.`;
-    // hint: what you can do about it
-    const fail = (id, step, details, hint) => {
+    const NOT_SENT = `Margin couldn't ask ${NAME}. Try again, or ask in the main chat.`;
+    const NO_BOX = `Margin couldn't find the chat box on ${NAME}. Open ${NAME} to see, then try again.`;
+    // More than the site takes: the page that asked tries again with less of the chat (askHelper)
+    const tooMuch = (id) => post({ id, error: `That's too long for ${NAME}. Ask in the main chat.`, step: "length", tooLong: true });
+    const SILENT = `${NAME} stopped answering. Try again.`;
+    // says: when neither the site nor the page shows what's wrong. details: for whoever looks into
+    // it (in the console of Margin's tab)
+    const fail = (id, says = SILENT, details = "") => {
+      if (details) console.info(`Margin: ${details}`);
+      if (saysTooLong()) return tooMuch(id);
       if (loginAsked()) return post({ id, error: LOGIN_MSG, step: "login" });
       const seen = pageProblem();
       const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice();
       if (limit) return post({ id, error: limitMsg(limit), step: "limit" });
       const transient = !!seen && TRANSIENT.test(seen) && !NOT_TRANSIENT.test(seen);
-      post({ id, error: `${NAME} got stuck ${step}.${seen ? ` It says: "${seen}"` : ""}${hint ? ` ${hint}` : ""}${details ? ` (${details})` : ""}`, step, transient });
+      post({ id, error: seen ? `${NAME} says: ${quote(seen)}` : says, step: "failed", transient });
     };
 
     // ---- reading the answer ----
@@ -591,19 +616,40 @@
       return b && !b.disabled && b.getAttribute("aria-disabled") !== "true" ? b : null;
     };
     const LONG_LINES = 20;
+    // Send stays off with all of the question in the box. Is it too long? The site says so, or
+    // Send turns on for something short put in the same way. (Leaves the box empty then.)
+    // On a slow page it may only have been late: with the question back in, it stays on.
+    const LONG = "too long";
+    async function isTooLong(put, again) {
+      const b = !saysTooLong() && sendBtn();
+      if (b === null || (b && enabledSend())) return false;
+      put("?");
+      if (b) {
+        if (!(await waitFor(enabledSend, 700, 50))) return false;
+        again();
+        await waitFor(saysTooLong, 2500, 100);
+        if (!saysTooLong() && enabledSend()) return false;
+      }
+      put("");
+      return true;
+    }
     async function typeInto(box, text) {
       box.focus();
       if (box.tagName === "TEXTAREA") {
         // Typing for real first (frameworks that ignore a quietly set value still see this),
         // then setting the value the way React expects. Either counts once Send turns on.
-        const on = () => waitFor(() => (box.value && (enabledSend() || !sendBtn()) ? "yes" : null), 1500, 100);
+        const on = () => waitFor(() => (saysTooLong() ? "no" : box.value && (enabledSend() || !sendBtn()) ? "yes" : null), 1500, 100).then((r) => r === "yes");
         box.select();
         document.execCommand("insertText", false, text);
         if (box.value === text && (await on())) return "typed";
         const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
-        set.call(box, text);
-        box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
-        box.dispatchEvent(new Event("change", { bubbles: true }));
+        const put = (t) => {
+          set.call(box, t);
+          box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: t }));
+          box.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        if (await isTooLong(put, () => put(text))) return LONG;
+        put(text);
         return (await on()) ? "set" : box.value ? "text-but-no-send-button" : "nothing";
       }
       // The editor has really taken the text once the site enables its Send button. With no
@@ -613,6 +659,7 @@
         const t0 = Date.now();
         return waitFor(() => {
           const has = !!boxText(box);
+          if (has && saysTooLong()) return LONG;
           if (has && enabledSend()) return "yes";
           if (Date.now() - t0 < 300) return null;
           if (!has) return "empty";
@@ -631,18 +678,25 @@
       // took the tab for lost.
       const lines = text.split(/\r\n?|\n/);
       if (lines.length > LONG_LINES) {
-        const all = document.createDocumentFragment();
-        for (const l of lines) {
-          const p = document.createElement("p");
-          p.append(l || document.createElement("br"));
-          all.append(p);
-        }
-        box.replaceChildren(all);
-        getSelection().selectAllChildren(box);
-        getSelection().collapseToEnd();
-        box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+        const put = (...lines) => {
+          const all = document.createDocumentFragment();
+          for (const l of lines) {
+            const p = document.createElement("p");
+            p.append(l || document.createElement("br"));
+            all.append(p);
+          }
+          box.replaceChildren(all);
+          getSelection().selectAllChildren(box);
+          getSelection().collapseToEnd();
+          box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+        };
+        put(...lines);
         // (an editor that didn't keep it, or only a part of it, gets it typed instead)
-        if ((await taken()) && squash(box.textContent).length >= 0.9 * squash(text).length) return "put in";
+        const kept = await taken();
+        const whole = squash(box.textContent).length >= 0.9 * squash(text).length;
+        if (kept && whole) return "put in";
+        if (whole && (await isTooLong(put, () => put(...lines)))) return LONG;
+        if (whole && enabledSend() && squash(box.textContent).length >= 0.9 * squash(text).length) return "put in";
         clear();
       }
       // 1) the normal way editors receive typing
@@ -823,12 +877,20 @@
       const stopBefore = !!stopBtn();
       const t0 = Date.now();
       const secs = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
+      const rest = () => byBox().forEach((b) => atRest.add(label(b)));
+      atRest.clear();
+      rest();
       let typed = await typeInto(box, prompt);
-      if (!boxText(box)) return fail(id, "typing your question", `editor: ${typed}`, CHANGED);
+      rest(); // (with Send)
+      // (a site that keeps only the start of a long question: yours is at its end)
+      const got = squash(box.tagName === "TEXTAREA" ? box.value : box.textContent).length;
+      if (typed === LONG || (got && prompt.length > 2000 && got < 0.8 * squash(prompt).length)) return tooMuch(id);
+      if (!boxText(box)) return fail(id, NOT_SENT, `typing: ${typed}`);
       const head = squash(prompt).slice(0, 24);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
       for (const m of messages(`${SITE.users}, ${SITE.replies}`)) had.add(idOf(m));
+      for (const k of asked) had.add(k);
       // Sent: the site shows your question in the chat, starts an answer or puts up its Stop
       // button. (An emptied chat box alone isn't proof: a page still starting up can swap its
       // chat box for a new, empty one, and then nothing was sent.)
@@ -900,7 +962,8 @@
           i++;
           continue;
         }
-        const r = await waitFor(() => (shown() ? "shown" : inBox() ? null : "gone"), tries.length === 1 ? 5000 : 3000);
+        const r = await waitFor(() => (saysTooLong() ? "long" : shown() ? "shown" : inBox() ? null : "gone"), tries.length === 1 ? 5000 : 3000);
+        if (r === "long") return tooMuch(id);
         if (r === "shown") {
           sent = true;
           break;
@@ -933,7 +996,7 @@
         }
         i++; // still in the box: the next way
       }
-      if (!sent) return fail(id, "sending your question", `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}`, CHANGED);
+      if (!sent) return fail(id, NOT_SENT, `editor: ${typed}; tried: ${tries.join(", ") || "no Send button"}${hadPopup ? "; closed a pop-up" : ""}`);
       askedHere = true;
       post({ id, sent: true });
       if (document.activeElement === box) box.blur();
@@ -942,12 +1005,13 @@
 
     const chatUrlNow = () => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null);
 
-    // How long an answer may take. STALL_MS: no new words while the site still says it's
-    // writing. NO_START_MS: nothing at all and no sign the site is working on it. READ_MS:
-    // the whole answer (thinking included); Margin's background part gives up at 5 minutes.
-    const STALL_MS = 45000;
+    // How long an answer may take: as long as the site shows it's working on it (some models think
+    // for many minutes). NO_START_MS: no word and no sign of work, no Stop button, and nothing in
+    // the chat changes. HANG_MS: its Stop button is up, but nothing has changed for so long that
+    // it must hang. READ_MS: all in all (Margin's background part gives up a little later).
     const NO_START_MS = 30000;
-    const READ_MS = 4 * 60000;
+    const HANG_MS = 10 * 60000;
+    const READ_MS = 30 * 60000;
     const AWAY_MS = 10000; // what was read isn't in the page any more, and doesn't come back
     // the boxes a message scrolls in
     const scrollers = (m) => {
@@ -966,7 +1030,9 @@
         const mine = messages(SITE.users).filter((m) => !old.has(m));
         const says = (m) => !head || squash(m.textContent).includes(head);
         const fresh = mine.filter((m) => !isOld(m, old));
-        return lastOf(fresh.filter(says)) || lastOf(fresh) || lastOf(mine.filter((m) => !keyOf(m) && says(m)));
+        const q = lastOf(fresh.filter(says)) || lastOf(fresh) || lastOf(mine.filter((m) => !keyOf(m) && says(m)));
+        if (q) asked.add(idOf(q));
+        return q;
       };
       // The answer: the site's own reply blocks after your question. When that has left the page
       // (a long answer pushes it out), so has everything before it: the replies that weren't there
@@ -987,14 +1053,31 @@
         }
         return guessed;
       };
+      // How long nothing in the chat has changed: not a word, nor the line that says what the model
+      // is doing ("Thinking for 40 s"). The chat box doesn't count. (Looked at once a second.)
+      let was = "";
+      let movedAt = Date.now();
+      let checkedAt = 0;
+      const still = () => {
+        const now = Date.now();
+        if (now - checkedAt >= 1000) {
+          checkedAt = now;
+          const box = composer();
+          const form = box && box.closest("form");
+          const is = (document.querySelector("main") || document.body).textContent.replace(form ? form.textContent : "", () => "");
+          if (is !== was) [was, movedAt] = [is, now];
+        }
+        return now - movedAt;
+      };
       // 1) the answer starts (or the site says something's wrong, says you've hit a limit,
-      // or wants a login). While its Stop button is up the site is working on it (up to
-      // 90 s); with no sign of work at all, 30 s is plenty.
+      // or wants a login). While the site is working on it, it's waited for; with no sign of
+      // work at all, 30 s is plenty.
       let problemSince = 0;
       let limitSince = 0;
       const askedAt = Date.now();
       const started = await waitFor(() => {
         if (targets().length) return "ok";
+        if (saysTooLong()) return "problem";
         const now = Date.now();
         const p = pageProblem();
         if (p) {
@@ -1006,22 +1089,22 @@
           if (now - limitSince > 2500) return "limit";
         } else limitSince = 0;
         if ((!composer() && loginWall()) || loginAsked()) return "login";
-        if (!stopBtn() && now - askedAt > NO_START_MS) return "nothing";
+        if (still() > (stopBtn() || newButton() ? HANG_MS : NO_START_MS)) return "nothing";
         return null;
-      }, 90000);
+      }, READ_MS);
       if (started === "login") return post({ id, error: LOGIN_MSG, step: "login" });
-      if (started !== "ok") return fail(id, "waiting for the answer", "", started === "problem" || started === "limit" ? "" : `It never started writing: open the ${NAME} tab to see, or try again.`);
+      if (started !== "ok") return fail(id);
 
       // 2) read it as it's written; it's done when the site says so and nothing moves
       let last = "";
       let changedAt = Date.now();
       let sawStop = false;
+      let couldRead = false; // its Stop button is one Margin knows
       let stopGoneAt = 0;
       let lastRead = 0;
       let url = null;
       problemSince = 0;
       limitSince = 0;
-      const readSince = Date.now();
       let cutOff = false; // stopped part way: you get what arrived, marked unfinished
       let raw = "";
       let rawSince = 0;
@@ -1029,13 +1112,45 @@
       let chat = []; // the boxes the answer scrolls in
       let away = 0; // since when what was read so far isn't in the page
       let wentAt = 0;
-      const end = Date.now() + READ_MS;
+      const end = askedAt + READ_MS;
+      // An answer can come in parts, and the site keeps only those near the screen in the page: the
+      // parts read before are remembered. here: the ones in the page now. "" while the newest part
+      // isn't (see "away" below).
+      let parts = [];
+      const letters = (s) => s.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 40);
+      const placeOf = (p) => {
+        const at = parts.findIndex((k) => k.el === p.el);
+        if (at >= 0) return at;
+        const a = letters(p.text);
+        return parts.findIndex((k) => {
+          const b = letters(k.text);
+          return !k.el.isConnected && !!a && !!b && (a.startsWith(b) || b.startsWith(a)); // made anew
+        });
+      };
+      const whole = (here) => {
+        if (!here.length) return "";
+        const end = placeOf(here[here.length - 1]);
+        const after = end < 0 ? [] : parts.slice(end + 1);
+        // (still not there a moment after going to the chat's end: the site took it back)
+        const lookedFor = away && wentAt > away && Date.now() - wentAt > 1500;
+        if (after.length && after.every((k) => !k.el.isConnected) && !lookedFor) return "";
+        const before = parts.slice(0, Math.max(0, placeOf(here[0]))).filter((k) => !k.el.isConnected);
+        if (before.some((k) => !k.out)) {
+          // gone while it was out of sight, above the screen: still part of the answer. Gone from
+          // in front of you: the site took it back.
+          const box = scrollers(here[0].el)[0];
+          const top = box && box !== document.scrollingElement ? box.getBoundingClientRect().top : 0;
+          if (here[0].el.getBoundingClientRect().top < top) for (const k of before) k.out = true;
+        }
+        parts = [...before.filter((k) => k.out), ...here];
+        return parts.map((p) => p.text).join("\n\n");
+      };
       for (;;) {
         frame();
         const ts = targets();
         const now = Date.now();
         lastRead = now;
-        const text = ts.map(mdOf).filter(Boolean).join("\n\n");
+        const text = whole(ts.map((el) => ({ el, text: mdOf(el) })).filter((p) => p.text));
         if (text && text !== last) {
           last = text;
           changedAt = now;
@@ -1043,7 +1158,18 @@
           const r = rawTex(text);
           if (r !== raw) [raw, rawSince] = [r, now];
         }
-        const stop = !!stopBtn();
+        // Is it still writing? Its Stop button says so, and the site's own marks on the newest part
+        // of the answer. Where Margin can't read the button, one at the chat box that wasn't there
+        // before you asked counts too: with a mark as good as Stop, alone as a softer sign.
+        const tip = lastOf(ts);
+        const has = (r, names) => r.matches(names) || !!r.querySelector(names);
+        const final = !!SITE.final && !!tip && (!!tip.closest(SITE.final) || has(tip, SITE.final));
+        const marked = (!!tip && has(tip, SITE.busy)) || ts.some((r) => has(r, '[aria-busy="true"]'));
+        const readable = !!stopBtn();
+        couldRead = couldRead || readable;
+        const button = !couldRead && !final && newButton();
+        const weak = marked || button;
+        const stop = readable || (marked && button);
         // An answer that isn't in the page right now (its element is being made anew, or someone
         // scrolled up in this tab) isn't finished, whatever else says so. It stands at the end of
         // the chat: go there, unless you're looking at this tab while it's still being written.
@@ -1056,9 +1182,7 @@
             box.dispatchEvent(new Event("scroll")); // (a background tab isn't told about scrolling)
           }
         }
-        const weak = ts.some((r) => (SITE.busy && (r.matches(SITE.busy) || !!r.querySelector(SITE.busy))) || !!r.querySelector('[aria-busy="true"]'));
-        const final = !!SITE.final && ts.length > 0 && ts.every((r) => r.matches(SITE.final) || !!r.querySelector(SITE.final));
-        if (stop) {
+        if (stop || button) {
           sawStop = true;
           stopGoneAt = 0;
         } else if (sawStop && !stopGoneAt) stopGoneAt = now;
@@ -1075,7 +1199,7 @@
             // end of an answer for a moment after its Stop button goes)
             (!weak && sawStop && now - stopGoneAt >= 350 && quiet >= (SITE_NAME === "gemini" ? 1000 : 400)) ||
             (!weak && !sawStop && quiet >= 1200) || // no signs at all: nothing new for a while
-            (weak && quiet >= 8000); // a "still writing" mark that never clears
+            (weak && quiet >= 8000 && still() >= 8000); // a "still writing" mark that never clears
           doneAt = done ? doneAt || now : 0;
           // (formulas still to be typeset get a moment: 1.5 s from when they were written)
           if (done && (!raw || (now - rawSince >= 1500 && now - doneAt >= 600))) break;
@@ -1087,26 +1211,26 @@
               cutOff = true; // keep what arrived, said to be unfinished
               break;
             }
-            return fail(id, "waiting for the answer");
+            return fail(id);
           }
         } else problemSince = 0;
         // The answer stopped coming but the site never said it's done (its Stop button stays
-        // up): after a while, keep what arrived and say it's unfinished, instead of minutes
-        // of "Answering…" and then passing half an answer off as the whole.
-        if (last && quiet >= STALL_MS) {
+        // up), and nothing moves any more: keep what arrived and say it's unfinished, never pass
+        // half an answer off as the whole.
+        if (last && still() >= HANG_MS) {
           cutOff = true;
           break;
         }
         if (!last) {
           // nothing written and no sign the site is working on it (no Stop, no "busy")
-          if (!stop && !weak && now - readSince > NO_START_MS) return fail(id, "waiting for the answer", "", `It never wrote anything: open the ${NAME} tab to see, or try again.`);
+          if (still() > (stop || weak ? HANG_MS : NO_START_MS)) return fail(id);
           if (limitNotice()) {
             limitSince = limitSince || now;
-            if (now - limitSince > 2500) return fail(id, "waiting for the answer");
+            if (now - limitSince > 2500) return fail(id);
           } else limitSince = 0;
         }
         if (now > end) {
-          if (!last) return fail(id, "waiting for the answer", "", `It was still thinking after ${Math.round(READ_MS / 60000)} minutes: open the ${NAME} tab to see its answer, or try again.`);
+          if (!last) return fail(id);
           cutOff = !!(stop || weak);
           break;
         }
@@ -1114,7 +1238,7 @@
         do await nextWake(250);
         while (Date.now() - lastRead < 50);
       }
-      if (!last) return fail(id, "reading the answer");
+      if (!last) return fail(id);
       // The site moves a new saved chat to its own address (…/c/<id>, /chat/<id>, /app/<id>) once it starts.
       const chatUrl = wantUrl ? url || chatUrlNow() || (await waitFor(chatUrlNow, 1500)) : null;
       post({ id, text: last, done: true, chatUrl, cutOff });
@@ -1131,7 +1255,7 @@
       // the question is still in the chat box after all: send it the way that works here
       const box = !ok && composer();
       if (box && boxText(box) && realKeysFirst) ok = (await realKeys(box)) === "real keys" && (await waitFor(went, 8000));
-      if (!ok) return fail(id, "sending your question", "it didn't show up in the chat", CHANGED);
+      if (!ok) return fail(id, NOT_SENT, "the question didn't show up in the chat");
       askedHere = true;
       post({ id, sent: true });
       return readReply(id, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
@@ -1141,7 +1265,7 @@
       working.add(reqId);
       busy = busy
         .then(job)
-        .catch((err) => post({ id: reqId, error: String(err) }))
+        .catch((err) => fail(reqId, NOT_SENT, String((err && err.stack) || err)))
         .finally(() => working.delete(reqId));
     };
     chrome.runtime.onMessage.addListener((m, _sender, reply) => {
@@ -1183,7 +1307,7 @@
     w.heard = Date.now();
     if (m.error) {
       waiting.delete(m.reqId);
-      w.reject(new Error(m.error));
+      w.reject(Object.assign(new Error(m.error), { tooLong: !!m.tooLong }));
     } else if (m.step) {
       w.onStep && w.onStep(m.step); // (what's being done for it now: see waits in md.js)
     } else if (m.alive || m.sent || m.noPicture) {
@@ -1257,11 +1381,11 @@
         waiting.delete(reqId);
         reject(new Error("Margin's background part isn't running. Reload the extension and this tab."));
       });
-      // Margin's background part ends every answer within 5 minutes of starting it, and says
+      // Margin's background part ends every answer within 35 minutes of starting it, and says
       // so; this is only a last resort. (It counts from now, waiting in line included, so it
       // must be longer than that: a question behind another one used to give up while its
       // own answer was still arriving.)
-      setTimeout(() => waiting.has(reqId) && (waiting.delete(reqId), reject(new Error(`${NAME} took too long.`))), 15 * 60000);
+      setTimeout(() => waiting.has(reqId) && (waiting.delete(reqId), reject(new Error(`${NAME} took too long. Try again.`))), 120 * 60000);
     });
   }
   const show = (project = gptProject()) => chrome.runtime.sendMessage({ type: "gpt-show", project }).then((r) => !!(r && r.shown)).catch(() => false);

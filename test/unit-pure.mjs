@@ -1,7 +1,6 @@
 // Fast checks of Margin's pure helpers, no browser: src/background.js (siteOf,
 // cleanProject, newer) loaded in a vm with a stand-in `chrome`, and a few functions
-// from src/content.js (claudeKey, mcOf…) cut out of the file by name
-// (they live inside the content script's closure).
+// that live inside a script's closure (claudeKey, sentenceEnds…) cut out of the file by name.
 // Run: node test/unit-pure.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -46,11 +45,10 @@ ok(isTemporary("https://chatgpt.com/?temporary-chat=true") && !isTemporary("http
   ok(needs.length > 2 && needs.every((f) => fs.existsSync(path.join(here, "../docs", f))), "website: everything its page shows is in docs/", needs);
 }
 
-// ---------- content.js ----------
-const content = read("src/content.js");
+// ---------- the parts of a chat's notes ----------
 // the source of `function name(...) { ... }`, by matching braces (strings in these
 // functions don't contain unbalanced braces)
-function cut(name, src = content) {
+function cut(name, src) {
   const start = src.indexOf(`function ${name}(`);
   if (start < 0) throw new Error(`no function ${name}`);
   let i = src.indexOf("{", start);
@@ -61,11 +59,8 @@ function cut(name, src = content) {
   throw new Error(`unbalanced ${name}`);
 }
 const cs = vm.createContext({ URLSearchParams });
-vm.runInContext(`${read("src/md.js")}\nconst { dir, wordsIn, bare, composing, codeIn, asCode } = MarginMd;`, cs);
-vm.runInContext(`const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();\nconst trimTo = (t, n) => (t.length > n ? \`\${t.slice(0, n)}…\` : t);\n${cut("claudeKey")}\n${cut("mcLines")}\n${cut("mcOf")}\n${cut("quizShown")}
-${cut("quizStep")}
-${cut("subjectStep")}
-var otherNotes = [];`, cs);
+vm.runInContext(`${read("src/md.js")}\n${read("src/words.js")}\nconst { dir, wordsIn, bare, composing, codeIn, asCode } = MarginMd;`, cs);
+vm.runInContext(`var otherNotes = [];\n${cut("claudeKey", read("src/site.js"))}\nvar window = globalThis;\n${read("src/quiz.js")}\nconst { quizStep, subjectStep, mcOf, quizShown } = MarginQuiz.create({ others: () => otherNotes, mathRule: "" });`, cs);
 const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quizShown })", cs);
 
 {
@@ -218,15 +213,20 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
 
 // The Topic line rides along with the first answer (like Subject): taken off, never shown
 {
-  const lines = ["TITLE_LINE", "SUBJECT_LINE", "IMPORTANCE_LINE", "TOPIC_LINE"].map((k) => (content.match(new RegExp(`const ${k} = .*;`)) || [""])[0]).join("\n");
-  vm.runInContext(`${lines}\n${cut("splitTitle")}`, cs);
-  const split = (t, streaming) => vm.runInContext(`splitTitle(${JSON.stringify(t)}, ${!!streaming})`, cs);
+  const split = (t, ...how) => vm.runInContext(`MarginWords.splitTitle(${[t, ...how].map((x) => JSON.stringify(x)).join()})`, cs);
   const r = split("The answer.\n\nImportance: key\nTopic: double integrals\nSubject: Calculus\nNote title: Swapping the order of integration");
   ok(r.body === "The answer." && r.topic === "Double integrals" && r.subject === "Calculus" && r.importance === "key" && r.title === "Swapping the order of integration", "splitTitle: the Topic line is read and taken off the answer", JSON.stringify(r));
   const r2 = split("The answer.\n\n**Topic:** Bending moment\nNote title: Why it's negative");
   ok(r2.body === "The answer." && r2.topic === "Bending moment", "splitTitle: ...in bold, or without a subject", JSON.stringify(r2));
   ok(split("The answer.\n\nTop", true).body === "The answer." && split("The answer.\n\nTopic: Double int", true).body === "The answer.", "splitTitle: while it streams, a Topic line on its way is held back");
   ok(split("Topics in this course are many.\nNext line.").body === "Topics in this course are many.\nNext line." && split("One line.").topic === "", "splitTitle: no Topic line, nothing taken");
+  const web = (t, streaming = false) => split(t, streaming, false); // (on a website, without Study mode's lines)
+  const a = web("The answer.\n\nNote title: Why rates rise\nSubject: Economics");
+  const b = web("The answer.\n\nSubject: Economics");
+  ok([a, b].every((x) => x.body === "The answer." && x.subject === "Economics") && a.title === "Why rates rise", "splitTitle: the Subject line after the title, or without one, is taken too", [a, b]);
+  const mail = "Subject: See you Friday\nHi Tom,\nsee you at 3.\n\nNote title: A mail to Tom";
+  ok(web(mail).body === "Subject: See you Friday\nHi Tom,\nsee you at 3." && web(mail).subject === "", "splitTitle: a mail it wrote for you keeps its own Subject line", web(mail));
+  ok(web("It covers two things.\nTopic: heat").body.endsWith("Topic: heat") && web("The answer.\n\nNote title: Why rates rise\nSubj", true).body === "The answer.", "splitTitle: on a website only what was asked for is taken");
 }
 
 // Test me's first question on a new note starts at your level for its subject
@@ -276,7 +276,13 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   const all = JSON.parse(read("manifest.json")).content_scripts.map((c) => c.js).filter((js) => js.includes("src/content.js"));
   const before = (js) => js.indexOf("src/md.js") >= 0 && js.indexOf("src/md.js") < js.indexOf("src/ui-css.js") && js.indexOf("src/md.js") < js.indexOf("src/content.js");
   ok(all.length === 3 && all.every(before), "answers: every chat site loads src/md.js first");
-  ok(/js: \["src\/md\.js", "src\/layer\.js", "src\/place\.js", "src\/page\.js"\]/.test(read("src/background.js")), "answers: ...and so does every website");
+  const web = (/js: \[(.*"src\/page\.js")\]/.exec(read("src/background.js")) || ["", ""])[1].replace(/"/g, "").split(", ");
+  ok(web[0] === "src/md.js" && web.at(-1) === "src/page.js", "answers: ...and so does every website", web);
+  // (what a file makes, "globalThis.MarginWords = …", is there before the file that uses it)
+  const made = Object.fromEntries(fs.readdirSync(path.join(here, "../src")).filter((f) => f.endsWith(".js")).flatMap((f) => [...read(`src/${f}`).matchAll(/\b(?:globalThis|window|self)\.(Margin\w+) \+?= /g)].map((m) => [m[1], `src/${f}`])));
+  const late = [...all, web].flatMap((js) => js.flatMap((f, i) => (f.startsWith("src/") ? [...new Set(read(f).match(/\bMargin[A-Z]\w+/g) || [])].filter((n) => made[n] && made[n] !== f && js.includes(made[n]) && js.indexOf(made[n]) > i).map((n) => `${f}: ${n}`) : [])));
+  const gone = web.flatMap((f) => [...new Set(read(f).match(/\bglobalThis\.(Margin[A-Z]\w+)/g) || [])].map((n) => n.slice(11)).filter((n) => made[n] && !web.includes(made[n])));
+  ok(Object.keys(made).length > 8 && !late.length && !gone.length, "every part of Margin is loaded before the parts that use it", { late, gone });
   // (and what of the site lies over its text is asked of one file too: src/layer.js)
   ok(all.every((js) => js.indexOf("src/layer.js") >= 0 && js.indexOf("src/layer.js") < js.indexOf("src/content.js")), "under a site's header and dialogs: every chat site loads src/layer.js before what uses it");
   const own = ["src/content.js", "src/page.js", "src/welcome.js", "src/notebook.js", "src/sheet.js", "src/share.js"].filter((f) => !/MarginMd/.test(read(f)) || /renderToString|<strong>\$1/.test(read(f)));
@@ -326,23 +332,17 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   ok(!open.length, `tests: no test browser can reach a real site${open.length ? ` (${open})` : ""}`);
 }
 
-// How long answers are: the same follow-up rules in chats and on websites (src/page.js keeps its
-// own copy), Brief unless you say otherwise, and "More detail" always gives more.
+// How long answers are: the same follow-up rules in chats and on websites (src/words.js), Brief
+// unless you say otherwise, and "More detail" always gives more.
 {
-  const rules = (f) => {
-    const t = read(f);
-    const i = t.indexOf("const FOLLOW_BY_LEN = ");
-    const j = t.indexOf("];", t.indexOf("const MORE_BY_LEN = ", i)) + 2;
-    return i < 0 || j < 2 ? null : vm.runInNewContext(`${t.slice(i, j)}\n({ FOLLOW_BY_LEN, WANTS_MORE, MORE_BY_LEN })`);
-  };
-  const chat = rules("src/content.js");
-  const web = rules("src/page.js");
-  ok(chat && web && String(chat.WANTS_MORE) === String(web.WANTS_MORE) && JSON.stringify([chat.FOLLOW_BY_LEN, chat.MORE_BY_LEN]) === JSON.stringify([web.FOLLOW_BY_LEN, web.MORE_BY_LEN]), "answer length: website notes and chat notes follow up by the same rules");
+  const chat = vm.runInContext("MarginWords", cs);
+  const own = ["src/content.js", "src/page.js"].filter((f) => !/MarginWords\.followRule\(/.test(read(f)) || /unless I'm asking for more|Go deeper than before/.test(read(f)));
+  ok(!own.length, "answer length: website notes and chat notes follow up by the same rules", own);
   const start = (f) => (read(f).match(/let defaultLen = (\d)/) || [])[1];
   ok(start("src/content.js") === "0" && start("src/page.js") === "0", "answer length: Brief unless you say otherwise, in chats and on websites", [start("src/content.js"), start("src/page.js")]);
   const more = ["More detail", "more details please", "can you go into more detail?", "Explain in more detail", "explain it in detail", "Go deeper", "elaborate", "expand on this", "Tell me more", "more"];
   const not = ["Why?", "Explain more simply", "Is that true?", "What are the details of the loan?", "Why is there more pressure?", "Is a longer beam weaker?", "How do I expand this?"];
-  const wrong = [...more.filter((q) => !chat.WANTS_MORE.test(q)), ...not.filter((q) => chat.WANTS_MORE.test(q))];
+  const wrong = [...more.filter((q) => !chat.wantsMore(q)), ...not.filter((q) => chat.wantsMore(q))];
   ok(!wrong.length, "answer length: asking for more detail is recognised, a normal question isn't mistaken for it", wrong);
   ok(/One or two sentences/.test(chat.FOLLOW_BY_LEN[0]) && chat.MORE_BY_LEN.every((r) => !/One or two sentences/.test(r) && /up to about \d{3} words/.test(r)), "answer length: with Brief notes, More detail isn't held to a sentence or two");
 }
@@ -560,12 +560,15 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
     for (const q of ["one", "two <b>", "three"]) queue.add(n, q);
     const html = queue.html(n);
     ok(queue.take(n, 1) === "two <b>" && n.queue.map((x) => x.q).join() === "one,three" && /two &lt;b&gt;/.test(html), "the next questions: taken out by their place, and shown as plain text", { n, html });
-    const was = n.queue;
-    const t = { queue: [{ q: "one" }, { q: "from the other tab" }] };
+    const was = queue.of(n);
+    const t = { queue: [{ ...n.queue[0] }, { q: "from the other tab", id: "o" }] };
     queue.keep(t, was);
     ok(t.queue.map((x) => x.q).join() === "one,from the other tab,three", "...another tab's news: what you typed here still waits, and nothing twice", t.queue);
-    queue.keep(t, [{ q: "read from storage" }]);
+    queue.keep(t, { queue: [{ q: "read from storage", id: "s" }] });
     ok(t.queue.length === 3, "...and what this tab only had from storage isn't put back", t.queue);
+    const other = { queue: t.queue.slice(0, 2), took: [t.queue[2].id] };
+    queue.join(t, other);
+    ok(t.queue.map((x) => x.q).join() === "one,from the other tab" && !queue.join(t, other), "...one you took back in another tab goes here too", t);
     ok(queue.take(n) === "one" && queue.take(n) === "three" && !("queue" in n), "...none left: the note is as it was before", n);
     ok([null, {}, [], [{}], [null], "x"].every((q) => !("queue" in queue.tidy({ queue: q }))) && queue.tidy({ queue: [{ q: "ok" }, 5] }).queue.length === 1, "...odd ones in storage never keep a note off the page");
   }
@@ -846,3 +849,46 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   ok(FI.fromFolder("Empty", []).notes.length === 0 && FI.fromFolder("Empty", []).from === "From your notes", "findings: an empty folder: nothing to share");
 }
 
+
+// Asking Claude from a website: background.js asks claude-proxy.js, in a claude.ai tab. (On a clock of
+// its own: an answer here takes minutes.)
+{
+  const askOnce = async ({ send, dead = false }, minutes) => {
+    let now = 0;
+    let n = 0;
+    const due = new Map();
+    const later = (f, ms, again) => (due.set(++n, { f, at: now + (ms || 0), again }), n);
+    const clock = { setTimeout: (f, ms) => later(f, ms), clearTimeout: (id) => due.delete(id), setInterval: (f, ms) => later(f, ms, ms), clearInterval: (id) => due.delete(id), Date: { now: () => now } };
+    const settle = () => new Promise((r) => setImmediate(r));
+    const heard = new Set();
+    let inTab = null;
+    const event = () => ({ addListener: () => {}, removeListener: () => {} });
+    const tab = vm.createContext({ ...clock, console, chrome: { storage: { local: { get: async () => ({ sideChats: { _i: "a", "_i~1": "b", "_i~2": "c" } }), set: async () => {} } }, runtime: { sendMessage: async (m) => void heard.forEach((f) => f(m, { tab: { id: 7 } })), onMessage: { addListener: (f) => (inTab = f) } } } });
+    vm.runInContext("var window = globalThis; window.top = window;", tab);
+    tab.MarginClaude = { send: (o) => send(o, { now: () => now, wait: (ms) => new Promise((r) => clock.setTimeout(r, ms)) }) };
+    vm.runInContext(read("src/claude-proxy.js"), tab);
+    const relayed = [];
+    const back = vm.createContext({
+      ...clock, relay: (_, m) => relayed.push(m), toClaudeTab: async (_, m) => (dead || inTab(m, {}, () => {}), { ok: true }),
+      chrome: { runtime: { onMessage: { addListener: (f) => heard.add(f), removeListener: (f) => heard.delete(f) } }, tabs: { onRemoved: event() } },
+    });
+    vm.runInContext(cut("askViaProxy", read("src/background.js")), back);
+    let end = null;
+    back.askViaProxy({ reqId: "r", fullPrompt: "why?" }, { id: 1 }, 7).then(() => (end = `answered: ${relayed.at(-1).text}`), (e) => (end = `no: ${e.message}`));
+    for (await settle(); !end && now < minutes * 60e3; await settle()) {
+      const [id, t] = [...due].sort((a, b) => a[1].at - b[1].at)[0] || [];
+      if (!t) break;
+      now = Math.max(now, t.at);
+      if (t.again) t.at += t.again;
+      else due.delete(id);
+      t.f();
+    }
+    return end;
+  };
+  const long = await askOnce({ send: async (o, { wait }) => (await wait(5 * 60e3), { text: "a long one", convId: o.convId }) }, 8);
+  ok(long === "answered: a long one", "websites: an answer Claude writes for five minutes comes too", long);
+  const busy = await askOnce({ send: async (o, { now }) => { if (now() < 90e3) throw Object.assign(new Error("busy"), { status: 409 }); return { text: "at last" }; } }, 8);
+  ok(busy === "answered: at last", "websites: all of Claude's side chats are busy for a while: your question waits", busy);
+  const dead = await askOnce({ dead: true }, 8);
+  ok(dead === "no: timeout", "websites: a claude.ai tab that gives no sign of life isn't waited for", dead);
+}

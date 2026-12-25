@@ -4,7 +4,7 @@ A Chrome extension (MV3). Edge, Brave and Arc too; Firefox is experimental. No s
 
 ## How a question travels
 
-- **Claude:** `content.js` → claude.ai's own web API, with your session. It asks in a side chat: incognito, or one per Project ("✎ Margin notes"). Each note is its own branch there.
+- **Claude:** `content.js` → claude.ai's own web API, with your session. It asks in a side chat: incognito, or one per Project ("✎ Margin notes"). Each note is its own branch there (`side-chats.js`). Only Margin's way fails? It asks in a background tab, as below.
 - **ChatGPT, Gemini:** `content.js` → `background.js` → a background tab, where `helper.js` types the question and reads the answer as it comes. The tabs sit in a folded "Margin" group and hold a Web Lock, so Chrome doesn't freeze them. Questions take turns per tab (`queues`).
 - **ChatGPT only takes real key presses.** So Margin presses Enter through `chrome.debugger`, then clicks Send. A question counts as sent once it shows in the chat. No `?q=` links, and no form may load another page.
 - **Websites:** `page.js` → `background.js` → a claude.ai tab (`claude-proxy.js`), or a background tab as above.
@@ -31,6 +31,7 @@ Only `md.js` knows Markdown and formulas. It draws every answer: in chats, on we
 
 - **In a chat:** beside its line while it can be 208 px wide, else under it. In code, a line is a line of code (`codeOf`, `rowAt`).
 - **On a website:** in one layer at the page's top left, so it scrolls along by itself. `lineAt` says what a line is; `layout` puts the notes.
+- **Its own line** (`anchors.js`): found by its words and what's around it, never by counting. Scrolled away? The note waits. Several lines say the same? Margin asks which.
 - **Under the site's own things:** notes belong to the text, so whatever lies over the text lies over them: a header, the message box, a menu, a dialog. `layer.js` finds it and says how high Margin's layer may be. No room in between? They're away until it's closed.
 - **A sidebar closes, a panel opens:** notes move in the same frame (`reshape`), and stay beside the chat's text, never on the panel.
 

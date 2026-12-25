@@ -16,6 +16,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-cl-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=claude.ai"], { stdio: "ignore" });
 const hits = [];
 let newChat = null; // the page a new chat gets (below)
+let broken = "asking"; // what of its API doesn't work
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://claude.ai").pathname;
   hits.push(`${req.method} ${req.url}`);
@@ -25,9 +26,11 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     res.writeHead(200, { "content-type": f.endsWith(".css") ? "text/css" : "text/javascript" });
     return res.end(fs.readFileSync(f));
   }
-  if (p === "/api/organizations") return json(200, [{ uuid: "org-1", capabilities: ["chat"] }]);
-  if (p.endsWith("/chat_conversations")) return json(200, { uuid: "side-1" });
-  if (p.endsWith("/completion")) return json(400, { error: { message: "unknown field" } }); // the API "changed"
+  const orgs = [{ uuid: "org-1", capabilities: ["chat"] }];
+  if (p === "/api/organizations") return json(200, broken === "list" ? { data: orgs } : orgs);
+  if (broken === "page" && p.startsWith("/api/")) return res.writeHead(200, { "content-type": "text/html" }), res.end("<!doctype html><title>Claude</title><p>Something new</p>");
+  if (p.endsWith("/chat_conversations")) return broken === "chats" ? json(500, { error: { message: "oops" } }) : json(200, { uuid: "side-1" });
+  if (p.endsWith("/completion")) return broken === "refused" ? json(403, { error: { type: "permission_error", message: "Not for this app" } }) : json(400, { error: { message: "unknown field" } }); // the API "changed"
   if (p.startsWith("/api/")) return json(200, {});
   res.writeHead(200, { "content-type": "text/html" });
   res.end((p === "/new" && newChat) || fs.readFileSync(path.join(here, "mock-claude.html")));
@@ -67,6 +70,32 @@ ok(hits.some((h) => h.includes("/completion")), "tried claude.ai's API first");
 ok(ctx.pages().some((p) => p.url().includes("/new")), "then asked in a background claude.ai tab");
 ok((await S(".card .err").count()) === 0, "no error shown to you; the answer just arrived");
 
+// other things of it that can break: its page still answers
+for (const [what, says] of [["chats", "no chat for the question"], ["page", "a web page instead of data"], ["refused", "a no that isn't about your login"], ["list", "your organization, wrapped in something"]]) {
+  broken = what;
+  // (as on a new computer: no side chat yet)
+  await page.goto("about:blank");
+  await ctx.serviceWorkers()[0].evaluate(async () => chrome.storage.local.remove(Object.keys(await chrome.storage.local.get(null)).filter((k) => k === "sideChats" || k.startsWith("margin:claude:"))));
+  await page.goto("https://claude.ai/chat/11111111-2222-4333-8444-555555555555");
+  await page.waitForSelector(".font-claude-response .katex-display");
+  await page.waitForTimeout(1200);
+  const had = await S(".card[data-id]").count();
+  await page.locator(".font-claude-response p").first().dblclick({ position: { x: 80, y: 14 } });
+  await S(".compose textarea").waitFor();
+  await page.keyboard.type("Why is that?");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction((n) => { const c = [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card[data-id]")]; return c.length > n && c.every((x) => !x.matches(".busy")); }, had, { timeout: 30000 }).catch(() => {});
+  const err = await S(".card .err").allInnerTexts();
+  ok(!err.length && (await S('.card .a:has-text("Via the helper tab")').count()) === had + 1, `claude.ai gives ${says}: still an answer ${err.join()}`);
+  await S(".card[data-id]").last().hover();
+  await S('.card[data-id] [data-act="del"]').last().click();
+  await page.waitForTimeout(400);
+}
+broken = "asking";
+await page.reload();
+await page.waitForSelector(".font-claude-response .katex-display");
+await page.waitForTimeout(1200);
+
 // claude.ai's page since autumn 2026 (mock-live.html), as an empty chat. Each question gets an answer
 // longer than the screen, with folded rows about Claude's thinking and its search in it.
 const inPage = () => {
@@ -90,12 +119,11 @@ newChat = fs
   .readFileSync(path.join(here, "mock-live.html"), "utf8")
   .replace("<body>", "<body><script>window.__live = { n: 0 }</script>")
   .replace("</body>", () => `<script>(${inPage})()</script></body>`);
-const first = await S(".card[data-id]").getAttribute("data-id");
 await page.locator(".font-claude-response p").first().dblclick({ position: { x: 80, y: 14 } });
 await S(".compose textarea").waitFor();
 await page.keyboard.type("And why is that?");
 await page.keyboard.press("Enter");
-const note = S(`.card[data-id]:not([data-id="${first}"])`);
+const note = S(".card[data-id]");
 // what the note says once answer n is done, and whether that's all of it
 const answer = async (n) => {
   await note.locator(`.turns > .a:has-text("Answer ${n}")`).waitFor({ timeout: 40000 }).catch(() => {});

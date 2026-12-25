@@ -97,7 +97,7 @@
   // and on websites without how it looks (there every note starts folded beside its line).
   const LOOKS = ["state", "mode", "off", "scr", "w", "h", "expanded", "folded", "pin"];
   const onItsWay = (n) => Date.now() - (n.unfinished || 0) < 10 * 60e3; // (its answer)
-  function whole({ busy, error, firstPrompt, reqId, queue, ...n }, web) {
+  function whole({ busy, error, firstPrompt, reqId, queue, took, ...n }, web) {
     const turns = onItsWay(n) ? n.turns.slice(0, -1) : [...n.turns];
     while (turns.length && !turns[turns.length - 1].a) turns.pop();
     if (turns.length < n.turns.length) delete n.unfinished;
@@ -254,7 +254,7 @@
       const asked = m ? mine.turns.slice(m.turns.length).filter((x) => !said.turns.some((y) => y.q === x.q)) : [];
       const note = { ...restOf(rest), ...only(looks, (f) => LOOKS.includes(f)), ...said };
       if (asked.length) Object.assign(note, { turns: [...said.turns, ...asked], unfinished: mine.unfinished });
-      if (mine.queue) note.queue = mine.queue;
+      if (mine.queue) note.queue = mine.queue; if (mine.took) note.took = mine.took;
       const now1 = print(said);
       n[their.id] = [now1, now1 === q1 ? (p1 === q1 ? Math.max(s1, t1) : s1) : now1 === p1 ? t1 : Math.max(s1, t1) + 1, rest === their ? p2 : q2, Math.max(t2, s2)];
       if (i >= 0) {

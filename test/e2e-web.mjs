@@ -999,6 +999,14 @@ await gCard.locator('.a:has-text("square wave")').waitFor({ timeout: 60000 }).ca
 ok((await webCard.locator(".a").innerText().catch(() => "")).includes("square wave") && (await webCard.locator(".err").count()) === 0, "ChatGPT on websites: the website note is answered");
 ok((await gCard.locator(".a").innerText().catch(() => "")).includes("square wave") && (await gCard.locator(".err").count()) === 0, "...and the ChatGPT chat note asked at the same time is too");
 const gptHelpers = ctx.pages().filter((p) => p !== gpt && /^https:\/\/chatgpt\.com\/.*temporary-chat/.test(p.url()));
+{
+  // (what ChatGPT says of a question that's too long points to a chat: here there's none)
+  await webCard.locator(".foot input").fill("TOOBIG and why that?");
+  await webCard.locator(".foot input").press("Enter");
+  await webCard.locator(".err").waitFor({ timeout: 60000 }).catch(() => {});
+  const said = await webCard.locator(".err").innerText().catch(() => "");
+  ok(/^That's too much text to ask about at once\. Highlight a shorter part\./.test(said), `too long for ChatGPT, on a website: one line says what to do (${JSON.stringify(said || (await webCard.innerText()).slice(-160))})`);
+}
 ok(gptHelpers.length === 2, `...each in its own background tab, side by side (${gptHelpers.length} ChatGPT helper tabs)`);
 await gpt.close();
 {

@@ -29,6 +29,7 @@ jobs:
       - run: node test/unit-formulas.mjs
       - run: node test/unit-sync.mjs
       - run: node test/unit-context.mjs
+      - run: node test/unit-chat.mjs
       - run: node test/unit-chatgpt-api.mjs
 
   e2e:
@@ -65,6 +66,7 @@ jobs:
           - e2e-perf.mjs
           - e2e-web.mjs
           - e2e-web-lines.mjs
+          - e2e-web-kept.mjs
           - e2e-smooth.mjs
           - e2e-open-tabs.mjs
           - e2e-no-address.mjs
@@ -74,6 +76,7 @@ jobs:
           - e2e-two-computers.mjs
           - e2e-languages.mjs
           - e2e-code-lines.mjs
+          - e2e-own-line.mjs
           - e2e-open-notes.mjs
           - e2e-big.mjs
           - e2e-next-question.mjs

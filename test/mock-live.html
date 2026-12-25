@@ -28,6 +28,7 @@
     live.here()              the exchanges whose answer is in the page now: [31, 32, …]
     live.go(i, words)        scroll there, by hand as it were (to the line with these words), and wait
     live.say(q, a, { ms })   you ask, the answer streams in (ms between two bits of it): a promise
+                             (hold: half-way it stops for so many ms, still busy)
     live.redraw(i)           this exchange anew, with new elements
     live.edit(i, q, a)       your question i anew: everything after it goes, the answer streams in
     live.again(i, a)         "try again": another version of answer i, with < 2 / 2 > under it
@@ -218,7 +219,7 @@ function draw(r) {
 }
 
 // ---------- the page ----------
-const sc = site === 'gemini' ? E('infinite-scroller', { style: 'flex:1;overflow:auto' }) : E('div', { ...(site === 'claude' ? { 'data-autoscroll-container': 'true' } : { 'data-app-action-timeline-scroll': '' }), style: `flex:1;min-height:0;overflow-y:auto;${site === 'chatgpt' ? 'display:flex;flex-direction:column-reverse' : ''}` });
+const sc = site === 'gemini' ? E('infinite-scroller', { style: 'flex:1;overflow:auto;position:relative' }) : E('div', { ...(site === 'claude' ? { 'data-autoscroll-container': 'true' } : { 'data-app-action-timeline-scroll': '' }), style: `flex:1;min-height:0;overflow-y:auto;${site === 'chatgpt' ? 'display:flex;flex-direction:column-reverse' : ''}` });
 const inner = E('div', { style: site === 'claude' ? 'position:relative;width:100%' : site === 'chatgpt' ? 'flex:none' : 'padding-bottom:60px' });
 const ghost = opt.twice ? E('div', { style: 'display:none' }) : null;
 const box = kind === 'list' ? E('textarea', { name: 'prompt', rows: 1, placeholder: 'Ask anything' }) : E('div', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', class: site === 'gemini' ? 'ql-editor ql-blank' : 'ProseMirror' });
@@ -340,7 +341,7 @@ const busy = (on) => {
   if (on && !stop) { stop = btn(site === 'claude' ? 'Stop response' : site === 'gemini' ? 'Stop response' : 'Stop streaming'); send.after(stop); send.style.display = 'none'; }
   if (!on && stop) { stop.remove(); stop = null; send.style.display = ''; }
 };
-async function write(x, a, { ms = 30, step = 9 } = {}) {
+async function write(x, a, { ms = 30, step = 9, hold = 0 } = {}) {
   x.a = ''; x.busy = true; busy(true);
   changed(); if (site === 'gemini') { to = chat.length; lay(); }
   // (one element per exchange: the answer joins your question in it)
@@ -357,6 +358,7 @@ async function write(x, a, { ms = 30, step = 9 } = {}) {
     if (txt) patch(txt, md(x.a));
     if (stick) { lay(); toEnd(); }
     await pause(ms);
+    if (hold && k >= a.length / 2) { await pause(hold); hold = 0; }
   }
   x.busy = false; busy(false);
   // (the site marks it as done; ?anew=1: it draws the finished answer anew)

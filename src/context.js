@@ -27,17 +27,36 @@ window.MarginContext = (() => {
     if (!tries.length) return -1;
     let plain = "";
     const at = [];
-    for (let i = 0; i < t.length; i++) {
-      const c = t[i].toLowerCase();
-      if (!/[\p{L}\p{N}]/u.test(c)) continue;
-      plain += c;
-      for (let n = c.length; n; n--) at.push(i);
+    let i = 0;
+    for (const x of t) {
+      const c = x.toLowerCase();
+      if (/[\p{L}\p{N}]/u.test(c)) {
+        const l = c.length > 1 ? letters(c) : c; // ("İ" is two in small)
+        plain += l;
+        for (let n = l.length; n; n--) at.push(i);
+      }
+      i += x.length;
     }
     for (const x of tries) {
       const i = plain.indexOf(x);
       if (i >= 0) return at[i];
     }
     return -1;
+  }
+
+  // The same, for a line that's in there more than once: the one with the lines you see around it (near)
+  function placeOf(text, quote, near = []) {
+    const first = quoteAt(text, quote);
+    const q = String(quote || "").slice(0, 60);
+    if (first < 0 || !near.length || text.indexOf(q, first + 1) < 0) return first;
+    const around = near.flatMap((n) => String(n).split("\n")).map(letters).filter((l) => l.length > 5);
+    let [best, most] = [first, -1];
+    for (let i = text.indexOf(q), n = 0; i >= 0 && n < 200; i = text.indexOf(q, i + 1), n++) {
+      const there = letters(text.slice(Math.max(0, i - 1200), i + 1200));
+      const fit = around.filter((l) => there.includes(l)).length;
+      if (fit > most) (best = i), (most = fit);
+    }
+    return best;
   }
 
   // ---------- the same message in two copies of a chat ----------
@@ -64,14 +83,37 @@ window.MarginContext = (() => {
     for (let i = 0; i < n; i++) if (b.includes(a.substr(Math.floor((i * (a.length - LEN)) / Math.max(1, n - 1)), LEN))) hit++;
     return hit / n;
   }
+  const idsIn = new WeakMap(); // a copy -> all ids in it
+  const idsOf = (all) => {
+    if (!idsIn.has(all)) idsIn.set(all, new Set(all.flatMap((m) => m.ids || [])));
+    return idsIn.get(all);
+  };
+  const known = (all, m) => !!m.ids && m.ids.some((id) => idsOf(all).has(id));
+  // Does what was said just before here[k] stand before all[i] too? ("Go on" is said more than once, and
+  // a message you changed leads to an answer much like the one before.) True when it can't be told.
+  function follows(all, i, here, k) {
+    for (let d = 1; d <= 3; d++) {
+      const [a, b] = [here[k - d], all[i - d]];
+      if (!a || !b || here[k - d + 1].gap || a.role !== b.role) return true;
+      const [x, y] = [lettersOf(a), lettersOf(b)];
+      if (a.role === "user") return !x || !y || likeness(x, y) >= 0.5;
+      if (likeness(x, y) >= 0.5) return true;
+      if (Math.min(x.length, y.length) >= 100) return false; // (a short one may be a card: see join)
+    }
+    return true;
+  }
   // Where here[k] is in `all`, or -1. Two that read the same ("Done.", an answer you had written
   // again) are told apart by the messages next to them.
   function indexIn(all, here, k) {
     const m = here[k];
     if (!m) return -1;
     if (m.ids && m.ids.length) {
-      const i = all.findIndex((x) => x.role === m.role && x.ids && x.ids.some((id) => m.ids.includes(id)));
-      if (i >= 0) return i;
+      if (known(all, m)) {
+        const i = all.findIndex((x) => x.role === m.role && x.ids && x.ids.some((id) => m.ids.includes(id)));
+        if (i >= 0) return i;
+      }
+      // (another one, where the page and the copy have the same ids)
+      else if (here.some((x) => known(all, x))) return -1;
     }
     const mine = lettersOf(m);
     let best = -1;
@@ -79,7 +121,7 @@ window.MarginContext = (() => {
     for (let i = 0; i < all.length; i++) {
       if (all[i].role !== m.role) continue;
       let s = likeness(mine, lettersOf(all[i]));
-      if (s < 0.5) continue;
+      if (s < 0.5 || !follows(all, i, here, k)) continue;
       for (const d of [-1, 1]) if (here[k + d] && all[i + d] && here[k + d].role === all[i + d].role) s += 0.2 * likeness(lettersOf(here[k + d]), lettersOf(all[i + d]));
       if (s >= top) (best = i), (top = s); // (as good: the later one)
     }
@@ -90,23 +132,27 @@ window.MarginContext = (() => {
     const [c, p] = [lettersOf(copy), lettersOf(page)];
     return c.length < p.length * 0.7 && p.includes(c.slice(-30));
   };
-  const has = (all, here, k) => {
+  // Does that copy have here[k] as you see it: all of it, to the same question, with the line you picked?
+  const has = (all, here, k, line = "") => {
     const i = indexIn(all, here, k);
-    return i >= 0 && !cutShort(all[i], here[k]);
+    if (i < 0 || cutShort(all[i], here[k])) return false;
+    const [a, b] = [here[k - 1], all[i - 1]];
+    if (a && b && !here[k].gap && a.role === "user" && b.role === "user" && lettersOf(a) !== lettersOf(b)) return false;
+    return !line || quoteAt(all[i].text, line) >= 0;
   };
   // The chat with all that's known of it: the site's copy, then what only the page has (what was said
   // since that copy, the answer that's still being written). mark: where here[k] is in it, or -1.
-  // sure: that copy was made after here[k], so it's in there, however else it may read.
-  function join(all, here, k, sure = false) {
+  // sure(n): that copy was made after here[n], so it's in there, however else it may read.
+  function join(all, here, k, sure = () => false) {
     let j = here.length - 1; // the last one on the page that's in the copy…
     let i = -1; // …and where
-    for (let n = 0; n < 12 && j >= 0 && (i = indexIn(all, here, j)) < 0; n++) j--;
+    while (j >= 0 && (i = indexIn(all, here, j)) < 0) j--;
     if (i < 0) return { msgs: here, mark: k }; // (nothing in common: what you see counts)
     if (cutShort(all[i], here[j])) j--, i--;
     // An answer that's a drawing or a document reads otherwise on the page (a card) than in the copy
     // (all of it). Yours read the same in both: another one there means you changed it.
-    const other = (a, b) => !!a && a.role === b.role && a.role !== "user" && ((sure && b === here[k]) || Math.min(lettersOf(a).length, lettersOf(b).length) < 100);
-    if (j + 1 < here.length && other(all[i + 1], here[j + 1])) j++, i++;
+    const next = all[i + 1];
+    if (next && here[j + 1] && next.role === here[j + 1].role && next.role !== "user" && sure(j + 1)) j++, i++;
     const msgs = j + 1 < here.length ? [...all.slice(0, i + 1), ...here.slice(j + 1)] : all;
     if (k < 0) return { msgs, mark: -1 };
     if (k > j) return { msgs, mark: i + k - j };
@@ -165,12 +211,14 @@ window.MarginContext = (() => {
       if (wr && kr) return [...K.slice(0, -W.length), ...W];
       if (wl) return [...W, ...K];
       if (wr) return [...K, ...W];
+      // (your first message is another one: you changed it, and all that came after it is gone)
+      if (!left && !right && K[0].role === "user" && W[0].role === "user" && Math.max(K[0].pos, W[0].pos) < 200) return W;
       // (you jumped far: by where it is, but not between two that are next to each other)
       const shut = (n) => (n ? (n < K.length ? K[n - 1].then === K[n] : n === K.length && kr) : kl);
       let b = K.findIndex((k) => k.pos > W[0].pos);
       if (b < 0) b = K.length;
       let a = b;
-      while (shut(a)) a--;
+      while (a >= 0 && shut(a)) a--;
       while (shut(b)) b++;
       const n = a < 0 || (b <= K.length && K[b - 1] && K[a] && K[b - 1].pos - W[0].pos < W[0].pos - K[a].pos) ? b : a;
       return n > K.length ? W : [...K.slice(0, n), ...W, ...K.slice(n)];
@@ -193,34 +241,39 @@ window.MarginContext = (() => {
 
   // ---------- how far a note has heard the chat ----------
   // Your last message by its words, the start of its answer, and how much of that was there
+  // (one without a letter, "?" or only a picture, is a message too)
+  const wordsOf = (m) => lettersOf(m).slice(0, 80) || `:${norm(m.text).slice(0, 80)}`;
   const heardOf = (msgs) => {
     const i = msgs.findLastIndex((m) => m.role === "user");
     const a = msgs.slice(i + 1).map(lettersOf).join("");
-    return { q: i < 0 ? "" : lettersOf(msgs[i]).slice(0, 80), a: a.slice(0, 40), size: a.length };
+    return { q: i < 0 ? "" : wordsOf(msgs[i]), a: a.slice(0, 40), size: a.length };
   };
-  // What came after that. null: it can't be told (that message isn't here).
-  function since(msgs, heard) {
+  // Where that was: { at: that message, n: what comes after its answer, text: that answer }. null: it can't be told.
+  function heardAt(msgs, heard) {
     if (!heard) return null;
     const answerOf = (i) => {
       let n = i + 1;
       while (msgs[n] && msgs[n].role !== "user") n++;
-      return { n, text: msgs.slice(i + 1, n).map(lettersOf).join("") };
+      return { at: i, n, text: msgs.slice(i + 1, n).map(lettersOf).join("") };
     };
-    let at = -1; // (you say "go on" more than once: the one with that answer)
-    if (heard.q)
-      for (let i = msgs.length - 1; i >= 0; i--) {
-        if (msgs[i].role !== "user" || lettersOf(msgs[i]).slice(0, 80) !== heard.q) continue;
-        if (at < 0) at = i;
-        if (!heard.a || !answerOf(i).text.startsWith(heard.a)) continue;
-        at = i;
-        break;
-      }
-    if (at < 0 && heard.q) return null;
-    const { n, text } = answerOf(at);
+    if (!heard.q) return answerOf(-1);
+    let last = null;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].role !== "user" || wordsOf(msgs[i]) !== heard.q) continue;
+      const it = answerOf(i);
+      if (!heard.a || it.text.startsWith(heard.a)) return it; // (you say "go on" more than once: the one with that answer)
+      last = last || it;
+    }
+    return heard.q.length < 9 ? null : last; // ("continue")
+  }
+  // What came after that. null: it can't be told (that message isn't here).
+  function since(msgs, heard) {
+    const it = heardAt(msgs, heard);
+    if (!it) return null;
     // (its answer was still being written then: now it's all there. One that starts otherwise only reads
     // otherwise, on the page and in the site's copy: how long it is says nothing)
-    const more = (!heard.a || text.startsWith(heard.a)) && text.length > heard.size * 1.2 + 40;
-    return msgs.slice(more ? at + 1 : n);
+    const more = (!heard.a || it.text.startsWith(heard.a)) && it.text.length > heard.size * 1.2 + 40;
+    return msgs.slice(more ? it.at + 1 : it.n);
   }
 
   // ---------- what a text is about ----------
@@ -300,7 +353,11 @@ window.MarginContext = (() => {
       } else if (!bit && end - from > (fence ? 900 : 250)) close(end);
       else if (line.length > 1400) {
         close(at);
-        for (const s of line.matchAll(/[^.!?。！？]*(?:[.!?。！？]+\s*|$)/g)) if (at + s.index + s[0].length - from > 700) close(at + s.index + s[0].length);
+        for (const s of line.matchAll(/[^.!?。！？]*(?:[.!?。！？]+\s*|$)/g)) {
+          const to = at + s.index + s[0].length;
+          while (to - from > 1900) close(from + 1200); // (data on one line)
+          if (to - from > 700) close(to);
+        }
       } else if (end - from > (fence ? 1600 : 1200)) close(end);
       at = end;
     }
@@ -424,7 +481,7 @@ window.MarginContext = (() => {
     };
     const start = (i, n) => i >= 0 && i < msgs.length && (add(i, 0, full[i].length, n) || add(i, 0, n - 40, n));
     const line = String(on.line || on.quote || "");
-    const at = mark < 0 ? -1 : Math.max(quoteAt(full[mark], line), quoteAt(full[mark], on.quote));
+    const at = mark < 0 ? -1 : Math.max(placeOf(full[mark], line, on.near), placeOf(full[mark], on.quote, on.near));
     let asked = mark - 1; // your message it answered
     while (asked > 0 && msgs[asked].role !== "user") asked--;
     if (mark >= 0) {
@@ -451,7 +508,7 @@ window.MarginContext = (() => {
       const per = new Map();
       for (const { p, s } of others) {
         if (s < others[0].s * 0.2 || used > enough) break;
-        if ((per.get(p.i) || 0) >= 4) continue;
+        if ((per.get(p.i) || 0) >= 4 + full[p.i].length / 8000) continue; // (more of a long file)
         // (a short message goes along whole, and so does the short question an answer was to)
         const whole = full[p.i].length < 1800;
         if (add(p.i, whole ? 0 : p.from, whole ? full[p.i].length : p.to)) per.set(p.i, (per.get(p.i) || 0) + 1);
@@ -504,5 +561,5 @@ window.MarginContext = (() => {
     return out.join("\n\n");
   }
 
-  return { MARK, letters, quoteAt, indexIn, has, join, stitch, heardOf, since, termsOf, passagesOf, read, about, sizeOf, fullOf, roomFor, transcript };
+  return { MARK, letters, quoteAt, indexIn, has, join, stitch, heardOf, heardAt, since, termsOf, passagesOf, read, about, sizeOf, fullOf, roomFor, transcript };
 })();

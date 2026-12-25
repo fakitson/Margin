@@ -63,6 +63,7 @@ const ID = "11111111-2222-4333-8444-555555555555";
   ];
   const t = api.turnsOf(list);
   ok(says(t).join("|") === "Me: What's the moment here?|You: It's $PL$ at the wall.\n\nThe Roark's Formulas table has it too.|Me: Thanks|You: [Document: Beam notes]\n# Beam\n\nThe moment is PL.|Me: And this one?", "what you and ChatGPT said, and nothing else: not its thinking, its searches or its notes to itself", says(t));
+  ok(/【3月の売上】120万円/.test(says(api.turnsOf([msg("user", "【3月の売上】120万円")])).join()), "...your own words between 【 】 stay");
   ok(t[0].media.map((f) => `${f.kind} ${f.name}`).join() === "picture beam.png,file hw.pdf" && t[4].pictures === 1, "...with what you attached", [t[0].media, t[4].pictures]);
   ok(t[1].ids.length === 2, "an answer in two pieces is one answer, known by both ids", t[1].ids);
 }

@@ -344,7 +344,7 @@ completions.length = 0;
 plan = Array(12).fill("413");
 await ask("Why are the constants zero?");
 await S(".card .err").first().waitFor({ timeout: 20000 });
-ok(/short excerpt/i.test(await S(".card .err").first().innerText()) && !pages.some((u) => u.includes("/new")), "never fits -> 'too long' message, no helper tab");
+ok(/too long for Claude/i.test(await S(".card .err").first().innerText()) && !pages.some((u) => u.includes("/new")), "never fits -> 'too long' message, no helper tab");
 
 // 10) a web page instead of an answer (logged out): a short human message, no retries
 await deleteAll();
@@ -352,7 +352,7 @@ completions.length = 0;
 plan = ["html"];
 await ask("Why are the constants zero?");
 await S(".card .err").first().waitFor({ timeout: 20000 });
-ok(/logged in/i.test(await S(".card .err").first().innerText()) && completions.length === 1, "login page -> 'not logged in', asked once");
+ok(/logged out/i.test(await S(".card .err").first().innerText()) && completions.length === 1, "login page -> 'not logged in', asked once");
 
 // 11) a stream that stops without finishing, and one with only thinking: tried again, answered
 for (const kind of ["nostop", "think"]) {

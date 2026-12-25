@@ -60,12 +60,12 @@ const ai = (text, more) => ({ role: "assistant", text, ...more });
   const card = all.slice(32, 38).map((m, i) => (i === 3 ? ai("Beam Document") : page(m)));
   j = C.join(doc, card, 3);
   ok(j.msgs === doc && j.mark === 35, "an answer that's a document on the side is told by its neighbours", j.mark);
-  j = C.join(doc, card.slice(0, 4), 3);
+  j = C.join(doc, card.slice(0, 4), 3, () => true);
   ok(j.msgs === doc && j.mark === 35, "...also as the last one the page shows", [j.msgs.length, j.mark]);
   // one that's drawn in quite another way: the copy's, if that was made after it; else what you see
   // (you may have had it written again since)
   const drawn = [...all.slice(30, 35).map(page), ai("Nothing of what it says is written like this in the copy, not one stretch of it, and that goes on for a good while longer, as answers do when there is something to explain.")];
-  j = C.join(all.slice(0, 36), drawn, 5, true);
+  j = C.join(all.slice(0, 36), drawn, 5, () => true);
   ok(j.msgs.length === 36 && j.mark === 35 && j.msgs[35] === all[35], "...or one that's drawn in another way", [j.msgs.length, j.mark]);
   j = C.join(all.slice(0, 36), drawn, 5);
   ok(j.msgs.length === 36 && j.mark === 35 && j.msgs[35] === drawn[5], "an answer you had written again: the one you see", [j.msgs.length, j.mark]);
@@ -225,4 +225,61 @@ const { MARK } = C;
   const solid = (s) => s.replace(/\s+/g, "");
   ok(solid(p.map((x) => text.slice(x.from, x.to)).join("")) === solid(text), "a message in passages: nothing is lost");
   ok(p.every((x) => x.to - x.from <= 2000) && p.length > 5, "...none too long", p.map((x) => x.to - x.from));
+}
+
+// ---------- the same words more than once, a message you changed ----------
+{
+  const words = (n, seed) => Array.from({ length: n }, (_, i) => `w${(seed * 7919 + i * 104729) % 99991}`).join(" ");
+  const copy = [me(`Explain beams ${words(8, 1)}`), ai(`One. ${words(60, 2)}`), me("Go on"), ai(`Two. ${words(60, 3)}`), me(`My load is 12 kN ${words(8, 4)}`), ai(`Then the moment is. ${words(60, 5)}`)];
+  for (const [what, last] of [["", ai(`Four. ${words(60, 6)}`)], [" (a few words of it so far)", ai("Sure, the next step")]]) {
+    const j = C.join(copy, [...copy.slice(4), me("Go on"), last], 3);
+    ok(j.msgs.length === 8 && j.msgs[j.mark] === last, `"Go on" said again: its own answer is marked, and nothing is left out${what}`, [j.msgs.length, j.mark]);
+  }
+  const q = me(`Is my sign right? ${words(8, 1)}`);
+  const no = ai(`No: it's negative here. ${words(60, 2)}`);
+  let j = C.join([q, ai("Yes, that's right.")], [q, no], 1);
+  ok(j.msgs[j.mark] === no, "a short answer you had written again: the new one");
+  const beam = (n) => `The reaction at the wall is R = 5 kN, as nothing else holds the beam.\n\nThe moment at the wall is ${n} kNm, because the load is at the tip.\n\nSo the wall has to hold ${n} kNm.`;
+  const [was, now] = [[me("Solve it for L = 2 m"), ai(beam(10))], [me("Solve it for L = 3 m"), ai(beam(15))]];
+  ok(!C.has(was, now, 1) && C.has(was, was, 1), "a number you changed in your message: the copy doesn't have its answer yet");
+  ok(!C.has([was[0], ai(beam(10))], [was[0], ai(beam(15))], 1, "So the wall has to hold 15 kNm."), "...nor one without the line you picked");
+  const id = (m, x) => ({ ...m, ids: [x] });
+  ok(!C.has([id(was[0], "u1"), id(was[1], "a1")], [id(was[0], "u1"), id(was[1], "a2")], 1), "...nor one with another id");
+  const go = [me("Explain beams"), ai(`One. ${words(60, 1)}`), me("Go on"), ai(`Two. ${words(60, 2)}`), me("Go on"), ai(`Three. ${words(60, 3)}`), me("Go on"), ai(`Four. ${words(60, 4)}`)];
+  const heard = C.heardOf(go.slice(0, 4));
+  ok(C.since(go, heard).length === 4 && C.since(go.slice(6), heard) === null, 'what a note heard last is another "Go on": it says it can\'t tell');
+  for (const last of ["?", ""]) {
+    const chat = [me("Explain the beam formula"), ai(`Like this. ${words(40, 1)}`), me(last), ai(`Slower. ${words(40, 2)}`)];
+    ok(C.since(chat, C.heardOf(chat)).length === 0, `your last message is ${last ? '"?"' : "a picture"}: nothing is told twice`);
+  }
+  ok(C.quoteAt("Giriş.\n\n**İlk adım** olarak kirişin uzunluğunu bulalım.", "İlk adım olarak kirişin uzunluğunu bulalım.") > 0, "a line that starts with İ is found");
+}
+// ---------- what the page has shown: an answer you had written again ----------
+{
+  const same = (a, b) => a.el === b.el || (a.role === b.role && a.text === b.text);
+  const at = (role, text, pos) => ({ role, text, el: {}, ids: [], pos, end: pos + 450, then: null });
+  const stitch = (known, now) => C.stitch(known, now, same, { near: (i) => !!now[i + 1] && now[i + 1].pos - now[i].end < 1200 });
+  const all = (more = 0) => Array.from({ length: 10 }, (_, i) => at(i % 2 ? "assistant" : "user", `message ${i}`, i * 500 + (i > 2 ? more : 0)));
+  let list = [];
+  try {
+    list = stitch(stitch([], all()), [...all().slice(0, 3), at("assistant", "a new answer", 2750)]);
+  } catch {}
+  ok(list.some((m) => m.text === "a new answer"), "...with a lot of room above it");
+  list = stitch(stitch([], all().slice(0, 2)), [at("user", "message 0, but better", 0), at("assistant", "a new answer", 500)]);
+  ok(list.length === 2 && list[1].text === "a new answer", "you changed your first message: the old one is gone", list.length);
+}
+// ---------- long files ----------
+{
+  const part = (i) => `## ${i}\n\n${`Paragraph ${i} of the report is about ${["drains", "paint", "stairs", "windows", "doors"][i % 5]} and says nothing of interest here. `.repeat(10)}${i % 30 === 29 ? `\n\nLoad case K${(i + 1) / 30}: the snow load on the roof is ${i} kN.` : ""}`;
+  const file = Array.from({ length: 300 }, (_, i) => part(i)).join("\n\n");
+  const line = "There's a snow load in each load case; the largest is K10.";
+  let doc = C.transcript([me("Here's my report.", { files: [{ name: "report.pdf", text: file }] }), ai("Thanks."), me("Which snow loads are there?"), ai(line)], 3, 120000, { quote: line, line, question: "List the snow load of all load cases" });
+  ok((doc.match(/Load case K\d+/g) || []).length === 10, "a long file with your answer in ten places: all ten go along");
+  const data = `[${Array.from({ length: 4000 }, (_, i) => `{"id":${i},"name":"part ${i}","load":${i * 3}}`).join(",")}]`;
+  doc = C.transcript([me(`Here's my data: ${data}`), ai("Thanks."), me("Which one matters?"), ai("Part 2345 is the one to look at.")], 3, 120000, { quote: "Part 2345 is the one to look at.", line: "", question: "what is the load of part 2345?" });
+  ok(doc.includes('"part 2345"') && doc.length < 120000, "data on one endless line: the part you ask about goes along");
+  const fn = (n, k) => `def ${n}(rows):\n${Array.from({ length: k }, (_, i) => `    step_${n}_${i} = rows[${i}] * ${i}  # part ${i} of ${n}`).join("\n")}\n    return total / count\n`;
+  const code = `Here:\n\n\`\`\`python\n${fn("mean_a", 100)}\n${fn("middle", 900)}\n${fn("mean_b", 100)}\`\`\``;
+  doc = C.transcript([me("Write it"), ai(code)], 1, 60000, { quote: "return total / count", question: "why divide here?", near: ["Just before the code:\n    step_mean_b_99 = rows[99] * 99  # part 99 of mean_b"] });
+  ok(doc.includes("part 99 of mean_b"), "a line that's in a long answer three times: the part around yours goes along");
 }

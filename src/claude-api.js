@@ -23,6 +23,7 @@
     const e = new Error(challenge ? "claude.ai is checking this browser" : login ? "claude.ai sent its login page" : "claude.ai sent a web page instead of an answer");
     e.status = challenge ? 403 : login ? 401 : 502;
     if (challenge) e.challenge = true;
+    else if (!login) e.page = true;
     e.body = String(body || "").slice(0, 500);
     return e;
   }
@@ -109,8 +110,11 @@
     }
     if (!orgPromise) {
       orgPromise = call("/api/organizations")
-        .then((orgs) => {
-          if (!Array.isArray(orgs) || !orgs.length) throw Object.assign(new Error("No claude.ai organization found. Are you logged in?"), { status: 401 });
+        .then((list) => {
+          // (should claude.ai wrap that list in something one day, it's still in there)
+          const orgs = Array.isArray(list) ? list : Object.values(list || {}).find(Array.isArray) || [];
+          if (!orgs.length && !Array.isArray(list)) throw Object.assign(new Error("claude.ai sent something Margin can't read"), { status: 422 });
+          if (!orgs.length) throw Object.assign(new Error("No claude.ai organization found. Are you logged in?"), { status: 401 });
           orgList = orgs.map((o) => o.uuid);
           const cookie = cookieOrg();
           const active = cookie && orgs.find((o) => o.uuid === cookie);
