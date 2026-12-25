@@ -786,6 +786,18 @@ ${globalThis.MarginMd.css}
   const askable = (w) => (/^\p{L}[\p{L}\p{M}'’-]{2,29}$/u.test(w) && !COMMON.has(w.toLowerCase())) || /^[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]{2,12}$/.test(w);
   // On something you press, move or type in? (Also when it's inside a site's own component.)
   const pressable = (e) => e.composedPath().some((x) => x instanceof Element && x.matches(NOT_A_LINE));
+  // The word under the mouse, where the browser may not select it.
+  function wordUnder(e) {
+    const r = document.caretRangeFromPoint && document.caretRangeFromPoint(e.clientX, e.clientY);
+    if (!r || r.startContainer.nodeType !== 3) return null;
+    const t = r.startContainer.data;
+    let [a, b] = [r.startOffset, r.startOffset];
+    while (a && /\S/.test(t[a - 1])) a--;
+    while (b < t.length && /\S/.test(t[b])) b++;
+    r.setStart(r.startContainer, a);
+    r.setEnd(r.startContainer, b);
+    return r;
+  }
   // { range, quote, word }: what you double-clicked; null: nothing to ask about there.
   function lineAt(e) {
     const el = e.composedPath()[0];
@@ -793,9 +805,11 @@ ${globalThis.MarginMd.css}
     const f = formulaOf(el);
     if (!f && (el instanceof SVGElement || getComputedStyle(el).cursor === "pointer")) return null;
     const sel = getSelection();
-    const picked = norm(sel.toString());
+    const locked = !f && !PDF && getComputedStyle(el).userSelect === "none"; // the site lets nobody select its text
+    if (locked && !/^(auto|text|default)$/.test(getComputedStyle(el).cursor)) return null;
+    const r = locked ? wordUnder(e) : sel.rangeCount ? sel.getRangeAt(0) : null;
+    const picked = norm(locked ? r : sel);
     if (!f && /\s/.test(picked)) return null; // you went on to select more than a word: that's what you mean
-    const r = sel.rangeCount ? sel.getRangeAt(0) : null;
     let at = f || (r && r.startContainer);
     const aid = at && !f && at.parentElement && at.parentElement.closest("rt"); // (a reading aid: the word it's over)
     if (aid) at = document.createTreeWalker(aid.closest("ruby") || aid, NodeFilter.SHOW_TEXT).nextNode();
@@ -823,11 +837,16 @@ ${globalThis.MarginMd.css}
       const sign = (x) => x && x !== bit && x.n.nodeType === 3 && /^\s*[#¶§🔗]\s*$/u.test(x.s) && x.n.parentElement.closest("a[href]");
       if (sign(said.at(-1))) b = said.at(-1).at;
       if (sign(said[0])) a = said[0].at + said[0].s.length;
+      // nor is a button after it ("Copy", "See more"); one that's a word of the sentence is
+      for (let x; (x = said.pop()) && x !== bit && x.at < b && x.n.nodeType === 3; b = x.at) {
+        const button = x.n.parentElement.closest("button, [role=button]");
+        if (!button || !block.contains(button) || (/[^\s.!?…:]\s+$/.test(flat.slice(a, x.at)) && !block.closest("h1, h2, h3, h4, h5, h6"))) break;
+      }
       range = stretch(bits, flat, a, b);
     }
     if (!range || !onText(range, e)) return null;
     const said = read(range);
-    if (!said) return null;
+    if (!said || (locked && lengthOf(said) < 25)) return null; // (locked: a sentence, not a label of an app or a game)
     const quote = !f && isCode(block) ? asCode(said.slice(0, 1400)) : said;
     const word = picked.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
     return { range, quote, picked, word: !f && askable(word) && word !== said ? { range: r.cloneRange(), quote: word } : null };

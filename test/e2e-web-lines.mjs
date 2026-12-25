@@ -58,7 +58,9 @@ const boxed = (tag, css, said = SAID) => said.join(" ").split(" ").map((w) => `<
 const ALOUD = `<!doctype html><title>Read along</title><style>body{font:17px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 900px 180px}</style><main><h1>Read along</h1><p>Press a word to hear it. The text lights up while it is read to you.</p>
 <p id="row" style="display:flex;flex-wrap:wrap;gap:0 5px">${boxed("span", "")}</p><div id="near" style="margin:30px 0">${boxed("div", "display:inline-block;margin-right:5px", NEAR)}</div>
 <h2 id="moves" style="display:flex;gap:9px">${["Why", "beams", "bend", "down"].map((w) => `<span>${[...w].map((c) => `<i style="display:inline-block;font-style:normal">${c}</i>`).join("")}</span>`).join("")}</h2>
-<div id="facts" style="display:flex;gap:40px"><div>Length of the beam</div><div>Load at the tip</div><div>Stiffness of steel</div><div>Width at the wall</div></div></main>`;
+<div id="facts" style="display:flex;gap:40px"><div>Length of the beam</div><div>Load at the tip</div><div>Stiffness of steel</div><div>Width at the wall</div></div>
+<h3 id="copy">Why it bends <button>Copy link</button></h3><p id="more">The wall holds one end of it. <button>See more</button></p><p id="term">All of this is what we call a <button>cantilever</button></p>
+<div style="user-select:none"><p id="locked">Nobody may select this text here, but you can still ask about it.</p><p id="label">Zoom the map</p><p id="drag" style="cursor:grab">Hold this card and drag it to another list on the board.</p></div></main>`;
 // a site that tells its pages apart by "?v=…" alone, as many video sites, forums and course sites do
 const TALKS = { crab: ["How crabs count", "Fiddler crabs know how many steps they are from home, even when they can't see the burrow.", "They were made to walk over sandpaper, and came home just as straight."], kelp: ["Why kelp is not a plant", "Kelp has no roots at all, only a claw that holds on to the rock while the blades do the eating.", "It can grow half a metre in a single day."] };
 const talk = (v) => `<div id="talk"><h1>${TALKS[v][0]}</h1>${TALKS[v].slice(1).map((t, i) => `<p id="t${i + 1}">${t}</p>`).join("")}<p>${"Subscribe for a new talk every week, and tell us what you'd like to hear about next. ".repeat(3)}</p></div>`;
@@ -1457,6 +1459,23 @@ await clearAll();
   const back = (await look()).notes;
   const line = await page.locator("#near").boundingBox();
   ok(back.length === 1 && back[0].shown && back[0].top < line.y + line.height && back[0].bottom > line.y, "...and after a reload the note is back beside it", { back, line });
+}
+
+// ---------- buttons at the end of a line, and a site that lets nobody select its text ----------
+{
+  const pick = async (sel, word) => {
+    await dbl(sel, word);
+    const q = (await look()).notes.find((n) => n.asking)?.quote || "";
+    await page.keyboard.press("Escape");
+    await pause(200);
+    return q;
+  };
+  const got = [await pick("#copy", "bends"), await pick("#more", "wall"), await pick("#term", "call")];
+  ok(got.join("|") === "Why it bends|The wall holds one end of it.|All of this is what we call a cantilever", "a button after a line isn't part of it; one that's a word of the sentence is", got);
+  const locked = await pick("#locked", "select");
+  ok(locked === "Nobody may select this text here, but you can still ask about it.", "a site that lets nobody select its text: a double-click still asks about the line", locked);
+  const apps = [await pick("#label", "Zoom"), await pick("#drag", "card")];
+  ok(!apps.join(""), "...but not on a label, or on something you drag", apps);
 }
 
 // ---------- a PDF: Margin's own viewer opens (e2e-pdf checks the rest); it can't summarise yet ----------
