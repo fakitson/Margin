@@ -236,6 +236,14 @@ const near = (a, b, d = 2) => Math.abs(a - b) <= d;
   await page.mouse.dblclick(r.right - 60, (r.top + r.bottom) / 2);
   await pause(140);
   ok(!(await look()).notes.length, "nor on a blank spot beside a short line");
+  // (many docs sites put a "#" or "¶" that links to the heading right behind it)
+  await page.evaluate(() => (document.querySelector("#zones").innerHTML = 'Zones <a href="#zones">#</a>'));
+  await dbl("#zones", "Zones");
+  const signed = (await look()).notes[0];
+  ok(signed && signed.quote === "Zones", "a heading's link sign (\"#\") isn't part of the line", signed && signed.quote);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => (document.querySelector("#zones").textContent = "Zones"));
+  await pause(300);
   await page.evaluate(() => (window.__ownDbl = true));
   await dbl("#short", "band");
   ok(!(await look()).notes.length, "a page that uses the double-click itself keeps it");
