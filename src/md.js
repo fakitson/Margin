@@ -2309,40 +2309,45 @@ ${swirlPath()}
   // ---------- your next question ----------
   // You can ask on while an answer is still coming: the question waits above the field (note.queue)
   // and goes out by itself once the answer is here. Press it to change it. In chats and on websites.
-  const typedHere = new WeakMap(); // → how many turns the note had then (another tab with the same note may have others)
-  const tookHere = new WeakMap(); // note → those that had their turn, or that you took back
-  const askedSince = (note, q, n) => note.turns.slice(n).some((t) => t.q === q);
+  // Another tab with the same note may have others: each has an id, and note.took are the last ones that
+  // had their turn or that you took back.
+  const typedHere = new WeakSet();
+  const without = (list, ...gone) => (list || []).filter((x) => !gone.some((g) => (g || []).some((y) => (y.id || y) === x.id)));
+  const wait = (note, list) => (list.length ? (note.queue = list) : delete note.queue);
   const queue = {
     add(note, q) {
-      const x = { q };
-      typedHere.set(x, note.turns.length);
+      const x = { q, id: Math.random().toString(36).slice(2, 10) };
+      typedHere.add(x);
       note.queue = [...(note.queue || []), x];
     },
     take(note, i = 0) {
-      const { q } = note.queue[i];
-      tookHere.set(note, (tookHere.get(note) || new Set()).add(q));
-      note.queue = note.queue.filter((x, k) => k !== i);
-      if (!note.queue.length) delete note.queue;
-      return q;
+      const x = note.queue[i];
+      wait(note, note.queue.filter((y) => y !== x));
+      note.took = [...(note.took || []), x.id].slice(-12);
+      return x.q;
     },
     // (from storage: an odd one must never keep the note off the page)
     tidy(note) {
       const good = Array.isArray(note.queue) ? note.queue.filter((x) => x && typeof x.q === "string") : [];
-      if (good.length) note.queue = good;
-      else delete note.queue;
+      for (const x of good) if (typeof x.id !== "string") x.id = x.q;
+      wait(note, good);
+      if (note.took && !Array.isArray(note.took)) delete note.took;
       return note;
     },
-    // the note as another tab has it now (was: the queue it had here): what you typed here still waits
+    // the note as another tab has it now (was: how it was here): what you typed here still waits
+    of: (note) => ({ queue: note.queue, took: note.took }),
     keep(note, was) {
-      const mine = (was || []).filter((x) => typedHere.has(x) && !(note.queue || []).some((y) => y.q === x.q) && !askedSince(note, x.q, typedHere.get(x)));
-      if (mine.length) note.queue = [...(note.queue || []), ...mine];
+      const mine = without(was.queue, note.queue, note.took).filter((x) => typedHere.has(x));
+      wait(note, without([...(note.queue || []), ...mine], was.took));
+      if (was.took) note.took = [...new Set([...was.took, ...(note.took || [])])].slice(-12);
     },
-    // this tab is getting the note's answer, and you typed your next question in another (its note: other): it waits here now
+    // this tab is getting the note's answer, and in another you typed your next question, or took one back
+    // (its note: other)
     join(note, other) {
-      const took = tookHere.get(note);
-      const news = (other.queue || []).filter((x) => !(note.queue || []).some((y) => y.q === x.q) && !askedSince(note, x.q, other.turns.length) && !(took && took.has(x.q)));
-      if (news.length) note.queue = [...(note.queue || []), ...news];
-      return news.length > 0;
+      const had = (note.queue || []).map((x) => x.id).join();
+      wait(note, without([...(note.queue || []), ...without(other.queue, note.queue)], note.took, other.took));
+      if (other.took) note.took = [...new Set([...other.took, ...(note.took || [])])].slice(-12);
+      return (note.queue || []).map((x) => x.id).join() !== had;
     },
     html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
   };

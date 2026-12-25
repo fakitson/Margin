@@ -4912,7 +4912,7 @@ ${followRule(note, turn.q)}`;
   // (Back brought the page as you left it: its notes may have changed since)
   hear(window, "pageshow", (e) => e.persisted && convKey && convKey !== HERE && !retired && bringIn());
   function follow(n, t) {
-    const waits = n.queue;
+    const waits = queue.of(n);
     for (const k of Object.keys(n)) if (!(k in t) && !LOOKS.includes(k)) delete n[k];
     for (const k of Object.keys(t)) if (!LOOKS.includes(k)) n[k] = t[k];
     oddIn.set(n, oddIn.get(t) || {});

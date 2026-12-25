@@ -1041,8 +1041,8 @@ ${globalThis.MarginMd.css}
     const now = ((r[key] || {}).notes || []).find((n) => n.id === note.id);
     note.busy = false;
     if (now && !now.unfinished) {
-      const waits = note.queue;
-      Object.assign(note, { queue: undefined }, now, { folded: note.folded, unfinished: undefined, reqId: undefined });
+      const waits = queue.of(note);
+      Object.assign(note, { queue: undefined, took: undefined }, now, { folded: note.folded, unfinished: undefined, reqId: undefined });
       queue.keep(note, waits);
       render(note);
       return void goOn(note);
@@ -1575,7 +1575,7 @@ ${globalThis.MarginMd.css}
       if (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length) again = true; // (this tab has the answer)
       else {
         const same = words(t) === words(n);
-        const waits = n.queue;
+        const waits = queue.of(n);
         for (const k of Object.keys(n)) if (!(k in t) && !OWN.includes(k)) delete n[k];
         for (const k of Object.keys(t)) if (!OWN.includes(k) && !(same && k === "turns")) n[k] = t[k];
         queue.keep(n, waits);

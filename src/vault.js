@@ -97,7 +97,7 @@
   // and on websites without how it looks (there every note starts folded beside its line).
   const LOOKS = ["state", "mode", "off", "scr", "w", "h", "expanded", "folded", "pin"];
   const onItsWay = (n) => Date.now() - (n.unfinished || 0) < 10 * 60e3; // (its answer)
-  function whole({ busy, error, firstPrompt, reqId, queue, ...n }, web) {
+  function whole({ busy, error, firstPrompt, reqId, queue, took, ...n }, web) {
     const turns = onItsWay(n) ? n.turns.slice(0, -1) : [...n.turns];
     while (turns.length && !turns[turns.length - 1].a) turns.pop();
     if (turns.length < n.turns.length) delete n.unfinished;
