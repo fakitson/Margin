@@ -58,5 +58,7 @@
 - **Websites that put every word in a box of its own:** a double-click gave you one word. Now the line. Left as it is: an ad in the middle of a sentence cuts it in two, and a line that is itself a button (some transcripts) stays a button.
 - **Websites that block selecting text:** a double-click did nothing. Now it works. And a "Copy" button beside a line is no longer part of it.
 - **Another test that failed now and then was a real bug:** with a website open in two windows, an answer could come 10 seconds late. Fixed.
+- **Chats:** 24 ways to build an answer, on our copies of all three sites. Every normal line works. Text outside a paragraph doesn't light up; we don't expect it there.
+- **A PDF zoom test that failed now and then:** the test's fault, not Margin's. It jumped in the middle of a zoom. Now it waits.
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.
