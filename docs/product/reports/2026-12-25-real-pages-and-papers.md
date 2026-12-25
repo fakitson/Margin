@@ -3,7 +3,7 @@
 **Done, on the branch. Not released.**
 
 - **Offline while asking:** Margin waits for the internet, then asks by itself. ChatGPT and Gemini too.
-- **The right line:** a heading's "#" is left out. "Z1, . . . , Zn" doesn't cut a sentence any more.
+- **The right line:** a heading's "#" is left out. "Z1, . . . , Zn" doesn't cut a sentence any more. Nor do hidden words for screen readers.
 
 **Done, in the PDF part. Not on GitHub yet.**
 

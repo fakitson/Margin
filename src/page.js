@@ -553,7 +553,15 @@ ${globalThis.MarginMd.css}
   // A block of its own (a paragraph, a list item, a cell), not a piece inside a line.
   const isBlock = (el) => {
     const d = getComputedStyle(el).display;
-    return !/^(none|inline|contents|ruby|math)/.test(d) || (/^inline-/.test(d) && el.textContent.length > SHORT_LINE);
+    if (/^(none|inline|contents|ruby|math)/.test(d)) return /^inline-/.test(d) && el.textContent.length > SHORT_LINE;
+    // (a big first letter, as in magazines, is still part of its word)
+    return el.textContent.trim().length > 2 || getComputedStyle(el).cssFloat === "none";
+  };
+  // Words only a screen reader gets: a box a pixel small, somewhere in the middle of a sentence.
+  const unseen = (el) => {
+    if (el.offsetWidth > 1 && el.offsetHeight > 1) return false;
+    const cs = getComputedStyle(el);
+    return /^(absolute|fixed)$/.test(cs.position) && cs.display !== "none" && (cs.overflow !== "visible" || cs.clip !== "auto" || cs.clipPath !== "none");
   };
   const blockAt = (node) => {
     let el = node.nodeType === 1 ? node : node.parentElement;
@@ -583,6 +591,7 @@ ${globalThis.MarginMd.css}
       } else if (n.nodeType === 1 && !n.matches(UNREAD) && getComputedStyle(n).display !== "none") {
         const f = texOf(n);
         if (f) say(`$${f}$`, n.parentElement);
+        else if (unseen(n)) return;
         else if (n.tagName === "BR") out.push(" ");
         else n.childNodes.forEach(visit);
       }
@@ -643,9 +652,11 @@ ${globalThis.MarginMd.css}
         else if (c.nodeType !== 1 || c.matches(UNREAD) || getComputedStyle(c).display === "none") continue;
         else if (c.tagName === "BR") put(null, "\n");
         else {
+          const tex = texOf(c);
+          if (!tex && unseen(c)) continue;
           const own = isBlock(c);
           if (own) put(null, "\n");
-          if (texOf(c)) put(c, "\uFFFC");
+          if (tex) put(c, "\uFFFC");
           else if (!own) visit(c);
           if (own) put(null, "\n");
         }
@@ -1999,7 +2010,7 @@ ${globalThis.MarginMd.css}
     if (n.kind === "picture") return !!(n.pic && (n.pic.key || n.pic.file) && findPicture({ ...n.pic, alt: "", idx: -1 }));
     const quote = asInPdf(n);
     const start = norm(codeIn(quote) ?? quote).replace(/\s/g, "").slice(0, 20);
-    if (!/[$|]/.test(start) && !textIndex().text.includes(start)) return false; // (quick: most aren't)
+    if (!/[$|]/.test(start) && !textIndex().text.includes(start) && !(textIndex().skipped && textIndex(true).text.includes(start))) return false; // (quick: most aren't)
     const r = rangeFor(quote, n.before);
     return !!r && (norm(quote).length > 24 || (norm(n.before).length > 11 && beforeOf(r) === n.before)); // (a word: in the same sentence)
   }
@@ -2014,9 +2025,18 @@ ${globalThis.MarginMd.css}
   }
   // All the page's text without its spaces, and the text node each stretch of it is in. (Kept for
   // this moment only: when a page opens, all its notes look for their text in the same one.)
-  let index = null;
-  function textIndex(within) {
-    if (index && !within) return index;
+  // all: with the words only a screen reader gets (older notes can have some in their quote)
+  let index = {};
+  function textIndex(all = false, within = null) {
+    if (PDF) all = true; // (a PDF's page has none)
+    if (index[all] && !within) return index[all];
+    let skipped = false;
+    const hides = new Map();
+    const hidden = (el) => {
+      if (!el || el === document.body) return false;
+      if (!hides.has(el)) hides.set(el, hidden(el.parentElement) || (unseen(el) && !el.closest(FORMULA)));
+      return hides.get(el);
+    };
     const nodes = [];
     const starts = [];
     const parts = [];
@@ -2026,18 +2046,19 @@ ${globalThis.MarginMd.css}
     });
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const s = n.data.replace(/\s+/g, "");
-      if (!s) continue;
+      if (!s || (!all && hidden(n.parentElement) && (skipped = true))) continue;
       nodes.push(n);
       starts.push(len);
       parts.push(s);
       len += s.length;
     }
-    const all = { text: parts.join(""), nodes, starts };
-    if (within) return all;
-    setTimeout(() => (index = null));
-    return (index = all);
+    const got = { text: parts.join(""), nodes, starts, skipped };
+    if (within) return got;
+    setTimeout(() => (index = {}));
+    return (index[all] = got);
   }
-  function rangeFor(quote, before, within) {
+  const rangeFor = (quote, before, within) => rangeIn(quote, before, within) || (document.body && !within && textIndex().skipped ? rangeIn(quote, before, null, true) : null);
+  function rangeIn(quote, before, within, all) {
     const q = norm(quote);
     if (!q || !document.body) return null;
     const re = seek(q, "", "[\\s\\S]{0,2000}?");
@@ -2047,7 +2068,7 @@ ${globalThis.MarginMd.css}
       if (r) r.selectNode(f);
       return r || null;
     }
-    const { text, nodes, starts } = textIndex(within);
+    const { text, nodes, starts } = textIndex(all, within);
     const pre = norm(before).replace(/\s/g, "").slice(-20);
     // several matches: the one with the same words before it, else the tightest
     const look = (re) => {

@@ -244,6 +244,28 @@ const near = (a, b, d = 2) => Math.abs(a - b) <= d;
   await page.keyboard.press("Escape");
   await page.evaluate(() => (document.querySelector("#zones").textContent = "Zones"));
   await pause(300);
+  // words only a screen reader gets, in the middle of a sentence; and a big first letter, as in magazines
+  {
+    const was = await page.evaluate(() => {
+      const [a, b] = ["#short", "#tail"].map((x) => document.querySelector(x));
+      const old = [a.innerHTML, b.innerHTML];
+      a.innerHTML = 'The price fell<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"> (opens a chart)</span> sharply in spring.';
+      b.innerHTML = '<span style="float:left;font-size:50px;line-height:44px">T</span>he pools are easy to visit at low tide.';
+      return old;
+    });
+    const got = [];
+    for (const [sel, word] of [["#short", "sharply"], ["#tail", "visit"]]) {
+      await dbl(sel, word);
+      got.push(((await look()).notes[0] || {}).quote);
+      await page.keyboard.press("Escape");
+      await pause(60);
+    }
+    await page.evaluate((o) => ["#short", "#tail"].forEach((x, i) => (document.querySelector(x).innerHTML = o[i])), was);
+    await page.evaluate(() => document.querySelector("#short").scrollIntoView({ block: "center" }));
+    await pause(300);
+    ok(got[0] === "The price fell sharply in spring.", "words nobody sees (for screen readers) don't cut a sentence in two", got[0]);
+    ok(got[1] === "The pools are easy to visit at low tide.", "a big first letter is part of the line", got[1]);
+  }
   await page.evaluate(() => (window.__ownDbl = true));
   await dbl("#short", "band");
   ok(!(await look()).notes.length, "a page that uses the double-click itself keeps it");
