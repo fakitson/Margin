@@ -2347,7 +2347,8 @@ ${swirlPath()}
       const had = (note.queue || []).map((x) => x.id).join();
       wait(note, without([...(note.queue || []), ...without(other.queue, note.queue)], note.took, other.took));
       if (other.took) note.took = [...new Set([...other.took, ...(note.took || [])])].slice(-12);
-      return (note.queue || []).map((x) => x.id).join() !== had;
+      // (true: save it. Also when both saved at the same moment, and what you typed here isn't in theirs)
+      return (note.queue || []).map((x) => x.id).join() !== had || without(note.queue, other.queue).some((x) => typedHere.has(x));
     },
     html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
   };

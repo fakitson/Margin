@@ -566,6 +566,7 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
     ok(t.queue.map((x) => x.q).join() === "one,from the other tab,three", "...another tab's news: what you typed here still waits, and nothing twice", t.queue);
     queue.keep(t, { queue: [{ q: "read from storage", id: "s" }] });
     ok(t.queue.length === 3, "...and what this tab only had from storage isn't put back", t.queue);
+    ok(queue.join(n, { queue: [] }) && n.queue.length === 2, "...one typed here that another tab saved over is saved again", n);
     const other = { queue: t.queue.slice(0, 2), took: [t.queue[2].id] };
     queue.join(t, other);
     ok(t.queue.map((x) => x.q).join() === "one,from the other tab" && !queue.join(t, other), "...one you took back in another tab goes here too", t);
