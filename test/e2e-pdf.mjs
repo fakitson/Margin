@@ -975,6 +975,16 @@ ok(/may be damaged/.test(await page.locator("#failWhy").textContent()), "a damag
 await sw.evaluate(() => chrome.storage.local.set({ web: true }));
 await registered();
 
+// ---------- 18a. a click that gets lost (Margin's background falls asleep right then) ----------
+await page.goto("https://school.example/files/slides.pdf");
+await sw.evaluate(() => {
+  const real = chrome.tabs.update;
+  chrome.tabs.update = () => ((chrome.tabs.update = real), new Promise(() => {}));
+});
+await btn(page).locator(".go").click();
+await page.waitForURL(/pdf\.html/, { timeout: 5000 }).catch(() => {});
+ok(inViewer(page), "a click that got lost on its way: the PDF still opens, no second click", page.url());
+
 // ---------- 18b. a PDF that can't be opened ----------
 await page.goto(viewer({ file: "https://school.example/files/private.pdf", from: "viewer" }));
 await page.locator("#failed").waitFor({ timeout: 10000 });

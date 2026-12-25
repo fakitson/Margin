@@ -912,10 +912,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 // Ask Margin on a line there: the PDF opens in Margin's viewer, in the same tab. It's opened from
 // here, not by the website's page, so no website can open or detect it, and reloading works.
 const pdfViewer = (params) => `${chrome.runtime.getURL("src/pdf.html")}?${new URLSearchParams(params)}`;
-chrome.runtime.onMessage.addListener((msg, sender) => {
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "pdf-open" || !sender.tab || sender.frameId || !/^(https?|file):\/\//.test(sender.url || "")) return;
   const ask = typeof msg.ask === "string" ? msg.ask.slice(0, 1500) : "";
-  chrome.tabs.update(sender.tab.id, { url: pdfViewer({ file: sender.url, from: "viewer", ...(ask ? { ask } : {}), ...(msg.summary ? { summary: "1" } : {}) }) }).catch(() => {});
+  chrome.tabs.update(sender.tab.id, { url: pdfViewer({ file: sender.url, from: "viewer", ...(ask ? { ask } : {}), ...(msg.summary ? { summary: "1" } : {}) }) }).then(() => reply(true), () => reply(false));
+  return true;
 });
 
 // From your notes page: open a note's chat (the tab it's in already, if it's open) and show the
