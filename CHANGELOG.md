@@ -2,7 +2,9 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
-## Next release
+## v1.4.0
+
+**Rock solid. Long chats too.**
 
 - **Long chats: a note knows all of it.** What you said a hundred messages ago counts too, on ChatGPT and Claude.
 - **A note stays at its own line.** Click it in the list: Margin scrolls there, however long the chat.
