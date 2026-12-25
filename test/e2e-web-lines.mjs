@@ -454,6 +454,16 @@ await clearAll();
     document.body.append(d);
     d.showModal();
   });
+  const w1 = await at("#inwin", "limpet");
+  const w2 = await at("#inwin", "scar");
+  await page.mouse.move(w1.x, w1.y);
+  await page.mouse.down();
+  await page.mouse.move(w2.x, w2.y, { steps: 5 });
+  await page.mouse.up();
+  await pause(700);
+  const pill = (await S(".pill .ask").count()) ? await S(".pill .ask").boundingBox() : null;
+  const on = pill && (await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.localName, [pill.x + 20, pill.y + 12]));
+  ok(on === "margin-page", "in a site's pop-up window: highlight something, and its Ask Margin can be pressed", { on });
   await dbl("#inwin", "limpet");
   await page.keyboard.type("LONG which?");
   const box = await page.evaluate(() => {
