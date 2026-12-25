@@ -704,16 +704,21 @@ ${globalThis.MarginMd.css}
   const frames = new WeakMap(); // the boxes a line may be cut off by
   function rectsOf(range) {
     if (PDF) return PDF.rects(range);
+    return seenIn(range, litOf(range).all);
+  }
+  function framesOf(range) {
     if (!frames.has(range)) {
       const cut = [];
       const at = range.commonAncestorContainer;
       for (let p = at.nodeType === 1 ? at : at.parentElement; p && p !== document.body && cut.length < 3; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowX)) cut.push(p);
       frames.set(range, cut);
     }
-    const { all } = litOf(range);
-    const rects = (all ? all.flatMap((x) => (x instanceof Element ? boxesOf(x) : [...x.getClientRects()])) : everyRect(range)).filter((q) => q.right - q.left > 0.5 && q.bottom - q.top > 0.5);
+    return frames.get(range);
+  }
+  function seenIn(range, all, plain) {
+    const rects = (all ? all.flatMap((x) => (x instanceof Element ? boxesOf(x) : [...x.getClientRects()])) : plain ? [...range.getClientRects()] : everyRect(range)).filter((q) => q.right - q.left > 0.5 && q.bottom - q.top > 0.5);
     let [lo, hi] = [-Infinity, Infinity];
-    for (const p of frames.get(range)) {
+    for (const p of framesOf(range)) {
       if (p.scrollWidth <= p.clientWidth + 1) continue;
       const b = p.getBoundingClientRect();
       if (b.width) (lo = Math.max(lo, b.left)), (hi = Math.min(hi, b.right));
@@ -2532,6 +2537,16 @@ ${globalThis.MarginMd.css}
     }
     return all;
   }
+  // Where the text around a line shows. (Looked through for formulas once: it can be a very long block)
+  const near = new WeakMap(); // line -> { all, block, n, sums: whether there are any }
+  function nearRects(range) {
+    let c = near.get(range);
+    if (!c || !c.block.isConnected || c.n !== c.block.childNodes.length) {
+      const block = blockAt(range.startContainer);
+      near.set(range, (c = { all: nearby(range), block, n: block.childNodes.length, sums: !!block.querySelector(FORMULA) }));
+    }
+    return c.sums ? rectsOf(c.all) : seenIn(c.all, null, true);
+  }
   // The column of text a line is in, so its note clears all of it: a table can be much narrower than
   // the text above and below it, and a quote or a list is set in a little. (from, to: where the text
   // starts and ends on the line's first row: a sentence can end halfway along it, and a fact box can
@@ -2540,12 +2555,12 @@ ${globalThis.MarginMd.css}
     if (PDF) return PDF.column(range);
     let el = blockOf(range.commonAncestorContainer);
     // (in a box that scrolls sideways: that box. What's in it slides along)
-    for (const p of frames.get(range) || []) if (p.scrollWidth > p.clientWidth + 1 && p.contains(el)) el = p;
+    for (const p of framesOf(range)) if (p.scrollWidth > p.clientWidth + 1 && p.contains(el)) el = p;
     let { left, right } = el.getBoundingClientRect();
     const [first] = rects;
     let from = first.left;
     let to = first.right;
-    for (const q of el === document.body ? rects : [...rects, ...rectsOf(nearby(range))])
+    for (const q of el === document.body ? rects : [...rects, ...nearRects(range)])
       if (q.right - q.left > 0.5 && q.top < first.bottom - 3 && q.bottom > first.top + 3) (from = Math.min(from, q.left)), (to = Math.max(to, q.right));
     const vw = document.documentElement.clientWidth;
     const widen = (box, most) => {
