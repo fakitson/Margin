@@ -3479,6 +3479,7 @@ ${followRule(note, turn.q)}`;
     markFocus();
     if (!raf) raf = requestAnimationFrame(layout);
   }
+  const dropCaret = window.MarginMd.caretIn(shadow, hear);
   const pressing = stillness(schedule); // (nothing moves while the mouse button is down on a note)
   // And it stays there while the mouse is still on it, so a second click never lands on something
   // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
@@ -4380,6 +4381,7 @@ ${followRule(note, turn.q)}`;
       const { x, y, w, h: hh } = wash(boxOf(flashEl._el, flashEl._part), flashEl._el);
       Object.assign(flashEl.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${hh}px` });
     }
+    dropCaret();
     if (svg) svg = defs() + svg;
     if (wires._svg !== svg) {
       wires._svg = svg;

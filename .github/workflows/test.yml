@@ -65,6 +65,7 @@ jobs:
           - e2e-math.mjs
           - e2e-code-project.mjs
           - e2e-perf.mjs
+          - e2e-many-notes.mjs
           - e2e-web.mjs
           - e2e-web-lines.mjs
           - e2e-pdf.mjs

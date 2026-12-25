@@ -145,6 +145,7 @@
     focus();
     layout();
     sizes.observe(card);
+    window.MarginMd.ends(card);
     return card;
   }
   // The question box: ask, or just press Enter
