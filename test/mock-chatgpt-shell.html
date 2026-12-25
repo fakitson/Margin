@@ -221,10 +221,14 @@ function makeBox(where) {
 function refresh() {
   const send = form.querySelector('.send');
   send.style.display = !stopBtn && boxText() ? '' : 'none';
-  send.disabled = tooLong(boxText()) && REFUSE === 'off';
+  const has = !!boxText();
+  if (REFUSE === 'late') setTimeout(() => (late = has), 2500);
+  send.disabled = REFUSE === 'late' ? !late : tooLong(boxText()) && REFUSE === 'off';
 }
 // data-max on <html>: the longest question it takes. data-refuse="off": Send stays off for a longer
-// one, without a word; without it, the question is sent and a notice says it was too long.
+// one, without a word; "late": it turns on 2.5 s after there's text; without it, the question is sent and a
+// notice says it was too long.
+var late;
 const REFUSE = document.documentElement.dataset.refuse;
 const tooLong = (q) => q.length > (+document.documentElement.dataset.max || Infinity);
 setInterval(refresh, 150);

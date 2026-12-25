@@ -992,7 +992,7 @@ ${globalThis.MarginMd.css}
       note.model = res.model || null;
       note.engine = ({ claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" })[res.engine] || res.engine || engineName;
     } catch (e) {
-      note.error = String(e.message || e);
+      note.error = String(e.message || e).replace(/^That's too long for .*/, "That's too much text to ask about at once. Highlight a shorter part."); // (there's no main chat here)
       if (best.length > turn.a.length) turn.a = best; // no luck: the most that had arrived is better than nothing
       if (offline()) stranded.add(note.id);
     }

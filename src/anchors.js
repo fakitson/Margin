@@ -132,7 +132,7 @@ window.MarginAnchors = {
       for (const c of t) x = (x * 33) ^ c.charCodeAt(0);
       return (x >>> 0).toString(36);
     };
-    const printOf = (l) => print(texKey(l.matches(CODE_SEL) ? sayLine(l) : lineTextNow(l))); // (code without its "Copied!")
+    const printOf = (l) => (l.matches(CODE_SEL) ? `{${print(texKey(sayLine(l)))}` : print(texKey(lineTextNow(l)))); // (code without its "Copied!")
     function aroundOf(line, msg) {
       const lines = linesOf(msg);
       const i = lines.indexOf(line);
@@ -146,7 +146,8 @@ window.MarginAnchors = {
     function agrees(near, line, msg) {
       const now = aroundOf(line, msg);
       if (!near || !now) return 0;
-      const same = now.map((p, i) => (!p || !near[i] || (p === near[i] && p.length < 2) ? 0 : p === near[i] ? 1 : -1));
+      const code = (p) => p[0] === "{"; // (of long code the page may hold a part, another one each time)
+      const same = now.map((p, i) => (!p || !near[i] || (p === near[i] && p.length < 2) || (p !== near[i] && code(p) && code(near[i])) ? 0 : p === near[i] ? 1 : -1));
       return same.reduce((a, b) => a + b, 0) || (same.some(Boolean) ? -0.5 : 0);
     }
     // Older notes don't have it saved. Found on a page that held the whole chat, it's known while you're here.

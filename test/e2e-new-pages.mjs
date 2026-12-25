@@ -283,6 +283,15 @@ if (only === "long") {
     ok(q.length > 6000 && q.length <= 15000 && /every cosine coefficient vanishes/.test(q) && /My question about that part: Why do only odd n survive\?/.test(q), `...with your line and your question in it (${q.length} characters)`);
     await T.close();
   }
+  // a slow page: Send turns on late, and nothing is too long
+  {
+    page2 = { layout: "shell", max: 1e6, refuse: "late" };
+    const T = await open("chatgpt");
+    const r = await T.ask("Why do only odd n survive?");
+    const q = (await Promise.all(T.helpers().map((p) => p.evaluate(() => window.__lastQ || "").catch(() => "")))).sort((a, b) => b.length - a.length)[0];
+    ok(!r.err && /That gives/.test(r.text) && q.length > 40000, `Send only turns on after 2 s: the question goes out with all of the chat (${q.length} characters, ${short(r)})`);
+    await T.close();
+  }
   // nothing gets through, however little of the chat goes along
   page2 = { layout: "shell", max: 300, refuse: "off" };
   const T = await open("chatgpt");

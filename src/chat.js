@@ -172,7 +172,11 @@
     function saying(text, came) {
       if (hasCopy() && looked.key !== key()) {
         const me = (looked = { key: key(), done: !!copied(key()) });
-        if (!me.done) fetchCopy(key(), COPY_MS, 4000).finally(() => ((me.done = true), came()));
+        if (!me.done) fetchCopy(me.key, COPY_MS, 4000).finally(() => {
+          me.done = true;
+          came();
+          if (!copied(me.key) && asking && asking.key === me.key) asking.promise.finally(came); // (it's slow: the notes look again then)
+        });
       }
       if (hasCopy() && !looked.done) return null;
       const line = letters(text);

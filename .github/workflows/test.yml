@@ -76,6 +76,7 @@ jobs:
           - e2e-two-computers.mjs
           - e2e-languages.mjs
           - e2e-code-lines.mjs
+          - e2e-own-line.mjs
           - e2e-open-notes.mjs
           - e2e-big.mjs
           - e2e-next-question.mjs

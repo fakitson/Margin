@@ -225,6 +225,12 @@ function accept(q) {
     refreshSend();
     return;
   }
+  if (/TOOBIG/.test(q)) { // (it says the question is too long)
+    const says = document.createElement('div');
+    says.setAttribute('role', 'alert');
+    says.textContent = 'Your message is too long. Shorten it and try again.';
+    return void document.body.append(says);
+  }
   window.__sends = (window.__sends || 0) + 1;
   if (/SLOWSEND/.test(asked(q))) return void setTimeout(() => doSend(q), 3000);
   if (/LATESHOW/.test(asked(q))) {

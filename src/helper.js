@@ -618,12 +618,18 @@
     const LONG_LINES = 20;
     // Send stays off with all of the question in the box. Is it too long? The site says so, or
     // Send turns on for something short put in the same way. (Leaves the box empty then.)
+    // On a slow page it may only have been late: with the question back in, it stays on.
     const LONG = "too long";
-    async function isTooLong(put) {
+    async function isTooLong(put, again) {
       const b = !saysTooLong() && sendBtn();
       if (b === null || (b && enabledSend())) return false;
       put("?");
-      if (b && !(await waitFor(enabledSend, 700, 50))) return false;
+      if (b) {
+        if (!(await waitFor(enabledSend, 700, 50))) return false;
+        again();
+        await waitFor(saysTooLong, 2500, 100);
+        if (!saysTooLong() && enabledSend()) return false;
+      }
       put("");
       return true;
     }
@@ -642,7 +648,7 @@
           box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: t }));
           box.dispatchEvent(new Event("change", { bubbles: true }));
         };
-        if (await isTooLong(put)) return LONG;
+        if (await isTooLong(put, () => put(text))) return LONG;
         put(text);
         return (await on()) ? "set" : box.value ? "text-but-no-send-button" : "nothing";
       }
@@ -689,7 +695,8 @@
         const kept = await taken();
         const whole = squash(box.textContent).length >= 0.9 * squash(text).length;
         if (kept && whole) return "put in";
-        if (whole && (await isTooLong(put))) return LONG;
+        if (whole && (await isTooLong(put, () => put(...lines)))) return LONG;
+        if (whole && enabledSend() && squash(box.textContent).length >= 0.9 * squash(text).length) return "put in";
         clear();
       }
       // 1) the normal way editors receive typing
