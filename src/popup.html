@@ -224,6 +224,16 @@
   .sess-t .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--on); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 22%, transparent); }
   #sessOn .hint { margin-top: 3px; }
   #keep.flash .card { box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 60%, transparent); transition: box-shadow .4s ease; }
+  /* Windows' high contrast switches shadows and tints off: lines instead, and a switch that's on is filled */
+  @media (forced-colors: active) {
+    .card, .note, .share, .seg, .try, .try-q, .try .ln.invite, .sess-row input { outline: 1px solid CanvasText; outline-offset: -1px; }
+    :is(.pill, .summ, .sheet-here, .all-notes, .big, .start a, .more > summary, .btns button, .sess-row .go, .share-acts button, select):not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -1px; }
+    .seg .thumb { outline: 2px solid Highlight; outline-offset: -2px; }
+    input[type=checkbox]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -1px; }
+    input[type=checkbox]::after { background: CanvasText; }
+    input[type=checkbox]:checked { background: Highlight; }
+    input[type=checkbox]:checked::after { background: HighlightText; }
+  }
   @media (prefers-reduced-motion: reduce) { .seg .thumb, input[type=checkbox], input[type=checkbox]::after, .try, .try p { transition: none; } .ln.invite { animation: none; background: color-mix(in srgb, var(--focus) 12%, transparent); } }
 </style>
 </head>
