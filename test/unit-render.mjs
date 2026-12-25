@@ -730,5 +730,37 @@ for (const [name, md] of Object.entries(WIDE)) {
   for (const [name, narrow, roomy] of r)
     ok(narrow.over <= 0 && /^[=<>⟹+]+$/.test(narrow.ends) && !narrow.inside && roomy.over <= 0 && !roomy.ends, `a long formula goes on in the next line, whole and in sight: ${name} (${JSON.stringify([narrow, roomy])})`);
 }
+// Crossed-out formulas show their line, and code that goes on in the next line does it at a / or
+// a dot, with its rounded edges on both lines. Its text stays the same (for copying).
+{
+  const r = await page.evaluate(() => {
+    const card = window.BODY.closest(".card");
+    card.style.width = "248px";
+    const path = "/Users/you/Library/Application Support/App/config.json";
+    window.A.innerHTML = window.M.renderMd(`No: ~~$\\sin(2x) = \\cos(2x)$~~\n\nThe file is at \`${path}\`, not in \`a/b\`.`);
+    const struck = [...window.A.querySelectorAll("del .katex .base")].map((e) => getComputedStyle(e).backgroundImage);
+    const code = window.A.querySelector("code");
+    const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    let last = null;
+    let ch = "";
+    const cuts = [];
+    for (let n; (n = walk.nextNode()); )
+      for (let i = 0; i < n.length; i++) {
+        const g = document.createRange();
+        g.setStart(n, i);
+        g.setEnd(n, i + 1);
+        const top = Math.round(g.getBoundingClientRect().top);
+        if (last !== null && top > last + 5) cuts.push(ch);
+        last = top;
+        ch = n.data[i];
+      }
+    const out = { struck, cuts: cuts.join(""), same: code.textContent === path, edges: getComputedStyle(code).webkitBoxDecorationBreak, short: window.A.querySelectorAll("code")[1].innerHTML };
+    card.style.width = "340px";
+    return out;
+  });
+  ok(r.struck.length > 0 && r.struck.every((b) => b.includes("gradient")), `a crossed-out formula is shown crossed out (${JSON.stringify(r.struck).slice(0, 80)})`);
+  ok(r.cuts && /^[/. ]+$/.test(r.cuts) && r.same && r.short === "a/b", `a long path goes on in the next line after a / or a dot, its text unchanged (${JSON.stringify(r)})`);
+  ok(r.edges === "clone", `code over two lines keeps its rounded edges (${r.edges})`);
+}
 ok(!errors.length, `no page errors${errors.length ? `: ${errors[0]}` : ""}`);
 await browser.close();

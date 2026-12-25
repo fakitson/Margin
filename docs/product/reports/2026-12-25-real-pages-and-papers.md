@@ -19,6 +19,7 @@
 - **Printing a website:** no pink marking on paper. Selecting words on websites: ten kinds tried, all right.
 - **Formulas in notes stay in one piece.** Before, a line's end could cut one in two.
 - **Chats at every browser zoom,** 50% to 200%: notes never over the text, over each other or off the screen.
+- **Crossed-out formulas look crossed out.** Long paths break after a `/`, not in a word.
 - **Long formulas go on in the next line,** so their result is in sight.
 - **Too-wide formulas:** only their own line scrolls, not the note.
 - **Websites at every browser zoom,** 50% to 200%: the question box opens at the right line and stays on screen.

@@ -1401,7 +1401,9 @@
     const stash = []; // finished pieces, put back at the end: nothing below touches them
     const keep = (html) => `\u0000${stash.push(html) - 1}\u0000`;
     const fill = (s) => (s.includes("\u0000") ? uncut(s, (i) => stash[+i]).replace(/\u0000(\d+)\u0000/g, (_, i) => fill(stash[+i])) : s);
-    const code = (c) => keep(`<code>${esc(c.replace(/^ (.*[^ ].*) $/, "$1"))}</code>`);
+    // (a long path or name goes on in the next line after a / . or _, not in the middle of a word)
+    const parted = (h) => h.replace(/[^\s]{18,}/g, (w) => w.replace(/([/\\._])(?=[^/\\._\s]{2})/g, "$1<wbr>"));
+    const code = (c) => keep(`<code>${parted(esc(c.replace(/^ (.*[^ ].*) $/, "$1")))}</code>`);
     let s = String(src == null ? "" : src).replace(/\r\n?/g, "\n").replace(/[\u0000\u0001]/g, "");
     const lastLine = (f) => {
       const at = s.lastIndexOf("\n") + 1;
@@ -1994,13 +1996,15 @@
 .a li > p { margin: 5px 0 0; }
 .a li::marker { color: var(--quiet, var(--muted)); }
 .a ol > li::marker { font-variant-numeric: tabular-nums; font-size: .92em; }
-.a code { background: color-mix(in srgb, var(--ink) 6.5%, transparent); padding: 1.5px 5px; border-radius: 5px; font: .89em/1.4 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.a code { background: color-mix(in srgb, var(--ink) 6.5%, transparent); padding: 1.5px 5px; border-radius: 5px; font: .89em/1.4 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .a pre { margin: 6px 0 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: inset 0 0 0 .5px var(--line); padding: 10px 12px; border-radius: 10px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; tab-size: 4; }
 .a pre code { background: none; padding: 0; line-height: 1.55; overflow-wrap: normal; }
 .a blockquote { margin: 4px 0 8px; padding: 0; padding-inline-start: 8px; color: var(--muted); border: 0 solid var(--line); border-inline-start-width: 2px; }
 /* (formulas and code read from left to right in every language) */
 .katex, .a :is(code, pre), .tex-src { direction: ltr; unicode-bidi: isolate; }
 .fx { white-space: nowrap; }
+/* (a formula the AI crossed out: the browser's own line doesn't reach into it) */
+del .katex .base { background: linear-gradient(currentColor, currentColor) 0 55% / 100% 1px no-repeat; }
 .katex-display .base:has(~ wbr), .katex-display wbr ~ .base { margin: .12em 0; }
 /* (a line with a formula too wide for the note: that line scrolls, not the note) */
 .a .wide { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
