@@ -25,6 +25,8 @@ const around = (list) => list.reduce(join);
 // Every shape and picture on the page, where it is: { l, t, r, b, kind: "image" | "box" | "line" | "curve", ends (a straight line's) }
 async function shapesOf({ fnArray, argsArray }, OPS, view, page, breathe) {
   const out = [];
+  const frames = (out.frames = []); // (what could be a slide on a handout: a page put on this one, a box, what's cut to one)
+  const frame = (q) => area(q) > 0.04 * area(page) && area(q) < 0.6 * area(page) && frames.length < 400 && frames.push(q);
   const stack = [];
   let m = view.transform;
   let clip = page;
@@ -62,7 +64,7 @@ async function shapesOf({ fnArray, argsArray }, OPS, view, page, breathe) {
       case OPS.paintFormXObjectBegin:
         keep();
         if (a[0]) m = mul(m, a[0]);
-        if (a[1]) clip = meet(clip, through(m, ...a[1]));
+        if (a[1]) frame((clip = meet(clip, through(m, ...a[1]))));
         break;
       case OPS.beginGroup:
         keep();
@@ -104,6 +106,7 @@ async function shapesOf({ fnArray, argsArray }, OPS, view, page, breathe) {
             else add(box, p.length > 5 ? "curve" : "box", { fill: strokes ? "" : fill, full: p.length > 5 || p.length === 3 ? areaIn(p) / Math.max(1e-6, (size[2] - size[0]) * (size[3] - size[1])) : 1 });
           }
           if (clipNext) clip = meet(clip, box);
+          if (clipNext || (fills || strokes)) frame(clipNext ? clip : meet(box, clip));
         }
         clipNext = false;
         break;
@@ -249,12 +252,47 @@ function groups(shapes, page, reach, cell) {
 // (breathe: called often, so that a page with thousands of shapes never holds anything up)
 export async function figuresOn(ops, OPS, view, items = [], breathe = () => {}) {
   const [W, H] = [view.width, view.height];
+  const lines = linesOf(items, view);
+  const all = await shapesOf(ops, OPS, view, { l: 0, t: 0, r: W, b: H }, breathe);
+  await breathe();
+  const slides = slidesOn(all.frames, lines, W, H);
+  if (!slides.length) return figuresIn(all, lines, W, H, all.scan, breathe);
+  // a handout: each slide on it is a page of its own
+  const found = [];
+  for (const q of slides) {
+    const [w, h] = [wide(q), high(q)];
+    const mine = (s) => (s.l + s.r) / 2 > q.l && (s.l + s.r) / 2 < q.r && (s.t + s.b) / 2 > q.t && (s.t + s.b) / 2 < q.b && wide(s) < 1.05 * w && high(s) < 1.05 * h;
+    const moved = (s) => ({ ...s, l: s.l - q.l, r: s.r - q.l, t: s.t - q.t, b: s.b - q.t, ...(s.ends ? { ends: s.ends.map((v, i) => v - (i % 2 ? q.t : q.l)) } : {}) });
+    for (const f of await figuresIn(all.filter(mine).map(moved), lines.filter(mine).map(moved), w, h, false, breathe))
+      found.push({ ...f, kind: f.kind === "page" ? "picture" : f.kind, l: (q.l + f.l * w) / W, r: (q.l + f.r * w) / W, t: (q.t + f.t * h) / H, b: (q.t + f.b * h) / H });
+  }
+  return found;
+}
+// The slides on a handout: two frames or more, all as big and shaped like a page, beside or under each other,
+// with (nearly) all of the page's words in them. None: it's a page like any other.
+function slidesOn(frames, lines, W, H) {
+  const by = 0.01 * Math.sqrt(W * H);
+  const like = (a, b) => Math.abs(wide(a) - wide(b)) < by && Math.abs(high(a) - high(b)) < by;
+  const shape = (q) => { const x = wide(q) / high(q); return (x > 1.2 && x < 1.9) || (x > 0.6 && x < 0.82); }; // prettier-ignore
+  let best = [];
+  const seen = [];
+  for (const q of frames.filter(shape)) {
+    if (seen.some((o) => like(o, q))) continue;
+    seen.push(q);
+    const set = [];
+    for (const o of frames) if (like(o, q) && set.every((x) => gapOf(x, o) > -by)) set.push(o);
+    const row = set.every((a) => set.some((b) => a !== b && (Math.abs(a.l - b.l) < by || Math.abs(a.t - b.t) < by)));
+    const covered = set.length * area(q);
+    if (set.length < 2 || set.length > 16 || !row || covered < 0.35 * W * H || covered <= best.length * area(best[0] || q)) continue;
+    const out = lines.filter((l) => !set.some((o) => shared(l, o) > 0.6 * area(l)));
+    if (lines.length - out.length < 2 * set.length || out.reduce((n, l) => n + l.text.length, 0) > 0.1 * lines.reduce((n, l) => n + l.text.length, 0)) continue;
+    best = set;
+  }
+  return best;
+}
+async function figuresIn(all, lines, W, H, scan, breathe) {
   const page = { l: 0, t: 0, r: W, b: H };
   const u = Math.sqrt(W * H) / 720; // a point, on a page as big as A4 or a PowerPoint slide
-  const lines = linesOf(items, view);
-  let all = await shapesOf(ops, OPS, view, page, breathe);
-  const { scan } = all;
-  await breathe();
   if (all.length > 40000) all = all.filter((s, i) => s.kind === "image" || i % Math.ceil(all.length / 40000) === 0);
   for (const s of all) s.thin = Math.min(wide(s), high(s)) < 2.5 * u;
   // (a soft shadow is a picture too, of a line or a box)

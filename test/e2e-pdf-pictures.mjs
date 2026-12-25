@@ -56,6 +56,9 @@ const FUNCTIONS = [["anova", "Decomposition of the contributions,", "or a compar
 const LONG_HTML = `<html><head><title>Models</title><style>body{font:15px/1.6 Georgia;margin:48px}td,th{padding:1px 18px 1px 4px;text-align:left;font-weight:400}hr{border:0;border-top:1px solid #000;margin:3px 0;width:560px}</style></head><body><p>These are the functions that work on a model you have fitted, with what each of them gives back.</p><hr><table style="border-spacing:0;width:560px"><tr><th style="width:150px">Generic</th><th>What it gives back</th></tr></table><hr><table style="border-spacing:0;width:560px">${FUNCTIONS.map(([f, ...t]) => t.map((x, i) => `<tr><td style="width:150px">${i ? "" : f}</td><td>${x}</td></tr>`).join("")).join("")}</table><hr><p style="margin:6px 0">Table 8: What you can do with a fitted model.</p><p>The rest of this section goes through them one by one, in the order in which you will need them.</p></body></html>`;
 const flower = `<svg width="150" height="110">${[0, 1, 2, 3, 4, 5].map((i) => `<circle cx="${75 + 36 * Math.cos(i)}" cy="${55 + 36 * Math.sin(i)}" r="${12 + i}" fill="hsl(${i * 60} 80% 45%)"/>`).join("")}</svg>`;
 const BARS_HTML = `<html><head><title>Bars</title><style>body{margin:0;font:26px/1.45 sans-serif}section{position:relative;width:1280px;height:720px;break-after:page;overflow:hidden}.b{position:absolute;left:0;width:1280px;color:#fff;box-sizing:border-box;padding-left:40px}</style></head><body><section><div class="b" style="top:0;height:56px;background:#000;font-size:15px">Introduction</div><div class="b" style="top:56px;height:24px;background:#223399;font-size:14px;line-height:24px">The problem</div>${[0, 1, 2, 3, 4].map((i) => `<div class="b" style="top:${80 + i * 15}px;height:15px;background:rgb(${40 + i * 4},${50 + i * 4},${200 - i * 12})"></div>`).join("")}<div class="b" style="top:90px">The formal problem</div><p style="position:absolute;left:100px;top:260px">We are interested in how hard it is to compute this.</p></section><section><div style="position:absolute;right:0;top:0;width:200px;height:720px;background:#d8d8d8;font-size:14px"><div style="margin:90px 20px 20px">${flower}</div>${["Goals", "Syntax", "Languages", "Semantics", "Alphabets", "Words", "Summary"].map((t) => `<div style="margin:12px 20px">${t}</div>`).join("")}</div><p style="position:absolute;left:100px;top:260px">How many words of length two are there?</p></section></body></html>`;
+// a handout: four slides on one page, two of them with a graph
+const small = (withGraph) => `<div style="position:relative;width:540px;height:380px;overflow:hidden;background:#fff">${[0, 1, 2, 3, 4].map((i) => `<div style="position:absolute;left:0;top:${i * 9}px;width:540px;height:9px;background:rgb(${40 + i * 4},50,${200 - i * 12})"></div>`).join("")}<div style="position:absolute;left:16px;top:8px;color:#fff">What happened to sales</div><div style="position:absolute;left:40px;top:62px;font-size:13px;line-height:20px">${["Sales went up in every year but one.", "The costs reached their peak in the second year.", "Nobody knows yet what comes next."].map((t) => `<div><svg width="10" height="10" style="margin-right:8px"><circle cx="5" cy="5" r="4" fill="#33a"/></svg>${t}</div>`).join("")}</div>${withGraph ? `<div style="position:absolute;left:60px;top:150px;transform:scale(.62);transform-origin:0 0">${graph.replace(' id="graph"', "")}</div>` : ""}</div>`;
+const HANDOUT_HTML = `<html><head><title>Handout</title><style>body{margin:0;font:18px sans-serif}</style></head><body><div style="display:grid;grid-template-columns:540px 540px;gap:24px;padding:20px">${[true, false, false, true].map(small).join("")}</div></body></html>`;
 const maker = await chromium.launch();
 const mk = await maker.newPage();
 await mk.setContent(SLIDES_HTML);
@@ -64,6 +67,8 @@ await mk.setContent(LONG_HTML);
 const LONG = await mk.pdf({ format: "A4", printBackground: true });
 await mk.setContent(BARS_HTML);
 const BARS = await mk.pdf({ width: "1280px", height: "720px", printBackground: true });
+await mk.setContent(HANDOUT_HTML);
+const FOUR = await mk.pdf({ width: "1144px", height: "824px", printBackground: true });
 await mk.setContent(PAPER_HTML);
 const PAPER = await mk.pdf({ format: "A4", printBackground: true });
 await mk.setContent(`<body style="margin:0"><canvas id="c" width="800" height="1100"></canvas><script>const g=c.getContext("2d");g.fillStyle="#eee";g.fillRect(0,0,800,1100);g.fillStyle="#333";g.font="28px serif";for(let i=0;i<20;i++)g.fillText("A page of a book, photographed",80,90+i*48)</script></body>`);
@@ -80,7 +85,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/long.pdf": LONG, "/files/bars.pdf": BARS };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/long.pdf": LONG, "/files/bars.pdf": BARS, "/files/four.pdf": FOUR };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -519,6 +524,15 @@ ok((await figs(1)).length === 0, "a slide's title bar, under other bars, is no p
 await goTo(2);
 await wait(900);
 ok((await figs(2)).length === 0, "...nor is the logo in the menu down its side", await figs(2));
+await open("four.pdf");
+{
+  await figure(1);
+  await wait(400);
+  const list = await figs(1);
+  const text = await words(1, "Nobody knows");
+  const at = await page.evaluate(() => { const r = document.querySelector('.page[data-page="1"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }); // prettier-ignore
+  ok(list.length === 2 && list.every((f) => f.top > at.y || f.top > text.bottom) && list.some((f) => f.x < at.x && f.y < at.y) && list.some((f) => f.x > at.x && f.y > at.y), "a handout, four slides on a page: only the two graphs, without the text above them", { list, text, at });
+}
 await open("scan.pdf");
 {
   ok(/Double-click a page to ask about it\./.test(await page.locator("#hint").innerText()), "a scan has no words: a quiet line says to double-click a page", await page.locator("#hint").innerText());

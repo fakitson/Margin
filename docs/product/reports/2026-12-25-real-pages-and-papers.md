@@ -12,6 +12,7 @@
 - **Tables:** long ones get an *Ask*. Title bars and menu logos don't.
 - **Code:** each command is a line of its own.
 - **Landscape pages** stored turned: every line answers now.
+- **Handouts:** each slide on the page is looked at by itself.
 
 **Checked:** the website and PDF suites, the main chat suites, and copies of real websites, papers and slides.
 
