@@ -46,13 +46,13 @@
   // can't cut into another. A $…$ follows Pandoc's rule, so prices stay prices: no space just inside
   // either $, and no digit right after the closing one ("$5 and $10"). It may wrap onto the next line
   // but not across a blank line. An unclosed one (an answer still coming in) is left as text until it
-  // closes.
+  // closes. Words in a formula can have one of their own: $y = 2 \text{ when $a = 1$}$.
   const MATH_RE = new RegExp(
     [
       /(?<!\\)\$\$([\s\S]+?)\$\$/.source,
       /(?<!\\)\\\[([\s\S]+?)\\\]/.source,
-      /(?<!\\)\\\(([\s\S]+?)\\\)/.source,
-      /(?<!\\)\$(?=[^\s$])((?:\\[\s\S]|[^$\\\n]|\n(?![ \t]*\n))+?)(?<=[^\s\\])\$(?!\d)/.source,
+      /(?<!\\)\\\(((?:\\(?:text\w*|mbox)\{[^{}\n\\]*\\\((?:[^{}\n\\]|\\[a-zA-Z])*\\\)[^{}\n\\]*\}|[\s\S])+?)\\\)/.source,
+      /(?<!\\)\$(?=[^\s$])((?:\\(?:text\w*|mbox)\{[^{}$\n]*(?:\$[^{}$\n]+\$[^{}$\n]*)+\}|\\[\s\S]|[^$\\\n]|\n(?![ \t]*\n))+?)(?<=[^\s\\])\$(?!\d)/.source,
     ].join("|"),
     "g"
   );
@@ -61,7 +61,14 @@
   function eachMath(s, fn, live) {
     const parts = []; // what's between two formulas, and the formulas
     let from = 0;
+    let half = false;
     for (const m of s.matchAll(MATH_RE)) {
+      // (its words aren't at their end yet: what closed was the formula in them)
+      if (live && (m[3] || m[4]) && /\\(?:text\w*|mbox)\{[^{}]*$/.test(m[3] || m[4]) && /^[^{}\n]{0,200}(?:\}(?:(?!\\\)|\$)[^\n]){0,200})?$/.test(s.slice(m.index + m[0].length))) {
+        s = s.slice(0, m.index);
+        half = true;
+        break;
+      }
       if (m[3] && /(?<!\\)\$/.test(m[3].replace(/\\(?:text\w*|mbox)\{[^{}]*\}/g, ""))) continue; // (\(a$ and $b\): two, mixed up)
       parts.push(s.slice(from, m.index), m);
       from = m.index + m[0].length;
@@ -73,9 +80,9 @@
     return parts
       .map((t, i) => {
         if (i % 2) return fn(t[1] ?? t[2] ?? t[3] ?? t[4], t[1] != null || t[2] != null, t[0]);
-        return maybe ? loose(t, fn, { lost, before: i ? "$" : "", live: live && i === parts.length - 1 }) : t;
+        return maybe ? loose(t, fn, { lost, before: i ? "$" : "", live: live && !half && i === parts.length - 1 }) : t;
       })
-      .join("");
+      .join("") + (half ? fn(null, false) : "");
   }
 
   // ---------- formulas whose signs got lost ----------
@@ -614,8 +621,26 @@
   const number = (x) => x.replace(/\s+/g, "").replace(/(\d)[eE]([-+]?\d+)/, "$1\\times 10^{$2}").replace(/\+-|\\pm/, "\\pm ");
   const double = (a) => `\\math${/^\d+$/.test(a) ? "bf" : "bb"}{${a}}`; // (KaTeX has no outlined digits)
   const space = (u) => (/^\\mathrm\{(?:\^|\\%)/.test(u) ? "" : "\\,");
+  const list = (x, f = (a) => a) => x.split(";").map((a) => f(number(a))).join(",\\ ");
+  const measured = (u) => (a) => a + space(u) + u;
+  // the AI's own shorthand, \newcommand{\R}{…}: that's what \R is from here on, also where we know another
+  const define = (r) => {
+    const name = r.raw().trim().slice(1);
+    r.theirs(name);
+    const n = +r.opt() || 0;
+    return `\\def\\${name}${"#1#2#3#4".slice(0, 2 * n)}{${r.arg()}}`;
+  };
   const OURS = {
     __proto__: null,
+    newcommand: define, renewcommand: define, providecommand: define,
+    laplace: "\\mathcal{L}", Laplace: "\\mathcal{L}", ilaplace: "\\mathcal{L}^{-1}", invlaplace: "\\mathcal{L}^{-1}", laplaceinv: "\\mathcal{L}^{-1}", fourier: "\\mathcal{F}", Fourier: "\\mathcal{F}", ifourier: "\\mathcal{F}^{-1}", invfourier: "\\mathcal{F}^{-1}",
+    fdv: (r) => slope("\\delta ", r), functionalderivative: (r) => slope("\\delta ", r), pb: (r) => `\\left\\{${r.arg()},${r.arg()}\\right\\}`, poissonbracket: (r) => `\\left\\{${r.arg()},${r.arg()}\\right\\}`, phasor: (r) => `\\mathbf{${r.arg()}}`,
+    numrange: (r) => `${number(r.raw())}\\text{ to }${number(r.raw())}`, numlist: (r) => list(r.raw()), SIlist: (r) => ((a) => list(a, measured(unit(r.raw()))))(r.raw()), qtylist: (r) => OURS.SIlist(r),
+    qtyproduct: (r) => ((a) => measured(unit(r.raw()))(a.split(/\s*x\s*/).map(number).join("\\times ")))(r.raw()), perthousand: "\\text{‰}", textperthousand: "\\text{‰}",
+    uuline: (r) => `\\underline{\\underline{${r.arg()}}}`, overbracket: (r) => (r.opt(), r.opt(), `\\overbrace{${r.arg()}}`), underbracket: (r) => (r.opt(), r.opt(), `\\underbrace{${r.arg()}}`), smashoperator: (r) => (r.opt(), `{${r.arg()}}`),
+    underaccent: (r) => ((a) => (a === "\\bar" ? `\\underline{${r.arg()}}` : /tilde/.test(a) ? `\\utilde{${r.arg()}}` : `\\underset{${/^\\[a-zA-Z]+$/.test(a) ? `${a}{}` : a}}{${r.arg()}}`))(r.raw().trim()),
+    adots: "⋰", longdiv: (r) => `\\overline{)${r.arg()}}`, varoiint: "\\oiint ", varointclockwise: "\\oint ", ointctrclockwise: "\\oint ", dashint: "⨍", strokedint: "⨍", boldmath: "", unboldmath: "", Rule: (r) => (r.raw(), r.raw(), r.raw(), ""), chemfig: (r) => (r.opt(), `\\mathrm{${r.raw()}}`),
+    unicode: (r) => ((x) => (x > 31 && x < 0x110000 ? String.fromCodePoint(x) : ""))(+r.raw().trim().replace(/^x/i, "0x")),
     dx: "\\,dx", dy: "\\,dy", dz: "\\,dz", dt: "\\,dt", dr: "\\,dr", ds: "\\,ds", du: "\\,du", ii: "\\mathrm{i}", ee: "\\mathrm{e}", euler: "\\mathrm{e}", DeclareMathOperator: (r) => ((name) => `\\newcommand{${name}}{\\operatorname{${r.raw()}}}`)(r.raw()),
     dv: (r) => slope("d", r), derivative: (r) => slope("d", r), pdv: (r) => slope("\\partial ", r), partialderivative: (r) => slope("\\partial ", r),
     dd: (r) => `\\,${pow("\\mathrm{d}", r.opt())}${/[{a-zA-Z\\]/.test(r.next()) ? r.arg() : ""}`, differential: (r) => `\\mathrm{d}${r.arg()}`,
@@ -668,6 +693,7 @@
     const r = {
       next,
       raw,
+      theirs: (name) => (words = { __proto__: null, ...words, [name]: undefined }),
       before: () => out,
       arg: () => (deep > 12 ? raw() : expand(raw(), words, deep + 1)),
       opt() {
