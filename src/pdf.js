@@ -1142,6 +1142,16 @@ function whole(all) {
 // Two cells of a table's row: short bits of text beside each other, one after the other.
 const cell = (l) => l && l.text.trim().length <= 40 && !formulaLine(l) && !STARTS_ITEM.test(l.text);
 const cells = (a, b) => cell(a) && cell(b) && Math.abs(a.mid - b.mid) < 0.3 * Math.min(a.size, b.size) && Math.abs(a.size - b.size) < 0.2 * a.size;
+// "1 Mix it": slides number their points without a dot. Only the number stands apart from the words, and a
+// line nearby has the one before or after it, in the same spot (so not the "2 apples" a line can start with).
+function listNo(l) {
+  if (l.listNo !== undefined) return l.listNo;
+  const [n, next] = l.bits.filter((b) => /\S/.test(b.data));
+  if (!next || !/^\s*\d{1,2}\s*$/.test(n.data) || !/^\s*\p{L}/u.test(next.data)) return (l.listNo = 0);
+  const gap = next.parentElement.getBoundingClientRect().left - n.parentElement.getBoundingClientRect().right;
+  return (l.listNo = gap > 0.3 * l.size ? +n.data : 0);
+}
+const startsItem = (all, i) => STARTS_ITEM.test(all[i].text) || (listNo(all[i]) > 0 && all.slice(Math.max(0, i - 8), i + 9).some((l) => listNo(l) > 0 && Math.abs(listNo(l) - listNo(all[i])) === 1 && Math.abs(l.left - all[i].left) < l.size));
 // Does line i run on into the next one?
 function runsOn(all, i) {
   const [a, b] = [all[i], all[i + 1]];
@@ -1152,7 +1162,7 @@ function runsOn(all, i) {
   if (down < 0 && b.left > a.right - size) return alike(b) && /^\s*\p{Ll}/u.test(b.text) && !/[.!?:]["”’)\]]*\s*$/.test(a.text); // the foot of a column: the sentence goes on at the top of the next one
   if (!alike(b) || down < 0.5 * size || down > 1.9 * size) return false;
   if (Math.min(a.right, b.right) - Math.max(a.left, b.left) < 0.4 * Math.min(a.right - a.left, b.right - b.left)) return false; // (another column)
-  if (STARTS_ITEM.test(b.text)) return false;
+  if (startsItem(all, i + 1)) return false;
   if (/^\s*\p{Ll}/u.test(b.text) || /[,;-]\s*$/.test(a.text)) return true; // in the middle of a sentence
   const near = all.slice(Math.max(0, i - 8), i + 9).filter(alike);
   const centre = (l) => (l.left + l.right) / 2;
@@ -1161,7 +1171,7 @@ function runsOn(all, i) {
     const widest = Math.max(...near.filter((l) => Math.abs(centre(l) - centre(a)) < 0.6 * size).map((l) => l.right - l.left));
     return a.right - a.left + b.first + 0.3 * size > widest;
   }
-  if (b.left > a.left + 0.9 * size && !STARTS_ITEM.test(a.text)) return false; // set in: a new paragraph
+  if (b.left > a.left + 0.9 * size && !startsItem(all, i)) return false; // set in: a new paragraph
   // it stopped early, though the next word would still have fitted: that was meant as an end
   const edge = Math.max(...near.filter((l) => Math.abs(l.left - a.left) < 2.5 * size).map((l) => l.right));
   return a.right + b.first + 0.3 * size > edge;
