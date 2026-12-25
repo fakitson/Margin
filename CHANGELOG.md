@@ -2,7 +2,9 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
-## Next release
+## v1.5.0
+
+**Margin on PDFs. Any lecture, any line.**
 
 - **PDFs.** Open one in your browser, press *Open with Margin* in the corner. Then double-click any line, as in a chat. *Keep* the answers you want.
 - **Answers made for that lecture.** The AI reads the whole PDF, sees the slide you're on, and sends you to the page that explains more.
@@ -11,7 +13,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Ask anywhere on a website.** In its pop-up windows and in full screen too.
 - **Big pages stay quick.** No more freeze on very long code.
 - **The right sentence.** One double-click, one sentence, side notes left out.
-- **Internet drops on a website?** Margin asks once you're back.
+- **Internet drops on a website?** Margin asks once you're back. Browser puts Margin to sleep mid-answer? The answer still comes.
 - **Touch screens and high contrast** work in chats and on websites.
 - **Newest Opus and Sonnet,** by themselves. Not on your plan? Your usual Claude answers.
 - **Main points in lists.** Double-click one: Margin asks about it, not the point under it.

@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-25 | **The PDF viewer goes into a version: v1.5.0,** together with the parallel reliability fixes. | The Product Owner: "Just push the pdf part into a whole new version of margin. But check the other work that was done in parallel." |
 | 2026-12-24 | **A PDF's notes use the chats' own list,** without study tools. *Create your notes* takes everything you asked, kept or not, and is itself not saved: print it or save it as a PDF. (Claude Code's proposal; the Product Owner tries it.) | "Like in normal Margin." One look to learn. *Keep* stays what's saved. |
 | 2026-12-24 | **On a PDF, the AI gets the whole lecture and a picture of your slide,** and answers in that lecture's own terms. The picture goes along by itself only with Claude. | The Product Owner: "it must be that Margin knows what the PDF is about." ChatGPT and Gemini count the pictures you send. |
 | 2026-12-24 | **A picture is asked about with a small *Ask* in its corner,** the same on websites and in PDFs. It shows when you point at one, and goes when you do. Double-click still works where the page does nothing with it. (Claude Code's proposal; the Product Owner tries it.) | A click on a picture belongs to the site. A PDF's graph has no words to double-click. |

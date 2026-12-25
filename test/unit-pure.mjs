@@ -880,7 +880,8 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
       ...clock, relay: (_, m) => relayed.push(m), toClaudeTab: async (_, m) => (dead || inTab(m, {}, () => {}), { ok: true }),
       chrome: { runtime: { onMessage: { addListener: (f) => heard.add(f), removeListener: (f) => heard.delete(f) } }, tabs: { onRemoved: event() } },
     });
-    vm.runInContext(cut("askViaProxy", read("src/background.js")), back);
+    const bg = read("src/background.js"); // (with the two lines it leans on)
+    vm.runInContext(`${bg.match(/^const passOn = .*$/m)[0]}\n${bg.match(/^const viaProxy = .*$/m)[0]}\n${cut("askViaProxy", bg)}`, back);
     let end = null;
     back.askViaProxy({ reqId: "r", fullPrompt: "why?" }, { id: 1 }, 7).then(() => (end = `answered: ${relayed.at(-1).text}`), (e) => (end = `no: ${e.message}`));
     for (await settle(); !end && now < minutes * 60e3; await settle()) {
