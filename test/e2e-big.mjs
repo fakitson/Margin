@@ -256,6 +256,65 @@ for (const [way, back] of [
   ok(!!note && marked.some((y) => Math.abs(y - at.two) < 12) && !marked.some((y) => Math.abs(y - at.one) < 12 || Math.abs(y - at.three) < 12), "chat: an older note on a point under a main point still finds its own, among others that say the same", { note, at, marked, lostNote });
 }
 
+// Words selected over more lines: all of them light up, in the question box, in the note and after a reload; a click on any of them goes to the note
+{
+  await chat([]);
+  const fill = () => page.evaluate(() => {
+    const r = [...document.querySelectorAll(".font-claude-response")].pop();
+    r.innerHTML = `<p id="w1">First paragraph about beams and loads.</p><p id="w2">Second paragraph about moments.</p><ul><li id="w3">Main point about shear<ul><li id="w4">Under it</li></ul></li></ul><p id="w5">The last one stays as it is.</p>`;
+  });
+  await fill();
+  await wait(500);
+  // where the words sit: [left, right] of the text of a line, from its n-th letter to its m-th
+  const words = (id, a, b) =>
+    page.evaluate(([id, a, b]) => {
+      const n = document.getElementById(id).firstChild;
+      const g = document.createRange();
+      g.setStart(n, a);
+      g.setEnd(n, b ?? n.data.length);
+      const r = g.getBoundingClientRect();
+      return { left: r.left, right: r.right, y: r.top + r.height / 2 };
+    }, [id, a, b]);
+  const from = await words("w1", 6);
+  const to = await words("w3", 0, 10);
+  await page.mouse.move(from.left + 1, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.left + 5, to.y, { steps: 4 });
+  await page.mouse.move(to.right - 1, to.y, { steps: 3 });
+  await page.mouse.up();
+  await wait(400);
+  await S(".sel-chip").click();
+  await wait(settled);
+  // what's lit up: one [left, right, middle] per row of words
+  const lit = () =>
+    page.evaluate(() =>
+      [...document.querySelector("margin-notes").shadowRoot.querySelectorAll("svg g.mk")].map((g) => {
+        const r = g.getBoundingClientRect();
+        return [r.left, r.right, r.top + r.height / 2];
+      })
+    );
+  const second = await words("w2", 0);
+  const want = [from, second, to];
+  const right = (got) => got.length === 3 && want.every((w) => got.some(([l, r, y]) => Math.abs(l - w.left) < 6 && Math.abs(r - w.right) < 6 && Math.abs(y - w.y) < 8));
+  const inBox = await lit();
+  await page.keyboard.type("why?");
+  await page.keyboard.press("Enter");
+  await S(".card[data-id] .a").first().waitFor();
+  await wait(900);
+  const inNote = await lit();
+  await page.mouse.click(700, 20);
+  await wait(300);
+  await page.mouse.click(second.left + 40, second.y);
+  await wait(700);
+  const opened = await S(".card[data-id].focus").count();
+  await page.reload();
+  await page.waitForSelector(".font-claude-response .katex");
+  await fill();
+  await wait(1200);
+  const again = await lit();
+  ok(right(inBox) && right(inNote) && opened === 1 && right(again), "chat: words selected over more lines all light up, and a click on any of them goes to the note", { want, inBox, inNote, opened, again });
+}
+
 // Every button in the row has its words in the middle: with Study mode's "Test me" too
 {
   await sw.evaluate(() => chrome.storage.local.set({ studyMode: true }));

@@ -59,7 +59,7 @@ var __marginMain = () => {
   let domGenAt = 0; // when it last changed
   const {
     CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, hasUnder, lineText, lineSaid, looseLine,
-    isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange,
+    isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange, overLines, moreLines,
     boxOf, pickedText,
   } = window.MarginLines.create(() => domGen);
   // Which chat this is, where its answers and your messages are (src/site.js)
@@ -460,7 +460,18 @@ var __marginMain = () => {
     return { quote: asCode(said), part: { ...rawOf(code, row.a, row.b), raw: said } };
   }
   // The notes on a line. (In code: on that line of it, not one about all of the code.)
-  const notesOn = ({ el, row }) => store.notes.filter((n) => anchorCache.get(n.id) === el && (!row || onRow(el, row, n.part)));
+  const notesOn = ({ el, row }) => store.notes.filter((n) => (anchorCache.get(n.id) === el && (!row || onRow(el, row, n.part))) || (n.more && alsoOn(n, n.id, anchorCache.get(n.id)).some((x) => x.el === el && (!row || !x.part || onRow(el, row, x.part)))));
+  // …asked about more lines at once: the ones after its first
+  const alsoSeen = new Map(); // note id -> { gen, el, list }
+  function alsoOn(o, id, el) {
+    if (!o.more || !el || !el.isConnected) return [];
+    const c = alsoSeen.get(id);
+    if (c && c.gen === domGen && c.el === el) return c.list;
+    const msg = msgOf(el);
+    const list = msg ? moreLines(el, linesOf(msg), o.more) : [];
+    alsoSeen.set(id, { gen: domGen, el, list });
+    return list;
+  }
   const composerTyped = () => !!(composer && norm(composer.card.querySelector("textarea").value));
   let downFromTyping = false; // the press that started this click/drag came while you were writing
   let quietUntil = 0; // ...so the double-click it may be part of doesn't start a new note
@@ -841,7 +852,7 @@ var __marginMain = () => {
     const start = range.startContainer;
     const hit = lineAt(start.nodeType === 1 ? start : start.parentElement);
     if (!hit) return hideChip();
-    if (first) selHit = { ...hit, quote: pickedText(sel, hit), part: partOf(hit.el, range) };
+    if (first) selHit = { ...hit, quote: pickedText(sel, hit), ...overLines(hit.el, linesOf(hit.msg), range) };
     if (first) softWarm();
     const all = range.getBoundingClientRect();
     const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
@@ -894,7 +905,7 @@ var __marginMain = () => {
   selChip.addEventListener("mousedown", (e) => e.preventDefault());
   selChip.addEventListener("click", () => {
     hideChip();
-    if (selHit) openComposer(selHit.el, selHit.msg, selHit.quote, selHit.part);
+    if (selHit) openComposer(selHit.el, selHit.msg, selHit.quote, selHit.part, selHit.more);
   });
 
   // ---------- composer ----------
@@ -965,7 +976,8 @@ var __marginMain = () => {
   const nextColor = () => UNSORTED; // every note starts unsorted
   // Work that can wait until the frame that shows what you did is on screen.
   const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
-  function openComposer(lineEl, msg, quote, part) {
+  function openComposer(lineEl, msg, quote, part, more) {
+    alsoSeen.delete("box");
     // claude.ai: fetch what the question will need while you type it
     // (claude.ai's copy of the chat, the conversation doc, the side chat), so Enter sends at once.
     // Started just after the box is on screen: reading a long chat must not hold the box up.
@@ -1017,7 +1029,7 @@ var __marginMain = () => {
       q = norm(q) || (isTerm(quote) ? MEANS_Q : JUST_ENTER);
       if (boxLine(composer)) readLine(composer); // (it may be another element by now, and its answer all there)
       const { lineEl, msg, lineText, near, msgIndex, where } = composer;
-      const at = { lineEl, msg, lineText, near, msgIndex, where, quote, part, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
+      const at = { lineEl, msg, lineText, near, msgIndex, where, quote, part, more, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
       if (goneForGood(composer)) {
         // the note stays on the screen, where the box is
         const { left, top, bottom } = card.getBoundingClientRect();
@@ -1056,7 +1068,7 @@ var __marginMain = () => {
     card.style.zIndex = String(++zTop + 1000);
     clip.appendChild(card);
     ro.observe(card);
-    composer = readLine({ lineEl, msg, quote, part, card, accent, gen: domGen });
+    composer = readLine({ lineEl, msg, quote, part, more, card, accent, gen: domGen });
     along = { id: null };
     ta.focus({ preventScroll: true }); // type at once (focused first: the page is laid out once for both)
     // placed, sized and its line marked right now, so the very next frame shows it all
@@ -1502,6 +1514,7 @@ var __marginMain = () => {
       ...(at.near ? { near: at.near } : {}), // (what's around it: see aroundOf)
       quote: at.quote,
       ...(at.part ? { part: at.part } : {}),
+      ...(at.more ? { more: at.more } : {}),
       color: accent,
       turns: [{ q: question, a: "" }],
       unfinished: Date.now(),
@@ -3950,6 +3963,7 @@ ${followRule(note, turn.q)}`;
         // the noted text gets a soft tint and an underline in the note's colour
         // (a little stronger for the note you're on)
         if (it.onScreen && note.state !== "min") mark(el, note.part, colorOf(note), note.id === focusedId);
+        if (note.more && note.state !== "min") for (const x of alsoOn(note, note.id, el)) mark(x.el, x.part, colorOf(note), note.id === focusedId);
       }
       if (note.state === "min") {
         show(rec.card, false);
@@ -3969,6 +3983,7 @@ ${followRule(note, turn.q)}`;
         it.mr = colRect(el);
         composer.was = { r, mr: it.mr, in: scroller, y: scroller ? scroller.scrollTop : scrollY };
         mark(el, composer.part, composer.accent, true);
+        for (const x of alsoOn(composer, "box", el)) mark(x.el, x.part, composer.accent, true);
       } else Object.assign(it, awayAt(composer, firstMsg ? colOf(firstMsg).getBoundingClientRect() : null, vpBottom));
       if (composer.gone && !composerTyped() && performance.now() - composer.gone > 1500) closeComposer(); // (an empty box doesn't wait long)
       else if (firstMsg || composer.was) docked.push(it);
@@ -4778,7 +4793,8 @@ ${followRule(note, turn.q)}`;
           if (hit) {
             e.preventDefault();
             hideChip();
-            return openComposer(hit.el, hit.msg, pickedText(sel, hit), partOf(hit.el, sel.getRangeAt(0)));
+            const { part, more } = overLines(hit.el, linesOf(hit.msg), sel.getRangeAt(0));
+            return openComposer(hit.el, hit.msg, pickedText(sel, hit), part, more);
           }
         }
         const at = hoverLine || underPointer; // (the line under the mouse, lit up or not yet)
