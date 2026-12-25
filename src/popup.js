@@ -92,15 +92,10 @@ const LENGTHS = [
 chrome.storage.local.get(["length", "model"]).then(({ length, model }) => {
   const setModel = seg(
     $("model"),
-    [
-      { id: "", name: "Auto", hint: "Same as claude.ai" },
-      { id: "claude-haiku-5-5", name: "Haiku", hint: "Fastest" },
-      { id: "claude-sonnet-5-5", name: "Sonnet", hint: "Balanced" },
-      { id: "claude-opus-5-5", name: "Opus", hint: "Thinks the deepest" },
-    ],
+    globalThis.MarginModels.list,
     (v) => chrome.storage.local.set({ model: v })
   );
-  setModel(model || "");
+  setModel(globalThis.MarginModels.newest(model));
   const says = (v) => ($("lengthSays").textContent = LENGTHS[v].says);
   const setSeg = seg(
     $("length"),
@@ -119,7 +114,7 @@ chrome.storage.local.get(["length", "model"]).then(({ length, model }) => {
   chrome.storage.onChanged &&
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== "local") return;
-      if (ch.model) setModel(ch.model.newValue || "");
+      if (ch.model) setModel(globalThis.MarginModels.newest(ch.model.newValue));
       if (ch.length && LENGTHS[ch.length.newValue]) setLen(ch.length.newValue);
     });
 });

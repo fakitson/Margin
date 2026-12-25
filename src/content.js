@@ -1268,24 +1268,18 @@ var __marginMain = () => {
     }).catch(() => {});
   chrome.storage.local.get(["length", "model"]).then((r) => {
     if (Number.isInteger(r.length)) defaultLen = r.length;
-    modelPref = r.model || "";
+    modelPref = newest(r.model);
   }).catch(() => {});
   setTimeout(readStudy, 0); // (once everything below exists)
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
     if (ch.length && Number.isInteger(ch.length.newValue)) defaultLen = ch.length.newValue;
-    if (ch.model) modelPref = ch.model.newValue || "";
+    if (ch.model) modelPref = newest(ch.model.newValue);
     if (ch.studyMode || ch.studyPick) readStudy();
   });
-  // The models you can pick for notes on claude.ai ("" = whatever claude.ai uses for you).
-  const MODELS = [
-    { id: "", name: "Auto", hint: "claude.ai's own choice" },
-    { id: "claude-haiku-5-5", name: "Haiku", hint: "fastest" },
-    { id: "claude-sonnet-5-5", name: "Sonnet", hint: "balanced" },
-    { id: "claude-opus-5-5", name: "Opus", hint: "deepest" },
-  ];
+  const { list: MODELS, newest } = window.MarginModels; // the models you can pick for notes on claude.ai
   // a note can use its own model (picked on the note); otherwise the one from Settings
-  const modelFor = (note) => (note && typeof note.modelPick === "string" ? note.modelPick : modelPref);
+  const modelFor = (note) => (note && typeof note.modelPick === "string" ? newest(note.modelPick) : modelPref);
   const pickedOn = (note) => site.name === "claude" && !(note && note.viaHelper);
   const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
   const keyName = (k) => ({ Control: "Ctrl", Alt: IS_MAC ? "⌥" : "Alt", Meta: IS_MAC ? "⌘" : "Win", Shift: "Shift" })[k] || k;
@@ -2095,7 +2089,7 @@ ${followRule(note, turn.q)}`;
   const metaHtml = (note) => [study.on ? impHtml(note) : "", pickedOn(note) ? modelHtml(note) : "", study.on ? lenHtml(lenOf(note), true) : ""].filter(Boolean).join(" · ");
   function modelHtml(note) {
     const was = modelName(note.model) || "Claude";
-    const next = typeof note.modelPick === "string" ? note.modelPick : ""; // only a choice made on this note
+    const next = typeof note.modelPick === "string" ? newest(note.modelPick) : ""; // only a choice made on this note
     const change = next && family(next) !== family(note.model) ? MODELS.find((m) => m.id === next) : null;
     const tip = change ? `This answer: ${was}. Next answers: ${change.name}. Click to change.` : `Answered by ${was}. Click to pick the model for this note's next answers.`;
     return `<button class="model" data-act="model" title="${esc(tip)}">${esc(was)}${change ? ` <span class="arrow">→</span> ${esc(change.name)}` : ""}<span class="caret">▾</span></button>`;
