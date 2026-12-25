@@ -209,6 +209,27 @@ for (const [way, back] of [
   ok(!/\bgo\b/.test(empty) && /\bgo\b/.test(await next()), "chat: Tab goes to the send button only once there's something to send", { empty });
 
   await chat(four());
+  await card(0).locator(".a").first().click({ position: { x: 5, y: 5 } });
+  await wait(settled);
+  await page.keyboard.press("Tab"); // (from here on it's the keyboard)
+  const on = () => page.evaluate(() => {
+    const a = document.querySelector("margin-notes").shadowRoot.activeElement;
+    return a ? a.dataset.act || a.localName : "nothing";
+  }); // prettier-ignore
+  const kept = [];
+  for (const act of ["pin", "pin"]) {
+    await card(0).locator(`.hb[data-act="${act}"]`).focus();
+    await page.keyboard.press("Enter");
+    await wait(settled);
+    kept.push(await on());
+  }
+  await card(0).locator(".more-row > button").first().focus();
+  await page.keyboard.press("Enter");
+  await wait(settled);
+  kept.push(await on());
+  ok(kept.join() === "pin,pin,input", "chat: pressing a note's button with the keyboard keeps you in that note", kept);
+
+  await chat(four());
   await page.emulateMedia({ forcedColors: "active" });
   await S(".mb-pill").click();
   await wait(500);
