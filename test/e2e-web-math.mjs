@@ -1,0 +1,182 @@
+// Formulas on websites: double-click a line with a formula that MathJax 3 or MathML drew, and the
+// box shows the whole line, the assistant gets the formula, and the note finds its line again.
+// Run: node test/e2e-web-math.mjs
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import https from "node:https";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { CSS, LINES, MATHML } from "./mathjax3.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const src = process.env.MARGIN_EXT || path.resolve(here, "..");
+const ext = fs.mkdtempSync(path.join(os.tmpdir(), "margin-web-math-ext-"));
+for (const f of ["src", "vendor", "icons"]) fs.cpSync(path.join(src, f), path.join(ext, f), { recursive: true });
+const manifest = JSON.parse(fs.readFileSync(path.join(src, "manifest.json"), "utf8"));
+manifest.host_permissions = manifest.optional_host_permissions; // ("every website", as if you'd said yes)
+fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest));
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-web-math-cert-"));
+execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=margin-test"], { stdio: "ignore" });
+const R = String.raw;
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const PAGE = `<!doctype html><meta charset="utf-8"><title>Beams</title><style>${CSS}
+body{font:17px/28px Georgia,serif;margin:0}main{width:640px;margin:40px 0 300px 120px}</style><main><h1>Beams</h1>${LINES.join("")}<p id="ml">The mean is <math><mfrac><mrow><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><msub><mi>x</mi><mn>2</mn></msub></mrow><mn>2</mn></mfrac></math> for two of them.</p></main>`;
+const asked = [];
+const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
+  const host = (req.headers.host || "").split(":")[0];
+  if (host === "maths.example") return res.writeHead(200, { "content-type": "text/html" }), res.end(PAGE);
+  if (host !== "claude.ai") return res.writeHead(404), res.end();
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    const p = new URL(req.url, "https://claude.ai").pathname;
+    const json = (o) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(o)));
+    if (!p.startsWith("/api/")) return res.writeHead(200, { "content-type": "text/html" }), res.end("<!doctype html><title>Claude</title>");
+    if (p === "/api/organizations") return json([{ uuid: "org-1", capabilities: ["chat"] }]);
+    if (!p.endsWith("/completion")) return json(req.method === "POST" ? { uuid: JSON.parse(body || "{}").uuid || "side" } : {});
+    asked.push(JSON.parse(body).prompt);
+    const ev = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    ev({ type: "message_start", message: { uuid: `a-${asked.length}` } });
+    ev({ type: "content_block_delta", delta: { type: "text_delta", text: `Because the wall holds it. That's answer ${asked.length}.` } });
+    ev({ type: "message_stop" });
+    res.end();
+  });
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const to = `127.0.0.1:${server.address().port}`;
+
+let failed = 0;
+const ok = (c, name, info) => {
+  if (!c) failed++;
+  console.log(`${c ? "PASS" : "FAIL"}  ${name}${c || info === undefined ? "" : `  ${JSON.stringify(info).slice(0, 700)}`}`);
+};
+const until = async (f, ms = 8000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await pause(50)) if (await f()) return true;
+  return false;
+};
+
+const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-web-math-")), {
+  channel: "chromium",
+  headless: true,
+  viewport: { width: 1280, height: 900 },
+  ignoreHTTPSErrors: true,
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP maths.example:443 ${to},MAP claude.ai:443 ${to},MAP * ~NOTFOUND`],
+});
+try {
+  // ---------- MathML, written as LaTeX ----------
+  const lab = await ctx.newPage();
+  for (const f of ["vendor/katex/katex.min.js", "src/mathml.js"]) if (fs.existsSync(path.join(ext, f))) await lab.addScriptTag({ path: path.join(ext, f) });
+  const wrong = await lab.evaluate((all) => all.map(([t, m, want]) => {
+    const d = document.createElement("div");
+    d.innerHTML = m;
+    const got = globalThis.MarginMathML ? MarginMathML(d.firstElementChild) : "";
+    let drawn = false;
+    try {
+      katex.renderToString(got, { throwOnError: true, strict: false });
+      drawn = !!got;
+    } catch {}
+    return got === want && drawn ? null : [t, got, want];
+  }).filter(Boolean), MATHML);
+  ok(!wrong.length, `MathML: ${MATHML.length} formulas are read as they were written, and can all be drawn`, wrong.slice(0, 4));
+  const deep = await lab.evaluate(() => Promise.race(["munder", "mover", "munderover", "mmultiscripts", "msup", "mfrac"].map((k) => {
+    const d = document.createElement("div");
+    d.innerHTML = `<math>${`<${k}>`.repeat(24)}<mi>x</mi>${`<mo>-</mo><mo>-</mo></${k}>`.repeat(24)}</math>`;
+    const t = performance.now();
+    if (globalThis.MarginMathML) MarginMathML(d.firstElementChild);
+    return performance.now() - t;
+  }).sort((a, b) => b - a)));
+  ok(deep < 300, "...also one inside the other inside the other, in no time", deep);
+  await lab.close();
+
+  // ---------- double-click such a line ----------
+  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+  await sw.evaluate(() => chrome.storage.local.set({ welcomed: true, onboarded: true, web: true, summaryChip: false }));
+  const page = await ctx.newPage();
+  await until(() => sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).some((s) => s.id === "margin-page")));
+  await page.goto("https://maths.example/");
+  await page.waitForSelector("margin-page", { state: "attached", timeout: 8000 }).catch(() => {});
+  await pause(400);
+  const spot = (n, word) => page.evaluate(([n, word]) => {
+    const el = [...document.querySelectorAll("main > :not(h1)")][n];
+    let b = (el.querySelector("mjx-math, math") || el).getBoundingClientRect();
+    if (word) {
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let t; (t = w.nextNode()); ) {
+        const i = t.data.indexOf(word);
+        if (i < 0) continue;
+        const r = document.createRange();
+        r.setStart(t, i);
+        r.setEnd(t, i + word.length);
+        b = r.getBoundingClientRect();
+        break;
+      }
+    }
+    return [b.left + b.width / 2, b.top + b.height / 2];
+  }, [n, word]);
+  const box = () => page.evaluate(() => {
+    const q = document.querySelector("margin-page")?.shadowRoot.querySelector(".card.asking .quote");
+    if (!q) return null;
+    const c = q.cloneNode(true);
+    for (const f of c.querySelectorAll("[data-tex]")) f.replaceWith(`$${f.dataset.tex}$`);
+    return c.textContent.replace(/\s+/g, " ").trim();
+  });
+  const ask = async (n, word) => {
+    await page.mouse.dblclick(...(await spot(n, word)));
+    await until(box, 1500);
+    const quote = await box();
+    if (!quote) return { quote };
+    const before = asked.length;
+    await page.keyboard.type("Why?");
+    await page.keyboard.press("Enter");
+    await until(() => asked.length > before);
+    await until(() => page.evaluate((n) => document.querySelector("margin-page").shadowRoot.textContent.includes(`answer ${n}.`), before + 1));
+    return { quote, sent: asked[before] || "" };
+  };
+  const one = await ask(0, "deflection");
+  ok(one.quote === R`The deflection at the free end is $δ=\frac{PL^{3}}{3EI}$ for a point load.`, "MathJax 3: a line with a formula is the whole line, formula and all", one.quote);
+  ok((one.sent || "").includes(R`free end is $δ=\frac{PL^{3}}{3EI}$ for a point`), "...and the assistant gets the formula", (one.sent || "").slice(-500));
+  ok((one.sent || "").includes(R`v=\sqrt{2gh}`), "...also the ones in the rest of the page");
+  const two = await ask(1, "depends");
+  ok(two.quote === R`The time it takes depends on $A_{1}/A_{2}$ and on the height $h_{0}$ you start with, which is why a tall thin tank empties so much faster at first.`, "MathJax 3: in a longer paragraph it's the sentence, across its formulas", two.quote);
+  const three = await ask(2);
+  ok(three.quote === R`$\int_{0}^{L}M(x)\,dx=-\frac{wL^{3}}{6}$`, "MathJax 3: a formula on a line of its own can be asked about", three.quote);
+  const four = await ask(3, "mean");
+  ok(four.quote === R`The mean is $\frac{x_{1}+x_{2}}{2}$ for two of them.`, "MathML: a line with a formula is the whole line, formula and all", four.quote);
+
+  // ---------- the tint ----------
+  const bare = await page.evaluate(() => {
+    const boxes = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".wires .sum:not(.foot)")].map((e) => e.getBoundingClientRect());
+    return [...document.querySelectorAll("#ml math, main mjx-math")].slice(0, 6).map((f) => {
+      const q = f.getBoundingClientRect();
+      const on = boxes.filter((b) => b.left <= q.left + 2 && b.right >= q.right - 2 && b.top <= q.top + 2 && b.bottom >= q.bottom - 2).length;
+      return on === 1 ? null : [f.textContent.slice(0, 20), on];
+    }).filter((x, i) => x && i !== 1); // (the second: in the sentence you didn't ask about)
+  });
+  ok(!bare.length, "the tint on a line covers its formulas too, each in one piece", bare);
+  const signs = await page.evaluate(() => [...CSS.highlights.get("margin-note")].filter((r) => [...document.querySelectorAll("mjx-container, math")].some((f) => r.intersectsNode(f))).length);
+  ok(!signs, "...and the browser doesn't tint their signs one by one", signs);
+
+  // ---------- the notes find their lines again ----------
+  const beside = () => page.evaluate(() => {
+    const cards = [...(document.querySelector("margin-page")?.shadowRoot.querySelectorAll(".card:not(.asking)") || [])].filter((c) => c.getBoundingClientRect().height > 10);
+    return cards.map((c) => Math.round(c.getBoundingClientRect().top));
+  });
+  await page.reload();
+  await until(async () => (await beside()).length === 4);
+  await pause(300);
+  const tops = await beside();
+  const lines = await page.evaluate(() => [...document.querySelectorAll("main > :not(h1)")].map((e) => Math.round(e.getBoundingClientRect().top)));
+  ok(tops.length === 4 && Math.abs(Math.min(...tops) - lines[0]) < 40, "after a reload all four notes are back, from the first line on", { tops, lines });
+} catch (e) {
+  ok(false, "the test ran to its end", String(e && e.stack));
+} finally {
+  await ctx.close();
+  server.close();
+}
+console.log(failed ? `\n${failed} failed` : "\nall good");
+process.exit(failed ? 1 : 0);

@@ -255,6 +255,10 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .wires circle { fill: var(--accent); opacity: .6; }
 .wires .on path { opacity: .7; }
 .wires .on circle { opacity: 1; }
+.wires .sum { fill: rgba(217,119,87,.13); } .wires .sum.foot { fill: rgba(217,119,87,.4); }
+.wires .sum.now { fill: rgba(217,119,87,.217); } .wires .sum.foot.now { fill: rgba(217,119,87,.58); }
+.dark .wires .sum { fill: rgba(240,160,126,.17); } .dark .wires .sum.foot { fill: rgba(240,160,126,.42); }
+.dark .wires .sum.now { fill: rgba(240,160,126,.27); } .dark .wires .sum.foot.now { fill: rgba(240,160,126,.594); }
 
 /* in a window with no room beside the text, a note opens over it, and only while you're in it:
    the others wait as Margin's pen at the end of their line */
@@ -538,13 +542,25 @@ ${globalThis.MarginMd.css}
   // Formulas on the page, as TeX: KaTeX, MathJax, MathML, and Wikipedia's (a picture whose
   // description is the TeX). "": it isn't one, or it doesn't say its TeX (then its text is read as it is).
   const FORMULA = ".katex, .mwe-math-element, mjx-container, .MathJax, .MathJax_SVG, math";
+  const mathRead = new WeakMap(); // (each read once: a page can have thousands)
+  function fromMathML(el) {
+    const own = el.querySelector("mjx-math[data-latex], svg > g[data-latex], svg > g > g[data-latex]"); // (MathJax 4)
+    if (own && own.dataset.latex) return own.dataset.latex;
+    const m = el.localName === "math" ? el : el.querySelector("math");
+    if (!m || !globalThis.MarginMathML) return "";
+    const had = mathRead.get(m);
+    if (had && had.text === m.textContent) return had.tex;
+    const tex = globalThis.MarginMathML(m);
+    mathRead.set(m, { text: m.textContent, tex });
+    return tex;
+  }
   function texOf(el) {
     if (!el.matches(FORMULA)) return "";
     const note = el.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="TeX"]');
     const pic = el.querySelector("img[alt]");
     const ml = el.matches("math") ? el : el.querySelector("math[alttext]");
     const old = (el.closest(".MathJax_Display, .MathJax_SVG_Display") || el).nextElementSibling; // (MathJax 2 keeps it in a script beside the formula)
-    const t = (note && note.textContent) || (pic && pic.alt) || (ml && ml.getAttribute("alttext")) || (old && /^math\/tex/.test(old.type || "") && old.textContent) || "";
+    const t = (note && note.textContent) || (pic && pic.alt) || (ml && ml.getAttribute("alttext")) || (old && /^math\/tex/.test(old.type || "") && old.textContent) || fromMathML(el);
     const bare = norm(t).replace(/^\{\\(?:display|text|script)style\s*([\s\S]*)\}$/, "$1").trim();
     return bare.includes("$") ? "" : bare;
   }
@@ -632,6 +648,67 @@ ${globalThis.MarginMd.css}
     if (!from) out.push(range);
     cutUp.set(range, out);
     return out;
+  }
+  // What the browser tints of a line (its words), and what Margin does (its formulas): the browser
+  // would give every sign of a formula a small box of its own, and one that's drawn none at all.
+  const parted = new WeakMap();
+  function litOf(range) {
+    let lit = parted.get(range);
+    if (lit) return lit;
+    lit = { words: pieces(range), sums: [] };
+    const at = range.commonAncestorContainer;
+    if (!PDF && at.nodeType === 1) {
+      const inIt = [...at.querySelectorAll(FORMULA)].filter((f) => !(f.parentElement && f.parentElement.closest(FORMULA)) && range.intersectsNode(f));
+      // (not one you marked a part of)
+      lit.sums = inIt.filter((f) => !f.contains(range.startContainer) && !f.contains(range.endContainer) && lit.words.some((q) => q.intersectsNode(f)));
+      if (lit.sums.length) {
+        lit.words = lit.words.flatMap((q) => {
+          const out = [];
+          let rest = q.cloneRange();
+          for (const f of lit.sums) {
+            if (!rest.intersectsNode(f)) continue;
+            const before = rest.cloneRange();
+            before.setEndBefore(f);
+            out.push(before);
+            rest.setStartAfter(f);
+          }
+          return [...out, rest].filter((x) => /\S/.test(x.toString()));
+        });
+      }
+    }
+    parted.set(range, lit);
+    return lit;
+  }
+  // Where a formula shows, in the window: usually one box, two when it runs on to the next line.
+  const DRAWN = ".katex-html .base, img, svg, mjx-math, .MathJax nobr, .mwe-math-fallback-image-inline";
+  function boxesOf(f) {
+    const parts = [...f.querySelectorAll(DRAWN)].filter((x) => !x.parentElement.closest("svg, img"));
+    const seen = (list) => list.map((x) => x.getBoundingClientRect()).filter((q) => q.width > 2 && q.height > 2);
+    const rows = [];
+    for (const { left, right, top, bottom } of seen(parts).length ? seen(parts) : seen([f])) {
+      const row = rows.find((x) => Math.min(x.bottom, bottom) - Math.max(x.top, top) > Math.min(x.bottom - x.top, bottom - top) / 2);
+      if (row) Object.assign(row, { left: Math.min(row.left, left), right: Math.max(row.right, right), top: Math.min(row.top, top), bottom: Math.max(row.bottom, bottom) });
+      else rows.push({ left, right, top, bottom });
+    }
+    // (a long one in a box that scrolls sideways: what shows of it)
+    for (let p = f.parentElement, i = 0; p && p !== document.body && i < 4; p = p.parentElement, i++) {
+      if (getComputedStyle(p).overflowX === "visible") continue;
+      const b = p.getBoundingClientRect();
+      for (const x of rows) (x.left = Math.max(x.left, b.left)), (x.right = Math.min(x.right, b.right));
+    }
+    return rows.filter((x) => x.right > x.left);
+  }
+  // how far under the bottom of its words a line's underline is (see tint)
+  const drops = new Map();
+  let pen = null;
+  function dropOf(el) {
+    const font = getComputedStyle(el).font;
+    if (!drops.has(font)) {
+      pen = pen || document.createElement("canvas").getContext("2d");
+      pen.font = font;
+      drops.set(font, 5 - (pen.measureText("x").fontBoundingBoxDescent || 4));
+    }
+    return drops.get(font);
   }
   const everyRect = (range) => pieces(range).flatMap((r) => [...r.getClientRects()]);
   const blockAt = (node) => {
@@ -743,10 +820,10 @@ ${globalThis.MarginMd.css}
         else {
           const tex = texOf(c);
           if (!tex && (unseen(c) || aside(c))) continue;
-          const own = isBlock(c);
+          const own = c.matches(FORMULA) ? /^(?:block|flex|grid|table)/.test(getComputedStyle(c).display) : isBlock(c);
           if (own) put(null, "\n");
           else if (gapBefore(c)) put(null, " ");
-          if (tex) put(c, "\uFFFC");
+          if (tex || c.matches(FORMULA)) put(c, "\uFFFC"); // (one that doesn't say its TeX is still a piece of its line)
           else if (!own) visit(c);
           if (own) put(null, "\n");
         }
@@ -814,12 +891,13 @@ ${globalThis.MarginMd.css}
     const aid = at && !f && at.parentElement && at.parentElement.closest("rt"); // (a reading aid: the word it's over)
     if (aid) at = document.createTreeWalker(aid.closest("ruby") || aid, NodeFilter.SHOW_TEXT).nextNode();
     if (!at || (!f && at.nodeType !== 3)) return null;
-    const block = blockAt(f ? f.parentElement : at);
+    const hull = f || at.parentElement.closest(FORMULA); // (or a formula that doesn't say its TeX)
+    const block = blockAt(hull ? hull.parentElement : at);
     if (!block || !block.contains(e.target)) return null; // (e.target: a site's own component, when the words show inside one)
     let range = PDF ? null : rowOf(block);
     if (!range) {
       const bits = PDF ? PDF.paragraph(at) : ownText(block);
-      const bit = bits.find((b) => b.n === at);
+      const bit = bits.find((b) => b.n === at || (b.n && b.n.nodeType === 1 && b.n.contains(at)));
       if (!bit) return null;
       const flat = bits.map((b) => b.s).join("");
       const pos = bit.at + (f ? 0 : Math.min(r.startOffset, Math.max(0, bit.s.length - 1)));
@@ -2255,12 +2333,12 @@ ${globalThis.MarginMd.css}
     rec.range = r;
     rec.words = r ? r.toString() : "";
     rec.home = null;
-    if (r && marks && note.kind !== "summary" && (PDF || note.kind !== "picture")) pieces(r).forEach((q) => marks.add(q)); // (a summary doesn't highlight the headline; a picture on a website has no words to)
-    if (r && markOn && note.id === focusedId && marks.has(pieces(r)[0])) pieces(r).forEach((q) => markOn.add(q));
+    if (r && marks && note.kind !== "summary" && (PDF || note.kind !== "picture")) litOf(r).words.forEach((q) => marks.add(q)); // (a summary doesn't highlight the headline; a picture on a website has no words to)
+    if (r && markOn && note.id === focusedId) litOf(r).words.forEach((q) => marks.has(q) && markOn.add(q));
     if (!cards.has(note.id)) cards.set(note.id, rec);
   }
   const unmark = (rec) => {
-    if (rec.range && marks) for (const q of pieces(rec.range)) marks.delete(q), markOn.delete(q);
+    if (rec.range && marks) for (const q of litOf(rec.range).words) marks.delete(q), markOn.delete(q);
   };
 
   // ---------- the note you're on ----------
@@ -2290,7 +2368,7 @@ ${globalThis.MarginMd.css}
       focusedId = id;
       if (markOn) {
         markOn.clear();
-        if (now && now.range && marks.has(pieces(now.range)[0])) pieces(now.range).forEach((q) => markOn.add(q));
+        if (now && now.range) litOf(now.range).words.forEach((q) => marks.has(q) && markOn.add(q));
       }
       // its suggestions open, the last one's close
       for (const rec of [old, now]) if (rec && rec.card && rec.card.isConnected) grow(rec, () => rec.card.classList.toggle("on", rec === now)), (rec.closing = rec === old);
@@ -2372,6 +2450,37 @@ ${globalThis.MarginMd.css}
   // the same lines as in the chats (src/content.js): a dot at the end of the text, on to the edge
   // of the column (behind anything that stands beside the text), then a soft curve to the note…
   const wire = (d, x, y, strong) => `<g${strong ? ' class="on"' : ""}><path d="${d}"/>${x == null ? "" : `<circle cx="${R(x)}" cy="${R(y)}" r="2.5"/>`}</g>`;
+  // The tint on the formulas of a note's line, level with the words beside them.
+  function sumsOf({ n, rec, first, clip }) {
+    if (!first || PDF || n.kind === "summary" || n.kind === "picture") return "";
+    const { words, sums } = litOf(rec.range);
+    if (!sums.length) return "";
+    const text = words.flatMap((r) => [...r.getClientRects()].map((q) => ({ q, r }))).filter(({ q }) => q.width > 1);
+    const now = n.id === focusedId ? " now" : "";
+    let out = "";
+    for (const b of sums.flatMap(boxesOf)) {
+      const near = text.filter(({ q }) => Math.min(q.bottom, b.bottom) - Math.max(q.top, b.top) > (q.bottom - q.top) * 0.4);
+      let foot = b.bottom + 1;
+      if (near.length) {
+        const gap = ({ q }) => Math.max(q.left - b.right, b.left - q.right);
+        const { q, r } = near.reduce((a, x) => (gap(x) < gap(a) ? x : a));
+        for (const { q } of near) {
+          if (q.left >= b.right - 2 && q.left < b.right + 8) b.right = q.left;
+          if (q.right <= b.left + 2 && q.right > b.left - 8) b.left = q.right;
+        }
+        const level = q.bottom + dropOf(r.startContainer.parentElement || r.startContainer);
+        foot = b.bottom > q.bottom + 2 ? foot : level;
+        [b.top, b.bottom] = [Math.min(b.top, q.top), Math.max(b.bottom, q.bottom)];
+      }
+      const [x, w] = [b.left + scrollX, b.right - b.left];
+      const cut = (y1, y2, cls) => {
+        [y1, y2] = [Math.max(y1 + scrollY, clip ? clip.top : -1e9), Math.min(y2 + scrollY, clip ? clip.bottom : 1e9)];
+        return y2 > y1 ? `<rect class="sum${cls}${now}" x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${w.toFixed(1)}" height="${(y2 - y1).toFixed(1)}"/>` : "";
+      };
+      out += cut(b.top, b.bottom, "") + cut(foot, foot + 1, " foot");
+    }
+    return out;
+  }
   const curve = (x1, y1, x2, y2, strong, edge = x1, behind = []) => {
     const dx = Math.min(Math.abs(x2 - edge), Math.max(16, Math.abs(x2 - edge) / 2)) * (x2 >= edge ? 1 : -1);
     const lead = behind.map(([a, b]) => `H${R(a)} M${R(b)},${R(y1)} `).join("");
@@ -2635,7 +2744,7 @@ ${globalThis.MarginMd.css}
     const nowAnchor = `${anchorId}:${focusedId}:${items.map((it) => (it.out ? it.n.id : "")).join("")}`; // (and when a line scrolls out of its box, or into it)
     const slide = (nowAnchor !== lastAnchor || items.some((it) => !!it.tight !== !!it.rec.tight)) && !calm.matches;
     lastAnchor = nowAnchor;
-    let svg = "";
+    let svg = items.map(sumsOf).join("");
     let lostEnd = 0;
     let moving = false;
     for (const it of items) {
