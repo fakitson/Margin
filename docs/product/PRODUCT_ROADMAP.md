@@ -1,6 +1,6 @@
 # Product roadmap
 
-_Last updated: 2026-12-24_
+_Last updated: 2026-12-25_
 
 | Release / initiative | Status | What it is |
 | --- | --- | --- |
@@ -16,6 +16,7 @@ _Last updated: 2026-12-24_
 | **v1.3.1: smooth** | Completed (released 2026-12-23, [#66](https://github.com/fakitson/Margin/pull/66)) | The same Margin, smoother, quicker and easier to read: nothing jumps from the double-click to the end of the answer, notes stay beside their line on smaller screens too, answers start at once on websites and finish after a reload, no notes get lost with two tabs or two computers, every language and every kind of answer reads well, and in code a line is a line. The real-site checks ([#35](https://github.com/fakitson/margin/issues/35)) are still to come. [Release](https://github.com/fakitson/Margin/releases/tag/v1.3.1) ([report](reports/2026-12-23-smooth-notes.md)) |
 | Margin on PDFs | In v1.5.0 | *Open with Margin* on any PDF, then double-click a line: the answer is beside it. |
 | **v1.4.0: rock solid** (the core pass) | Completed (released 2026-12-25, [#71](https://github.com/fakitson/Margin/pull/71), [plan](plans/2026-12-24-core-pass.md)) | Reliability, answer quality, a tidier `content.js`, intuitive use, speed. No new features ([IDEAS](IDEAS.md#batch-5-simple-and-perfect-dec-22-before-anything-new) step 23). |
+| **v1.5.0: PDFs, and websites just as solid** | Completed (2026-12-25) | Margin on PDFs. Nothing lost on websites, the AI reads their formulas too. Calmer notes, better formulas ([websites](reports/2026-12-25-websites.md), [pages and papers](reports/2026-12-25-real-pages-and-papers.md)). |
 | Chrome Web Store and Edge Add-ons | Planned, last | Once Margin is fully ready ([IDEAS](IDEAS.md#final-step) step 9). |
 | Maybe, parked and dropped ideas | — | In [IDEAS.md](IDEAS.md) sections B, C and Dropped. |
 

@@ -543,7 +543,7 @@ ${globalThis.MarginMd.css}
     const note = el.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="TeX"]');
     const pic = el.querySelector("img[alt]");
     const ml = el.matches("math") ? el : el.querySelector("math[alttext]");
-    const old = el.nextElementSibling; // (MathJax 2 keeps it in a script beside the formula)
+    const old = (el.closest(".MathJax_Display, .MathJax_SVG_Display") || el).nextElementSibling; // (MathJax 2 keeps it in a script beside the formula)
     const t = (note && note.textContent) || (pic && pic.alt) || (ml && ml.getAttribute("alttext")) || (old && /^math\/tex/.test(old.type || "") && old.textContent) || "";
     const bare = norm(t).replace(/^\{\\(?:display|text|script)style\s*([\s\S]*)\}$/, "$1").trim();
     return bare.includes("$") ? "" : bare;
@@ -843,7 +843,7 @@ ${globalThis.MarginMd.css}
     // (the space a line of code starts with stays: in Python it says what belongs together)
     const text = String(el.innerText || "").replace(/(\S)[ \t]+/g, "$1 ").replace(/\n\s*\n/g, "\n\n").trim();
     try {
-      return withPictures(el, text, mark);
+      return withMore(el, text, mark);
     } catch {
       return text;
     }
@@ -871,9 +871,15 @@ ${globalThis.MarginMd.css}
       const para = norm(note.context || "").replace(/^… /, "").slice(0, 80);
       const re = seek(q, "\\s+", "[\\s\\S]{0,400}?");
       const code = codeIn(q) != null;
-      if (re) re.lastIndex = Math.max(0, para ? t.indexOf(para) : 0);
+      const pre = norm(note.before).replace(/\s/g, "").slice(-30); // (the words right before it, if they're there; else its paragraph)
+      const lead = pre.length > 7 && new RegExp([...pre].map(escRe).join("\\s*")).exec(t);
+      const start = lead ? lead.index + lead[0].length : para ? Math.max(0, t.search(new RegExp(para.trim().split(" ").map(escRe).join("\\s+")))) : 0;
+      if (re) re.lastIndex = start;
+      // (as it stands, its formulas too; else its words in order. From there, or from the top)
+      const own = new RegExp(q.split(" ").map(escRe).join("\\s+"), "g");
+      own.lastIndex = start;
       const whole = seek(norm((cards.get(note.id) || {}).words) || q, "\\s+", "[\\s\\S]{0,400}?"); // (with the words in it that nobody sees)
-      const m = (re && (re.exec(t) || re.exec(t))) || (whole && whole.exec(t)); // (from there; else, the second time, from the top)
+      const m = own.exec(t) || own.exec(t) || (re && (re.exec(t) || re.exec(t))) || (whole && whole.exec(t));
       at = m ? m.index : -1;
       if (m) t = `${t.slice(0, at)}⟦${code ? m[0] : q}⟧${t.slice(at + m[0].length)}`;
     }
@@ -1132,16 +1138,19 @@ ${globalThis.MarginMd.css}
         const quiet = Date.now() - w.heard;
         if (quiet > 45000 && w.checked) return lost();
         if (quiet < 12000) return void (w.checked = false);
-        w.checked = true;
+        if (w.checking) return;
+        w.checking = w.checked = true;
         chrome.runtime
           .sendMessage({ type: "gpt-status", reqId })
           .then((r) => {
             if (!waiting.has(reqId) || !r) return;
             if (!r.known && w.resent) return lost();
             w.heard = Date.now();
+            w.checked = false;
             if (!r.known) (w.resent = true), ask().catch(() => {});
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => (w.checking = false));
       }, 2000);
       const ask = () => chrome.runtime.sendMessage({ type: "page-ask", reqId, ...payload });
       ask().catch(() => {
@@ -3378,52 +3387,100 @@ ${globalThis.MarginMd.css}
     const said = [alt, cap && cap !== alt ? cap : ""].filter(Boolean).join(" — ");
     return `[Picture${said ? `: ${said}` : ""}]`;
   };
-  // the words just before a picture, as you see them (not scripts or hidden text)
-  function textBefore(el, within) {
-    const tw = document.createTreeWalker(within, NodeFilter.SHOW_TEXT, {
-      acceptNode: (n) => (n.parentElement && n.parentElement.closest("script, style, noscript, template, margin-page") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
-    });
-    tw.currentNode = el;
-    // (text from two different blocks, like a paragraph and the heading after it, gets a space
-    // between, as in the page's text; text split inside one block, like Mar<b>gin</b>, doesn't)
-    const blockOf = (n) => {
-      for (let e = n.parentElement; e && e !== within; e = e.parentElement) if (!/^inline/.test(getComputedStyle(e).display)) return e;
-      return within;
-    };
-    let s = "";
-    let after = null; // the block of the text just after this one
-    for (let n = tw.previousNode(); n && s.replace(/\s/g, "").length < 60; n = tw.previousNode()) {
-      if (!n.parentElement.getClientRects().length) continue;
-      const b = blockOf(n);
-      s = n.data + (after && b !== after ? " " : "") + s;
-      after = b;
-    }
-    return norm(s).slice(-80);
-  }
-  function withPictures(within, text, mark) {
-    const pics = [...within.querySelectorAll("img, svg, canvas")].filter((x) => !(x instanceof SVGElement && x.ownerSVGElement) && x.getClientRects().length && bigEnough(x)).slice(0, 40);
-    if (mark && !pics.includes(mark)) pics.push(mark), pics.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-    let out = text;
-    let from = 0;
-    for (const el of pics) {
-      let at = 0;
-      const before = textBefore(el, within);
-      if (before) {
-        const ws = before.split(" ");
-        const re = new RegExp((ws.length > 1 ? ws.slice(1) : ws).slice(-8).map(escRe).join("\\s+"), "g");
-        re.lastIndex = from;
-        const m = re.exec(out);
-        if (m) {
-          const nl = out.indexOf("\n", m.index + m[0].length); // after that line
-          at = nl < 0 ? out.length : nl;
-        } else if (el === mark) at = out.length;
-        else continue;
+  // The page's text, with what it leaves out put in where it sits: pictures, on a line of their own,
+  // and formulas, once each, as $TeX$ (the text says them in bits, "E=mc2E = mc^2", or not at all
+  // when they're pictures, as on Wikipedia). Letter by letter the text goes as the page does: so
+  // many letters before it there, so many here.
+  function withMore(within, text, mark) {
+    const formulas = within.querySelector(FORMULA) ? [...within.querySelectorAll(FORMULA)].filter((f) => !(f.parentElement && f.parentElement.closest(FORMULA)) && f.getClientRects().length && texOf(f)).slice(0, 1500) : [];
+    const pics = [...within.querySelectorAll("img, svg, canvas")].filter((x) => !(x instanceof SVGElement && x.ownerSVGElement) && x.getClientRects().length && bigEnough(x) && !formulaOf(x)).slice(0, 40);
+    if (mark && !pics.includes(mark)) pics.push(mark);
+    if (!formulas.length && !pics.length) return text;
+    // the page's letters, and how many come before each of them (and end with it)
+    const wanted = new Set([...formulas, ...pics]);
+    const spots = [];
+    const plain = (t) => t.replace(/\s+/g, "").normalize("NFKD").toLowerCase().replace(/ς/g, "σ").replace(/ß/g, "ss"); // (a browser says a typeset S as 𝑆)
+    let page = "";
+    let gap = ""; // the space just before
+    let open = null; // the one just before, until the words after it
+    const starts = new Map();
+    const walk = (n) => {
+      if (n.nodeType === 3) {
+        if (getComputedStyle(n.parentElement).visibility !== "visible") return;
+        page += plain(n.data);
+        if (!n.data) return;
+        gap = /\s$/.test(n.data) ? " " : "";
+        if (open) open = void Object.assign(open, { then: /^\s/.test(n.data) ? " " : "", next: n });
+      } else if (n.nodeType === 1 && !n.matches(`${UNREAD}, svg title, svg desc, iframe, textarea`) && getComputedStyle(n).display !== "none" && !(n.localName !== "summary" && n.parentElement.matches("details:not([open])"))) {
+        if (n.localName === "br") gap = "\n";
+        starts.set(n, page.length);
+        const spot = wanted.has(n) && { el: n, from: page.length, gap };
+        if (spot) spots.push(spot);
+        if (!n.matches("video, audio, canvas")) for (const c of n.childNodes) walk(c); // (their text is for browsers that can't show them)
+        if (spot) (spot.to = page.length), (gap = ""), (open = spot);
       }
-      const tag = el === mark ? `⟦${labelOf(el)}⟧` : labelOf(el);
-      out = `${out.slice(0, at)}${at ? "\n" : ""}${tag}\n${out.slice(at).replace(/^\n/, "")}`;
-      from = at + tag.length + 1;
+    };
+    walk(within);
+    if (mark && !spots.some((s) => s.el === mark)) spots.push({ el: mark, from: -1 }); // (it's out of sight now: at the end)
+    let here = "";
+    const at = []; // where each letter is in the text, and where it ends
+    const ends = [];
+    let i = 0;
+    for (const c of text) {
+      const p = plain(c);
+      for (let k = 0; k < p.length; k++) at.push(i), ends.push(i + c.length);
+      here += p;
+      i += c.length;
     }
-    return out;
+    // (a few letters may be in only one of the two: then it goes on from the same words)
+    let off = 0;
+    let last = 0;
+    const find = (n) => {
+      if (n < 0) return n;
+      for (const len of [24, 12, 6]) {
+        const words = page.slice(Math.max(0, n - len), n);
+        if (here.startsWith(words, n + off - words.length)) return (last = n + off);
+        const i = words.length < 6 ? -1 : here.indexOf(words, Math.max(0, last - words.length));
+        if (i < 0 || i > n + off + 400) continue;
+        off = i + words.length - n;
+        return (last = n + off);
+      }
+      return -1;
+    };
+    const lineEnd = (i) => (i = text.indexOf("\n", i)) < 0 ? text.length : i;
+    const edits = [];
+    for (const { el, ...s } of spots) {
+      const n = find(s.from);
+      const after = n > 0 ? ends[n - 1] : 0;
+      if (!pics.includes(el)) {
+        if (n < 0) continue;
+        const tex = `$${texOf(el)}$`;
+        const b = blockAt(el);
+        const goesOn = b !== el && starts.get(b) < s.from; // (in a line, after its first words)
+        if (s.to > s.from) {
+          if (!here.startsWith(page.slice(s.from, s.to), n)) continue;
+          // (its sentence goes on in the same line, whatever line breaks the formula's bits had)
+          const end = ends[n + s.to - s.from - 1];
+          const more = b !== el && s.next && blockAt(s.next) === b && /^\s*\n/.test(text.slice(end)) && s.next.previousElementSibling?.localName !== "br";
+          edits.push([goesOn ? after : at[n], more ? end + /^\s*/.exec(text.slice(end))[0].length : end, `${goesOn ? s.gap : ""}${tex}${more ? s.then : ""}`]);
+        } else if (goesOn) edits.push([after, 0, `${s.gap}${tex}`]);
+        else if (b === el || !/\S/.test(b.innerText)) edits.push([after && lineEnd(after), 0, after ? `\n${tex}` : `${tex}\n`]);
+        else edits.push([n < at.length ? at[n] : text.length, 0, `${tex} `]);
+      } else if (n >= 0 || el === mark) {
+        const tag = el === mark ? `⟦${labelOf(el)}⟧` : labelOf(el);
+        const to = n < 0 ? text.length : after && lineEnd(after); // (after the line before it)
+        edits.push([to, 0, to ? `\n${tag}` : `${tag}\n`]);
+      }
+    }
+    let out = "";
+    let from = 0;
+    for (const [a, b, s] of edits.sort((x, y) => x[0] - y[0])) {
+      if (b && b <= from) continue;
+      out += text.slice(from, Math.max(from, a));
+      out += /\s$/.test(out) ? s.replace(/^ /, "") : s;
+      from = Math.max(from, a, b);
+    }
+    return out + text.slice(from);
   }
 
   // ---- the picture's pixels ----

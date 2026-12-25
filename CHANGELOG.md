@@ -10,10 +10,12 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Answers made for that lecture.** The AI reads the whole PDF, sees the slide you're on, and sends you to the page that explains more.
 - **Your notes on a PDF.** Bottom right: ↑ ↓ go from note to note. *Create your notes* puts all you asked on one page, slide by slide, to print or save.
 - **Ask about a picture, a graph, a table.** Point at it, press *Ask* in its corner. In PDFs and on websites.
+- **Nothing you ask on a website gets lost.** Leave, come back, use two windows: your question and its answer are there.
+- **Formulas on websites:** the AI now reads all of them, on Wikipedia too.
 - **Ask anywhere on a website.** In its pop-up windows and in full screen too.
 - **Big pages stay quick.** No more freeze on very long code.
 - **The right sentence.** One double-click, one sentence, side notes left out.
-- **Internet drops on a website?** Margin asks once you're back. Browser puts Margin to sleep mid-answer? The answer still comes.
+- **Internet drops on a website?** Margin asks once you're back.
 - **Touch screens and high contrast** work in chats and on websites.
 - **Newest Opus and Sonnet,** by themselves. Not on your plan? Your usual Claude answers.
 - **Main points in lists.** Double-click one: Margin asks about it, not the point under it.

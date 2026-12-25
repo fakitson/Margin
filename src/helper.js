@@ -1366,7 +1366,7 @@
           .then((r) => {
             w.checking = false;
             if (!waiting.has(reqId)) return;
-            if (r && r.known) return void (w.heard = Date.now());
+            if (r && r.known) return void ((w.heard = Date.now()), (w.checked = false));
             if (!w.gotText && !w.resent) {
               w.resent = true;
               w.heard = Date.now();

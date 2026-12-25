@@ -45,6 +45,12 @@ trailer<</Root 1 0 R>>
 // a page with a note on every few words of it
 const POOLS = Array.from({ length: 70 }, (_, i) => `Pool number ${i + 1} sits ${i * 3 + 4} cm above low water.`);
 const MANY = `<!doctype html><title>Many pools</title><style>body{font:16px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 80px 180px}</style><main><h1>Many pools</h1>${POOLS.map((t) => `<p>${t}</p>`).join("")}</main>`;
+// formulas the two usual ways: pictures, as on Wikipedia, and typeset with KaTeX
+const katex = createRequire(import.meta.url)("../vendor/katex/katex.min.js");
+const K = (tex, displayMode) => katex.renderToString(tex, { displayMode, output: "htmlAndMathml" });
+const W = (tex) => `<span class="mwe-math-element"><span style="display:none"><math alttext="{\\displaystyle ${tex}}"><mi>x</mi></math></span><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="180" height="60" alt="{\\displaystyle ${tex}}"></span>`;
+const MATHS_PAGE = `<!doctype html><title>Pool maths</title><style>${fs.readFileSync(path.join(src, "vendor/katex/katex.min.css"), "utf8")}body{font:16px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 80px 180px}</style><main><h1>Pool maths</h1><p>What a pool loses in an hour is found from its size and how long the sea stays away.</p><dl><dd>${W("E={\\frac {V}{2t}}")}</dd></dl><p>Here ${W("V")} is the water in it, and ${W("t")} the hours it lies dry.</p>${Array.from({ length: 6 }, (_, i) => `<p>Pool ${i + 1} was measured twice a day for a month, in all weathers.</p>`).join("")}<p>The salt left is ${K("S_0 = m/V")}, and after a day:</p>${K("S = \\frac{m}{V - Et}", true)}<p><svg width="20" height="20"><title>An icon nobody reads</title><rect width="9" height="9"/></svg><video width="40" height="20">Your browser can't play this.</video>With ${K("z")} litres.</p><div class="MathJax_Display"><span class="MathJax">d = 4 m</span></div><script type="math/tex; mode=display">d = 4m</script><div>Loose words <br>on two lines with ${K("q")} in them<ul><li>first ${K("r")}</li><li>second</li></ul></div><p>Above the cliff the rate r is low. Call ${K("S_9")} the last.</p><table><tr><td>rate</td><td>${K("k_r")}</td></tr></table><dl>${["a=1", "b=2", "c=3"].map((t) => `<dd>${W(t)}</dd>`).join("")}</dl><pre>def pool(n):
+    return n</pre><p>Nobody has counted what lives in them.</p><p id="alone">${K("S_9")}</p><p id="end">So the last pools of summer hold ${K("S_9")}</p></main>`;
 // a site that tells its pages apart by "?v=…" alone, as many video sites, forums and course sites do
 const TALKS = { crab: ["How crabs count", "Fiddler crabs know how many steps they are from home, even when they can't see the burrow.", "They were made to walk over sandpaper, and came home just as straight."], kelp: ["Why kelp is not a plant", "Kelp has no roots at all, only a claw that holds on to the rock while the blades do the eating.", "It can grow half a metre in a single day."] };
 const talk = (v) => `<div id="talk"><h1>${TALKS[v][0]}</h1>${TALKS[v].slice(1).map((t, i) => `<p id="t${i + 1}">${t}</p>`).join("")}<p>${"Subscribe for a new talk every week, and tell us what you'd like to hear about next. ".repeat(3)}</p></div>`;
@@ -56,6 +62,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   req.on("end", async () => {
     if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
     if (p === "/watch") return res.writeHead(200, { "content-type": "text/html" }), res.end(`<!doctype html><title>${TALKS[searchParams.get("v")][0]} - Talks</title><style>body{font:17px/1.6 sans-serif;margin:0}#talk{width:660px;margin:30px 0 900px 200px}</style>${talk(searchParams.get("v"))}`);
+    if (p.endsWith("/Pool_maths")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MATHS_PAGE);
     if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
     if (!(req.headers.host || "").startsWith("claude.ai")) return res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-wiki.html")));
     if (p.startsWith("/api/")) calls.push(`${req.method} ${p}`);
@@ -1387,6 +1394,26 @@ await clearAll();
   ok(right(inNew), "...not open anywhere: a new tab does", inNew);
   await there.close();
   await book.close();
+}
+
+// ---------- a page with formulas: the assistant gets each of them, once ----------
+{
+  await page.goto("https://wiki.example/wiki/Pool_maths");
+  await pause(700);
+  await dbl("#end", "summer");
+  await ask("why?");
+  const whole = (/<the_page>\n([^]*?)\n<\/the_page>/.exec(bodies.at(-1)) || [])[1] || "";
+  ok(whole.includes("stays away.\n$E={\\frac {V}{2t}}$\n") && whole.includes("Here $V$ is the water in it, and $t$ the hours"), "a page whose formulas are pictures (Wikipedia): they're in what the assistant reads, in their place", whole);
+  ok(whole.includes("The salt left is $S_0 = m/V$, and after a day:") && whole.includes("$S = \\frac{m}{V - Et}$") && !/S0|m\/V\s*S|V−Et/.test(whole) && whole.endsWith("⟦So the last pools of summer hold $S_9$⟧"), "...typeset ones too, once each, not in bits, also in the line you ask about", whole);
+  ok(whole.includes("Loose words\non two lines with $q$ in them\nfirst $r$\nsecond\n") && whole.includes("Above the cliff the rate r is low. Call $S_9$ the last.") && /rate\s+\$k_r\$/.test(whole) && whole.includes("$a=1$\n$b=2$\n$c=3$\n") && whole.includes("def pool(n):\n    return n") && whole.includes("With $z$ litres.\n\n$d = 4m$\n"), "...and the rest of the page stays as it was, line by line", whole);
+  // the same formula twice: the one you asked about is marked
+  const f = await page.locator("#alone .katex-html").boundingBox();
+  await page.mouse.move(f.x + 4, f.y + f.height / 2);
+  await page.mouse.dblclick(f.x + 6, f.y + f.height / 2);
+  await pause(140);
+  await ask("what is it?");
+  const alone = (/<the_page>\n([^]*?)\n<\/the_page>/.exec(bodies.at(-1)) || [])[1] || "";
+  ok(alone.includes("lives in them.\n\n⟦$S_9$⟧\n\nSo the last") && alone.split("⟦").length === 2, "...and a formula on a line of its own is marked where you asked", alone.slice(-300));
 }
 
 // ---------- a PDF: Margin's own viewer opens (e2e-pdf checks the rest); it can't summarise yet ----------
