@@ -19,6 +19,9 @@ manifest.host_permissions = manifest.optional_host_permissions; // ("every websi
 fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest));
 // <html data-fault='{"get":2,"set":"all"}'>: the next two reads of notes fail, and every save
 fs.writeFileSync(path.join(ext, "src/fault.js"), `(() => {
+  // {"lock":300}: this window's word "I'm on it" comes a moment after its note is saved
+  const lock = navigator.locks.request.bind(navigator.locks);
+  navigator.locks.request = async (...x) => (await new Promise((r) => setTimeout(r, +JSON.parse(document.documentElement.dataset.fault || "{}").lock || 0)), lock(...x));
   const area = chrome.storage.local;
   const notes = (x) => (typeof x === "string" ? [x] : Array.isArray(x) ? x : Object.keys(x || {})).some((k) => k.startsWith("margin-web:"));
   for (const op of ["get", "set", "remove"]) {
@@ -203,6 +206,21 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await o.close();
   const v = await stored(5, (v) => answered(v, "WORD2"), 12000);
   ok(answered(v, "WORD1") && answered(v, "WORD2") && went.join() === "WORD1,WORD2", "two windows: a next question typed in the one that isn't answering is asked, once, though you close it", { went, v: v.notes });
+  await p.close();
+}
+{
+  // the other window sees your question a moment before this one says it's on it: it mustn't take it over
+  const p = await open(9, { lock: 300 });
+  const o = await open(9);
+  await p.bringToFront();
+  await ask(p, 0, "WORD9 why?");
+  await o.bringToFront();
+  await until(o, (l) => l.notes === 1);
+  await pause(1500);
+  await o.close();
+  await p.bringToFront();
+  const l = await until(p, (l) => l.text.includes("Because of WORD9"), 7000);
+  ok(l.text.includes("Because of WORD9") && went.filter((q) => q === "WORD9").length === 1, "two windows, you close the one that didn't ask: the answer comes right away", { went, l });
   await p.close();
 }
 {

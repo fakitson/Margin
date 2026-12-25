@@ -1414,6 +1414,8 @@ ${globalThis.MarginMd.css}
     elsewhere.add(note.id);
     const still = () => !retired && notes.includes(note) && note.busy;
     await seen();
+    // Just asked in another tab: its question is saved a moment before the lock is there
+    await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(0, (note.unfinished || 0) + 1000 - Date.now()))));
     if (navigator.locks) await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
     const r = still() && (await chrome.storage.local.get(key).catch(() => ({})));
     elsewhere.delete(note.id);
