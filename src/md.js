@@ -2350,6 +2350,7 @@ ${swirlPath()}
       // (true: save it. Also when both saved at the same moment, and what you typed here isn't in theirs)
       return (note.queue || []).map((x) => x.id).join() !== had || without(note.queue, other.queue).some((x) => typedHere.has(x));
     },
+    same: (a, b) => [a, b].map((n) => (n.queue || []).map((x) => x.id).join()).every((x, _, all) => x === all[0]),
     html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
   };
   // Draws a note anew around its field: what you're typing there goes on as if nothing had happened

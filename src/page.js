@@ -1496,6 +1496,12 @@ ${globalThis.MarginMd.css}
     saveTimer = 0;
     if (!alive()) return;
     const all = notes.filter((n) => worth(n) && !elsewhere.has(n.id));
+    // (a note another tab is answering is that tab's to save; only the next questions you typed here go with it)
+    if (filed)
+      for (const n of notes) {
+        const t = elsewhere.has(n.id) && filed.get(n.id);
+        if (t && !queue.same(n, t)) filed.set(n.id, queue.tidy({ ...t, queue: n.queue, took: n.took }));
+      }
     const here = filed ? all.filter((n) => n.url === shownFor) : [];
     if (filed) {
       for (const n of here) {

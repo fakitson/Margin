@@ -182,8 +182,8 @@ function relay(tabId, msg) {
   if (cap) return void cap(msg);
   if (msg && msg.type === "gpt-progress") {
     tabId = backIn.get(msg.reqId) || tabId;
-    if (msg.done) lately.set(msg.reqId, msg);
-    if (msg.done || msg.error) setTimeout(() => (lately.delete(msg.reqId), backIn.delete(msg.reqId)), 10 * 60e3);
+    if (msg.done) lately.set(msg.reqId, msg), keepLately();
+    if (msg.done || msg.error) setTimeout(() => (lately.delete(msg.reqId), backIn.delete(msg.reqId), keepLately()), 10 * 60e3);
   }
   chrome.tabs.sendMessage(tabId, msg).catch(() => {});
 }
@@ -191,6 +191,12 @@ function relay(tabId, msg) {
 // for the answer again, under the same name (reqId). That isn't asked twice: one on its way goes
 // on, to the tab the page is in now, and one that's finished meanwhile is there.
 const lately = new Map(); // reqId -> its finished answer
+// (the browser stops this background part after half a minute with nothing to do: they're kept, the last 30)
+const keepLately = () => chrome.storage.session.set({ lately: [...lately].slice(-30) }).catch(() => {});
+const loadLately = chrome.storage.session
+  .get("lately")
+  .then((r) => (r.lately || []).forEach(([id, m]) => lately.has(id) || lately.set(id, m)))
+  .catch(() => {});
 const backIn = new Map(); // reqId -> the tab its page came back in
 const onItsWay = new Set(); // questions from websites being answered
 function haveIt(msg, tabId) {
@@ -958,13 +964,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "gpt-ask" && sender.tab) {
     const origin = sender.tab;
-    if (haveIt(msg, origin.id)) return void reply({ queued: true }); // sent again
-    const stopBeat = heartbeat(origin.id, msg.reqId);
-    inLane(msg, origin, siteOf(sender))
-      .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
-      .finally(stopBeat);
     reply({ queued: true });
-    return;
+    return void loadLately.then(() => {
+      if (haveIt(msg, origin.id)) return; // sent again
+      const stopBeat = heartbeat(origin.id, msg.reqId);
+      inLane(msg, origin, siteOf(sender))
+        .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
+        .finally(stopBeat);
+    });
   }
   if (msg.type === "gpt-warm" && sender.tab) {
     warm(msg, sender.tab, siteOf(sender));
@@ -1505,16 +1512,17 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !sender.tab) return;
   if (msg.type === "page-ask") {
     const origin = sender.tab;
-    if (haveIt(msg, origin.id)) return void reply({ queued: true, engine: null });
-    if (globalThis.MarginUsage) usageWrite((u) => MarginUsage.add(u, {})); // a question on a website: a day you used Margin
-    onItsWay.add(msg.reqId);
-    const stopBeat = heartbeat(origin.id, msg.reqId);
-    // (Claude answers through its web API in parallel; typed questions wait for a free lane.)
-    pageAsk(msg, origin)
-      .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
-      .finally(() => (onItsWay.delete(msg.reqId), stopBeat()));
     reply({ queued: true, engine: null });
-    return;
+    return void loadLately.then(() => {
+      if (haveIt(msg, origin.id)) return;
+      if (globalThis.MarginUsage) usageWrite((u) => MarginUsage.add(u, {})); // a question on a website: a day you used Margin
+      onItsWay.add(msg.reqId);
+      const stopBeat = heartbeat(origin.id, msg.reqId);
+      // (Claude answers through its web API in parallel; typed questions wait for a free lane.)
+      pageAsk(msg, origin)
+        .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
+        .finally(() => (onItsWay.delete(msg.reqId), stopBeat()));
+    });
   }
   if (msg.type === "page-warm") return void pageWarm(!!msg.sure, sender.tab).catch(() => {}); // (if it can't, the question itself will say why)
   if (msg.type === "page-engine") {
