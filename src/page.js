@@ -868,19 +868,23 @@ ${globalThis.MarginMd.css}
       waiting.set(reqId, w);
       const watch = setInterval(() => {
         if (!waiting.has(reqId) || retired) return clearInterval(watch);
-        const quiet = Date.now() - w.heard;
-        if (quiet > 45000) {
+        const lost = () => {
           clearInterval(watch);
           waiting.delete(reqId);
           reject(new Error("Margin lost touch with its background tab. Try again."));
-        }
+        };
         // the background part speaks every 5 s: gone quiet, it may have been stopped. If it doesn't
-        // know this question any more, it's sent again, once.
-        if (quiet < 12000 || w.resent) return;
+        // know this question any more, it's sent again, once. (A page you don't look at may get to
+        // this only once a minute: it's asked before it's called lost.)
+        const quiet = Date.now() - w.heard;
+        if (quiet > 45000 && w.checked) return lost();
+        if (quiet < 12000) return void (w.checked = false);
+        w.checked = true;
         chrome.runtime
           .sendMessage({ type: "gpt-status", reqId })
           .then((r) => {
-            if (!waiting.has(reqId) || w.resent || !r) return;
+            if (!waiting.has(reqId) || !r) return;
+            if (!r.known && w.resent) return lost();
             w.heard = Date.now();
             if (!r.known) (w.resent = true), ask().catch(() => {});
           })
@@ -1235,6 +1239,7 @@ ${globalThis.MarginMd.css}
       }
       focusOn(note, true);
       rec.follow = true;
+      delete note.reqId; // (a new question: not the answer to one that was cut off here before)
       run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : JUST_ENTER));
     };
     const askTyped = () => {

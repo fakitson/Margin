@@ -1352,13 +1352,15 @@
       // after minutes).
       const watch = setInterval(() => {
         if (!waiting.has(reqId) || !chrome.runtime?.id) return clearInterval(watch); // (or Margin was updated: its new copy sees to it)
+        // (a page you don't look at may get to this only once a minute: it's asked before it's called lost)
         const quiet = Date.now() - w.heard;
-        if (quiet > SILENT_MS) {
+        if (quiet < CHECK_MS) return void (w.checked = false);
+        if (quiet > SILENT_MS && w.checked) {
           clearInterval(watch);
           return lost();
         }
-        if (quiet < CHECK_MS || w.checking) return;
-        w.checking = true;
+        if (w.checking) return;
+        w.checking = w.checked = true;
         chrome.runtime
           .sendMessage({ type: "gpt-status", reqId })
           .then((r) => {

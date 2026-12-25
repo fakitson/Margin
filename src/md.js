@@ -818,7 +818,9 @@
         return (why = e), "";
       }
     };
-    const done = (h) => h.replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // (its TeX, for copying and tests)
+    // (its TeX, for copying and tests; a short one stays on one line)
+    const short = (h) => h.replace(/<span class="katex-mathml">[^]*?<\/math><\/span>/, "").replace(/<[^>]*>/g, "").length <= 16;
+    const done = (h) => h.replace(/^<span class="katex(-display)?"/, (m, d) => `${m} data-tex="${esc(t)}"${!d && short(h) ? " data-whole" : ""}`);
     for (const x of new Set([x0, x1])) {
       const h = html(x);
       if (h) return done(h);
@@ -1948,6 +1950,7 @@
 .a blockquote { margin: 4px 0 8px; padding: 0; padding-inline-start: 8px; color: var(--muted); border: 0 solid var(--line); border-inline-start-width: 2px; }
 /* (formulas and code read from left to right in every language) */
 .katex, .a :is(code, pre), .tex-src { direction: ltr; unicode-bidi: isolate; }
+.katex[data-whole] { white-space: nowrap; }
 .a pre { text-align: left; }
 .a hr { border: 0; height: 1px; background: var(--hair, var(--line)); margin: 12px 0; }
 .a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; padding: 3px 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
