@@ -412,6 +412,35 @@ await clearAll();
   await pause(80);
 }
 
+// ---------- with a finger ----------
+{
+  await clearAll();
+  await dbl("#short", "band");
+  await ask("why?");
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  const tap = async (x, y) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await tap(600, 850);
+  await pause(400);
+  const buttons = () => S(".card .hbs").evaluateAll((all) => all.map((h) => +getComputedStyle(h).opacity));
+  const x = await S(".card .hb").last().boundingBox();
+  const [px, py] = [x.x + x.width / 2, x.y + x.height / 2];
+  const rest = await buttons();
+  await tap(px, py);
+  await pause(500);
+  const first = await buttons();
+  await tap(px, py);
+  await pause(700);
+  const second = await S(".card").count();
+  ok(rest[0] === 0 && first.length === 1 && first[0] === 1 && !second, "a finger on a note's corner: its buttons come up; only the next tap presses one", { rest, first, second });
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await cdp.detach();
+  await clearAll();
+}
+
 // ---------- copying ----------
 await clearAll();
 {
