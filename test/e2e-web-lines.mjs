@@ -441,6 +441,64 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- something set aside in the middle of a sentence: a hover tip, a side note ----------
+{
+  const add = () => page.evaluate(() => {
+    const p = document.createElement("div");
+    p.id = "aside";
+    p.innerHTML = `<p style="position:relative;width:520px">Anemones close when the water drains away and trap a little of it inside their bodies. Mussels do much the same with their <span style="position:relative">shells<span id="tip" style="position:absolute;top:22px;left:0;opacity:0">A tip you see on hover</span></span> until the sea<span id="side" style="float:right;width:130px;margin-right:-150px;font-size:12px">A side note about tides.</span> returns to them at last. Limpets clamp down on the rock instead of closing up like that.</p>`;
+    document.querySelector("#short").after(p);
+  });
+  await add();
+  const quote = () => S(".card.asking .quote").innerText();
+  await dbl("#aside", "Mussels");
+  const q1 = await quote();
+  await page.keyboard.press("Escape");
+  await pause(200);
+  await dbl("#aside", "returns");
+  const q2 = await quote();
+  const whole = "Mussels do much the same with their shells until the sea returns to them at last.";
+  ok(q1.trim() === whole && q2.trim() === whole, "a hover tip and a side note don't cut the sentence they stand in", [q1, q2]);
+  await ask("why?");
+  const tinted = () => page.evaluate(() => {
+    const rs = [...CSS.highlights.get("margin-note")];
+    return { text: rs.map(String).join("").replace(/\s+/g, " "), side: rs.some((r) => r.intersectsNode(document.querySelector("#side").firstChild)) };
+  });
+  const tint = await tinted();
+  ok(tint.text === whole && !tint.side, "only the sentence is tinted, not what stands in it", tint);
+  await page.reload();
+  await add();
+  await pause(1500);
+  const again = await tinted();
+  ok(again.text === whole && !again.side, "and the note finds it again after a reload", again);
+  await clearAll();
+  await page.evaluate(() => document.querySelector("#aside")?.remove());
+}
+
+// ---------- a page with a very big block of code, every word in a colour of its own ----------
+{
+  await page.evaluate(() => {
+    const pre = document.createElement("pre");
+    pre.id = "bigpre";
+    pre.innerHTML = Array.from({ length: 12000 }, (_, i) => `<span>word${i}</span> = ${i}${i % 6 ? " " : "\n"}`).join("");
+    document.querySelector("#short").parentElement.append(pre);
+  });
+  await pause(500);
+  const took = [];
+  for (const [sel, word] of [["#short", "band"], ["#bigpre", "word6003"]]) {
+    const t = Date.now();
+    await dbl(sel, word);
+    await S(".card.asking").waitFor({ timeout: 15000 }).catch(() => {});
+    took.push(Date.now() - t);
+    if (sel === "#bigpre") ok(/^word6001 .*word6006 = 6006$/.test((await S(".card.asking .quote").innerText()).trim()), "in a very big block of code: that line", await S(".card.asking .quote").innerText());
+    await page.keyboard.press("Escape");
+    await pause(200);
+  }
+  ok(Math.max(...took) < 2500, "a page with a very big block of code doesn't stand still when you ask", took);
+  await page.evaluate(() => document.querySelector("#bigpre").remove());
+  await clearAll();
+}
+
 // ---------- a pop-up window of the site's, full screen, a page zoomed by its own code ----------
 {
   await dbl("#short", "band");
