@@ -174,7 +174,7 @@
     if (retired || !(up || notes.length)) return;
     const lines = notes.map((n) => (cards.get(n.id) || {}).range).filter(Boolean).map((r) => r.startContainer);
     const was = up;
-    stand(lines.find((el) => el && el.isConnected && globalThis.MarginLayer.heldUp(el)) || null);
+    stand(lines.find((el) => el && el.isConnected && globalThis.MarginLayer.heldUp(el)) || (up && up.isConnected && up)); // (still open, nothing asked yet: it stays)
     if (was !== up) layoutSoon();
   }
   for (const t of ["close", "toggle", "fullscreenchange"]) hear(document, t, settle, true);
