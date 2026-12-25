@@ -190,7 +190,7 @@ for (const [z, what] of [[1.5, "the browser's own zoom at 150%"], [0.5, "at 50%"
   ok(await isSharp(3000), `${what}: sharp`, [await page.evaluate(() => devicePixelRatio), await sharp()]);
 }
 await page.click("#zoomLevel");
-await wait(300);
+await waitFor(() => page.evaluate(() => !document.querySelector(".extent"))); // (the zoom is done: a jump by script in the middle of it doesn't count)
 const readsAt = () => page.evaluate(() => { const s = [...document.querySelectorAll('.page[data-page="9"] .textLayer span')][0].getBoundingClientRect(); return s.top; }); // prettier-ignore
 await goTo(9);
 const wide = [await zoom(), await readsAt()];
