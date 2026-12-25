@@ -1537,6 +1537,7 @@ var __marginMain = () => {
       // the question box becomes the note: the same place and size, and it grows from there
       const rec = live.get(note.id);
       rec.card.classList.add("seen"); // (so it doesn't pop in)
+      front(rec); // (over one you pinned there, as the box was)
       rec.card.classList.toggle("inline", at.box.inline);
       rec.card.style.width = `${at.box.wide}px`;
       rec.card.style.setProperty("--least", `${at.box.high}px`); // (it keeps that room for the answer, so nothing below it moves yet)
@@ -3557,7 +3558,7 @@ ${followRule(note, turn.q)}`;
     if (end < vpBottom - 360) return; // (nowhere near it)
     const left = parseFloat(rec.card.style.left) || 0;
     const foot = footOf(left, left + (parseFloat(rec.card.style.width) || 0), vpTop, vpBottom);
-    const d = Math.min(end - foot, r.top - vpTop - 64);
+    const d = Math.min(end - foot, Math.max(r.top - vpTop, top - r.bottom > 20 ? top - vpTop : 0) - 64); // (other notes in between, and no room for all: the note comes first)
     const box = scroller || document.scrollingElement;
     const goal = Math.round(box.scrollTop + d);
     if (d < 2 || Math.abs(goal - along.goal) < 2) return;
@@ -3715,6 +3716,29 @@ ${followRule(note, turn.q)}`;
       tight.add(it.rec);
     });
     return first;
+  }
+  // The same under a line (a narrow window): you ask one more thing about it, and with its earlier notes in between
+  // the answer would be out of sight. They show only their title then, until you press one.
+  const thinned = new WeakSet();
+  function crowdUnder(its, room, tight) {
+    const mine = composer ? null : focusedId;
+    const a = its.findIndex((it) => it.composer || (!composer && it.note.id === anchorId));
+    if (a >= 0) {
+      const { rec, note } = its[a];
+      const hs = its.slice(0, a).map((it) => restHigh(it.rec));
+      let over = hs.reduce((x, h) => x + h + 10, 0) + Math.max(restHigh(rec) + (note && note.state === "folded" ? 0 : rowHigh(rec)), note && note.state === "folded" ? 0 : SHORT) - room;
+      thinned.delete(rec);
+      its.slice(0, a).forEach(({ rec }, i) => {
+        if (over > 0 && hs[i] > TITLE) (over -= hs[i] - TITLE), thinned.add(rec);
+        else thinned.delete(rec);
+      });
+    }
+    // (elsewhere now? They stay as they are: the text doesn't move for that. All unfolded at once: they open)
+    for (const { rec, note } of its) {
+      if (!thinned.has(rec)) continue;
+      if (note.id === mine || note.state !== "open" || (a < 0 && !anchorId && !composer)) thinned.delete(rec);
+      else tight.add(rec);
+    }
   }
   // up to where the chat's words begin (a long chat may have dropped its first messages: then up to near its top)
   function firstOf(start) {
@@ -4258,6 +4282,8 @@ ${followRule(note, turn.q)}`;
       const sp = spacerFor(el);
       used.add(sp);
       const w = Math.min(its[0].mr.width, 620) - 20;
+      const at = its[0].mr.left + 20;
+      if (its.length > 1) crowdUnder(its, footOf(at, at + w, vpTop, vpBottom) - vpTop - 64 - its[0].r.height - 12, tight);
       const hs = its.map((it) => {
         // a size you dragged to is kept (up to the column's width); not while you're dragging it
         if (!(drag && drag.rec === it.rec && drag.kind === "resize")) setS(it.rec.card, "width", `${Math.round(Math.min(it.note.w || w, w))}px`);
@@ -4287,10 +4313,12 @@ ${followRule(note, turn.q)}`;
     for (const { its, hs, sr } of inline) {
       const mr = its[0].mr;
       let total = 0;
+      let ends = 0; // (once the ones above it have closed to their titles)
       its.forEach((it, i) => {
         const top = sr.top + 6 + total;
         it.rec.down = total;
-        if (along && (it.composer ? along.id == null : it.note.id === along.id)) shown = [it, top];
+        if (along && (it.composer ? along.id == null : it.note.id === along.id)) shown = [it, sr.top + 6 + ends];
+        ends += (tight.has(it.rec) ? TITLE : hs[i]) + 10;
         if (!(drag && drag.rec === it.rec)) {
           setS(it.rec.card, "left", `${Math.round(mr.left + 20)}px`);
           setS(it.rec.card, "top", `${Math.round(top)}px`);

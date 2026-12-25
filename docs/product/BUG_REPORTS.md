@@ -6,6 +6,8 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Split screen: a third or fourth question about the same line opened out of sight,** and so did its answer (found Dec 25, by the random script) | Fixed. Next release | Notes go under their line there, each below the one before. | The earlier ones shrink to their title when there's no room. Press one, it opens. Three checks in `e2e-panels`, all fail without the fix. |
+| **Chats: a new answer hid behind a note you had pinned** (found Dec 25, same script) | Fixed. Next release | The question box was in front, the note it turns into wasn't. | What you just asked is in front. A check in `e2e-panels`. |
 | **Websites: notes lay on each other** (found Dec 25, by a script that uses Margin at random) | Fixed. Next release | Two causes. Notes in a small box that scrolls, and notes around it, didn't know of each other. And a note that reached into two columns made room in only one. | They share one margin. Three checks in `e2e-panels`, all fail without the fix. |
 | **Chats: a pinned note stuck out of the window** once you made it narrower: its buttons were out of reach (found Dec 25, same script) | Fixed. Next release | It kept its place, whatever the window's width. | It stays whole, and goes back when the window is wide again. As on websites. A check in `e2e-panels`. |
 | **Small window, split screen, or zoomed in: Margin's button lay over the arrow that sends your question** (found Dec 25, on v1.5.0) | Fixed. Next release | The button sits in the corner, and there the note reaches into it. | It fades while you write in that note, and comes back after. PDFs too. Two checks in `e2e-panels`, the first fails on the old code. |

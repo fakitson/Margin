@@ -50,5 +50,6 @@
 ## After v1.5.0
 
 - **A script that uses Margin like an impatient student:** hundreds of random double-clicks, questions, folds, scrolls, window sizes. No question lost. It found notes lying on each other (websites) and a pinned note out of the window (chats). Both fixed.
+- **The same script then checked that every answer can be read, with its line.** Two misses, both fixed: several questions about one line in split screen, and an answer behind a pinned note.
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.

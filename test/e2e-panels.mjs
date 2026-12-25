@@ -248,6 +248,26 @@ if (only !== "web") {
   }
 
   {
+    // (a note you pinned lies where the next answer comes: what you just asked is in front)
+    await chat([noteOf(0, { mode: "pin", scr: { x: 1240, y: 60 }, w: 340, turns: [{ q: "Question 1?", a: SHORT.repeat(5) }] })]);
+    const l = await page.evaluate((s) => { const b = [...document.querySelectorAll(".font-claude-response > *")].find((e) => e.innerText.startsWith(s)).getBoundingClientRect(); return { x: b.left + 40, y: b.top + 10 }; }, LINES[0]); // prettier-ignore
+    await page.mouse.dblclick(l.x, l.y);
+    await S(".composer textarea").waitFor();
+    await page.keyboard.type("Which support?");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => { const c = document.querySelector("margin-notes").shadowRoot.querySelector('.card[data-id]:not([data-id="p0"])'); return c && !c.matches(".busy") && c.querySelector(".a"); }); // prettier-ignore
+    await wait(700);
+    const over = await page.evaluate(() => {
+      const r = document.querySelector("margin-notes").shadowRoot;
+      const [pin, mine] = [r.querySelector('.card[data-id="p0"]'), r.querySelector('.card[data-id]:not([data-id="p0"])')];
+      const [a, b] = [pin, mine].map((c) => c.getBoundingClientRect());
+      const [x, y] = [(Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2, (Math.max(a.top, b.top) + Math.min(a.bottom, b.bottom)) / 2];
+      return { meet: Math.min(a.right, b.right) - Math.max(a.left, b.left) > 40 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 40, front: mine.contains(r.elementFromPoint(x, y)) };
+    });
+    ok(over.meet && over.front, "the answer to what you just asked is in front of a note you pinned there", over);
+  }
+
+  {
     // (you pinned it at the right, then put the window on half the screen)
     await chat([noteOf(0, { mode: "pin", scr: { x: 1240, y: 200 }, w: 340 }), noteOf(1)]);
     const pinned = () => S('.card[data-id="p0"]').evaluate((c) => { const b = c.getBoundingClientRect(); return [Math.round(b.left), innerWidth - Math.round(b.right)]; });
@@ -259,6 +279,43 @@ if (only !== "web") {
     await wait(400);
     const again = await pinned();
     ok(half[0] >= 0 && half[1] >= 0 && wide[0] === 1240 && again[0] === 1240, "a pinned note stays whole when the window gets narrow, and is where you put it when it's wide again", { wide, half, again });
+  }
+
+  {
+    // Half a screen: the notes are under their line. It has three already, and you ask one more thing about it
+    const LONG = "The wall holds the beam there, so **nothing turns** and the slope is zero. ".repeat(4);
+    await chat([0, 1, 2].map((k) => noteOf(1, { id: `u${k}`, turns: [{ q: `Question ${k + 1}?`, a: LONG }], createdAt: k + 1 })), { size: [820, 700], as: "over" });
+    const lineAt = () => page.evaluate((s) => { const e = [...document.querySelectorAll(".font-claude-response > *")].find((e) => e.innerText.startsWith(s)); const b = e.getBoundingClientRect(); return { x: b.left + 40, y: b.top + 10 }; }, LINES[1]); // prettier-ignore
+    await page.evaluate((s) => { const e = [...document.querySelectorAll(".font-claude-response > *")].find((e) => e.innerText.startsWith(s)); document.querySelector(".scroll").scrollTop += e.getBoundingClientRect().top - 160; }, LINES[1]); // prettier-ignore
+    await wait(500);
+    const l = await lineAt();
+    await page.mouse.dblclick(l.x, l.y);
+    await S(".composer textarea").waitFor();
+    await wait(700);
+    // (can it be read, all of it, and is its line there too?)
+    const seenAll = (sel) => page.evaluate((sel) => {
+      const host = document.querySelector("margin-notes");
+      const c = [...host.shadowRoot.querySelectorAll(sel)].pop();
+      const b = c.getBoundingClientRect();
+      const free = [b.top + 12, b.bottom - 12].every((y) => { const x = b.left + 30; const i = document.elementFromPoint(x, y) === host && host.shadowRoot.elementFromPoint(x, y); return !!i && c.contains(i); }); // prettier-ignore
+      return { free, top: Math.round(b.top), bottom: Math.round(b.bottom), high: [...host.shadowRoot.querySelectorAll(".card[data-id]")].map((e) => e.offsetHeight) };
+    }, sel);
+    const box = await seenAll(".composer");
+    ok(box.free, "small window: one more question about a line with three notes: its box is in sight", box);
+    await page.keyboard.type("And why not?");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => { const c = [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card[data-id]")]; return c.length === 4 && !c[3].matches(".busy") && c[3].querySelector(".a"); }).catch(() => {}); // prettier-ignore
+    await wait(1200);
+    const answer = await seenAll(".card[data-id]");
+    const line = await lineAt();
+    ok(answer.free && line.y > 48 && line.y < 700, "...and so is the answer, with its line", { answer, line });
+    if (answer.high[1] < 60) {
+      const t = await S('.card[data-id="u1"] .title').boundingBox();
+      await page.mouse.click(t.x + 20, t.y + 8);
+      await wait(900);
+      const again = await seenAll('.card[data-id="u1"]');
+      ok(again.free && again.high[1] > 100, "...an earlier one that shows only its title opens when you press it", again);
+    } else ok(false, "...the earlier ones make room", answer);
   }
 
   for (const [as, into] of [["", "body"], ["one", ".app"]]) {
