@@ -844,7 +844,8 @@
     };
     const done = (h) => {
       const long = !display && !h.startsWith('<span class="katex-display"') && size(h) > 18;
-      return (long ? together(h) : h).replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // (its TeX, for copying and tests)
+      const wide = long && h.split(/(?=<span class="base">)/).some((p, i) => i && size(`${FORM}>${p}`) > 14); // (a piece of it that can't be broken)
+      return (long ? together(h) : h).replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"${wide ? " data-wide" : ""}`); // (its TeX, for copying and tests)
     };
     for (const x of new Set([x0, x1])) {
       const h = html(x);
@@ -867,6 +868,8 @@
   function tex(t, display, src, mathml) {
     t = String(t).trim();
     if (!t) return `<span class="tex-src">${esc(src)}</span>`;
+    const words = !display && t.match(/^\\(?:text|textrm|textnormal|mbox)\{([^{}\\$]*\s[^{}\\$]*)\}$/);
+    if (words && words[1].length > 14) return esc(words[1].trim()); // (no formula, only words: they go on in the next line)
     const key = `${globalThis.katex ? "" : "-"}${display ? "d" : "i"}${mathml ? "m" : ""} ${t}`;
     let html = drawn.get(key);
     if (html === undefined) {
@@ -1575,7 +1578,8 @@
       const flush = () => {
         if (!para.length) return;
         const h = text(para.map((l) => l.trim().replace(/\\$/, "")).join("\n")).replace(/\n/g, "<br>");
-        if (h) out.push(`<p${o.note && allBold(h) ? ' class="h"' : ""}${way(para.join(" "), around)}>${h}</p>`);
+        const wide = /\u0000/.test(h) && [...h.matchAll(/\u0000(\d+)\u0000/g)].some((m) => /^<span class="katex"[^>]* data-wide>/.test(stash[+m[1]]));
+        if (h) out.push(`<p${o.note && allBold(h) ? ' class="h"' : wide ? ' class="wide"' : ""}${way(para.join(" "), around)}>${h}</p>`);
         para = [];
       };
       for (let i = 0; i < ls.length; ) {
@@ -1975,6 +1979,9 @@
 /* (formulas and code read from left to right in every language) */
 .katex, .a :is(code, pre), .tex-src { direction: ltr; unicode-bidi: isolate; }
 .fx { white-space: nowrap; }
+/* (a line with a formula too wide for the note: that line scrolls, not the note) */
+.a .wide { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.a li > .wide:first-child { margin: 0; }
 .a pre { text-align: left; }
 .a hr { border: 0; height: 1px; background: var(--hair, var(--line)); margin: 12px 0; }
 .a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; padding: 3px 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -1998,7 +2005,7 @@
 @media print { :host .root { display: none; } }
 @media screen {
   @supports (animation-timeline: scroll()) {
-    .a :is(table, pre, .katex-display) { mask: linear-gradient(90deg, #000 calc(100% - 28px), transparent) 0 0 / calc(100% + 28px) 100% no-repeat; animation: goes-on linear both; animation-timeline: scroll(self inline); }
+    .a :is(table, pre, .katex-display, .wide) { mask: linear-gradient(90deg, #000 calc(100% - 28px), transparent) 0 0 / calc(100% + 28px) 100% no-repeat; animation: goes-on linear both; animation-timeline: scroll(self inline); }
     .a :is(table[dir="rtl"], [dir="rtl"] table) { mask-image: linear-gradient(-90deg, #000 calc(100% - 28px), transparent); mask-position: 100% 0; }
   }
 }
