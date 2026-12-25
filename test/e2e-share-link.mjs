@@ -27,15 +27,15 @@ const ok = (c, m, detail) => {
 const asked = [];
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".woff2": "font/woff2" };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
-  // (not what the browser itself asks: its Google sign-in, the tab's icon)
-  if (!/^accounts\.google\.com/.test(req.headers.host) && !req.url.endsWith("/icon.png")) asked.push(`${req.headers.host}${req.url}`);
+  if (!req.url.endsWith("/icon.png")) asked.push(`${req.headers.host}${req.url}`);
   const f = path.join(ext, "docs", decodeURIComponent(req.url.split("?")[0]).replace(/^\/Margin\//, ""));
   if (!/^fakitson\.github\.io/.test(req.headers.host) || !req.url.startsWith("/Margin/") || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return res.writeHead(404), res.end();
   res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream" });
   res.end(fs.readFileSync(f));
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const net = ["--no-proxy-server", `--host-resolver-rules=MAP * 127.0.0.1:${server.address().port}`, "--ignore-certificate-errors"];
+const to = `127.0.0.1:${server.address().port}`;
+const net = ["--no-proxy-server", `--host-resolver-rules=MAP fakitson.github.io:443 ${to},MAP *.example:443 ${to},MAP example.com:443 ${to},MAP * ~NOTFOUND`, "--ignore-certificate-errors"];
 const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-link-")), {
   channel: "chromium",
   headless: true,
