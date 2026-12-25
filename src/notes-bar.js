@@ -26,6 +26,9 @@
 .mb-row { display: flex; align-items: center; gap: 8px; pointer-events: none; transition: opacity .7s ease; }
 .mb-idle:not(.mb-busy):not(.mb-has-badge) .mb-row { opacity: .4; }
 .mb-left { align-items: flex-start; }
+/* (you're writing in a note it lies on: it makes way, and comes back) */
+.mb-row.mb-way { opacity: 0 !important; transition-duration: .15s; }
+.mb-way * { pointer-events: none !important; }
 .mb-penwrap { position: relative; pointer-events: auto; display: inline-flex; }
 .mb-dragging, .mb-dragging * { cursor: grabbing !important; }
 .mb-dragging .mb-row { opacity: 1; }
@@ -961,6 +964,21 @@
     }
     renderPower();
     mount.appendChild(bar);
+
+    // ---- in a narrow window it can lie on the note you're writing in, over the arrow that sends it ----
+    let wayTimer = 0;
+    function makeWay() {
+      clearTimeout(wayTimer);
+      if (!bar.isConnected) return;
+      const at = bar.getRootNode().activeElement;
+      const card = at && !bar.contains(at) && at.matches("input, textarea") && at.closest(".card");
+      const [a, b] = card ? [card.getBoundingClientRect(), row.getBoundingClientRect()] : [];
+      const inTheWay = !!card && !drag && !bar.matches(".mb-open, .mb-menu-open, .mb-more-open, .mb-quick-open") && a.right > b.left - 4 && a.left < b.right + 4 && a.bottom > b.top - 4 && a.top < b.bottom + 4;
+      row.classList.toggle("mb-way", inTheWay);
+      if (card) wayTimer = setTimeout(makeWay, 150); // (the page scrolls, the note grows)
+    }
+    mount.getRootNode().addEventListener("focusin", makeWay);
+    mount.getRootNode().addEventListener("focusout", () => (clearTimeout(wayTimer), (wayTimer = setTimeout(makeWay, 200))));
 
     // ---- the ✎ menu: appears when you point at ✎ (or click it) ----
     let menuOpen = false;

@@ -217,6 +217,36 @@ if (only !== "web") {
     ok(Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1, "chat: a pinned note stays where you put it", [a, b]);
   }
 
+  {
+    // (a small window, half a screen, or a page made bigger: Margin's own button lies on the note)
+    await chat([0, 1, 2].map((i) => noteOf(i)), { size: [720, 450], as: "over" });
+    const at = (sel) =>
+      page.evaluate((sel) => {
+        const r = document.querySelector("margin-notes").shadowRoot;
+        const e = sel === ".mb-pill" ? r.querySelector(sel) : r.querySelector(`.card[data-id="p1"] ${sel}`);
+        const b = e.getBoundingClientRect();
+        const hit = r.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        return { free: !!hit && e.contains(hit), seen: +getComputedStyle(r.querySelector(".mb-row")).opacity };
+      }, sel);
+    await page.evaluate(() => {
+      const r = document.querySelector("margin-notes").shadowRoot;
+      const [f, row] = [r.querySelector('.card[data-id="p1"] .field'), r.querySelector(".mb-row")].map((e) => e.getBoundingClientRect());
+      document.querySelector(".scroll").scrollTop += (f.top + f.bottom) / 2 - (row.top + row.bottom) / 2;
+    });
+    await wait(500);
+    const there = await at(".mb-pill");
+    const f = await S('.card[data-id="p1"] .field').boundingBox();
+    await page.mouse.click(f.x + 30, f.y + f.height / 2);
+    await page.keyboard.type("why not the other way?");
+    await wait(400);
+    const go = await at(".go");
+    ok(there.free && go.free && go.seen === 0, "small window: you write in a note Margin's button lies on, and it makes way: the arrow that sends is free", { there, go });
+    await page.evaluate(() => document.querySelector("margin-notes").shadowRoot.activeElement.blur());
+    await wait(1200);
+    const back = await at(".mb-pill");
+    ok(back.free && back.seen > 0.3, "...and it's back when you're done", back);
+  }
+
   for (const [as, into] of [["", "body"], ["one", ".app"]]) {
     const where = as ? "chat, all in one layer" : "chat";
     await chat([0, 1].map((i) => noteOf(i)), { as });
