@@ -43,6 +43,7 @@ const LINES = ["Rent control keeps rents down for people who already have a flat
 // Claude's own way of asking: every answer takes 2.5 seconds, and what was asked is counted
 let claude = null;
 const went = [];
+let soon = null;
 const answers = (req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
@@ -57,7 +58,9 @@ const answers = (req, res) => {
     const ev = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
     res.writeHead(200, { "content-type": "text/event-stream" });
     ev({ type: "message_start", message: { uuid: `a-${went.length}` } });
-    await pause(2500);
+    await pause(2450);
+    if (soon) await soon(); // (what you do right before the answer is there)
+    await pause(50);
     ev({ type: "content_block_delta", delta: { type: "text_delta", text: `Because of ${q}.` } });
     ev({ type: "message_stop" });
     res.end();
@@ -277,6 +280,19 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await Promise.all(ctx.pages().filter((t) => t.url().startsWith("https://claude.ai")).map((t) => t.close()));
   const n = await until(p, (l) => l.text.includes("Because of WORD8"), 15000);
   ok(n.text.includes("Because of WORD8"), "...or only that tab, by you: it's asked again right away", { went, n });
+  await p.close();
+}
+{
+  // you delete a note the moment its answer comes in
+  const p = await open(12);
+  soon = () => p.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector('.card [data-act="del"]').click());
+  await ask(p, 0, "WORD9 why?");
+  await until(p, (l) => l.says.includes("Note deleted"), 9000);
+  soon = null;
+  await pause(1500);
+  const l = await look(p);
+  const v = await get(12);
+  ok(!l.text.includes("WORD9") && !(v.notes || []).length, "a note deleted right as its answer comes in stays deleted", { l, v });
   await p.close();
 }
 ok(!errors.length, "no errors on the pages", errors);

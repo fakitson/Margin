@@ -11,6 +11,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Websites:** notes no longer lie on each other next to a box that scrolls.
 - **Websites: the whole line, also where every word sits in a box of its own** (texts that light up as they're read).
 - **The same website open in two windows:** an answer could come 10 seconds late. Not any more.
+- **Websites: a note you delete stays deleted,** also when its answer comes in at that very moment.
 - **Websites that block selecting text:** double-click a line there too.
 - **Notes stay under a site's bars.** Scrolling at the wrong moment could leave them on top until you reloaded.
 

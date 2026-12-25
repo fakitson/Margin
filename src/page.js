@@ -1392,7 +1392,7 @@ ${globalThis.MarginMd.css}
       })
       .catch(() => {});
   }
-  const file = (note) => (notes.includes(note) ? write() : saveApart(note));
+  const file = (note) => (notes.includes(note) ? write() : dropped.has(note) ? null : saveApart(note)); // (deleted: it doesn't come back with its answer)
   const goOn = (note) => note.queue && !note.busy && !note.error && run(note, queue.take(note));
   // (had: what had arrived of the answer before, kept if this doesn't work either)
   function askAgain(note, had) {
