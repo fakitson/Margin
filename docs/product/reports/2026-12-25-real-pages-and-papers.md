@@ -64,7 +64,7 @@
 - **PDFs:** a click on “Open with Margin” could get lost, very rarely. Now it asks again by itself.
 - **Websites:** a note deleted right as its answer came in was back a moment later. Not any more.
 - **Split screen, looked at once more:** PDFs in three small windows are fine. On websites that scroll in a box of their own, the end of a long answer could hide. Fixed.
-- **Copies of 8 real web pages** (wikis, docs, package pages, a company site; their scripts left out): some 4,000 double-clicks on random words, half of them in a small window. Always the right line, whole. Nothing to fix.
+- **Copies of 8 real web pages** (wikis, docs, package pages, a company site; their scripts left out): some 4,000 double-clicks on random words, half of them in a small window. Always the right line, whole. One thing fixed: a note beside a tip box stood a little out of line.
 - **Delete and Undo while an answer is coming:** right every time, on websites and in all three chats (on our copies).
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.

@@ -63,6 +63,8 @@ const ALOUD = `<!doctype html><title>Read along</title><style>body{font:17px/1.6
 <div style="user-select:none"><p id="locked">Nobody may select this text here, but you can still ask about it.</p><p id="label">Zoom the map</p><p id="drag" style="cursor:grab">Hold this card and drag it to another list on the board.</p></div></main>`;
 // text from edge to edge, under a bar that stays: no room beside it in a small window
 const FULL = `<!doctype html><title>Edge to edge</title><style>body{font:17px/26px sans-serif;margin:0}header{position:sticky;top:0;height:60px;background:#fff;border-bottom:1px solid #999;z-index:5}main{padding:20px 24px 40px}p{margin:0 0 16px}</style><header>A site</header><main>${Array.from({ length: 24 }, (_, i) => `<p id="e${i + 1}">Pool ${i + 1} was half empty by noon. Two crabs had moved into the shade under the overhang, and the anemones on the sunny side were shut.</p>`).join("")}</main>`;
+// a tip in a box of its own between the paragraphs
+const TIP = `<!doctype html><title>Tips</title><body style="font:17px/26px sans-serif;margin:0"><main style="width:640px;margin:40px auto 0 300px"><p id="t1">Some pools hold only a cupful, others are deep enough to swim in.</p><div style="padding:4px 18px;border-left:3px solid #27c"><p>Tip</p><p id="t2">Go at low tide, and never turn your back on the sea.</p></div><p>Take a hand lens, and put every stone back the way it lay.</p></main>`;
 // a site that tells its pages apart by "?v=…" alone, as many video sites, forums and course sites do
 const TALKS = { crab: ["How crabs count", "Fiddler crabs know how many steps they are from home, even when they can't see the burrow.", "They were made to walk over sandpaper, and came home just as straight."], kelp: ["Why kelp is not a plant", "Kelp has no roots at all, only a claw that holds on to the rock while the blades do the eating.", "It can grow half a metre in a single day."] };
 const talk = (v) => `<div id="talk"><h1>${TALKS[v][0]}</h1>${TALKS[v].slice(1).map((t, i) => `<p id="t${i + 1}">${t}</p>`).join("")}<p>${"Subscribe for a new talk every week, and tell us what you'd like to hear about next. ".repeat(3)}</p></div>`;
@@ -74,6 +76,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   req.on("end", async () => {
     if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
     if (p === "/watch") return res.writeHead(200, { "content-type": "text/html" }), res.end(`<!doctype html><title>${TALKS[searchParams.get("v")][0]} - Talks</title><style>body{font:17px/1.6 sans-serif;margin:0}#talk{width:660px;margin:30px 0 900px 200px}</style>${talk(searchParams.get("v"))}`);
+    if (p.endsWith("/Tips")) return res.writeHead(200, { "content-type": "text/html" }), res.end(TIP);
     if (p.endsWith("/Edge_to_edge")) return res.writeHead(200, { "content-type": "text/html" }), res.end(FULL);
     if (p.endsWith("/Read_along")) return res.writeHead(200, { "content-type": "text/html" }), res.end(ALOUD);
     if (p.endsWith("/Pool_maths")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MATHS_PAGE);
@@ -1479,6 +1482,16 @@ await clearAll();
   ok(locked === "Nobody may select this text here, but you can still ask about it.", "a site that lets nobody select its text: a double-click still asks about the line", locked);
   const apps = [await pick("#label", "Zoom"), await pick("#drag", "card")];
   ok(!apps.join(""), "...but not on a label, or on something you drag", apps);
+}
+
+// ---------- a tip in a box: its note lines up with the others ----------
+{
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("https://wiki.example/wiki/Tips");
+  await pause(700);
+  for (const [sel, word] of [["#t1", "cupful"], ["#t2", "tide"]]) await dbl(sel, word, false), await ask("why?");
+  const at = (await look()).notes.map((n) => n.left);
+  ok(at.length === 2 && near(at[0], at[1], 1), "a tip in a box: its note lines up with the note above", at);
 }
 
 // ---------- a small window full of text: the page scrolls along with the note, your line stays in sight ----------

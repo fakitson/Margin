@@ -2419,7 +2419,13 @@ ${globalThis.MarginMd.css}
       if (r.left < left && left - r.left <= most && r.left - 20 - W_MIN >= EDGE) left = r.left;
     };
     let set = el.closest("table") || el.closest("blockquote, figure, dl, ul, ol");
-    if (!set) return { left, right, from, to };
+    if (!set) {
+      // (a box in the text, a tip or a warning: as wide as the paragraphs around it)
+      for (let up = el.parentElement, i = 0; up && up !== document.body && i < 3; up = up.parentElement, i++)
+        for (const way of ["previousElementSibling", "nextElementSibling"])
+          for (let s = up[way], k = 0; s && k < 3; s = s[way], k++) if (/^(P|H[1-6])$/.test(s.tagName)) widen(s, 60);
+      return { left, right, from, to };
+    }
     widen(set, 2000);
     if (set.tagName === "TABLE") {
       // (out of a frame that holds nothing but the table)
