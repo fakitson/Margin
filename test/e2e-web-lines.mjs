@@ -910,7 +910,12 @@ await clearAll();
   await page.waitForFunction(() => (document.querySelector("margin-page")?.shadowRoot.querySelectorAll(".card").length || 0) === 5, null, { timeout: 8000 });
   await pause(500);
   const inside = await page.evaluate(() => [...CSS.highlights.get("margin-note")].map((r) => ["row1", "fact", "m2", "code", "li2"].find((id) => document.getElementById(id).contains(r.startContainer) && document.getElementById(id).contains(r.endContainer)) || String(r)));
-  ok(inside.join() === "row1,fact,m2,code,li2", "after a reload: a table's row, a line with a formula, a line of code and a list item are found again", inside);
+  const formula = await page.evaluate(() => {
+    const f = document.querySelector("#m2 .mwe-math-element img").getBoundingClientRect();
+    return [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".wires .sum:not(.foot)")].filter((e) => ((b) => b.left <= f.left + 2 && b.right >= f.right - 2 && b.top <= f.top + 2 && b.bottom >= f.bottom - 2)(e.getBoundingClientRect())).length;
+  });
+  // (the line with a formula: the words before it, the words after it, and the formula in one piece)
+  ok(inside.join() === "row1,fact,m2,m2,code,li2" && formula === 1, "after a reload: a table's row, a line with a formula, a line of code and a list item are found again", { inside, formula });
 }
 
 // ---------- a long answer ----------
