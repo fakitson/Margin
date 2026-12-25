@@ -164,7 +164,11 @@ async function freshChat(st, url, originTab, force) {
   if (ok && ok.login) throw new Error(`${name} wants you to log in. Open ${name} in this browser, log in, then try again.`);
   if (ok && ok.limit) throw new Error(`${name} says you've hit a limit: "${String(ok.limit).slice(0, 200)}". Wait until it resets, then try again.`);
   if (ok && ok.nobox) throw new Error(`Margin couldn't find the chat box in the ${name} tab. ${name} may have changed its page, or it's showing something else: open the tab to see, then try again.`);
-  if (ok && ok.away) throw new Error(`${name} didn't open in the helper tab. Check that you're online and logged in to ${name} in this browser, then try again.`);
+  if (ok && ok.away) {
+    const at = await chrome.tabs.get(st.workerTabId).then((t) => siteOfUrl(t.url || t.pendingUrl || ""), () => null);
+    // (unopened: still at the site's own address, so it didn't load. Elsewhere, it's a login page.)
+    throw Object.assign(new Error(`${name} didn't open in the helper tab. Check that you're online and logged in to ${name} in this browser, then try again.`), { unopened: at === siteOfUrl(url) });
+  }
   throw new Error(ok && ok.timeout ? `${name} took too long to open in the helper tab.` : `${name} didn't load in the helper tab. Are you logged in?`);
 }
 
@@ -485,8 +489,8 @@ async function getReady(msg, originTab, site, project, slot) {
   } catch (e) {
     // Kept for a moment: a question asked right after gets the same answer (log in, no chat
     // box, …) at once, instead of loading the page again and waiting as long a second time.
-    // (Not when you closed the tab: then the question opens a new one.)
-    if (!/was closed/.test(e.message)) st.warmError = { at: Date.now(), url, message: e.message };
+    // (Not when you closed the tab, or it had no connection: then the question opens it anew.)
+    if (!e.unopened && !/was closed/.test(e.message)) st.warmError = { at: Date.now(), url, message: e.message };
   }
 }
 
@@ -1434,13 +1438,13 @@ async function pageWarm(sure, originTab) {
   await toClaudeTab(await claudeTab(originTab), { type: "proxy-warm" });
 }
 // pick: the assistant to ask (else the one for websites); ms: how long Claude's web API may take
-// The connection dropped while Claude was asked. A short drop is waited out, a longer one is said:
+// The connection dropped while the AI was asked. A short drop is waited out, a longer one is said:
 // a question typed into a background tab wouldn't get anywhere either.
 const NO_NET = "You were offline."; // (the note asks again by itself: page.js)
-const claudeAnswers = () => fetch("https://claude.ai/favicon.ico", { method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(4000) }).then(() => true, () => false); // prettier-ignore
-async function backOnline() {
+const answers = (engine) => fetch(new URL("/favicon.ico", URLS[engine]), { method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(4000) }).then(() => true, () => false); // prettier-ignore
+async function backOnline(engine) {
   for (const until = Date.now() + 20e3; ; await new Promise((r) => setTimeout(r, 1000))) {
-    if (await claudeAnswers()) return;
+    if (await answers(engine)) return;
     if (navigator.onLine === false || Date.now() > until) throw new Error(NO_NET);
   }
 }
@@ -1468,7 +1472,7 @@ async function pageAsk(msg, originTab, pick, ms) {
         }
         if (e.status === 401) throw new Error("Log in to claude.ai in this browser, then try again.");
         if (e.status >= 500 || !e.status) {
-          if (!e.status) await backOnline();
+          if (!e.status) await backOnline(engine);
           if (i === 0) {
             relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: "again" });
             continue; // busy or the network blinked: once more
@@ -1485,7 +1489,14 @@ async function pageAsk(msg, originTab, pick, ms) {
   // Type the question into a background tab of the site, like a person would, in the same
   // lanes as notes on the chat sites. (The whole question every time: a website note doesn't
   // keep a chat in that tab.)
-  await inLane({ reqId: msg.reqId, key: `page:${msg.key}:${msg.reqId}`, prompt: msg.fullPrompt, fullPrompt: msg.fullPrompt, project: null, image: msg.image || null }, originTab, engine);
+  const typeIt = () => inLane({ reqId: msg.reqId, key: `page:${msg.key}:${msg.reqId}`, prompt: msg.fullPrompt, fullPrompt: msg.fullPrompt, project: null, image: msg.image || null }, originTab, engine);
+  try {
+    await typeIt();
+  } catch (e) {
+    if (!e.unopened && (await answers(engine))) throw e;
+    await backOnline(engine);
+    await typeIt();
+  }
 }
 
 // ---------- a picture you asked about, ready to send ----------
