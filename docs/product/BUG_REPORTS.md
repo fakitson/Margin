@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Diagrams in slides: a double-click on one box took the words of the box beside it too** (found Dec 25, in slides like PowerPoint's) | Fixed in the PDF part | Boxes side by side were read as a row of a table. | Each box answers for itself. Check in `e2e-pdf-pictures`, failed before. |
 | **Handouts with several slides on a page: the frame around a picture took in the text next to it** (found Dec 25, in test 10) | Fixed in the PDF part | Margin looked at the page as one big slide. | It looks at each slide by itself. Check in `e2e-pdf-pictures`, failed before. |
 | **Some landscape PDFs: a double-click got the wrong line, or nothing** (found Dec 25, in test 9) | Fixed in the PDF part | Those pages are stored turned. The page was turned upright, its words weren't. | The words turn too. Checks in `e2e-pdf`, failed before. |
 | **Code in PDFs: two commands came along as one line** (found Dec 25, in real course papers) | Fixed in the PDF part | Code was read like a paragraph. | Each command is a line, with all of its lines when it goes on. Checks in `e2e-pdf`, failed before. |

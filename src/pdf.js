@@ -1141,7 +1141,16 @@ function whole(all) {
 }
 // Two cells of a table's row: short bits of text beside each other, one after the other.
 const cell = (l) => l && l.text.trim().length <= 40 && !formulaLine(l) && !STARTS_ITEM.test(l.text);
-const cells = (a, b) => cell(a) && cell(b) && Math.abs(a.mid - b.mid) < 0.3 * Math.min(a.size, b.size) && Math.abs(a.size - b.size) < 0.2 * a.size;
+// (words in a drawing name its parts: the boxes of a scheme aren't cells. And the next cell is on the side you read to)
+function inDrawing(l) {
+  const s = slots[pageOf(l.bits[0]) - 1];
+  if (!s || !s.figs) return false;
+  const p = s.div.getBoundingClientRect();
+  const [x, y] = [((l.left + l.right) / 2 - p.left) / p.width, (l.mid - p.top) / p.height];
+  return s.figs.some(({ fig: f }) => f.kind !== "table" && f.kind !== "page" && x > f.left && x < f.right && y > f.top && y < f.bottom);
+}
+const after = (a, b) => (/[\u0590-\u08ff]/.test(a.text + b.text) ? b.right < a.left + a.size : b.left > a.right - a.size);
+const cells = (a, b) => cell(a) && cell(b) && after(a, b) && !inDrawing(a) && !inDrawing(b) && Math.abs(a.mid - b.mid) < 0.3 * Math.min(a.size, b.size) && Math.abs(a.size - b.size) < 0.2 * a.size;
 // "1 Mix it": slides number their points without a dot. Only the number stands apart from the words, and a
 // line nearby has the one before or after it, in the same spot (so not the "2 apples" a line can start with).
 function listNo(l) {
