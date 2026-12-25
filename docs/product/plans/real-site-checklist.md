@@ -2,7 +2,7 @@
 
 Ten minutes, on **v1.5.1**. Our tests run on copies of the sites. Only you can try the real ones, logged in.
 
-**Install:** [margin.zip](https://github.com/fakitson/Margin/releases/latest), unzip over your old folder. On `chrome://extensions`, press ↻ on Margin, then reload your open chats.
+**Install:** [margin.zip](https://github.com/fakitson/Margin/releases/latest), unzip over your old folder. On `chrome://extensions`, press ↻ on Margin. Open chats get it by themselves.
 
 **Something off?** Screenshot, and the site's name. That's all we need.
 
