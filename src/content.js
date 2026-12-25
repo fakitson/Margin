@@ -58,7 +58,7 @@ var __marginMain = () => {
   let domGen = 0;
   let domGenAt = 0; // when it last changed
   const {
-    CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, lineText, looseLine,
+    CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, lineText, lineSaid, looseLine,
     isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange,
     boxOf, pickedText,
   } = window.MarginLines.create(() => domGen);
@@ -453,7 +453,7 @@ var __marginMain = () => {
   };
   // …its words, as a note keeps them
   function asked({ el, row }) {
-    if (!row) return { quote: lineText(el) };
+    if (!row) return { quote: lineSaid(el) };
     const code = codeOf(el);
     const said = code.text.slice(row.a, row.b).slice(0, 600);
     return { quote: asCode(said), part: { ...rawOf(code, row.a, row.b), raw: said } };
@@ -1302,7 +1302,7 @@ var __marginMain = () => {
 
   // Where the line sits in its answer: the heading or step it's under and the lines just
   // around it, so a short line ("so $C_1 = 0$") means what it meant there.
-  const sayLine = (l) => (l.matches(CODE_SEL) ? norm(codeOf(l).text) : lineText(l));
+  const sayLine = (l) => (l.matches(CODE_SEL) ? norm(codeOf(l).text) : lineSaid(l));
   // Which line of its code it is, with the ones around it
   function whereInCode(pre, part) {
     const code = codeOf(pre);
@@ -1400,10 +1400,12 @@ var __marginMain = () => {
     const hard = foundHard(note);
     const asked = conv.msgs && conv.mark > 0 ? conv.msgs.slice(0, conv.mark).reverse().find((m) => m.role === "user") : null;
     const about = [...(asked && asked.text ? [`That answer was replying to my message: "${trimTo(norm(asked.text), 300)}"`] : []), ...where];
+    const el = anchorCache.get(note.id);
+    const line = el && el.isConnected && lineText(el) === note.lineText ? lineSaid(el) : note.lineText; // (without a source's pill)
     const extra = [
       `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
       // a few words or symbols you selected: those, plus the line they're in for context
-      ...(note.lineText && codeIn(note.quote) == null && norm(note.quote) !== norm(note.lineText) ? [`<the_line_it_is_in>\n${note.lineText}\n</the_line_it_is_in>`] : []),
+      ...(note.lineText && codeIn(note.quote) == null && norm(note.quote) !== norm(line) ? [`<the_line_it_is_in>\n${line}\n</the_line_it_is_in>`] : []),
       ...(about.length ? [`<where_it_is>\n${about.join("\n")}\n</where_it_is>`] : []),
       ...(earlier.length ? [`<my_earlier_notes>\nNotes I already made on this conversation (build on them, don't repeat them):\n${earlier.join("\n")}\n</my_earlier_notes>`] : []),
       ...(hard.lines.length ? [`<what_i_have_found_hard>\nFrom my notes in other chats${hard.subject ? ` on ${hard.subject}` : ""}, things I've found hard:\n${hard.lines.join("\n")}\nIf my question connects to one of these, go carefully at that point and make the link; otherwise ignore this list and don't mention it.\n</what_i_have_found_hard>`] : []),

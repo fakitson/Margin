@@ -52,6 +52,19 @@ window.MarginLines = {
       return row ? [...clone.children].map((c) => norm(c.textContent)).join(" | ") : norm(clone.textContent);
     }
 
+    // The site's own bits inside a sentence: a source's little pill ("Wikipedia +2"), words for screen readers.
+    // They aren't part of what the line says. (A note still finds its line by all that's in it: lineText.)
+    const LABEL_SEL = ".sr-only, .visually-hidden, .cdk-visually-hidden, sup[data-turn-source-index], source-footnote, sources-carousel-inline, [data-testid*='citation' i], [class*='citation' i], [class*='source-chip' i]";
+    function unlabel(root) {
+      for (const b of root.querySelectorAll(LABEL_SEL)) {
+        const [was, next] = [b.previousSibling, b.nextSibling];
+        if (was && was.nodeType === 3 && /^($|[\s.,;:!?)])/.test(next ? next.textContent : "")) was.data = was.data.trimEnd();
+        b.remove();
+      }
+      return root;
+    }
+    const lineSaid = (el) => (el.querySelector(LABEL_SEL) && lineText(unlabel(el.cloneNode(true)))) || lineText(el);
+
     // ---------- code ----------
     // On the page a code block is one element. What you read, and double-click, is one line of it.
     // What the site puts around the code (its language, Copy) isn't part of it.
@@ -221,6 +234,9 @@ window.MarginLines = {
         if (b) r.setEndAfter(b);
         const div = document.createElement("div");
         div.appendChild(r.cloneContents());
+        const all = norm(div.textContent);
+        unlabel(div);
+        if (all && !norm(div.textContent)) return all; // (just the label: then you mean that)
         mathToTex(div);
         // blocks and table cells keep a space between them ("end.Next" -> "end. Next")
         div.querySelectorAll("p, li, div, h1, h2, h3, h4, h5, h6, td, th, tr, br, pre, blockquote").forEach((e) => e.after(" "));
@@ -356,7 +372,7 @@ window.MarginLines = {
     };
 
     return {
-      CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, lineText, looseLine,
+      CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, lineText, lineSaid, looseLine,
       isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange,
       boxOf, pickedText,
       selectionText, mathToTex, // (for the checks)

@@ -39,14 +39,14 @@ const content = read("src/content.js");
 const helper = read("src/helper.js");
 const UNIT_SRC = [
   read("src/lines.js"), // (the lines of an answer, as Margin reads them)
-  "const { lineText, selectionText, mathToTex } = window.MarginLines.create(() => 0);",
+  "const { lineText, lineSaid, selectionText, mathToTex } = window.MarginLines.create(() => 0);",
   read("src/note.js"),
   "const { norm, trimTo } = globalThis.MarginNote.create();",
   slice(content, "  const esc = ", "  const h = "),
   slice(content, "  // ---------- answers (drawn by src/md.js", "  // ---------- state ----------"),
   'const SITE = { body: "div[data-response-body], .markdown, message-content" };', // toMd's stand-in for the site's answer bodies
   slice(helper, "    const TEX = ", "    // The answer's text: every body"),
-  "return { renderMd, quoteHtml, lineText, selectionText, mathToTex, toMd, plain: MarginMd.plain };",
+  "return { renderMd, quoteHtml, lineText, lineSaid, selectionText, mathToTex, toMd, plain: MarginMd.plain };",
 ].join("\n");
 
 // ---------------------------------------------------------------- 1. unit checks
@@ -232,12 +232,25 @@ const UNIT_SRC = [
     const brs = document.createElement("div");
     brs.innerHTML = "<table><tbody><tr><td>Wall</td><td>fixed<br>no slope</td><td><ul><li>one</li><li>two</li></ul></td></tr></tbody></table><p>Cut the beam.<br>Sum the moments.</p><blockquote><p>First.</p><p>Second.</p></blockquote>";
     const breaks = ["tr", "p", "blockquote"].map((q) => M.lineText(brs.querySelector(q))).join(" / ");
-    return { breaks, l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2, s3 };
+    // a source's pill in a sentence, as ChatGPT and Gemini draw them
+    const src = document.createElement("div");
+    const pill = (n) => `<span data-testid="webpage-citation-pill"><a href="#"><span>${n}</span><span>+2</span></a></span>`;
+    src.innerHTML = `<p>The code says so ${pill("Wikipedia")} and it is used. ${pill("BBC")}</p><p>It was 1671<source-footnote><sup>1</sup></source-footnote>, they say.</p><p>${pill("Only")}</p>`;
+    document.body.append(src);
+    const said = [...src.children].map((p) => M.lineSaid(p)).join(" / ");
+    r3.selectNodeContents(src.firstChild);
+    sel.removeAllRanges();
+    sel.addRange(r3);
+    const saidSel = M.selectionText(sel);
+    sel.removeAllRanges();
+    src.remove();
+    return { said, saidSel, breaks, l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2, s3 };
   });
   ok(/^“.+” in \$f\(x\) = x\^2\$$/.test(ln.s3), `a symbol inside a formula: just that symbol, with its formula for context (${ln.s3})`);
   ok(ln.l1 === "Let $f(x) = x^2$ and y2 too.", `lineText: TeX once, html-only formula once (${ln.l1})`);
   ok(ln.disp === "$$b_n = \\frac{4}{n\\pi}$$", `lineText: display line (${ln.disp})`);
   ok(ln.tr === "1 | $\\frac{4}{\\pi}$", `lineText: table row reads cell | cell (${ln.tr})`);
+  ok(ln.said === "The code says so and it is used. / It was 1671, they say. / Only+2" && ln.saidSel === "The code says so and it is used.", `a source's little pill isn't part of what a line says (${ln.said}; selected: ${ln.saidSel})`);
   ok(ln.breaks === "Wall | fixed no slope | one two / Cut the beam. Sum the moments. / First. Second.", `lineText: words on either side of a line break stay apart (${ln.breaks})`);
   ok(ln.s1 === "$f(x) = x^2$ and y2 to", `selectionText: a selection starting inside a formula takes the whole formula (${ln.s1})`);
   ok(ln.s2 === "is high. Next", `selectionText: paragraphs keep a space between them (${ln.s2})`);

@@ -180,6 +180,27 @@ for (const [way, back] of [
   ok(!a.big && !a.shade && a.notes === 4 && same(a.places, before.places) && a.scrolled === before.scrolled && !a.asking, `chat: ${way} puts it back exactly where it was, and nothing is left over`, { places: a.places, before: before.places, notes: a.notes, shade: a.shade });
 }
 
+// A source's little pill in the sentence you double-click isn't part of the quote, and the note stays beside its line
+{
+  await chat([]);
+  const at = await page.evaluate(() => {
+    const p = [...document.querySelectorAll(".font-claude-response > p")].find((e) => /^For small deflections/.test(e.textContent));
+    p.insertAdjacentHTML("beforeend", ' <span data-testid="webpage-citation-pill"><a href="#"><span>Wikipedia</span><span>+2</span></a></span>');
+    const r = p.getBoundingClientRect();
+    return [r.left + 60, r.top + 12];
+  });
+  await wait(400);
+  await page.mouse.dblclick(...at);
+  await wait(settled);
+  const quote = await S(".composer .quote").innerText();
+  await page.keyboard.type("why?");
+  await page.keyboard.press("Enter");
+  await S(".card[data-id] .a").first().waitFor();
+  await wait(900);
+  const top = (await S(".card[data-id]").first().boundingBox()).y;
+  ok(/^For small deflections/.test(quote) && !/Wikipedia/.test(quote) && Math.abs(top - at[1]) < 60, "chat: a source's little pill stays out of the quote, and the note stands beside its line", { quote, top, at });
+}
+
 // Every button in the row has its words in the middle: with Study mode's "Test me" too
 {
   await sw.evaluate(() => chrome.storage.local.set({ studyMode: true }));
