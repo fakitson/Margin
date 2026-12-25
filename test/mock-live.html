@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Beams and series</title>
+<link rel="stylesheet" href="/__mock/katex.min.css"><script src="/__mock/katex.min.js"></script>
+<!--
+  A long chat as the three real sites show it since autumn 2026: only the messages near the screen
+  are in the page. The others are blank space, and come back as NEW elements when you scroll there.
+  Only used to test Margin offline.
+
+  Options, in the address (?n=60&site=claude) or before the page's own script (window.__live = { n: 60 }):
+    site     chatgpt | claude | gemini (without it: by the address)
+    n        how many exchanges (a question of yours and its answer) the chat has: 40
+    chat     (only in __live) the chat itself: [{ q, a }], both markdown
+    kind     how the site names things. chatgpt: "shell" (data-markdown-text-style), "response"
+             (data-chatgpt-assistant-response), "list" (li[data-message-role], phones and guests).
+             claude: "row" (data-testid="assistant-message"). Every site: "bare", a redesign: nothing has a name Margin knows
+    twice    first | last: the whole thread is in the page twice, one copy hidden (some ChatGPT builds)
+    pre      1: ChatGPT's code blocks are <pre>s (without it: <div>s, with an editor inside in both)
+    over     how far beyond the screen messages stay in the page: 500 (px)
+    guess    how high a message counts that was never in the page yet: 320 (px)
+    shell    1: a message that's far away leaves an empty box behind instead of going altogether
+    first    gemini: how many exchanges a chat opens with, and loads at a time: 10
+    keep     gemini: how many exchanges stay in the page at most (0: all that were loaded)
+    at       open at this exchange (without it: at the end, as the sites do)
+
+  For tests, window.live:
+    live.chat                [{ q, a }]: the whole chat, whatever is in the page
+    live.here()              the exchanges whose answer is in the page now: [31, 32, …]
+    live.go(i, words)        scroll there, by hand as it were (to the line with these words), and wait
+    live.say(q, a, { ms })   you ask, the answer streams in (ms between two bits of it): a promise
+                             (hold: half-way it stops for so many ms, still busy)
+    live.redraw(i)           this exchange anew, with new elements
+    live.edit(i, q, a)       your question i anew: everything after it goes, the answer streams in
+    live.again(i, a)         "try again": another version of answer i, with < 2 / 2 > under it
+    live.show(i, k)          version k (0…) of it (its text into the same elements; ?anew=1: new ones)
+    live.other(url, chat)    another chat ([{ q, a }]), without loading the page: first the address changes, then what's on it
+    (?anew=1 also draws an answer anew once it's all there, as React does when its key changes)
+-->
+<style>
+ html,body{margin:0;height:100%}body{background:#fff;color:#1c1c1c;font:16px/1.65 system-ui,sans-serif;display:flex;overflow:hidden}
+ .rail{width:250px;box-sizing:border-box;padding:14px;background:#f6f5f2;height:100vh;font-size:13.5px;color:#666;flex:none}
+ .rail a{display:block;color:inherit;text-decoration:none;padding:5px 0}
+ .stage{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position:relative}
+ .w{max-width:700px;margin:0 auto;padding:0 24px;box-sizing:border-box}
+ .mine{display:flex;flex-direction:column;align-items:flex-end;padding:14px 0 6px}
+ .bub{background:#f1f0ec;border-radius:18px;padding:9px 16px;max-width:78%;white-space:pre-wrap}
+ .acts{font-size:12px;color:#999;padding:4px 0 10px}.acts button{font:inherit;color:inherit;background:none;border:0;padding:2px 6px}
+ .st{color:#888;font-size:13.5px;padding:4px 0}
+ .txt>*{margin:0 0 12px}.txt h3{font-size:18px;margin:18px 0 8px}.txt ul,.txt ol{padding-left:26px}.txt li{margin:4px 0}
+ .txt table{border-collapse:collapse}.txt td,.txt th{border-bottom:1px solid #ddd;padding:6px 14px;text-align:left}
+ .txt blockquote{border-left:3px solid #ddd;margin-left:0;padding-left:14px;color:#555}.txt blockquote p{margin:0}
+ .box{border:1px solid #e3e1db;border-radius:14px;background:#faf9f6;overflow:hidden;white-space:normal}
+ .box .top{display:flex;justify-content:space-between;padding:8px 14px 0;font:12.5px system-ui,sans-serif;color:#888}
+ .box pre{margin:0;padding:10px 14px 14px;overflow-x:auto;font:13.5px/1.6 monospace}
+ pre.box{font:inherit}
+ .cm-scroller{display:flex;align-items:flex-start;overflow-x:auto;overflow-anchor:none;position:relative;font:13.5px/1.6 monospace}
+ .cm-content{display:block;white-space:pre;word-wrap:normal;box-sizing:border-box;padding:8px 0 12px;flex:2 0 auto;outline:none}.cm-line{display:block;padding:0 14px}
+ .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+ .ask{padding:12px;background:#fff;border-top:1px solid #eee}
+ .ask .in{max-width:650px;margin:0 auto;border:1px solid #ddd;border-radius:22px;padding:11px 18px;display:flex;gap:10px}
+ .ask [contenteditable],.ask textarea{flex:1;outline:none;min-height:24px;border:0;font:inherit;resize:none}.ask p{margin:0}
+ user-query,model-response,message-content,response-container,infinite-scroller,code-block,rich-textarea,bard-sidenav{display:block}
+</style></head>
+<body>
+<script>
+const opt = { ...Object.fromEntries(new URLSearchParams(location.search)), ...(window.__live || {}) };
+const host = /chatgpt|openai/.test(location.hostname) ? 'chatgpt' : /gemini/.test(location.hostname) ? 'gemini' : 'claude';
+const site = opt.site || host;
+const kind = opt.kind || { chatgpt: 'shell', claude: 'row', gemini: 'turn' }[site];
+const num = (k, d) => (opt[k] === undefined ? d : +opt[k]);
+const N = num('n', 40), OVER = num('over', 500), GUESS = num('guess', 320), FIRST = num('first', 10), KEEP = num('keep', 0);
+const bare = kind === 'bare';
+const tt = window.trustedTypes && trustedTypes.createPolicy ? trustedTypes.createPolicy('live', { createHTML: (s) => s }) : { createHTML: (s) => s };
+const frames = (n = 1) => new Promise((r) => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- the chat (markdown): the shapes answers have, and lines that are in many of them ----------
+const LAST = "Let me know if you'd like me to go through any step in more detail.";
+const SHAPES = [
+  (i) => `### Step 1\nFor part ${i}, take the beam with load $P_{${i}}$ at its free end.\n\nThe moment at a distance $x$ from the wall is\n\n$$M(x) = -P_{${i}}\\,(L - x)$$\n\n### Step 2\nIntegrate twice for part ${i}, and use that the wall doesn't move: $v(0) = 0$.\n\n${LAST}`,
+  (i) => `Yes. Three things decide the answer to question ${i}:\n\n- The **load** of case ${i}, which only scales everything.\n- The length, which goes in with the power of 3:\n  - twice as long is eight times as much, in case ${i} too;\n  - half as long is an eighth.\n- The stiffness $EI$, which divides.\n\nSo in case ${i} the length matters most by far.\n\n${LAST}`,
+  (i) => `Here's a small script for run ${i}:\n\n\`\`\`python\nimport numpy as np\n\ndef deflection_${i}(P, L, E, I, n=50):\n    x = np.linspace(0, L, n)\n    M = -P * (L - x)\n    theta = np.cumsum(M / (E * I)) * (L / n)\n\n    return np.cumsum(theta)[-1] * (L / n)\n\nprint(deflection_${i}(100, 2, 210e9, 8e-6))\n\`\`\`\n\nRun ${i} prints the deflection at the tip, in metres.\n\n${LAST}`,
+  (i) => `The values of table ${i}:\n\n| Where | Moment | Slope |\n|---|---|---|\n| Wall | $-P_{${i}}L$ | 0 |\n| Middle of ${i} | half of it | 0 |\n| Free end | 0 | largest |\n\nAs table ${i} shows, the slope is zero only where the beam is held.\n\n${LAST}`,
+  (i) => `This is the long way round for number ${i}. ${'The moment bends the beam a little at every point, and the slope at a point is the sum of all the bending between the wall and that point. '.repeat(4)}\n\n> A beam remembers everything that happened to it on the way from the wall. (${i})\n\nThere's more about case ${i} in [the notes on beams](https://example.com/beams-${i}), under *superposition*.\n\n${'The deflection is the same sum once more, this time over the slopes, so small slopes near the wall count for a long way. '.repeat(3)}That's all there is to number ${i}.\n\n${LAST}`,
+  (i) => `No, only the odd terms of series ${i} stay:\n\n1. The square wave of series ${i} is odd, so $a_n = 0$.\n2. For even $n$ the two halves cancel.\n3. For odd $n$ they add up:\n\n$$b_n = \\frac{4}{n\\pi} \\quad (n = 1, 3, 5, \\dots, ${2 * i + 1})$$\n\n### Step 1\nCheck it for series ${i} with $n = 1$.\n\n${LAST}`,
+];
+const ASKS = [(i) => `Can you do part ${i} step by step?`, (i) => `What decides the answer to question ${i}?`, (i) => `Could you write run ${i} as a script?`, (i) => `And as a table, number ${i}?`, (i) => `Why is that so in case ${i}? I tried it with the numbers from the lecture and I get something else every time.`, (i) => `Do all terms of series ${i} stay?`];
+// (did: a line about what it did for the answer: ChatGPT puts it beside the answer, Claude between two parts of it)
+const chat = opt.chat ? opt.chat.map((x) => ({ ...x })) : Array.from({ length: N }, (_, i) => ({ q: ASKS[i % 6](i + 1), a: SHAPES[i % 6](i + 1), ...(i % 5 === 1 ? { did: site === 'chatgpt' ? 'Worked for 12s' : 'Searched the web' } : {}) }));
+let made = 0;
+for (const x of chat) x.id = `t${++made}`;
+
+// ---------- markdown -> the site's elements ----------
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const tex = (t, display) => {
+  const html = katex.renderToString(t, { displayMode: display, throwOnError: false });
+  if (site !== 'gemini' || bare) return html;
+  return display ? `<div class="math-block" data-math="${esc(t)}">${html}</div>` : `<span class="math-inline" data-math="${esc(t)}">${html}</span>`;
+};
+const inl = (s) => s.split(/(`[^`]+`|\$[^$]+\$|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\([^)]+\))/).map((t, i) => {
+  if (!(i % 2)) return esc(t);
+  if (t[0] === '`') return `<code>${esc(t.slice(1, -1))}</code>`;
+  if (t[0] === '$') return tex(t.slice(1, -1), false);
+  if (t.startsWith('**')) return `<strong>${inl(t.slice(2, -2))}</strong>`;
+  if (t[0] === '*') return `<em>${inl(t.slice(1, -1))}</em>`;
+  const m = t.match(/^\[(.+)\]\((.+)\)$/);
+  return `<a href="${esc(m[2])}">${esc(m[1])}</a>`;
+}).join('');
+const word = (l) => esc(l).replace(/\b(import|as|def|return|print)\b/g, '<span style="color:#a626a4">$1</span>');
+function codeBox(code, lang) {
+  const lines = code.split('\n');
+  const top = `<div class="top"><span>${esc(lang)}</span><button aria-label="Copy">Copy code</button></div>`;
+  if (site === 'chatgpt') {
+    const ed = `<div class="cm-editor"><div class="cm-announced" aria-live="polite"></div><div tabindex="-1" class="cm-scroller"><div class="cm-content" contenteditable="false" role="textbox" aria-multiline="true" aria-readonly="true" translate="no" spellcheck="false">${lines.map((l) => `<div class="cm-line">${l ? word(l) : '<br>'}</div>`).join('')}</div><div class="cm-layer cm-cursorLayer" aria-hidden="true"></div></div></div>`;
+    const tag = num('pre', 0) ? 'pre' : 'div';
+    return `<${tag} class="box"${bare ? '' : ' data-code-block=""'}>${top}${ed}</${tag}>`;
+  }
+  const pre = `<pre><code${bare ? '' : ` class="language-${esc(lang)}"`}>${lines.map(word).join('\n')}\n</code></pre>`;
+  if (site === 'gemini' && !bare) return `<code-block><div class="code-block box"><div class="code-block-decoration top"><span>${esc(lang)}</span><button aria-label="Copy code">⧉</button></div><div class="formatted-code-block-internal-container">${pre}</div></div></code-block>`;
+  return `<div class="box" role="group" aria-label="${esc(lang)} code">${top}<div>${pre}</div></div>`;
+}
+function md(src) {
+  const L = src.split('\n');
+  const out = [];
+  let i = 0;
+  const list = (ind) => {
+    const ol = /^\s*\d+\. /.test(L[i]);
+    const items = [];
+    while (i < L.length) {
+      const m = L[i].match(/^(\s*)(?:[-*]|\d+\.) (.*)$/);
+      if (!m || m[1].length < ind) break;
+      if (m[1].length > ind) { items[items.length - 1] += list(m[1].length); continue; }
+      items.push(inl(m[2])); i++;
+    }
+    const li = items.map((x) => `<li>${x}</li>`).join('');
+    return ol ? `<ol>${li}</ol>` : `<ul>${li}</ul>`;
+  };
+  while (i < L.length) {
+    const l = L[i];
+    let m;
+    if (!l.trim()) i++;
+    else if ((m = l.match(/^```(\w*)/))) { const code = []; for (i++; i < L.length && !L[i].startsWith('```'); i++) code.push(L[i]); i++; out.push(codeBox(code.join('\n'), m[1] || 'text')); }
+    else if ((m = l.match(/^(#{1,4}) (.*)$/))) { out.push(`<h3>${inl(m[2])}</h3>`); i++; }
+    else if ((m = l.match(/^\$\$(.+)\$\$$/))) { out.push(tex(m[1], true)); i++; }
+    else if (/^\s*(?:[-*]|\d+\.) /.test(l)) out.push(list(l.match(/^\s*/)[0].length));
+    else if (l.startsWith('> ')) { out.push(`<blockquote><p>${inl(l.slice(2))}</p></blockquote>`); i++; }
+    else if (l.startsWith('|') && /^\|[-| ]+\|$/.test(L[i + 1] || '')) {
+      const cells = (r) => r.split('|').slice(1, -1).map((c) => inl(c.trim()));
+      let h = `<table><thead><tr>${cells(l).map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>`;
+      for (i += 2; i < L.length && L[i].startsWith('|'); i++) h += `<tr>${cells(L[i]).map((c) => `<td>${c}</td>`).join('')}</tr>`;
+      out.push(`${h}</tbody></table>`);
+    } else { const p = []; for (; i < L.length && L[i].trim() && (!p.length || !/^(```|#|\$\$|> |\||\s*[-*] |\s*\d+\. )/.test(L[i])); i++) p.push(L[i]); out.push(`<p>${inl(p.join(' '))}</p>`); }
+  }
+  return out.join('');
+}
+// new text into the elements that are there, as React does it: what is the same stays the same element
+function patch(at, html) {
+  const t = document.createElement('template');
+  t.innerHTML = tt.createHTML(html);
+  const go = (a, b) => {
+    const A = [...a.childNodes], B = [...b.childNodes];
+    B.forEach((y, k) => {
+      const x = A[k];
+      if (!x) return a.appendChild(document.importNode(y, true));
+      if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) return x.replaceWith(document.importNode(y, true));
+      if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; return; }
+      for (const n of y.attributes || []) if (x.getAttribute(n.name) !== n.value) x.setAttribute(n.name, n.value);
+      go(x, y);
+    });
+    for (const x of A.slice(B.length)) x.remove();
+  };
+  go(at, t.content);
+}
+
+// ---------- the site's elements around it ----------
+const E = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(bare && tag.includes('-') ? 'div' : tag);
+  for (const [k, v] of Object.entries(attrs)) if (k === 'class' || k === 'style' || !bare || !/^(data-|id|role)/.test(k)) el.setAttribute(k, v);
+  el.append(...kids);
+  return el;
+};
+const btn = (label) => E('button', { type: 'button', 'aria-label': label }, label);
+const html = (el, h) => ((el.innerHTML = tt.createHTML(h)), el);
+const ver = (x) => (x.v ? E('div', { class: 'acts' }, btn('<'), ` ${x.at + 1} / ${x.v.length} `, btn('>')) : '');
+const mine = {
+  chatgpt: (x) => (kind === 'list'
+    ? E('li', { 'data-message-role': 'user', 'data-message-id': `${x.id}-u`, style: 'list-style:none' }, E('div', { class: 'mine' }, E('div', { class: 'bub' }, x.q)))
+    : E('div', { 'data-chatgpt-search-unit-key': `${x.id}:0:user`, 'data-chatgpt-search-message-ids': `${x.id}-u` }, E('h4', { class: 'sr-only' }, 'You said:'),
+      E('div', { class: 'mine' }, E('div', { class: 'bub', 'data-user-message-bubble': 'true' }, E('div', {}, x.q)), E('div', { class: 'acts' }, btn('Copy'), btn('Edit'))))),
+  claude: (x) => E('div', { class: 'mine' }, E('div', { class: 'bub', 'data-testid': 'user-message' }, E('p', { style: 'margin:0' }, x.q)), E('div', { class: 'acts' }, btn('Edit'), btn('Copy'))),
+  gemini: (x) => E('user-query', {}, E('div', { class: 'mine' }, E('span', { class: bare ? 'bub' : 'bub user-query-bubble-with-background', style: 'display:block' }, E('div', bare ? {} : { class: 'query-text', dir: 'ltr' }, ...x.q.split('\n').map((l) => E('p', { class: bare ? 'm0' : 'query-text-line', style: 'margin:0' }, l)))))),
+};
+const answer = {
+  chatgpt: (x) => {
+    const txt = html(E('div', { class: 'txt' }), md(x.a));
+    if (kind === 'list') { txt.setAttribute('data-assistant-markdown-root', ''); return E('li', { 'data-message-role': 'assistant', 'data-message-id': `${x.id}-a`, ...(x.busy ? {} : { 'data-message-complete': '' }), style: 'list-style:none' }, txt, E('div', { class: 'acts' }, btn('Copy'))); }
+    const said = E('h4', { class: 'sr-only' }, 'ChatGPT said:');
+    const body = kind === 'response' ? E('div', { 'data-chatgpt-assistant-response': '', ...(x.busy ? {} : { 'data-final-response': '' }) }, said, (txt.setAttribute('data-response-body', ''), txt)) : E('div', {}, said, (bare || txt.setAttribute('data-markdown-text-style', 'assistant-message'), txt));
+    return E('div', { 'data-chatgpt-search-unit-key': `${x.id}:1:assistant`, 'data-chatgpt-search-message-ids': `${x.id}-a` }, body, E('div', { class: 'acts' }, btn('Copy')), ver(x));
+  },
+  claude: (x) => {
+    // (an answer's text comes in blocks, with a folded row for what it did in between)
+    const cut = x.did && !x.busy ? x.a.indexOf('\n\n') : -1;
+    const parts = (cut < 0 ? [x.a] : [x.a.slice(0, cut), x.a.slice(cut + 2)]).map((t) => html(E('div', { class: 'txt' }), md(t)));
+    if (cut >= 0) parts.splice(1, 0, E('div', { 'data-cds': 'TurnStatus' }, E('button', { type: 'button', 'aria-expanded': 'false', class: 'st', style: 'border:0;background:none' }, x.did)));
+    return E('div', { class: 'ans', 'data-testid': 'assistant-message', 'data-cds': 'AssistantMessage', 'data-is-streaming': x.busy ? 'true' : 'false' }, ...parts, E('div', { class: 'acts', role: 'group', 'aria-label': 'Message actions' }, btn('Copy'), btn('Retry')), ver(x));
+  },
+  gemini: (x) => E('model-response', {}, E('response-container', {}, E('message-content', { class: 'model-response-text' }, html(E('div', { class: bare ? 'txt' : 'txt markdown markdown-main-panel', dir: 'ltr', 'aria-busy': x.busy ? 'true' : 'false' }), md(x.a)))), E('div', { class: 'acts' }, btn('Good response'), btn('Copy')), ver(x)),
+};
+const wrap = (el) => E('div', { class: 'w' }, el);
+// one row of the list: Claude has one per message, ChatGPT and Gemini one per exchange
+const rowsNow = () => chat.flatMap((x, i) => (site === 'claude' ? [{ id: `${x.id}q`, x, i, me: true }, ...(x.a === null ? [] : [{ id: `${x.id}a`, x, i }])] : [{ id: x.id, x, i }]));
+function draw(r) {
+  if (site === 'claude') return E('div', { 'data-testid': 'transcript-row' }, wrap(r.me ? mine.claude(r.x) : answer.claude(r.x)));
+  const kids = [mine[site](r.x)];
+  if (site === 'chatgpt' && r.x.did) kids.push(E('div', { class: 'st' }, r.x.did));
+  if (r.x.a !== null) kids.push(answer[site](r.x));
+  return site === 'gemini' ? E('div', { class: bare ? 'w' : 'w conversation-container' }, ...kids) : E('div', { 'data-turn-key': r.x.id }, wrap(E(kind === 'list' ? 'ol' : 'div', { style: 'margin:0;padding:0' }, ...kids)));
+}
+
+// ---------- the page ----------
+const sc = site === 'gemini' ? E('infinite-scroller', { style: 'flex:1;overflow:auto;position:relative' }) : E('div', { ...(site === 'claude' ? { 'data-autoscroll-container': 'true' } : { 'data-app-action-timeline-scroll': '' }), style: `flex:1;min-height:0;overflow-y:auto;${site === 'chatgpt' ? 'display:flex;flex-direction:column-reverse' : ''}` });
+const inner = E('div', { style: site === 'claude' ? 'position:relative;width:100%' : site === 'chatgpt' ? 'flex:none' : 'padding-bottom:60px' });
+const ghost = opt.twice ? E('div', { style: 'display:none' }) : null;
+const box = kind === 'list' ? E('textarea', { name: 'prompt', rows: 1, placeholder: 'Ask anything' }) : E('div', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', class: site === 'gemini' ? 'ql-editor ql-blank' : 'ProseMirror' });
+if (bare) box.setAttribute('role', 'textbox');
+const send = E('button', { type: 'submit', 'aria-label': site === 'chatgpt' ? 'Send' : 'Send message', ...(site === 'gemini' && !bare ? { class: 'send-button' } : {}) }, '↑');
+const form = E(site === 'chatgpt' ? 'form' : 'div', { class: 'ask', ...(site === 'chatgpt' ? (kind === 'list' ? { 'data-mobile-composer': '' } : { 'data-chatgpt-composer': '', 'data-composer-placement': 'thread' }) : {}) }, E('div', { class: 'in' }, site === 'gemini' ? E('rich-textarea', { style: 'flex:1' }, box) : box, send));
+{
+  const rail = E(site === 'gemini' ? 'bard-sidenav' : 'div', { class: 'rail' }, E('b', {}, 'Chats'));
+  for (const t of ['Beams and series', 'Fourier homework 4', 'Fluids, week 7', 'Letter to the housing office']) rail.append(E('a', { href: '#' }, t));
+  sc.append(inner);
+  document.body.append(rail, E(site === 'claude' ? 'div' : 'main', { class: 'stage' }, ...(opt.twice === 'last' ? [sc, ghost] : ghost ? [ghost, sc] : [sc]), form));
+}
+
+// ---------- the list: only what's near the screen is in the page ----------
+const PAD = 20;
+const sizes = new Map(); // row -> how high it was when last in the page
+const els = new Map(); // row -> its element in the page now
+let rows = rowsNow();
+let from = Math.max(0, chat.length - FIRST); // gemini: the exchanges loaded so far, from … to
+let to = chat.length;
+const size = (r) => sizes.get(r.id) ?? GUESS;
+const eye = new ResizeObserver((es) => { for (const e of es) if (e.target.isConnected && e.target.__row) measured(e.target.__row, Math.round(e.borderBoxSize[0].blockSize)); });
+const blank = { a: E('div'), b: E('div') };
+let queued = 0;
+const later = () => { if (!queued) queued = requestAnimationFrame(() => ((queued = 0), lay())); };
+// a row turned out higher or lower than it counted
+function measured(r, h) {
+  const d = h - size(r);
+  if (sizes.has(r.id) && !d) return;
+  const above = site === 'claude' && d && startOf(r) < sc.scrollTop;
+  sizes.set(r.id, h);
+  if (site === 'claude') { lay(); if (above) sc.scrollTop += d; } // (as TanStack Virtual: what starts above the top edge pushes the position along)
+  else later();
+}
+const startOf = (r) => { let y = PAD; for (const o of rows) { if (o.id === r.id) return y; y += size(o); } return y; };
+// put these rows into the page, in their order, and take the others out
+function mount(want) {
+  const keep = new Set(want.map((r) => r.id));
+  for (const [id, el] of els) if (!keep.has(id)) { eye.unobserve(el); el.remove(); els.delete(id); }
+  let prev = site === 'chatgpt' ? blank.a : null;
+  const fresh = [];
+  for (const r of want) {
+    let el = els.get(r.id);
+    if (!el) { el = r.hollow ? E('div', { style: `height:${size(r)}px` }) : draw(r); el.__row = r; els.set(r.id, el); if (!r.hollow) fresh.push(r); }
+    if (prev ? prev.nextSibling !== el : inner.firstChild !== el) prev ? prev.after(el) : inner.prepend(el);
+    prev = el;
+  }
+  for (const r of fresh) eye.observe(els.get(r.id));
+  if (ghost && (fresh.length || ghost.childElementCount !== want.length)) ghost.replaceChildren(...want.map((r) => draw(r)));
+  return fresh;
+}
+let laying = false;
+function lay() {
+  if (laying) return;
+  laying = true;
+  const H = sc.clientHeight;
+  if (site === 'gemini') { mount(rows.slice(from, to)); laying = false; return; }
+  const total = rows.reduce((s, r) => s + size(r), 2 * PAD);
+  // where the screen is in the list, from its top (ChatGPT's scroller counts from the newest end, downwards from 0)
+  const top = site === 'chatgpt' ? total + sc.scrollTop - H : sc.scrollTop;
+  let y = PAD, a = -1, b = -1, ya = 0;
+  const at = rows.map((r, k) => { const s = y; y += size(r); if (y > top - OVER && s < top + H + OVER) { if (a < 0) (a = k), (ya = s); b = k; } return s; });
+  if (a < 0) { a = Math.max(0, rows.length - 3); b = rows.length - 1; ya = at[a] || PAD; }
+  const near = rows.slice(a, b + 1);
+  const want = num('shell', 0) ? rows.map((r, k) => ({ ...r, hollow: k < a || k > b })) : near;
+  if (num('shell', 0)) for (const r of want) { const el = els.get(r.id); if (el && !!el.__row.hollow !== r.hollow) hollow(el, r); }
+  if (site === 'claude') {
+    inner.style.height = `${total}px`;
+    const fresh = mount(want);
+    want.forEach((r) => { const el = els.get(r.id), k = rows.findIndex((o) => o.id === r.id); el.dataset.index = k; const t = `translateY(${at[k]}px)`; if (el.style.transform !== t) Object.assign(el.style, { position: 'absolute', top: 0, left: 0, width: '100%', transform: t }); });
+    laying = false;
+    for (const r of fresh) { const el = els.get(r.id); if (el && el.isConnected) measured(r, el.offsetHeight); }
+    return;
+  }
+  if (!blank.a.isConnected) inner.append(blank.a, blank.b);
+  blank.a.style.height = num('shell', 0) ? `${PAD}px` : `${ya}px`;
+  blank.b.style.height = num('shell', 0) ? `${PAD}px` : `${total - at[b] - size(rows[b])}px`;
+  const fresh = mount(want);
+  let off = 0;
+  for (const r of fresh) { const h = els.get(r.id).offsetHeight; if (h !== size(r)) off++; sizes.set(r.id, h); }
+  laying = false;
+  if (off) later();
+}
+// (?shell=1: a row far away keeps its box and loses what's in it)
+function hollow(el, r) {
+  el.__row = r;
+  if (r.hollow) { eye.unobserve(el); el.style.height = `${size(r)}px`; el.replaceChildren(); }
+  else { el.style.height = ''; el.replaceChildren(...draw(r).childNodes); eye.observe(el); }
+}
+let loading = 0;
+// Gemini: near the top the older exchanges are loaded, near the end (with keep) the newer ones; you stay where you are
+function older() {
+  const was = sc.scrollHeight, y = sc.scrollTop;
+  from = Math.max(0, from - FIRST);
+  lay(); sc.scrollTop = y + sc.scrollHeight - was;
+  if (KEEP) { to = Math.min(to, from + Math.max(KEEP, FIRST)); lay(); }
+}
+function newer() {
+  to = Math.min(chat.length, to + FIRST); lay();
+  if (!KEEP) return;
+  const was = sc.scrollHeight, y = sc.scrollTop;
+  from = Math.max(from, to - Math.max(KEEP, FIRST)); lay(); sc.scrollTop = y + sc.scrollHeight - was;
+}
+sc.addEventListener('scroll', () => {
+  if (site !== 'gemini') return lay();
+  if (loading) return;
+  const more = sc.scrollTop < 120 && from > 0 ? older : to < chat.length && sc.scrollTop + sc.clientHeight > sc.scrollHeight - 120 ? newer : null;
+  if (more) loading = setTimeout(() => { more(); loading = 0; }, 250);
+}, { passive: true });
+new ResizeObserver(() => lay()).observe(sc);
+const atEnd = () => (site === 'chatgpt' ? sc.scrollTop > -40 : sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40);
+const toEnd = () => (sc.scrollTop = site === 'chatgpt' ? 0 : sc.scrollHeight);
+const changed = () => { rows = rowsNow(); if (site === 'gemini') { from = Math.min(from, Math.max(0, chat.length - 1)); } lay(); };
+const anew = (i) => { for (const r of rows) if (r.i === i) { const el = els.get(r.id); if (el) { const n = draw(r); n.__row = r; n.style.cssText = el.style.cssText; if (el.dataset.index) n.dataset.index = el.dataset.index; eye.unobserve(el); el.replaceWith(n); els.set(r.id, n); eye.observe(n); } } };
+
+// ---------- asking the site itself ----------
+let stop = null;
+const busy = (on) => {
+  if (on && !stop) { stop = btn(site === 'claude' ? 'Stop response' : site === 'gemini' ? 'Stop response' : 'Stop streaming'); send.after(stop); send.style.display = 'none'; }
+  if (!on && stop) { stop.remove(); stop = null; send.style.display = ''; }
+};
+async function write(x, a, { ms = 30, step = 9, hold = 0 } = {}) {
+  x.a = ''; x.busy = true; busy(true);
+  changed(); if (site === 'gemini') { to = chat.length; lay(); }
+  // (one element per exchange: the answer joins your question in it)
+  const own = site !== 'claude' && els.get(x.id);
+  if (own && !own.querySelector('.txt')) (own.querySelector('.mine').closest('[data-chatgpt-search-unit-key], li, user-query') || own.querySelector('.mine').parentElement).after(answer[site](x));
+  toEnd();
+  await pause(ms);
+  for (let k = 0; k < a.length; ) {
+    k = Math.min(a.length, k + step);
+    x.a = a.slice(0, k);
+    const row = els.get(site === 'claude' ? `${x.id}a` : x.id);
+    const txt = row && row.querySelector('.txt');
+    const stick = atEnd();
+    if (txt) patch(txt, md(x.a));
+    if (stick) { lay(); toEnd(); }
+    await pause(ms);
+    if (hold && k >= a.length / 2) { await pause(hold); hold = 0; }
+  }
+  x.busy = false; busy(false);
+  // (the site marks it as done; ?anew=1: it draws the finished answer anew)
+  const row = els.get(site === 'claude' ? `${x.id}a` : x.id);
+  if (num('anew', 0)) anew(chat.indexOf(x));
+  else if (row) {
+    const s = row.querySelector('[data-is-streaming]'); if (s) s.setAttribute('data-is-streaming', 'false');
+    const f = row.querySelector('[data-chatgpt-assistant-response]'); if (f) f.setAttribute('data-final-response', '');
+    const l = row.querySelector('li[data-message-role="assistant"]'); if (l) l.setAttribute('data-message-complete', '');
+    const g = row.querySelector('[aria-busy]'); if (g) g.setAttribute('aria-busy', 'false');
+  }
+  if (atEnd()) { await frames(2); toEnd(); }
+}
+const submit = () => {
+  const q = (box.value ?? box.innerText).trim();
+  if (!q || stop) return;
+  if (box.value !== undefined) box.value = ''; else box.replaceChildren();
+  live.say(q, `This is an answer to what you asked: “${q.slice(0, 60)}”.\n\n${LAST}`);
+};
+box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
+form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+send.addEventListener('click', (e) => { e.preventDefault(); submit(); });
+
+// ---------- for tests ----------
+const answerEl = (i) => { const r = rows.find((o) => o.i === i && !o.me); const el = r && els.get(r.id); return (el && (el.querySelector('.ans') || el.querySelector('.txt'))) || null; };
+const still = async () => { for (let n = 0, was = ''; n < 60; n++) { await frames(2); const now = [sc.scrollTop, sc.scrollHeight, ...els.keys()].join(); if (now === was) return; was = now; } };
+window.live = {
+  chat, sc, site, kind,
+  here: () => chat.map((_, i) => i).filter((i) => answerEl(i)),
+  answer: answerEl,
+  async go(i, words) {
+    for (let n = 0; n < 80 && !answerEl(i); n++) {
+      if (site === 'gemini') { sc.scrollTop = i < from ? 0 : sc.scrollHeight; await pause(300); if (!answerEl(i) && !loading) (i < from ? older : newer)(); continue; }
+      const r = rows.find((o) => o.i === i && !o.me);
+      const s = startOf(r);
+      sc.scrollTop = site === 'chatgpt' ? s - (rows.reduce((t, o) => t + size(o), 2 * PAD) - sc.clientHeight) : s;
+      await still();
+    }
+    const a = answerEl(i);
+    const el = (words && [...a.querySelectorAll('p,li,h3,tr,pre,blockquote,.katex-display,.cm-line')].filter((e) => e.textContent.includes(words)).at(-1)) || a;
+    el.scrollIntoView({ block: words ? 'center' : 'start' });
+    await still();
+    if (el.isConnected) el.scrollIntoView({ block: words ? 'center' : 'start' });
+    await still();
+  },
+  async say(q, a, o) { const x = { q, a: null, id: `t${++made}` }; chat.push(x); to = chat.length; changed(); toEnd(); await write(x, a, o); },
+  redraw: (i) => anew(i),
+  async edit(i, q, a, o) { const [x] = [chat[i]]; for (const r of rows) if (r.i >= i) { const el = els.get(r.id); if (el) { eye.unobserve(el); el.remove(); els.delete(r.id); } } chat.splice(i, 1e9, { ...x, q, a: null, v: null, id: `t${++made}` }); to = Math.min(to, chat.length); changed(); await write(chat[i], a, o); },
+  async again(i, a, o) { const x = chat[i]; x.v = x.v || [x.a]; x.v.push(a); x.at = x.v.length - 1; await write(x, a, o); anew(i); },
+  show(i, k) { const x = chat[i]; x.at = k; x.a = x.v[k]; const a = answerEl(i); const t = a && (a.matches('.txt') ? a : a.querySelector('.txt')); if (num('anew', 0) || !t || x.did) anew(i); else patch(t, md(x.a)); },
+  async other(url, list) {
+    history.pushState({}, '', url);
+    await pause(80);
+    for (const el of els.values()) { eye.unobserve(el); el.remove(); }
+    els.clear();
+    chat.splice(0, 1e9, ...list.map(({ q, a, did }) => ({ q, a, ...(did ? { did } : {}), id: `t${++made}` })));
+    from = Math.max(0, chat.length - FIRST); to = chat.length;
+    for (let k = 0; k < 4; k++) { changed(); toEnd(); await frames(1); }
+    await still();
+  },
+};
+lay(); toEnd(); lay();
+(async () => { for (let k = 0; k < 6; k++) { await frames(1); if (opt.at === undefined) toEnd(); } if (opt.at !== undefined) await live.go(+opt.at); window.live.ready = true; })();
+</script>
+</body>
+</html>

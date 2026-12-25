@@ -140,7 +140,7 @@ await page.keyboard.press("Enter");
 await page.waitForTimeout(500);
 await S(".card .err").waitFor({ state: "attached", timeout: 40000 });
 const err = await S(".card .err").innerText();
-ok(/waiting for the answer/.test(err) && /went wrong/.test(err), `clear error: ${err.split("\n")[0].slice(0, 110)}`);
+ok(/^ChatGPT says: "Something went wrong/.test(err), `clear error, in ChatGPT's own words: ${err.split("\n")[0].slice(0, 110)}`);
 await S('[data-act="peek"]').click();
 await page.waitForTimeout(800);
 const h2 = ctx.pages().find((p) => p.url().includes("temporary-chat"));
@@ -165,7 +165,7 @@ await page.waitForTimeout(300);
   const card = S(".card:not(.composer)").nth(n);
   const stuck = await card.locator(".err").waitFor({ state: "attached", timeout: 60000 }).then(() => card.locator(".err").innerText(), () => "");
   if (!stuck) console.log("DIAG bubble:", await card.innerText().catch(() => "(none)"));
-  ok(/got stuck sending your question/.test(stuck) && /tried: real keys/.test(stuck), `a chat box that won't send: a clear error, after trying a real Enter: ${stuck.split("\n")[0].slice(0, 160)}`);
+  ok(stuck.split("\n")[0] === "Margin couldn't ask ChatGPT. Try again, or ask in the main chat.", `a chat box that won't send: one short line: ${stuck.split("\n")[0].slice(0, 160)}`);
   ok(!frames.slice(loads).some((u) => /[?&]q=/.test(u)), "...and no ?q= link (it would only fill the box, after reloading the tab)");
 }
 // Late-2026 ChatGPT: a Send made by a script does nothing, and a ?q= link only fills the

@@ -208,7 +208,8 @@ ok(words(l1) === "On it → Thinking → Searching the web → (the answer)", `i
 const stays = l1.slice(1).map((x, i) => x[0] - l1[i][0]);
 ok(stays.slice(0, 3).every((t) => t >= 1400), `...each for long enough to read it (${stays.join(", ")} ms)`);
 ok(l1[1][0] - l1[0][0] >= THINKS - 700, `...and not before it's true (thinking since about ${THINKS} ms, said after ${l1[1][0] - l1[0][0]} ms)`);
-const l3 = await said(busy);
+let l3 = await said(busy); // (its answer comes about when the first one's does)
+for (let i = 0; i < 40 && !words(l3).includes("(the answer)"); i++) await page.waitForTimeout(100), (l3 = await said(busy));
 ok(/^On it → Trying again → \(the answer\)$/.test(words(l3).replace(/→ \(nothing\) /g, "")), `claude.ai too busy at first: ${words(l3)}`);
 
 // 5) The answer takes their place, and nothing of them is left

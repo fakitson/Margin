@@ -142,7 +142,7 @@ try {
   const result = await until(() => {
     const r = document.querySelector("margin-notes").shadowRoot;
     const a = [...r.querySelectorAll(".card .a")].map((e) => e.innerText).find((t) => /for even/.test(t));
-    const err = [...r.querySelectorAll(".card")].map((e) => e.innerText).find((t) => /got stuck|took too long|didn't/.test(t));
+    const err = [...r.querySelectorAll(".card")].map((e) => e.innerText).find((t) => /stopped answering|couldn't|took too long|didn't/.test(t));
     return a ? { a } : err ? { err } : null;
   }, 60000);
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
@@ -209,7 +209,7 @@ try {
       const cards = [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card")];
       const c = cards[cards.length - 1];
       const txt = c ? c.innerText : "";
-      return cards.length >= 2 && /for even/.test(txt) ? "answered" : /got stuck|took too long|didn't|stopped/.test(txt) ? txt.slice(0, 200) : null;
+      return cards.length >= 2 && /for even/.test(txt) ? "answered" : /couldn't|took too long|didn't|stopped/.test(txt) ? txt.slice(0, 200) : null;
     }, 60000);
     ok(second === "answered", `a question after the group was folded is answered too (${((Date.now() - t1) / 1000).toFixed(1)} s) ${second === "answered" ? "" : second}`);
     ok(seenStates.every((x) => !x.frozen) && seenStates.filter((x) => x.busy).every((x) => x.folded === true), "...with the ChatGPT tab awake and the group folded throughout");

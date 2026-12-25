@@ -13,13 +13,24 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 
 | In `src/` | What it does |
 | --- | --- |
-| `content.js`, `ui-css.js` | Notes in chats: finding lines, the double-click, the layout |
+| `content.js`, `ui-css.js` | Notes in chats: the double-click, asking, saving, the layout |
+| `site.js` | What each site's page looks like: its answers, your messages, the chat box |
+| `anchors.js` | Which line a note belongs to, and finding it again |
+| `stored.js` | A chat's notes: as stored, as shown |
+| `lines.js` | What a line of an answer is, and what it says |
+| `marks.js` | The tint on a noted line, and the line to its note |
+| `quiz.js`, `cards.js` | *Test me*: the questions and how they're read. Flashcards |
+| `note.js`, `words.js` | What chats and websites share: how a note behaves, what an AI is told |
+| `chat.js`, `context.js` | What the AI gets of a chat: reads it, and picks what matters from a long one |
 | `page.js`, `place.js` | Notes on any other website |
 | `md.js` | How every answer looks: text, tables, code, formulas |
 | `layer.js` | What of the site lies over its text (header, menu, dialog): notes go under it |
 | `notes-bar.js` | The notes list and its ⋯ |
 | `claude-api.js`, `claude-proxy.js` | Asks Claude, through claude.ai's own web API |
+| `side-chats.js` | Which of Margin's chats on Claude a question goes to |
+| `trouble.js` | When no answer came: why, and what the note says |
 | `helper.js` | Asks ChatGPT and Gemini, by typing in a background tab |
+| `chatgpt-api.js` | Reads a long chat from ChatGPT itself |
 | `background.js` | Opens those tabs; right-click menu; update check |
 | `popup.*`, `welcome.js` | Settings, and the first page |
 | `notebook.*`, `folders.js`, `sessions.js`, `session-notes.js`, `sort.js` | The page with all your notes |
@@ -29,7 +40,7 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 
 How it fits together: [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**A site changed its page?** The fix is almost always in the selectors at the top of `content.js` (`site`) or `helper.js` (`SITE`).
+**A site changed its page?** The fix is almost always in the selectors in `site.js` or `helper.js` (`SITE`).
 
 ## Tests
 

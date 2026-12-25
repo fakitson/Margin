@@ -196,11 +196,11 @@ function showSync(on, info) {
   $("syncOn").checked = on;
   const h = $("syncHint");
   if (!on) h.textContent = "Off: your notes stay on this computer only.";
-  else if (!info || !info.totalNotes) h.textContent = "Through your browser login, like your bookmarks. Needs your browser's sync on (with Extensions).";
-  else if (info.error) h.textContent = "Your browser paused sync for now. Your notes are safe here; Margin tries again with your next note.";
+  else if (!info || !info.totalNotes) h.textContent = "Like your bookmarks. Turn on your browser's sync (with Extensions).";
+  else if (info.error) h.textContent = "Your browser paused sync. Your notes are safe here.";
   else if (info.syncedNotes < info.totalNotes)
-    h.textContent = `Your newest ${info.syncedNotes} of ${info.totalNotes} notes are synced. Browsers keep sync space small (100 KB), so older notes stay on this computer${hasPicker ? " and in your backup folder" : ""}.`;
-  else h.textContent = `All ${plural(info.totalNotes, "note")} synced, through your browser login. Needs your browser's sync on (with Extensions).`;
+    h.textContent = `Your newest ${info.syncedNotes} of ${info.totalNotes} notes are synced (browsers give little room). The rest stays here${hasPicker ? " and in your backup folder" : ""}.`;
+  else h.textContent = `All ${plural(info.totalNotes, "note")} synced. Your browser's sync must be on (with Extensions).`;
 }
 chrome.storage.local.get(["syncOn", "syncInfo"]).then(({ syncOn, syncInfo }) => {
   showSync(syncOn !== false, syncInfo);
