@@ -103,6 +103,7 @@ async function open(site, live = {}) {
         const tints = [...root.querySelectorAll("svg g.mk")].filter((g) => box(g).height && box(g).bottom > 0 && box(g).top < innerHeight);
         return {
           line: !!line,
+          inSight: !!at && at.top > 60 && at.bottom < innerHeight - 130,
           boxes: asking.length,
           ...(asking[0] ? { text: asking[0].querySelector("textarea").value, seen: shown(asking[0]), typing: root.activeElement === asking[0].querySelector("textarea"), beside: beside(asking[0]), gap: at && Math.round(box(asking[0]).top - at.bottom), quote: asking[0].querySelector(".quote").textContent } : {}),
           notes: cards.filter(shown).length,
@@ -324,11 +325,11 @@ async function placing({ page, ok, until, look, go, S, stored, tinted, anew, own
     const { lines, notes: cards } = await tinted();
     for (const x of lines) if (!notes.some((n) => its(n)(x))) wrong.add(x.slice(0, 60));
     for (const n of told) {
-      // (both looks aren't of the same moment, and the page may still be drawing: then it gets a second)
+      // (only of a line that's on the screen: just above it, the foot of its note still shows. Both looks aren't of the same moment, and the page may still be drawing: then it gets a second)
       const right = async (now) => {
         const at = await look(n.msgIndex, n.says, `Because of ${n.id}`);
         if (at.tinted && now.notes.includes(n.id)) seen.add(n.id);
-        else if (at.line && now.lines.some(its(n)) !== now.notes.includes(n.id)) return false;
+        else if (at.inSight && now.lines.some(its(n)) !== now.notes.includes(n.id)) return false;
         return true;
       };
       if (!(await right({ lines, notes: cards })) && !(await until(async () => right(await tinted()), 1000))) without.add(n.id);
