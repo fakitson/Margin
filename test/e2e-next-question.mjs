@@ -455,6 +455,34 @@ for (const h of ["margin-notes", "margin-page"]) {
   ok(trips.length === 3 && trips.some((t) => t[0] - t.at(-1) > 25), `${name}: near the foot of the window a note makes room for the next answer`, trips);
   ok(!leaps.length && Math.max(...back) <= 3, `${name}: ...it glides there, and never goes up and back again`, trips);
 }
+// An answer longer than its note: the last line in sight fades (there's more), at its end it doesn't.
+// A short one never fades, not even for a moment while it grows.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why long?");
+  const a = await next();
+  const fade = () =>
+    page.evaluate((h) => {
+      const b = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns) .body");
+      const { maskImage, maskSize } = getComputedStyle(b);
+      const past = +(maskSize.match(/\+ ([\d.]+)px/) || [0, 0])[1]; // (how far the fade is moved out of sight)
+      return { fades: maskImage !== "none" && past < 20, left: Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) };
+    }, h);
+  let early = 0;
+  for (const line of ["Because the wall holds the beam there. ", "It can't turn, so the moment is largest at the wall. ", "And it falls to zero at the free end."]) {
+    a.say(line);
+    for (let i = 0; i < 10; i++) (early += (await fade()).fades), await wait(30);
+  }
+  ok(!early, `${name}: a short answer never fades, not while it grows either`, early);
+  a.done(`\n\n${"Twice the length, twice the moment. Twice the load, twice the moment too.\n\n".repeat(12)}`);
+  await until2((l) => !l.busy);
+  await wait(600);
+  const top = await fade();
+  await page.evaluate((h) => (document.querySelector(h).shadowRoot.querySelector(".card:has(.turns) .body").scrollTop = 1e6), h);
+  await wait(200);
+  const bottom = await fade();
+  ok(top.left > 100 && top.fades && !bottom.left && !bottom.fades, `${name}: a long one fades where it goes on, until you're at its end`, { top, bottom });
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

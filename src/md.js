@@ -2048,9 +2048,12 @@ del .katex .base { background: linear-gradient(currentColor, currentColor) 0 55%
 @media screen {
   @supports (animation-timeline: scroll()) {
     .a :is(table, pre, .katex-display, .wide) { mask: linear-gradient(90deg, #000 calc(100% - 28px), transparent) 0 0 / calc(100% + 28px) 100% no-repeat; animation: goes-on linear both; animation-timeline: scroll(self inline); }
+    /* an answer longer than its note: its last line in sight fades, until you're at the end */
+    .card:not(.short, .folding) > .body { animation: goes-down linear both; animation-timeline: scroll(self); animation-range: calc(100% - 26px) 100%; }
     .a :is(table[dir="rtl"], [dir="rtl"] table) { mask-image: linear-gradient(-90deg, #000 calc(100% - 28px), transparent); mask-position: 100% 0; }
   }
 }
+@keyframes goes-down { from, to { mask: linear-gradient(#000 calc(100% - 26px), transparent) 0 0 / 100% 100% no-repeat; } to { mask-size: 100% calc(100% + 26px); } }
 @keyframes goes-on { from { mask-size: 100% 100%; } to { mask-size: calc(100% + 28px) 100%; } }
 /* while an answer arrives: a formula still being written is a quiet placeholder, and a small dot
    breathes at the end of the text (it takes no room, so it never sends a word to the next line; none under a placeholder) */
