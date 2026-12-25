@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites and PDFs: two sentences picked instead of one** (found Dec 25) | Fixed. Next release | No space after the full stop, « oui. », "100 °C.", or a next sentence starting with "iPads". | Each is its own sentence now. 5 checks in `unit-pure`, 4 of them fail on the old code. |
 | **Websites: the question box was dead in a site's pop-up window, and invisible in full screen** (found Dec 25) | Fixed. Next release | The browser draws those above everything, and locks what's outside such a window. | Margin moves in there while you ask, and back when it closes. Pages zoomed by their own code: the box is beside its line again. 6 checks in `e2e-web-lines`; the old code fails in all three places. |
 | **Windows' high contrast: switches in the settings were invisible** (found Dec 25) | Fixed, also on the first page and the notes page. Next release | Same cause as the notes: only shadows and tints. | Lines, a filled switch when it's on, a frame around what's picked. Check in `e2e-web`, failed before. |
 | **Keyboard only: pressing Pin or "Simpler" threw you out of the note** (found Dec 25) | Fixed on websites. Next release. Chats: not looked at yet | The note redraws, and the pressed button was gone. Tab also stopped at an invisible Ask button. | You stay on the button, or land in the field. Tab only stops at what you can see. 2 checks in `e2e-web-lines`, both failed before. |

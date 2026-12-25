@@ -433,6 +433,9 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
   const split = (t) => sentenceEnds(t).map((end, i, all) => t.slice(i ? all[i - 1] : 0, end).trim());
   for (const [what, ...want] of [
     ["plain sentences", "The tide went out.", "Was it cold?", "Very!", "We stayed until dark."],
+    ["a quote closed the French way", "Il a dit « oui. »", "Puis il est parti."],
+    ["degrees and vitamins", "Water boils at 100 °C.", "Ice melts at 0 °C.", "Lemons have vitamin C.", "Then there is iron."],
+    ["names that start small", "The iPhone sold well.", "iPads did too.", "eBay followed."],
     ["titles and initials", "Dr. Marsh met Prof. J. K. Lee and Mrs. Ito near St. Ives.", "They had never spoken before.", "Mr. Lee took notes."],
     ["short forms inside a sentence", "It was built c. 1931 for Smith & Co. by hand, e.g. the walls, the roof, etc. and it still stands.", "Few others do."],
     ["short forms that end a sentence", "They sold lamps, chairs, etc.", "The shop closed in May."],
@@ -463,6 +466,8 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
     const got = split(want.join(cjk ? "" : " "));
     ok(JSON.stringify(got) === JSON.stringify(want), `sentences: ${what}`, got);
   }
+  ok(split("The pool warms up.The tide then returns.[2]It cools again. She said “no.”Nobody spoke.").join("|") === "The pool warms up.|The tide then returns.[2]|It cools again.|She said “no.”|Nobody spoke.", "sentences: a site that forgot the space after a full stop");
+  ok(split("Use Node.js or e.g.this one with Math.Random and example.com/The page.").length === 1, "sentences: ...but names with a dot inside stay whole");
   ok(JSON.stringify(Array.from(sentenceEnds("no full stop at all"))) === "[19]" && sentenceEnds("").length === 1, "sentences: text without an ending is one sentence");
 }
 
