@@ -253,6 +253,9 @@ for (const kind of KINDS) {
       const text = flat(apart.text);
       ok(!apart.err && /^First, a look at the coefficients\./.test(text) && whole(text.replace(/^First, a look at the coefficients\. /, ""), 1), `...its first part stays, also when the site takes it out of the page while the second grows (${text.slice(0, 50)}${short(apart)})`);
     }
+    // (your question is out of the page before Margin has seen it there)
+    const fast = await T.ask("LONG AT ONCE please");
+    ok(!fast.err && /End of long answer \d+\.$/.test(flat(fast.text)) && /^Line 1 of/.test(flat(fast.text)) && fast.late < 4000, `...a long answer that's there at once is found too, ${fast.late} ms after the site (${short(fast)})`);
     const rich = await T.ask("RICH TWOPARTS show me the code");
     const md = await T.kept(rich.id);
     ok(!rich.err && /^First, a look at the coefficients\.\n\nHere is code/.test(md) && /Done here\.$/.test(md.trim()), `...an answer in two parts comes whole (${rich.err || JSON.stringify(md.slice(0, 60))})`);
