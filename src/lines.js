@@ -274,7 +274,7 @@ window.MarginLines = {
         if (all && !norm(div.textContent)) return all; // (just the label: then you mean that)
         mathToTex(div);
         // blocks and table cells keep a space between them ("end.Next" -> "end. Next")
-        div.querySelectorAll("p, li, div, h1, h2, h3, h4, h5, h6, td, th, tr, br, pre, blockquote").forEach((e) => e.after(" "));
+        div.querySelectorAll("p, li, div, h1, h2, h3, h4, h5, h6, td, th, tr, br, pre, blockquote").forEach((e) => (e.before(" "), e.after(" ")));
         const t = norm(div.textContent);
         if (t) return t;
       } catch {}
