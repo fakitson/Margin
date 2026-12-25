@@ -430,7 +430,7 @@ ${globalThis.MarginMd.css}
     const note = el.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="TeX"]');
     const pic = el.querySelector("img[alt]");
     const ml = el.matches("math") ? el : el.querySelector("math[alttext]");
-    const old = el.nextElementSibling; // (MathJax 2 keeps it in a script beside the formula)
+    const old = (el.closest(".MathJax_Display, .MathJax_SVG_Display") || el).nextElementSibling; // (MathJax 2 keeps it in a script beside the formula)
     const t = (note && note.textContent) || (pic && pic.alt) || (ml && ml.getAttribute("alttext")) || (old && /^math\/tex/.test(old.type || "") && old.textContent) || "";
     const bare = norm(t).replace(/^\{\\(?:display|text|script)style\s*([\s\S]*)\}$/, "$1").trim();
     return bare.includes("$") ? "" : bare;
@@ -678,10 +678,13 @@ ${globalThis.MarginMd.css}
       const para = norm(note.context || "").replace(/^… /, "").slice(0, 80);
       const re = seek(q, "\\s+", "[\\s\\S]{0,400}?");
       const code = codeIn(q) != null;
-      if (re) re.lastIndex = Math.max(0, para ? t.indexOf(para) : 0);
+      const pre = norm(note.before).replace(/\s/g, "").slice(-30); // (the words right before it, if they're there; else its paragraph)
+      const lead = pre.length > 7 && new RegExp([...pre].map(escRe).join("\\s*")).exec(t);
+      const start = lead ? lead.index + lead[0].length : para ? Math.max(0, t.search(new RegExp(para.trim().split(" ").map(escRe).join("\\s+")))) : 0;
+      if (re) re.lastIndex = start;
       // (as it stands, its formulas too; else its words in order. From there, or from the top)
       const own = new RegExp(q.split(" ").map(escRe).join("\\s+"), "g");
-      own.lastIndex = re ? re.lastIndex : 0;
+      own.lastIndex = start;
       const m = own.exec(t) || own.exec(t) || (re && (re.exec(t) || re.exec(t)));
       at = m ? m.index : -1;
       if (m) t = `${t.slice(0, at)}⟦${code ? m[0] : q}⟧${t.slice(at + m[0].length)}`;
@@ -2858,22 +2861,25 @@ ${globalThis.MarginMd.css}
     // the page's letters, and how many come before each of them (and end with it)
     const wanted = new Set([...formulas, ...pics]);
     const spots = [];
-    const plain = (t) => t.replace(/\s+/g, "").normalize("NFKD").toLowerCase(); // (a browser says a typeset S as 𝑆)
+    const plain = (t) => t.replace(/\s+/g, "").normalize("NFKD").toLowerCase().replace(/ς/g, "σ").replace(/ß/g, "ss"); // (a browser says a typeset S as 𝑆)
     let page = "";
     let gap = ""; // the space just before
+    let open = null; // the one just before, until the words after it
     const starts = new Map();
     const walk = (n) => {
       if (n.nodeType === 3) {
         if (getComputedStyle(n.parentElement).visibility !== "visible") return;
         page += plain(n.data);
-        if (n.data) gap = /\s$/.test(n.data) ? " " : "";
-      } else if (n.nodeType === 1 && !n.matches(UNREAD) && getComputedStyle(n).display !== "none" && !(n.localName !== "summary" && n.parentElement.matches("details:not([open])"))) {
+        if (!n.data) return;
+        gap = /\s$/.test(n.data) ? " " : "";
+        if (open) open = void Object.assign(open, { then: /^\s/.test(n.data) ? " " : "", next: n });
+      } else if (n.nodeType === 1 && !n.matches(`${UNREAD}, svg title, svg desc, iframe, textarea`) && getComputedStyle(n).display !== "none" && !(n.localName !== "summary" && n.parentElement.matches("details:not([open])"))) {
         if (n.localName === "br") gap = "\n";
         starts.set(n, page.length);
         const spot = wanted.has(n) && { el: n, from: page.length, gap };
         if (spot) spots.push(spot);
-        for (const c of n.childNodes) walk(c);
-        if (spot) (spot.to = page.length), (gap = "");
+        if (!n.matches("video, audio, canvas")) for (const c of n.childNodes) walk(c); // (their text is for browsers that can't show them)
+        if (spot) (spot.to = page.length), (gap = ""), (open = spot);
       }
     };
     walk(within);
@@ -2914,7 +2920,11 @@ ${globalThis.MarginMd.css}
         const b = blockAt(el);
         const goesOn = b !== el && starts.get(b) < s.from; // (in a line, after its first words)
         if (s.to > s.from) {
-          if (here.startsWith(page.slice(s.from, s.to), n)) edits.push([goesOn ? after : at[n], ends[n + s.to - s.from - 1], `${goesOn ? s.gap : ""}${tex}`]);
+          if (!here.startsWith(page.slice(s.from, s.to), n)) continue;
+          // (its sentence goes on in the same line, whatever line breaks the formula's bits had)
+          const end = ends[n + s.to - s.from - 1];
+          const more = b !== el && s.next && blockAt(s.next) === b && /^\s*\n/.test(text.slice(end)) && s.next.previousElementSibling?.localName !== "br";
+          edits.push([goesOn ? after : at[n], more ? end + /^\s*/.exec(text.slice(end))[0].length : end, `${goesOn ? s.gap : ""}${tex}${more ? s.then : ""}`]);
         } else if (goesOn) edits.push([after, 0, `${s.gap}${tex}`]);
         else if (b === el || !/\S/.test(b.innerText)) edits.push([after && lineEnd(after), 0, after ? `\n${tex}` : `${tex}\n`]);
         else edits.push([n < at.length ? at[n] : text.length, 0, `${tex} `]);
@@ -2927,8 +2937,9 @@ ${globalThis.MarginMd.css}
     let out = "";
     let from = 0;
     for (const [a, b, s] of edits.sort((x, y) => x[0] - y[0])) {
-      if (a < from && b) continue;
-      out += text.slice(from, Math.max(from, a)) + s;
+      if (b && b <= from) continue;
+      out += text.slice(from, Math.max(from, a));
+      out += /\s$/.test(out) ? s.replace(/^ /, "") : s;
       from = Math.max(from, a, b);
     }
     return out + text.slice(from);
