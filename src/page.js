@@ -554,10 +554,36 @@ ${globalThis.MarginMd.css}
     for (let el = node && (node.nodeType === 1 ? node : node.parentElement); el && (el = el.closest(FORMULA)); el = el.parentElement) if (texOf(el)) f = el;
     return f;
   }
+  // A site that puts each word in a box of its own (a transcript that lights up as it's read, a title that
+  // moves): a word in such a row is a piece of its line.
+  const oneWord = (el) => {
+    const t = el.childElementCount > 40 ? "" : el.textContent;
+    return t.length < 60 && /^\s*\S{1,40}\s*$/.test(t);
+  };
+  const wordRows = new WeakMap(); // (looked at once: a page can have thousands of words)
+  const rowOfWords = (row) => {
+    const n = row.childNodes.length;
+    const had = wordRows.get(row);
+    if (had && had.n === n) return had.is;
+    const cs = getComputedStyle(row);
+    const all = /flex$/.test(cs.display) && /^row/.test(cs.flexDirection) ? [...row.children] : [];
+    const is = all.length > 3 && all.filter(oneWord).length >= all.length * 0.75;
+    wordRows.set(row, { n, is });
+    return is;
+  };
+  const wordInRow = (el) => !!el.parentElement && rowOfWords(el.parentElement) && oneWord(el) && !(parseFloat(getComputedStyle(el).paddingLeft) > 4);
+  // ...often with no space between them, only a gap
+  function gapBefore(el) {
+    const p = el.previousSibling;
+    if (!p || p.nodeType !== 1 || getComputedStyle(el).display === "inline" || !oneWord(el) || !oneWord(p) || /\s$/.test(p.textContent)) return false;
+    const [a, b] = [p.getBoundingClientRect(), el.getBoundingClientRect()];
+    return !!a.width && !!b.width && (Math.abs(b.left - a.right) > 1.5 || Math.abs(b.top - a.top) > a.height / 2);
+  }
   // A block of its own (a paragraph, a list item, a cell), not a piece inside a line.
   const isBlock = (el) => {
     const d = getComputedStyle(el).display;
     if (/^(none|inline|contents|ruby|math)/.test(d)) return /^inline-/.test(d) && el.textContent.length > SHORT_LINE;
+    if (wordInRow(el)) return false;
     // (a big first letter, as in magazines, is still part of its word)
     return getComputedStyle(el).cssFloat === "none" || el.textContent.trim().length > 2;
   };
@@ -650,7 +676,10 @@ ${globalThis.MarginMd.css}
         if (f) say(`$${f}$`, n.parentElement);
         else if (unseen(n) || (!n.contains(range.startContainer) && aside(n))) return;
         else if (n.tagName === "BR") out.push(" ");
-        else visitAll(n);
+        else {
+          if (gapBefore(n)) out.push(" ");
+          visitAll(n);
+        }
       }
     };
     visit(range.commonAncestorContainer);
@@ -716,6 +745,7 @@ ${globalThis.MarginMd.css}
           if (!tex && (unseen(c) || aside(c))) continue;
           const own = isBlock(c);
           if (own) put(null, "\n");
+          else if (gapBefore(c)) put(null, " ");
           if (tex) put(c, "\uFFFC");
           else if (!own) visit(c);
           if (own) put(null, "\n");
@@ -879,7 +909,8 @@ ${globalThis.MarginMd.css}
       const own = new RegExp(q.split(" ").map(escRe).join("\\s+"), "g");
       own.lastIndex = start;
       const whole = seek(norm((cards.get(note.id) || {}).words) || q, "\\s+", "[\\s\\S]{0,400}?"); // (with the words in it that nobody sees)
-      const m = own.exec(t) || own.exec(t) || (re && (re.exec(t) || re.exec(t))) || (whole && whole.exec(t));
+      const tight = () => (q.length > 7 && q.length < 600 ? new RegExp(q.split(" ").map(escRe).join("\\s*")).exec(t) : null); // (each word in a box of its own: no spaces between them)
+      const m = own.exec(t) || own.exec(t) || (re && (re.exec(t) || re.exec(t))) || (whole && whole.exec(t)) || tight();
       at = m ? m.index : -1;
       if (m) t = `${t.slice(0, at)}⟦${code ? m[0] : q}⟧${t.slice(at + m[0].length)}`;
     }

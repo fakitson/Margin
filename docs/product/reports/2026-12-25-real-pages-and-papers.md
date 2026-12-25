@@ -54,5 +54,7 @@
 - **A test that failed now and then was a real bug:** "ChatGPT stopped answering" for an answer that was there. Fixed.
 - **A half-typed question could be hidden under the site's header** while you went on typing. Now it comes back into sight.
 - **The same script in the PDF viewer** (a paper, slides, lots of zooming): 118 questions, nothing to fix. Not checked: answers cut off by a reload; whether you can read the answer was checked for some of them only.
+- **And on our copies of ChatGPT's and Gemini's pages:** nothing to fix.
+- **Websites that put every word in a box of its own:** a double-click gave you one word. Now the line. Left as it is: an ad in the middle of a sentence cuts it in two, and a line that is itself a button (some transcripts) stays a button.
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.

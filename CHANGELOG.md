@@ -8,6 +8,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Split screen: ask one more thing about the same line,** and the answer is in sight. Your earlier notes there shrink to their title.
 - **Small windows and split screen:** Margin's button makes way while you type in a note. A pinned note stays whole.
 - **Websites:** notes no longer lie on each other next to a box that scrolls.
+- **Websites: the whole line, also where every word sits in a box of its own** (texts that light up as they're read).
 - **Notes stay under a site's bars.** Scrolling at the wrong moment could leave them on top until you reloaded.
 
 ## v1.5.1

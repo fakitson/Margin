@@ -51,6 +51,14 @@ const K = (tex, displayMode) => katex.renderToString(tex, { displayMode, output:
 const W = (tex) => `<span class="mwe-math-element"><span style="display:none"><math alttext="{\\displaystyle ${tex}}"><mi>x</mi></math></span><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="180" height="60" alt="{\\displaystyle ${tex}}"></span>`;
 const MATHS_PAGE = `<!doctype html><title>Pool maths</title><style>${fs.readFileSync(path.join(src, "vendor/katex/katex.min.css"), "utf8")}body{font:16px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 80px 180px}</style><main><h1>Pool maths</h1><p>What a pool loses in an hour is found from its size and how long the sea stays away.</p><dl><dd>${W("E={\\frac {V}{2t}}")}</dd></dl><p>Here ${W("V")} is the water in it, and ${W("t")} the hours it lies dry.</p>${Array.from({ length: 6 }, (_, i) => `<p>Pool ${i + 1} was measured twice a day for a month, in all weathers.</p>`).join("")}<p>The salt left is ${K("S_0 = m/V")}, and after a day:</p>${K("S = \\frac{m}{V - Et}", true)}<p><svg width="20" height="20"><title>An icon nobody reads</title><rect width="9" height="9"/></svg><video width="40" height="20">Your browser can't play this.</video>With ${K("z")} litres.</p><div class="MathJax_Display"><span class="MathJax">d = 4 m</span></div><script type="math/tex; mode=display">d = 4m</script><div>Loose words <br>on two lines with ${K("q")} in them<ul><li>first ${K("r")}</li><li>second</li></ul></div><p>Above the cliff the rate r is low. Call ${K("S_9")} the last.</p><table><tr><td>rate</td><td>${K("k_r")}</td></tr></table><dl>${["a=1", "b=2", "c=3"].map((t) => `<dd>${W(t)}</dd>`).join("")}</dl><pre>def pool(n):
     return n</pre><p>Nobody has counted what lives in them.</p><p id="alone">${K("S_9")}</p><p id="end">So the last pools of summer hold ${K("S_9")}</p></main>`;
+// each word in a box of its own: a transcript that lights up as it's read, a title that moves
+const SAID = ["The wall holds the beam, so nothing turns there.", "Doubling the length makes the tip move eight times as far."];
+const NEAR = ["A longer beam bends more.", "Its tip moves eight times as far when you double it."];
+const boxed = (tag, css, said = SAID) => said.join(" ").split(" ").map((w) => `<${tag} style="${css}">${w}</${tag}>`).join("");
+const ALOUD = `<!doctype html><title>Read along</title><style>body{font:17px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 900px 180px}</style><main><h1>Read along</h1><p>Press a word to hear it. The text lights up while it is read to you.</p>
+<p id="row" style="display:flex;flex-wrap:wrap;gap:0 5px">${boxed("span", "")}</p><div id="near" style="margin:30px 0">${boxed("div", "display:inline-block;margin-right:5px", NEAR)}</div>
+<h2 id="moves" style="display:flex;gap:9px">${["Why", "beams", "bend", "down"].map((w) => `<span>${[...w].map((c) => `<i style="display:inline-block;font-style:normal">${c}</i>`).join("")}</span>`).join("")}</h2>
+<div id="facts" style="display:flex;gap:40px"><div>Length of the beam</div><div>Load at the tip</div><div>Stiffness of steel</div><div>Width at the wall</div></div></main>`;
 // a site that tells its pages apart by "?v=…" alone, as many video sites, forums and course sites do
 const TALKS = { crab: ["How crabs count", "Fiddler crabs know how many steps they are from home, even when they can't see the burrow.", "They were made to walk over sandpaper, and came home just as straight."], kelp: ["Why kelp is not a plant", "Kelp has no roots at all, only a claw that holds on to the rock while the blades do the eating.", "It can grow half a metre in a single day."] };
 const talk = (v) => `<div id="talk"><h1>${TALKS[v][0]}</h1>${TALKS[v].slice(1).map((t, i) => `<p id="t${i + 1}">${t}</p>`).join("")}<p>${"Subscribe for a new talk every week, and tell us what you'd like to hear about next. ".repeat(3)}</p></div>`;
@@ -62,6 +70,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   req.on("end", async () => {
     if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
     if (p === "/watch") return res.writeHead(200, { "content-type": "text/html" }), res.end(`<!doctype html><title>${TALKS[searchParams.get("v")][0]} - Talks</title><style>body{font:17px/1.6 sans-serif;margin:0}#talk{width:660px;margin:30px 0 900px 200px}</style>${talk(searchParams.get("v"))}`);
+    if (p.endsWith("/Read_along")) return res.writeHead(200, { "content-type": "text/html" }), res.end(ALOUD);
     if (p.endsWith("/Pool_maths")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MATHS_PAGE);
     if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
     if (!(req.headers.host || "").startsWith("claude.ai")) return res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-wiki.html")));
@@ -1414,6 +1423,40 @@ await clearAll();
   await ask("what is it?");
   const alone = (/<the_page>\n([^]*?)\n<\/the_page>/.exec(bodies.at(-1)) || [])[1] || "";
   ok(alone.includes("lives in them.\n\n⟦$S_9$⟧\n\nSo the last") && alone.split("⟦").length === 2, "...and a formula on a line of its own is marked where you asked", alone.slice(-300));
+}
+
+// ---------- each word in a box of its own ----------
+{
+  await page.goto("https://wiki.example/wiki/Read_along");
+  await pause(700);
+  const picks = async (sel, word) => {
+    await dbl(sel, word);
+    const q = (await look()).notes.find((n) => n.asking)?.quote;
+    await page.keyboard.press("Escape");
+    await pause(200);
+    return q;
+  };
+  const all = SAID.join(" ");
+  const row = await picks("#row", "holds");
+  ok(row === all, "each word in a box of its own (a transcript that's read aloud): you get the line, not one word", row);
+  const title = await page.locator("#moves span").nth(1).boundingBox();
+  await page.mouse.dblclick(title.x + 6, title.y + title.height / 2);
+  await pause(140);
+  const moves = (await look()).notes.find((n) => n.asking)?.quote;
+  await page.keyboard.press("Escape");
+  await pause(200);
+  ok(moves === "Why beams bend down", "...a title with a box for every letter too", moves);
+  const fact = await picks("#facts", "tip");
+  ok(fact === "Load at the tip", "...but things side by side stay apart", fact);
+  await dbl("#near", "eight");
+  const glued = (await look()).notes.find((n) => n.asking)?.quote;
+  await ask("why eight?");
+  ok(glued === NEAR.join(" ") && bodies.at(-1).includes(`⟦${glued}⟧`), "...with only a gap between them: its words don't run together, also not in what the assistant reads", { glued, sent: (bodies.at(-1).match(/⟦[^⟧]*⟧/) || [])[0] });
+  await page.reload();
+  await pause(1500);
+  const back = (await look()).notes;
+  const line = await page.locator("#near").boundingBox();
+  ok(back.length === 1 && back[0].shown && back[0].top < line.y + line.height && back[0].bottom > line.y, "...and after a reload the note is back beside it", { back, line });
 }
 
 // ---------- a PDF: Margin's own viewer opens (e2e-pdf checks the rest); it can't summarise yet ----------
