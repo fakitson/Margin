@@ -378,6 +378,19 @@ if (only !== "chat") {
     let foot = await look();
     for (const t0 = Date.now(); foot[0] !== "cookies" && Date.now() - t0 < 2000; foot = await look()) await wait(50);
     ok(foot[0] === "cookies" && foot[1] < 720 && foot[2] > 760, "website: a bar at the foot of the window: the notes go under that too", foot);
+    // (Margin looks around in small steps. Scrolling between two of them once made it stay above the bars for good)
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+    for (let i = 0; i < 24; i++) {
+      await page.evaluate((y) => scrollTo(0, y), i % 2 ? 0 : 260);
+      await wait(150 + 23 * (i % 7));
+      await page.evaluate((y) => scrollTo(0, y), i % 2 ? 330 : 40);
+      await wait(20 + 11 * (i % 5));
+    }
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    await page.evaluate(() => scrollTo(0, 0));
+    for (const t0 = Date.now(); (foot = await look())[0] !== "cookies" && Date.now() - t0 < 2500; ) await wait(50);
+    ok(foot[0] === "cookies", "website: ...also after a lot of scrolling on a slow computer", foot);
   }
   {
     // A note made bigger lies over the header, from its first frame to its last (the shade behind it, too)

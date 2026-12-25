@@ -2,6 +2,10 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## Next release
+
+- **Notes stay under a site's bars.** Scrolling at the wrong moment could leave them on top until you reloaded.
+
 ## v1.5.0
 
 **Margin on PDFs. Any lecture, any line.**

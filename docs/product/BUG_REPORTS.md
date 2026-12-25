@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites: notes could lie over a site's header or cookie bar until you reload** (found Dec 25, on v1.5.0; there since v1.4.0) | Fixed. Next release | Margin checks that its notes can still be seen. If you scrolled during that check, it looked in the old place and gave up on going under. | It only looks where the note is now. Check in `e2e-panels`, fails 3 of 3 on the old code. |
 | **On a website, a new question could get an old answer** (found Dec 25, on v1.4.0) | Fixed in v1.5.0 | You left while the answer came, came back much later and asked something else in that note. | Each question has its own name. Checks in `e2e-web-kept`. |
 | **On a website, an answer could stay on its dots** (found Dec 25, on v1.4.0) | Fixed in v1.5.0 | The browser had stopped Margin's background part. Claude's answer reached nobody. | It gets through. If not, Margin asks again by itself. Checks in `e2e-web-kept`. |
 | **Leave a website, come back: the question was asked again** (found Dec 25, on v1.4.0) | Fixed in v1.5.0 | Margin forgot the answer it already had. | It keeps it for you. Checks in `e2e-web-kept`. |

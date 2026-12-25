@@ -1,6 +1,6 @@
 # Dec 25: tried on real pages and papers
 
-**Done, on the branch. Not released.**
+**Done, released in v1.5.0.**
 
 - **Offline while asking:** Margin waits for the internet, then asks by itself. ChatGPT and Gemini too.
 - **The right line:** a heading's "#" is left out. "Z1, . . . , Zn" doesn't cut a sentence any more. Nor do hidden words for screen readers. Japanese reading aids stay out.
@@ -46,3 +46,7 @@
 **Checked:** the website and PDF suites, the main chat suites, and copies of real websites, papers and slides.
 
 **Not checked:** the smaller chat suites after the last fixes, and the real claude.ai, chatgpt.com and gemini.google.com ([#35](https://github.com/fakitson/margin/issues/35)).
+
+## After v1.5.0
+
+- **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.

@@ -2728,7 +2728,10 @@ ${globalThis.MarginMd.css}
     goTo(Math.min(z ?? TOP, under.length ? low : TOP), under);
     // 4. and every note must still be there to see and to press
     if (under.length && !over.size)
-      for (const [sx, sy] of spots) {
+      for (const [sx, sy, rec] of spots) {
+        // (this may be a few frames later: only where that note still is, or the page scrolled on)
+        const b = rec.card && rec.card.getBoundingClientRect();
+        if (!b || sx < b.left || sx > b.right || sy < b.top || sy > b.bottom || rec.card.style.visibility === "hidden" || rec.card.classList.contains("away")) continue;
         const hit = document.elementFromPoint(sx, sy);
         if (hit && hit !== host && !ofBar(hit)) {
           stubborn = true;
