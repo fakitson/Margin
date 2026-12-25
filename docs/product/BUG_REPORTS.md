@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **On docs sites, a heading's quote ended in "#"** (found Dec 25, on v1.3.1) | Fixed. Next release | That sign is the site's own link to the heading. | Left out: of the quote, the highlight and the question. Check in `e2e-web-lines`, failed before. |
 | **Your internet drops right after you ask on a website: no answer, or a stuck note** (found Dec 24, on v1.3.1) | Fixed. Next release | Margin typed the question into a background tab, which had no internet either. | Margin checks the connection first. A short drop: it waits. Offline: the note says so, and asks by itself once you're back. ChatGPT and Gemini too. Checks in `e2e-web`, failed before. |
 | **You select words in an answer that's still coming; when it's done, your selection is gone** (found Dec 24, on v1.3.1) | Fixed. Next release | At the end the whole note was drawn anew. | The answer stays where it is, only what's new changes. Chats, websites, PDFs. Check in `e2e-web-lines`, failed before. |
 | **Words sat a hair too high in a note's small buttons** (found Dec 24, on v1.3.1) | Fixed on websites. Next release. Chats: still to do | Browsers centre the line, not the letters: 1.5 px off. | The letters are centred now. Check in `e2e-web`, failed before. |

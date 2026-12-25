@@ -635,6 +635,11 @@ ${globalThis.MarginMd.css}
         b = a + ends[i];
         if (i) a += ends[i - 1];
       }
+      // the site's own link sign ("#", "¶") beside a heading isn't part of the line
+      const said = bits.filter((x) => x.n && x.at < b && x.at + x.s.length > a && /\S/.test(x.s));
+      const sign = (x) => x && x !== bit && x.n.nodeType === 3 && /^\s*[#¶§🔗]\s*$/u.test(x.s) && x.n.parentElement.closest("a[href]");
+      if (sign(said.at(-1))) b = said.at(-1).at;
+      if (sign(said[0])) a = said[0].at + said[0].s.length;
       range = stretch(bits, flat, a, b);
     }
     if (!range || !onText(range, e)) return null;
