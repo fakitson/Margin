@@ -762,5 +762,50 @@ for (const [name, md] of Object.entries(WIDE)) {
   ok(r.cuts && /^[/. ]+$/.test(r.cuts) && r.same && r.short === "a/b", `a long path goes on in the next line after a / or a dot, its text unchanged (${JSON.stringify(r)})`);
   ok(r.edges === "clone", `code over two lines keeps its rounded edges (${r.edges})`);
 }
+// Answers full of formulas, sign by sign, in a narrow note: no $ flashes by, nothing shown goes away
+// again, and the note only ever grows. (A price keeps its $.)
+{
+  const T = [
+    "It depends on the **boundary conditions**:\n\n1. **Fixed end:** $v(0) = 0$ and $v'(0) = 0$\n2. **Free end:** $M(L) = 0$, $V(L) = P$\n3. **Pinned:** $v = 0$, $M = 0$\n\n**Tip:** draw the shape first.",
+    "Yes. Take the derivative and set it to zero:\n\n$$\\frac{d}{dx}\\left(ax^2 + bx + c\\right) = 2ax + b = 0 \\implies x = -\\frac{b}{2a}$$\n\nThis is the **vertex**, the lowest point if $a > 0$.",
+    "1. Start with the equation:\n\n   $$EI\\frac{d^2v}{dx^2} = M(x)$$\n\n2. Integrate once:\n\n   $$EI\\frac{dv}{dx} = \\int M(x)\\,dx + C_1$$\n\n3. Use $v'(0)=0$, so $C_1 = 0$.\n\n✅ **Done**",
+    "Your step is **wrong**: you forgot the chain rule.\n\n~~$\\frac{d}{dx}\\sin(2x) = \\cos(2x)$~~\n\n$$\\frac{d}{dx}\\sin(2x) = 2\\cos(2x)$$\n\nThe inner function $2x$ gives the extra **2**.",
+    "| Feature | TCP | UDP | Best for |\n|---|:-:|:-:|---|\n| Reliable | ✅ | ❌ | Files, web pages |\n| Fast | ❌ | ✅ | Games, video calls |\n\n**Bottom line:** need every byte? TCP.",
+    "The integral is \\(\\int_0^1 x^2\\,dx = \\tfrac{1}{3}\\).\n\n\\[\n\\sigma = \\frac{M y}{I} = \\frac{12 \\cdot 10^6 \\cdot 150}{4.5 \\cdot 10^7} = 40\\ \\mathrm{N/mm^2} < 235\\ \\mathrm{N/mm^2}\n\\]\n\nSo it holds.",
+    "$$\\begin{aligned}\n2x + 3 &= 7 \\\\\n2x &= 4 \\\\\nx &= 2\n\\end{aligned}$$\n\nCheck: $2 \\cdot 2 + 3 = 7$ ✓",
+    "The matrix $A = \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}$ has determinant $\\det A = 1\\cdot4 - 2\\cdot3 = -2$, so it's *invertible*.",
+    "It costs $20 a month, or $200 a year. That's $40 less.",
+  ];
+  const r = await page.evaluate((T) => {
+    const card = window.BODY.closest(".card");
+    const busy = card.classList.contains("busy");
+    card.classList.add("busy");
+    card.style.width = "248px";
+    const a = window.A;
+    const seen = [];
+    for (const t of T) {
+      let high = 0;
+      let long = 0;
+      for (let i = 1; i <= t.length; i++) {
+        a.innerHTML = window.M.renderMd(t.slice(0, i), i < t.length);
+        const c = a.cloneNode(true);
+        c.querySelectorAll(".katex-mathml").forEach((e) => e.replaceWith(""));
+        const x = c.textContent;
+        const h = Math.round(a.getBoundingClientRect().height);
+        const at = t.slice(Math.max(0, i - 20), i);
+        if (/\\[a-zA-Z([]|\*\*|~~|\$(?!\d)/.test(x) || (!t.includes("costs") && x.includes("$"))) seen.push(["raw", at]);
+        if (h < high - 2) seen.push([`${high}→${h}px`, at]);
+        if (x.length < long - 3) seen.push(["gone", at]);
+        high = h;
+        long = x.length;
+      }
+      if (t.includes("costs") && !a.textContent.includes("$20 a month, or $200 a year. That's $40 less.")) seen.push(["price", a.textContent]);
+    }
+    if (!busy) card.classList.remove("busy");
+    card.style.width = "340px";
+    return seen;
+  }, T);
+  ok(!r.length, `answers with formulas arrive without a flash or a jump (${r.length}: ${JSON.stringify(r.slice(0, 6))})`);
+}
 ok(!errors.length, `no page errors${errors.length ? `: ${errors[0]}` : ""}`);
 await browser.close();
