@@ -1162,6 +1162,8 @@ function runsOn(all, i) {
   if (down < 0 && b.left > a.right - size) return alike(b) && /^\s*\p{Ll}/u.test(b.text) && !/[.!?:]["”’)\]]*\s*$/.test(a.text); // the foot of a column: the sentence goes on at the top of the next one
   if (!alike(b) || down < 0.5 * size || down > 1.9 * size) return false;
   if (Math.min(a.right, b.right) - Math.max(a.left, b.left) < 0.4 * Math.min(a.right - a.left, b.right - b.left)) return false; // (another column)
+  // ("…the value of" / "B.": the last word of a sentence, not the start of a list)
+  if (/^\s*\p{L}\.\s*$/u.test(b.text) && !/[.!?:;]["”’)\]]*\s*$/.test(a.text)) return true;
   if (startsItem(all, i + 1)) return false;
   if (/^\s*\p{Ll}/u.test(b.text) || /[,;-]\s*$/.test(a.text)) return true; // in the middle of a sentence
   const near = all.slice(Math.max(0, i - 8), i + 9).filter(alike);

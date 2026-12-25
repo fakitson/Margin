@@ -96,7 +96,7 @@ endstream endobj
 trailer<</Root 1 0 R>>
 %%EOF`);
 // (slides by LaTeX number their points without a dot; and a sentence whose second line starts with a number)
-const POINTS_TEXT = `BT /F1 16 Tf 72 700 Td (1) Tj 24 0 Td (Cut the list of sites into blocks that overlap) Tj -24 -20 Td (2) Tj 24 0 Td (Work out one family tree for every block) Tj -24 -60 Td (For the whole group of forty people we bought) Tj 0 -20 Td (2 apples each, and they were gone by noon.) Tj ET`;
+const POINTS_TEXT = `BT /F1 16 Tf 72 700 Td (1) Tj 24 0 Td (Cut the list of sites into blocks that overlap) Tj -24 -20 Td (2) Tj 24 0 Td (Work out one family tree for every block) Tj -24 -60 Td (For the whole group of forty people we bought) Tj 0 -20 Td (2 apples each, and they were gone by noon.) Tj 0 -60 Td (What we never get to see is the value of) Tj 0 -20 Td (B.) Tj ET`;
 const POINTS = Buffer.from(`%PDF-1.4
 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
@@ -677,6 +677,9 @@ await ready(page);
   ok(one.line === "1 Cut the list of sites into blocks that overlap" && two.line === "2 Work out one family tree for every block", "points numbered without a dot: each is a line of its own", [one.line, two.line]);
   const run = await dbl(page, 1, "apples each");
   ok(run.line === "For the whole group of forty people we bought 2 apples each, and they were gone by noon.", "...a sentence whose next line starts with a number stays one", run.line);
+  await esc(page);
+  const last = await dbl(page, 1, "never get");
+  ok(last.line === "What we never get to see is the value of B.", "...and one whose last line is a single letter", last.line);
   await esc(page);
 }
 
