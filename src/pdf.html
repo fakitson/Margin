@@ -174,6 +174,11 @@
     body > * { display: none !important; }
     body::before { content: "To print this PDF, use the print button at the top of Margin's viewer."; display: block; padding: 40px; font-size: 16px; }
   }
+  /* Windows' high contrast switches shadows and tints off: a page gets an edge, and its paper keeps the tint of the line you asked about */
+  @media (forced-colors: active) {
+    .page { outline: 1px solid CanvasText; }
+    .band, .fig { forced-color-adjust: none; }
+  }
 </style>
 </head>
 <body>

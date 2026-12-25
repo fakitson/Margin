@@ -275,6 +275,15 @@ ok(!(await stored("margin-web:https://school.example/files/week2.pdf")), "(none 
   await tab.close();
 }
 
+// ---------- Windows' high contrast: no shadows, no tints ----------
+await page.emulateMedia({ forcedColors: "active" });
+const hc = await page.evaluate(() => {
+  const band = document.querySelector(".band");
+  return { edge: getComputedStyle(document.querySelector(".page")).outlineStyle, band: band && getComputedStyle(band).forcedColorAdjust };
+});
+ok(hc.edge === "solid" && hc.band === "none", "Windows' high contrast: pages have an edge, the lines you asked about keep their tint", hc);
+await page.emulateMedia({ forcedColors: "none" });
+
 // ---------- 5. delete, undo, fold ----------
 await page.bringToFront();
 if (!(await M(".mb-open").count())) await pill().click();

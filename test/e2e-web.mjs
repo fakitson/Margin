@@ -756,6 +756,16 @@ ok(cmds.some((c) => c.name === "summarise-page" && /S$/.test(c.shortcut || "")),
   const set = await ctx.newPage();
   await set.goto(`chrome-extension://${extId}/src/popup.html`);
   ok(await set.locator("#web").isChecked(), "switch: Settings shows Use Margin on any website, on");
+  // Windows' high contrast: no shadows, no tints
+  await set.emulateMedia({ forcedColors: "active" });
+  await set.waitForTimeout(300);
+  const hc = await set.evaluate(() => {
+    const line = (q) => ((c) => c.outlineStyle === "solid" && parseFloat(c.outlineWidth) >= 1)(getComputedStyle(document.querySelector(q)));
+    const on = document.querySelector("#web");
+    return { choice: line("#length .thumb"), off: line("#studyMode"), on: getComputedStyle(on).backgroundColor !== getComputedStyle(on, "::after").backgroundColor };
+  });
+  ok(hc.choice && hc.off && hc.on, "Settings in Windows' high contrast: you see which choice is picked and which switches are on", hc);
+  await set.emulateMedia({ forcedColors: "none" });
   await set.locator("#more > summary").click();
   ok((await set.locator("#everywhere").isVisible()) && (await set.locator("#sumChip").isVisible()) && (await set.locator("#engine").isVisible()), "switch: its details are under More settings");
   await set.locator("label:has(#web)").click();

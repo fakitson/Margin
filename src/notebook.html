@@ -237,6 +237,14 @@
     main { padding: 24px 18px 70px; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  /* Windows' high contrast switches shadows and tints off: lines instead */
+  @media (forced-colors: active) {
+    .sn, .srt, .menu, .toast, .pv-bar, .chips b, .sort-wait .bar { outline: 1px solid CanvasText; outline-offset: -1px; }
+    :is(.card, .pill, .find input, .new input, .rename, .menu input, .sort input, .toast button, .pv-bar button):not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -1px; }
+    :is(.f-item, .s-item)[aria-current="true"]:not(:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+    .sort-wait .bar i { background: Highlight; }
+    .menu button:is(:hover, :focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+  }
 </style>
 </head>
 <body>
