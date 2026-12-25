@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Chats: a double-click on a main point asked about the first point under it** (found Dec 25, on v1.4.0). Same for a step with a formula or code under it | Fixed. Next release | Margin only knew the innermost lines. In Gemini, and where ChatGPT's chat is read from the page, main points didn't reach the AI either. | A main point is a line of its own. Older notes still find theirs. Checks in `e2e-big` and `e2e-gemini`, fail on the old code. |
 | **Chats: a source's little pill ended up in the quote** (found Dec 25, on v1.4.0): "…says so Wikipedia+2 and…" | Fixed. Next release | ChatGPT and Gemini put sources inside the sentence. | Left out: of the quote and of what the AI gets. Checks in `e2e-math` and `e2e-big`, both fail on the old code. |
 | **Chats: words glued together at a line break** (found Dec 25, on v1.4.0): "fixedno slope" | Fixed. Next release | Common in tables. Glued in the note's quote and in what the AI gets. | A space stays. Old notes still find their line. Check in `e2e-math`, fails on the old code. |
 | **Chinese keyboard: switching language with Shift could turn Margin off** (found Dec 25, on v1.4.0) | Fixed. Next release | Shift twice is Margin's on/off. *Shift, a letter, Shift* counted too. | Only twice in a row counts. Check in `e2e`, fails on the old code. |

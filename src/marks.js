@@ -75,7 +75,7 @@ window.MarginMarks = {
       markEls.push({ el, part });
       // a code block, table row or quote is a block: mark the block, not every row inside it
       if (!part && el.matches(ATOMIC_SEL) && !el.matches(".katex-display")) return markSvg(el.getBoundingClientRect(), color, cls);
-      let range = part && partRange(el, part);
+      let range = partRange(el, part) || partRange(el);
       if (!range) {
         range = document.createRange();
         range.selectNodeContents(el);
