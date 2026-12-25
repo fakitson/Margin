@@ -487,6 +487,34 @@ for (const h of ["margin-notes", "margin-page"]) {
   ok(top.left > 100 && top.fades && !bottom.left && !bottom.fades, `${name}: a long one fades where it goes on, until you're at its end`, { top, bottom });
   ok(!top.above && bottom.above, `${name}: and at the top, once you've scrolled down`, { top, bottom });
 }
+// Asking the next question leaves the answer you're reading where it is: your first question
+// isn't put above it then (the note's title says what it's about).
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  const a = await next();
+  a.say("Because the wall holds the beam there.");
+  a.done("");
+  await until2((l) => !l.busy);
+  await wait(700);
+  const first = () =>
+    page.evaluate((h) => {
+      const c = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns)");
+      return Math.round(c.querySelector(".turns .a").getBoundingClientRect().top - c.getBoundingClientRect().top + c.querySelector(".body").scrollTop);
+    }, h);
+  const before = await first();
+  await page.locator(h).locator(".card:has(.turns) .foot input").click();
+  await page.keyboard.type("And at the tip?");
+  await page.keyboard.press("Enter");
+  const b = await next();
+  await wait(300);
+  const asked = await first();
+  b.say("None at all.");
+  b.done("");
+  await wait(700);
+  const shown = await page.evaluate((h) => [...document.querySelector(h).shadowRoot.querySelectorAll(".card .turns > .q")].filter((q) => q.offsetHeight).map((q) => q.textContent), h);
+  ok(Math.abs(asked - before) <= 1 && Math.abs((await first()) - before) <= 1 && shown.join() === "And at the tip?", `${name}: a follow-up doesn't push down the answer above it`, { before, asked, shown });
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

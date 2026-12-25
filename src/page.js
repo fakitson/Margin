@@ -293,7 +293,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .asking .more button:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
 /* a follow-up starts a new little section: a hairline, then your question */
 .q { font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: -.01em; margin: 14px 0 6px; padding-top: 14px; border-top: 1px solid var(--hair); }
-.q:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.turns > .q:first-child { display: none; } /* (the title says it, as in chats) */
 /* (how an answer looks is in src/md.js: the same as in the chats) */
 .a { font-size: 13.5px; line-height: 1.55; }
 ${globalThis.MarginMd.css}
@@ -1256,7 +1256,7 @@ ${globalThis.MarginMd.css}
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `${i || note.turns.length > 1 ? `<div class="q"${dir(t.q)}>${esc(t.q)}</div>` : ""}<div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? meanwhile.html(t) : "")}</div>`;
+            return `<div class="q"${dir(t.q)}>${esc(t.q)}</div><div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? meanwhile.html(t) : "")}</div>`;
           })
           .join("")}</div>
         ${note.error ? errorHtml(note) : ""}
