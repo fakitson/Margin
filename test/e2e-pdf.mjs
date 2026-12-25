@@ -96,15 +96,16 @@ endstream endobj
 trailer<</Root 1 0 R>>
 %%EOF`);
 // (slides by LaTeX number their points without a dot; and a sentence whose second line starts with a number)
-const POINTS_TEXT = `BT /F1 16 Tf 72 700 Td (1) Tj 24 0 Td (Cut the list of sites into blocks that overlap) Tj -24 -20 Td (2) Tj 24 0 Td (Work out one family tree for every block) Tj -24 -60 Td (For the whole group of forty people we bought) Tj 0 -20 Td (2 apples each, and they were gone by noon.) Tj 0 -60 Td (What we never get to see is the value of) Tj 0 -20 Td (B.) Tj ET`;
+const POINTS_TEXT = `BT /F1 16 Tf 72 700 Td (1) Tj 24 0 Td (Cut the list of sites into blocks that overlap) Tj -24 -20 Td (2) Tj 24 0 Td (Work out one family tree for every block) Tj -24 -60 Td (For the whole group of forty people we bought) Tj 0 -20 Td (2 apples each, and they were gone by noon.) Tj 0 -60 Td (What we never get to see is the value of) Tj 0 -20 Td (B.) Tj ET BT /F1 12 Tf 72 400 Td (To fit the model to the data, type this:) Tj /F2 12 Tf 0 -16 Td (> first <- lm\\(sales ~ year,) Tj 0 -14 Td (            data = shops\\)) Tj 0 -14 Td (> second <- update\\(first, . ~ . + region\\)) Tj 0 -14 Td (> plot\\(second\\)) Tj ET`;
 const POINTS = Buffer.from(`%PDF-1.4
 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
-3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 6 0 R>>>>>>endobj
 4 0 obj<</Length ${POINTS_TEXT.length}>>stream
 ${POINTS_TEXT}
 endstream endobj
 5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+6 0 obj<</Type/Font/Subtype/Type1/BaseFont/Courier>>endobj
 trailer<</Root 1 0 R>>
 %%EOF`);
 // (one page with a password on it, "open sesame")
@@ -680,6 +681,12 @@ await ready(page);
   await esc(page);
   const last = await dbl(page, 1, "never get");
   ok(last.line === "What we never get to see is the value of B.", "...and one whose last line is a single letter", last.line);
+  await esc(page);
+  const code = await dbl(page, 1, "second <-");
+  ok(code.line === "> second <- update(first, . ~ . + region)", "code: a command is a line of its own", code.line);
+  await esc(page);
+  const long = await dbl(page, 1, "shops");
+  ok(/^> first <- lm\(sales ~ year,\s+data = shops\)$/.test(long.line), "...with all of its lines when it goes on, and not the sentence above it", long.line);
   await esc(page);
 }
 

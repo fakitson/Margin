@@ -1152,9 +1152,24 @@ function listNo(l) {
   return (l.listNo = gap > 0.3 * l.size ? +n.data : 0);
 }
 const startsItem = (all, i) => STARTS_ITEM.test(all[i].text) || (listNo(all[i]) > 0 && all.slice(Math.max(0, i - 8), i + 9).some((l) => listNo(l) > 0 && Math.abs(listNo(l) - listNo(all[i])) === 1 && Math.abs(l.left - all[i].left) < l.size));
+// A line of code: every letter as wide as the next (its line number may be set differently), and not five
+// plain words in a row: some papers are typed like that from start to end.
+const coded = (l) => (l.coded ??= /[^\s\d]/.test(l.text) && !/^\W*(?:\p{L}[\p{L}'’-]*[,.]?\s+){4}\p{L}/u.test(l.text) && l.bits.every((n) => !/[^\s\d]/.test(n.data) || /mono/i.test(n.parentElement.style.fontFamily)));
+// Each is a line of its own, unless a bracket is still open or it ends in a comma or a sign: lm(y ~ x,
+const openAt = (all, i) => {
+  const plain = all[i].text.replace(/"[^"]*"|'[^']*'/g, "");
+  return Math.max(0, (plain.match(/[([]/g) || []).length - (plain.match(/[)\]]/g) || []).length + (i > 0 && codeOn(all, i - 1) ? openAt(all, i - 1) : 0));
+};
+function codeOn(all, i) {
+  const [a, b] = [all[i], all[i + 1]];
+  if (!coded(a) || !coded(b) || b.top < a.mid || b.mid - a.mid > 1.9 * Math.max(a.size, b.size) || /^\s*(?:R?>|>>>|\$|In ?\[)\s/.test(b.text)) return false;
+  return (a.codeOn ??= openAt(all, i) > 0 || /(?:[,+*=|&~\\]|<-|%>%|<<)\s*$/.test(a.text));
+}
 // Does line i run on into the next one?
 function runsOn(all, i) {
   const [a, b] = [all[i], all[i + 1]];
+  if (coded(a) && coded(b)) return codeOn(all, i);
+  if (coded(b) && /:\s*$/.test(a.text)) return false; // ("…type this:", and the code under it)
   if (formulaLine(a) || formulaLine(b) || cells(all[i - 1], a) || cells(b, all[i + 2])) return false;
   const size = Math.max(a.size, b.size);
   const alike = (x) => Math.abs(x.size - a.size) <= 0.14 * size;
