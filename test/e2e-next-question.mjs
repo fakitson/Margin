@@ -464,9 +464,10 @@ for (const h of ["margin-notes", "margin-page"]) {
   const fade = () =>
     page.evaluate((h) => {
       const b = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns) .body");
-      const { maskImage, maskSize } = getComputedStyle(b);
+      const { maskImage, maskSize, maskPosition } = getComputedStyle(b);
       const past = +(maskSize.match(/\+ ([\d.]+)px/) || [0, 0])[1]; // (how far the fade is moved out of sight)
-      return { fades: maskImage !== "none" && past < 20, left: Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) };
+      const above = maskImage !== "none" && Math.abs(parseFloat(maskPosition.split(",").pop().trim().split(" ").pop())) < 4;
+      return { above, fades: maskImage !== "none" && past < 20, left: Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) };
     }, h);
   let early = 0;
   for (const line of ["Because the wall holds the beam there. ", "It can't turn, so the moment is largest at the wall. ", "And it falls to zero at the free end."]) {
@@ -477,11 +478,14 @@ for (const h of ["margin-notes", "margin-page"]) {
   a.done(`\n\n${"Twice the length, twice the moment. Twice the load, twice the moment too.\n\n".repeat(12)}`);
   await until2((l) => !l.busy);
   await wait(600);
+  await page.evaluate((h) => (document.querySelector(h).shadowRoot.querySelector(".card:has(.turns) .body").scrollTop = 0), h);
+  await wait(200);
   const top = await fade();
   await page.evaluate((h) => (document.querySelector(h).shadowRoot.querySelector(".card:has(.turns) .body").scrollTop = 1e6), h);
   await wait(200);
   const bottom = await fade();
   ok(top.left > 100 && top.fades && !bottom.left && !bottom.fades, `${name}: a long one fades where it goes on, until you're at its end`, { top, bottom });
+  ok(!top.above && bottom.above, `${name}: and at the top, once you've scrolled down`, { top, bottom });
 }
 ok(!errors.length, "no errors on any page", errors);
 
