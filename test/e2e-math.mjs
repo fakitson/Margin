@@ -228,12 +228,17 @@ const UNIT_SRC = [
     sel.addRange(r3);
     const s3 = M.selectionText(sel);
     sel.removeAllRanges();
-    return { l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2, s3 };
+    // line breaks inside a line (AIs love them in table cells)
+    const brs = document.createElement("div");
+    brs.innerHTML = "<table><tbody><tr><td>Wall</td><td>fixed<br>no slope</td><td><ul><li>one</li><li>two</li></ul></td></tr></tbody></table><p>Cut the beam.<br>Sum the moments.</p><blockquote><p>First.</p><p>Second.</p></blockquote>";
+    const breaks = ["tr", "p", "blockquote"].map((q) => M.lineText(brs.querySelector(q))).join(" / ");
+    return { breaks, l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2, s3 };
   });
   ok(/^“.+” in \$f\(x\) = x\^2\$$/.test(ln.s3), `a symbol inside a formula: just that symbol, with its formula for context (${ln.s3})`);
   ok(ln.l1 === "Let $f(x) = x^2$ and y2 too.", `lineText: TeX once, html-only formula once (${ln.l1})`);
   ok(ln.disp === "$$b_n = \\frac{4}{n\\pi}$$", `lineText: display line (${ln.disp})`);
   ok(ln.tr === "1 | $\\frac{4}{\\pi}$", `lineText: table row reads cell | cell (${ln.tr})`);
+  ok(ln.breaks === "Wall | fixed no slope | one two / Cut the beam. Sum the moments. / First. Second.", `lineText: words on either side of a line break stay apart (${ln.breaks})`);
   ok(ln.s1 === "$f(x) = x^2$ and y2 to", `selectionText: a selection starting inside a formula takes the whole formula (${ln.s1})`);
   ok(ln.s2 === "is high. Next", `selectionText: paragraphs keep a space between them (${ln.s2})`);
 
