@@ -92,7 +92,7 @@
   }
 
   async function run(m) {
-    const post = (x) => chrome.runtime.sendMessage({ type: "proxy-progress", reqId: m.reqId, ...x }).catch(() => {});
+    const post = (x) => chrome.runtime.sendMessage({ type: "proxy-progress", reqId: m.reqId, to: m.to, ...x }).catch(() => {});
     let last = 0;
     const onText = (t) => {
       // at most ~12 updates a second (the whole answer comes again at the end)
@@ -102,7 +102,7 @@
         post({ text: t });
       }
     };
-    const alive = setInterval(() => post({ alive: true }), 20000);
+    const alive = setInterval(() => post({ alive: true }), 5000);
     const onStep = (step) => post({ step }); // what's being done for it, before its first words
     // (uploaded once per side chat tried: the upload may belong to that chat, so another chat
     // can't point to it)

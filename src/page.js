@@ -868,13 +868,26 @@ ${globalThis.MarginMd.css}
       waiting.set(reqId, w);
       const watch = setInterval(() => {
         if (!waiting.has(reqId) || retired) return clearInterval(watch);
-        if (Date.now() - w.heard > 45000) {
+        const quiet = Date.now() - w.heard;
+        if (quiet > 45000) {
           clearInterval(watch);
           waiting.delete(reqId);
           reject(new Error("Margin lost touch with its background tab. Try again."));
         }
+        // the background part speaks every 5 s: gone quiet, it may have been stopped. If it doesn't
+        // know this question any more, it's sent again, once.
+        if (quiet < 12000 || w.resent) return;
+        chrome.runtime
+          .sendMessage({ type: "gpt-status", reqId })
+          .then((r) => {
+            if (!waiting.has(reqId) || w.resent || !r) return;
+            w.heard = Date.now();
+            if (!r.known) (w.resent = true), ask().catch(() => {});
+          })
+          .catch(() => {});
       }, 2000);
-      chrome.runtime.sendMessage({ type: "page-ask", reqId, ...payload }).catch(() => {
+      const ask = () => chrome.runtime.sendMessage({ type: "page-ask", reqId, ...payload });
+      ask().catch(() => {
         waiting.delete(reqId);
         reject(new Error("Margin was just updated. Reload this page and ask again."));
       });

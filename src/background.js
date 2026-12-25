@@ -199,9 +199,11 @@ const loadLately = chrome.storage.session
   .catch(() => {});
 const backIn = new Map(); // reqId -> the tab its page came back in
 const onItsWay = new Set(); // questions from websites being answered
+const strays = new Map(); // reqId -> when Claude's tab last spoke of a question from before this part was stopped
+const knows = (id) => active.has(id) || pending.has(id) || onItsWay.has(id) || Date.now() - (strays.get(id) || 0) < 15000;
 function haveIt(msg, tabId) {
   const done = lately.get(msg.reqId);
-  if (!done && !active.has(msg.reqId) && !pending.has(msg.reqId) && !onItsWay.has(msg.reqId)) return false;
+  if (!done && !knows(msg.reqId)) return false;
   backIn.set(msg.reqId, tabId);
   if (done) relay(tabId, done);
   return true;
@@ -959,7 +961,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "gpt-status") {
     // the page hasn't heard from us in a while: do we still have its question?
-    loadJobs.then(() => reply({ known: active.has(msg.reqId) || pending.has(msg.reqId) }));
+    loadJobs.then(() => reply({ known: knows(msg.reqId) }));
     return true;
   }
   if (msg.type === "gpt-ask" && sender.tab) {
@@ -1313,7 +1315,18 @@ async function claudeTab(originTab, skip) {
   return st.workerTabId;
 }
 
-// (ms: how long that tab may stay silent. It gives a sign of life every 20 s; how long an answer may
+const passOn = (tabId, m) => relay(tabId, { type: "gpt-progress", reqId: m.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, engine: "claude" } : {}) });
+// The browser stopped this background part while Claude was answering: that tab goes on, and its
+// answer still gets to your page. (If it fails, the page asks once more: see send in page.js.)
+const viaProxy = new Set(); // questions askViaProxy is seeing to
+chrome.runtime.onMessage.addListener((m, sender) => {
+  if (!m || m.type !== "proxy-progress" || !m.to || !sender.tab || viaProxy.has(m.reqId) || onItsWay.has(m.reqId)) return;
+  if (m.done || m.error) strays.delete(m.reqId);
+  else strays.set(m.reqId, Date.now());
+  if (typeof m.text === "string" && !m.error) passOn(m.to, m);
+});
+
+// (ms: how long that tab may stay silent. It gives a sign of life every 5 s; how long an answer may
 // take is up to claude-api.js.)
 function askViaProxy(msg, originTab, tabId, ms = 180000) {
   return new Promise((resolve, reject) => {
@@ -1324,15 +1337,17 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
       chrome.runtime.onMessage.removeListener(listener);
       chrome.tabs.onRemoved.removeListener(gone);
       clearTimeout(timer);
+      viaProxy.delete(msg.reqId);
       fn(v);
     };
+    viaProxy.add(msg.reqId);
     const listener = (m, sender) => {
       if (!m || m.type !== "proxy-progress" || m.reqId !== msg.reqId || !sender.tab || sender.tab.id !== tabId) return;
       wait();
       if (m.alive) return;
       if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0, noUpload: !!m.noUpload, partial: m.partial || "" }));
       if (m.step) return relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: m.step });
-      relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, engine: "claude" } : {}) });
+      passOn(originTab.id, m);
       if (m.done) end(resolve);
     };
     const gone = (id) => id === tabId && end(reject, Object.assign(new Error("tab closed"), { status: 0 }));
@@ -1341,7 +1356,7 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
     wait();
     chrome.runtime.onMessage.addListener(listener);
     chrome.tabs.onRemoved.addListener(gone);
-    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
+    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, to: originTab.id, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
       (r) => r || end(reject, Object.assign(new Error("no Margin in that claude.ai tab"), { status: 0, noProxy: true, tabId }))
     );
   });

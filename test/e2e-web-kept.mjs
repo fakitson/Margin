@@ -182,6 +182,12 @@ const asked = (v, q) => (v.notes || []).some((n) => n && n.turns && n.turns.some
   await p.close();
 }
 claude = answers;
+const stopBg = async (p) => {
+  const c = await ctx.newCDPSession(p);
+  const bgPart = (await c.send("Target.getTargets")).targetInfos.find((t) => t.type === "service_worker");
+  await c.send("Target.closeTarget", { targetId: bgPart.targetId });
+  await pause(300);
+};
 const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.startsWith(q) && t.a.includes(`Because of ${q}`)));
 {
   // the page in two windows: one gets the answer, you type your next question in the other and close that
@@ -206,13 +212,26 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await until(p, () => went.includes("WORD3"));
   await p.goto("https://news.example/elsewhere");
   await pause(3500);
-  const c = await ctx.newCDPSession(p);
-  const bgPart = (await c.send("Target.getTargets")).targetInfos.find((t) => t.type === "service_worker");
-  await c.send("Target.closeTarget", { targetId: bgPart.targetId });
-  await pause(300);
+  await stopBg(p);
   await p.goto(url(6));
   const l = await until(p, (l) => l.text.includes("Because of WORD3"), 8000);
   ok(l.text.includes("Because of WORD3") && went.filter((q) => q === "WORD3").length === 1, "you left, and come back later: the answer is there, without asking again", { went, l });
+  await p.close();
+}
+{
+  // the browser stops Margin's background part while the answer comes
+  const p = await open(7);
+  await ask(p, 0, "WORD4 why?");
+  await until(p, () => went.includes("WORD4"));
+  await stopBg(p);
+  const l = await until(p, (l) => l.text.includes("Because of WORD4"), 9000);
+  ok(l.text.includes("Because of WORD4") && went.filter((q) => q === "WORD4").length === 1, "Margin's background part is stopped meanwhile: the answer still arrives, asked once", { went, l });
+  // ...and while claude.ai's tab goes with it: it's asked again by itself
+  await ask(p, 1, "WORD5 why?");
+  await until(p, () => went.includes("WORD5"));
+  await Promise.all([stopBg(p), ...ctx.pages().filter((t) => t.url().startsWith("https://claude.ai")).map((t) => t.close())]);
+  const m = await until(p, (l) => l.text.includes("Because of WORD5"), 32000);
+  ok(m.text.includes("Because of WORD5"), "...and with it claude.ai's tab: it's asked again by itself", { went, m });
   await p.close();
 }
 ok(!errors.length, "no errors on the pages", errors);
