@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Touch screen: a tap on a note's top right corner deleted it** (found Dec 25, on v1.3.1) | Fixed on websites. Next release. Chats: still to do, built the same way | The small buttons were there before you could see them. | The first tap only brings them up. Check in `e2e-web-lines`, failed before. |
 | **Some websites: a double-click on certain words did nothing** (found Dec 25) | Fixed. Next release | The site shows them through a component of its own (a glossary term, a post). Margin thought the click was outside the text. | Those words are a line too. Its buttons stay buttons. Check in `e2e-web-lines`, failed before. |
 | **Japanese pages: the small reading aids got mixed into the words** ("漢字かんじ", found Dec 25) | Fixed. Next release | They were read like normal text. | Left out. Also: "。" ends a sentence before "pH" too. Checks in `e2e-web-lines` and `unit-pure`, failed before. |
 | **Some websites' tables: only one cell came along, not the row** (found Dec 25) | Fixed. Next release | Those tables are built without table tags. | Their rows are found too. Check in `e2e-web-lines`, failed before. |

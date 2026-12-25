@@ -5,6 +5,7 @@
 - **Offline while asking:** Margin waits for the internet, then asks by itself. ChatGPT and Gemini too.
 - **The right line:** a heading's "#" is left out. "Z1, . . . , Zn" doesn't cut a sentence any more. Nor do hidden words for screen readers. Japanese reading aids stay out.
 - **More websites:** tables and texts built in unusual ways work too.
+- **Touch screens:** a tap can't delete a note by accident. Chats: still to do.
 
 **Done, in the PDF part. Not on GitHub yet.**
 
