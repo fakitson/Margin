@@ -621,6 +621,17 @@ ${globalThis.MarginMd.css}
     const long = el.textContent.trim().length;
     return long > 2 && long < 1200 && !el.closest(FORMULA) && !texOf(el) && (p.nodeType === 3 || !isBlock(p) || aside(p));
   }
+  // Lines broken by hand (a .txt file): without the empty space each one starts with.
+  function unindented(r) {
+    const { startContainer: n, startOffset: a, endOffset: b } = r;
+    if (n.nodeType !== 3 || n !== r.endContainer || b - a > 5000 || !/\n[^\S\n]+\S/.test(n.data.slice(a, b)) || !/^(pre|break)/.test(getComputedStyle(n.parentElement).whiteSpaceCollapse || getComputedStyle(n.parentElement).whiteSpace)) return [r];
+    return [...n.data.slice(a, b).matchAll(/\S(?:[^\n]*\S)?/g)].map((m) => {
+      const q = document.createRange();
+      q.setStart(n, a + m.index);
+      q.setEnd(n, a + m.index + m[0].length);
+      return q;
+    });
+  }
   // The pieces of a line, without what's set aside in it: usually just the one.
   const cutUp = new WeakMap();
   function pieces(range) {
@@ -646,6 +657,7 @@ ${globalThis.MarginMd.css}
       out.push(r);
     }
     if (!from) out.push(range);
+    if (!PDF) out = out.flatMap(unindented);
     cutUp.set(range, out);
     return out;
   }
@@ -847,6 +859,46 @@ ${globalThis.MarginMd.css}
     if (ends[ends.length - 1] !== text.length) ends.push(text.length);
     return ends;
   }
+  // Text wrapped by hand (a .txt file, an RFC, old course notes): its lines break where the next word
+  // didn't fit, in the middle of a sentence. From where to where the lines around a..b run on in one
+  // piece, or null: they are lines of their own (code, a poem, an address, a list).
+  function wrapped(flat, a, b, kept) {
+    const line = (from, to) => {
+      const raw = flat.slice(from, to).replace(/\s+$/, "");
+      const t = raw.trimStart();
+      return { from, to, t, wide: kept ? raw.length : t.replace(/\s+/g, " ").length };
+    };
+    // (letters and spaces, no columns, no signs of code)
+    const prose = ({ t }) => {
+      const letters = (t.match(/[\p{L}\p{M}\s]/gu) || []).length;
+      return letters > t.length * 0.8 && !/\S {3,}\S|\t|[{}=]$|=>|[=!]=| = |\w\(\w*[,)]|\w\[\w|^(?:\/\/|\/\*|#|--|<|\$ )/.test(t);
+    };
+    const starts = ({ t }) => /^(?:[-–•*+]|o(?= {2})|\d{1,3}[.)]|\(?\p{L}\)|\[\d+\])\s/u.test(t); // an item of a list
+    const list = [line(a, b)];
+    if (!prose(list[0])) return null;
+    for (let i = 0; i < 60 && !starts(list[0]) && list[0].from > 0; i++) {
+      const to = list[0].from - 1;
+      const up = line(to ? flat.lastIndexOf("\n", to - 1) + 1 : 0, to);
+      if (!up.t || !prose(up)) break;
+      list.unshift(up);
+    }
+    for (let i = 0; i < 60 && list.at(-1).to < flat.length; i++) {
+      const from = list.at(-1).to + 1;
+      const end = flat.indexOf("\n", from);
+      const down = line(from, end < 0 ? flat.length : end);
+      if (!down.t || !prose(down) || starts(down)) break;
+      list.push(down);
+    }
+    const full = Math.max(...list.map((x) => x.wide));
+    // (some lines have to start in the middle of a sentence)
+    if (list.length < 2 || full < 50 || list.slice(1).filter((x) => /^\p{Ll}/u.test(x.t)).length < (list.length - 1) * 0.3) return null;
+    const runsOn = (x, next) => x.wide + 1 + /^\S+/.exec(next.t)[0].length > full * 0.92;
+    let i = list.findIndex((x) => x.from === a);
+    let j = i;
+    while (i && runsOn(list[i - 1], list[i])) i--;
+    while (j < list.length - 1 && runsOn(list[j], list[j + 1])) j++;
+    return i === j ? null : [list[i].from, list[j].to];
+  }
   // A block's own text, piece by piece: { n: a text node or a formula, s: its characters, at }, with
   // a "\n" wherever a line has to end (a <br>, a line of code, a block inside it).
   function ownText(block) {
@@ -938,6 +990,7 @@ ${globalThis.MarginMd.css}
     const block = blockAt(hull ? hull.parentElement : at);
     if (!block || !block.contains(e.target)) return null; // (e.target: a site's own component, when the words show inside one)
     let range = PDF ? null : rowOf(block);
+    let run = null;
     if (!range) {
       const bits = PDF ? PDF.paragraph(at) : ownText(block);
       const bit = bits.find((b) => b.n === at || (b.n && b.n.nodeType === 1 && b.n.contains(at)));
@@ -947,8 +1000,10 @@ ${globalThis.MarginMd.css}
       let a = pos ? flat.lastIndexOf("\n", pos - 1) + 1 : 0;
       let b = flat.indexOf("\n", pos);
       if (b < 0) b = flat.length;
-      if (lengthOf(flat.slice(a, b)) > SHORT_LINE && !block.closest("pre, h1, h2, h3, h4, h5, h6")) {
-        const ends = sentenceEnds(flat.slice(a, b));
+      if (!PDF && !f && !block.closest("h1, h2, h3, h4, h5, h6")) run = wrapped(flat, a, b, /^(pre|break)/.test(getComputedStyle(block).whiteSpaceCollapse || getComputedStyle(block).whiteSpace));
+      if (run) [a, b] = run;
+      if (run || (lengthOf(flat.slice(a, b)) > SHORT_LINE && !block.closest("pre, h1, h2, h3, h4, h5, h6"))) {
+        const ends = sentenceEnds(flat.slice(a, b).replace(/\n/g, " "));
         const i = ends.findIndex((end) => pos - a < end);
         b = a + ends[i];
         if (i) a += ends[i - 1];
@@ -968,7 +1023,7 @@ ${globalThis.MarginMd.css}
     if (!range || !onText(range, e)) return null;
     const said = read(range);
     if (!said || (locked && lengthOf(said) < 25)) return null; // (locked: a sentence, not a label of an app or a game)
-    const quote = !f && isCode(block) ? asCode(said.slice(0, 1400)) : said;
+    const quote = !f && !run && isCode(block) ? asCode(said.slice(0, 1400)) : said;
     const word = picked.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
     return { range, quote, picked, word: !f && askable(word) && word !== said ? { range: r.cloneRange(), quote: word } : null };
   }

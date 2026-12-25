@@ -37,10 +37,40 @@ print(total)</code></pre></main>`;
 // a long list of references in two columns; the 70th or so starts in one and goes on in the next
 const REFS = Array.from({ length: 140 }, (_, i) => `<li>Miller, J. (${1900 + i}). "On the slope of beam number ${i}, and how it was measured in the field over many years". <i>Journal of Beams${i % 9 ? "" : " and other things that bend under a load in some way or other, sooner or later"}</i>.</li>`).join("");
 const COLUMNS = `<!doctype html><meta charset="utf-8"><title>References</title><style>body{font:14px/21px sans-serif;margin:0}main{width:760px;margin:30px 0 300px 40px}ol{columns:2;column-gap:32px;margin:0}</style><main><h1>References</h1><ol>${REFS}</ol></main>`;
+// text wrapped by hand: a .txt file as the browser shows it, and an old page with a <br> per line
+const WRAPPED = `3.1.  How a tide is measured
+
+   A gauge on the pier writes down the height of the water every six
+   minutes, day and night. The numbers are sent ashore by radio, where
+   somebody (usually a machine) throws out the ones that a passing boat
+   has spoiled. What is left over is called the clean record.
+
+   o  A float rises and falls in a pipe that is open only at the bottom,
+      so that waves are kept out and only the slow tide comes in.
+   o  A sensor on the sea floor weighs the water that is above it now.
+
+   for h in heights: total = total + clean(h) * weight[station] * 60
+   print(total / number_of_heights, station, "metres above the datum")
+
+   The sea is calm tonight and slow
+   The moon lies fair upon the straits
+
+   Station          Height          Hours
+   North pier       2.41            06:12
+`;
+const TXT = `<!doctype html><html><head><meta charset="utf-8"><title>tides.txt</title></head><body><pre style="word-wrap: break-word; white-space: pre-wrap;">${WRAPPED}</pre></body></html>`;
+const OLD = `<!doctype html><meta charset="utf-8"><title>Tides</title><body style="font:16px serif;margin:30px"><h1>Tides</h1>
+The moon pulls on the water, and the water on the near side of<br>
+the earth is pulled the hardest. That is why there is a bulge of<br>
+water under the moon, and another one on the far side.<br>
+<br>
+Harbour Office for the Northern Coast and Islands<br>
+Pier Road 14, second floor, ring twice please<br>
+</body>`;
 const asked = [];
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = (req.headers.host || "").split(":")[0];
-  if (host === "maths.example") return res.writeHead(200, { "content-type": "text/html" }), res.end(req.url === "/wide" ? WIDE : req.url === "/columns" ? COLUMNS : PAGE);
+  if (host === "maths.example") return res.writeHead(200, { "content-type": "text/html" }), res.end(req.url === "/wide" ? WIDE : req.url === "/columns" ? COLUMNS : req.url === "/txt" ? TXT : req.url === "/old" ? OLD : PAGE);
   if (host !== "claude.ai") return res.writeHead(404), res.end();
   let body = "";
   req.on("data", (c) => (body += c));
@@ -250,6 +280,46 @@ try {
     return { split, notes: [...root.querySelectorAll(".card:not(.asking)")].map(top).sort((a, b) => a - b), starts };
   }, split);
   ok(split > 0 && cols.notes.length === 2 && cols.notes.every((y, i) => Math.abs(y - cols.starts[i]) < 60), "a sentence that runs on into the next column: its note and the others stay beside their lines", cols);
+  // ---------- text wrapped by hand ----------
+  const handWrapped = async (url, tries) => {
+    await page.goto(`https://maths.example${url}`);
+    await page.waitForSelector("margin-page", { state: "attached", timeout: 8000 }).catch(() => {});
+    await pause(300);
+    for (const [word, want, name] of tries) {
+      const at = await page.evaluate((word) => {
+        const w = document.createTreeWalker(document.body, 4);
+        for (let n; (n = w.nextNode()); ) {
+          const i = n.data.indexOf(word);
+          if (i < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, i), r.setEnd(n, i + word.length);
+          const b = r.getBoundingClientRect();
+          return [b.left + b.width / 2, b.top + b.height / 2];
+        }
+      }, word);
+      await page.mouse.dblclick(...at);
+      await until(box, 1500);
+      const got = await page.evaluate(() => (document.querySelector("margin-page").shadowRoot.querySelector(".card.asking .quote, .card.asking .q") || {}).textContent || "");
+      ok(got === want, name, { got, want });
+      if (word === "waves") {
+        const lefts = await page.evaluate(() => [...CSS.highlights].filter(([k]) => k.startsWith("margin-note")).flatMap(([, h]) => [...h]).flatMap((r) => [...r.getClientRects()]).filter((q) => q.width > 1).map((q) => Math.round(q.left)));
+        ok(lefts.length >= 2 && Math.min(...lefts) > 25, "...and the tint leaves out the empty space at the left", lefts);
+      }
+      await page.keyboard.press("Escape");
+      await pause(150);
+    }
+  };
+  await handWrapped("/txt", [
+    ["ashore", "The numbers are sent ashore by radio, where somebody (usually a machine) throws out the ones that a passing boat has spoiled.", "a .txt page, its lines broken by hand: the whole sentence"],
+    ["waves", "o A float rises and falls in a pipe that is open only at the bottom, so that waves are kept out and only the slow tide comes in.", "...an item of its list, not the next one"],
+    ["clean(h", "for h in heights: total = total + clean(h) * weight[station] * 60", "...a line of code stays a line"],
+    ["calm", "The sea is calm tonight and slow", "...so does a line of a poem"],
+    ["2.41", "North pier 2.41 06:12", "...and a row of numbers"],
+  ]);
+  await handWrapped("/old", [
+    ["bulge", "That is why there is a bulge of water under the moon, and another one on the far side.", "an old page with a break at the end of every line: the whole sentence"],
+    ["Islands", "Harbour Office for the Northern Coast and Islands", "...a line of an address stays a line"],
+  ]);
 } catch (e) {
   ok(false, "the test ran to its end", String(e && e.stack));
 } finally {
