@@ -803,6 +803,30 @@
     }
     return false;
   };
+  // A formula in a sentence stays in one piece, with the bracket or full stop that touches it. One
+  // too long for a narrow note may go on in the next line, but not in the middle of its brackets.
+  const FORM = 'class="katex-html"';
+  const size = (h) => h.slice(h.indexOf(FORM)).replace(/^[^>]*>|<[^>]*>|&nbsp;|[\s\u200b]/g, "").length;
+  function together(h) {
+    const end = "</span></span>"; // (of .katex-html and .katex)
+    const [head, ...parts] = h.slice(0, -end.length).split(/(?=<span class="base">)/);
+    const out = []; // what stays together
+    let deep = 0;
+    let held = [];
+    for (const p of parts) {
+      held.push(p);
+      deep += (p.match(/class="mopen"/g) || []).length - (p.match(/class="mclose"/g) || []).length;
+      if (deep > 0) continue;
+      const one = held.join("");
+      out.push(...(size(`${FORM}>${one}`) <= 18 ? [one] : held));
+      held = [];
+    }
+    return head + [...out, ...held].join("<wbr>") + end;
+  }
+  const FX = /(?:[(\[“„‘«¿¡]|&quot;|&#39;)*(?:<(strong|em)>\u0000(\d+)\u0000<\/\1>|\u0000(\d+)\u0000)(?:[\w)\]”’».,;:!?…%°/-]|&quot;|&#39;){0,8}/g;
+  const uncut = (s, piece) =>
+    s.replace(FX, (as, _, bold, i) => (piece(bold || i).startsWith('<span class="katex"') ? `<span class="fx">${as}</span>` : as));
+
   function typeset(t, display, mathml) {
     if (endless(t)) return null;
     // numbered environments without their "(1)": a note has nothing to refer to
@@ -818,7 +842,10 @@
         return (why = e), "";
       }
     };
-    const done = (h) => h.replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // (its TeX, for copying and tests)
+    const done = (h) => {
+      const long = !display && !h.startsWith('<span class="katex-display"') && size(h) > 18;
+      return (long ? together(h) : h).replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"`); // (its TeX, for copying and tests)
+    };
     for (const x of new Set([x0, x1])) {
       const h = html(x);
       if (h) return done(h);
@@ -1348,7 +1375,7 @@
     const live = !!o.live;
     const stash = []; // finished pieces, put back at the end: nothing below touches them
     const keep = (html) => `\u0000${stash.push(html) - 1}\u0000`;
-    const fill = (s) => s.replace(/\u0000(\d+)\u0000/g, (_, i) => fill(stash[+i]));
+    const fill = (s) => (s.includes("\u0000") ? uncut(s, (i) => stash[+i]).replace(/\u0000(\d+)\u0000/g, (_, i) => fill(stash[+i])) : s);
     const code = (c) => keep(`<code>${esc(c.replace(/^ (.*[^ ].*) $/, "$1"))}</code>`);
     let s = String(src == null ? "" : src).replace(/\r\n?/g, "\n").replace(/[\u0000\u0001]/g, "");
     const lastLine = (f) => {
@@ -1582,7 +1609,7 @@
       while (out[out.length - 1] === "<hr>") out.pop(); // (a line with nothing under it)
       return out.join("");
     }
-    return fill(blocks(lines, 0, "ltr")).replace(/\u0001/g, "");
+    return fill(blocks(lines, 0, "ltr").replace(/\u0001/g, "")).replace(/\u0001/g, "");
   }
 
   // The line a note is about, as it is on the page (it's no Markdown), its formulas typeset in the
@@ -1595,7 +1622,7 @@
     const math = [];
     const draw = typeof o.tex === "function" ? o.tex : (t, display, as) => tex(t, display, as, !o.note);
     const t = eachMath(String(q == null ? "" : q).replace(/\u0000/g, ""), (t, _, as) => `\u0000${math.push(draw(t, false, as)) - 1}\u0000`);
-    return esc(t).replace(/\u0000(\d+)\u0000/g, (_, i) => math[+i]);
+    return uncut(esc(t), (i) => math[+i]).replace(/\u0000(\d+)\u0000/g, (_, i) => math[+i]);
   }
 
   // Puts an answer's HTML into el, touching only what changed. While an answer arrives, the part
@@ -1947,6 +1974,7 @@
 .a blockquote { margin: 4px 0 8px; padding: 0; padding-inline-start: 8px; color: var(--muted); border: 0 solid var(--line); border-inline-start-width: 2px; }
 /* (formulas and code read from left to right in every language) */
 .katex, .a :is(code, pre), .tex-src { direction: ltr; unicode-bidi: isolate; }
+.fx { white-space: nowrap; }
 .a pre { text-align: left; }
 .a hr { border: 0; height: 1px; background: var(--hair, var(--line)); margin: 12px 0; }
 .a .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; padding: 3px 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }

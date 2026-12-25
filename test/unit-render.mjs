@@ -631,5 +631,54 @@ for (const [name, md] of Object.entries(WIDE)) {
   }, md);
   ok(r.worst <= 1 && r.bodyScroll <= 1, `${name} stays inside the note (sticks out ${r.worst}px, note scrolls sideways ${r.bodyScroll}px)`);
 }
+// Formulas in a sentence, in notes of many widths: in one piece, the bracket or full stop that
+// touches them on the same line. One wider than a note may break, but not inside its brackets.
+{
+  const r = await page.evaluate(() => {
+    const SHORT = ["M(x) = -P(L - x)", "E = mc^2", "\\frac{PL^3}{3EI}", "x", "\\int_0^L (L-x)\\,dx"];
+    const LONG = ["f(x) = a_0 + a_1x + a_2x^2 + a_3x^3 + a_4x^4 + a_5x^5 + a_6x^6 + a_7x^7", "S = 2\\pi r(h + r) + 4(a + b)(c - d) + 3(x + y)"];
+    const seen = { cut: [], alone: [], brackets: [], out: [], broke: 0 };
+    const at = (n, i) => {
+      const g = document.createRange();
+      g.setStart(n, i);
+      g.setEnd(n, i + 1);
+      return g.getBoundingClientRect();
+    };
+    for (const f of [...SHORT, ...LONG]) {
+      window.A.innerHTML = window.M.renderMd(`Hogging moments count as negative here, so $${f}$. Then again, ($${f}$) and so on, "$${f}$", which is why it bends.\n\n- It's **$${f}$**.`);
+      const nodes = [];
+      for (let w = document.createTreeWalker(window.A, 4), n; (n = w.nextNode()); ) if (!n.parentElement.closest(".katex-mathml")) nodes.push(n);
+      for (let w = 200; w <= 320; w += 6) {
+        window.A.style.width = `${w}px`;
+        const right = window.A.getBoundingClientRect().right;
+        for (const k of window.A.querySelectorAll(".katex")) {
+          const parts = [...k.querySelectorAll(".base")];
+          const b = parts.map((e) => e.getBoundingClientRect());
+          const newLine = (i) => i > 0 && b[i].left < b[i - 1].left;
+          const breaks = b.filter((_, i) => newLine(i)).length;
+          if (breaks && SHORT.includes(f)) seen.cut.push(`${f} at ${w}`);
+          else seen.broke += breaks;
+          if (b.some((x) => x.right > right + 1)) seen.out.push(`${f} at ${w}`);
+          let deep = 0;
+          parts.forEach((e, i) => {
+            if (deep > 0 && newLine(i)) seen.brackets.push(`${f} at ${w}`);
+            deep += e.querySelectorAll('[class="mopen"]').length - e.querySelectorAll('[class="mclose"]').length;
+          });
+          const mine = nodes.filter((n) => k.contains(n));
+          const next = nodes[nodes.indexOf(mine.at(-1)) + 1];
+          const before = nodes[nodes.indexOf(mine[0]) - 1];
+          if (next && /^[.,)"]/.test(next.data) && at(next, 0).left < b.at(-1).left) seen.alone.push(`${next.data[0]} after ${f} at ${w}`);
+          if (before && /[("]$/.test(before.data) && at(before, before.data.length - 1).left > b[0].right) seen.alone.push(`${before.data.at(-1)} before ${f} at ${w}`);
+        }
+      }
+    }
+    window.A.style.width = "";
+    return seen;
+  });
+  const few = (l) => (l.length ? ` (${l.length}: ${l.slice(0, 3).join("; ")})` : "");
+  ok(!r.cut.length, `a formula in a sentence is never cut in two${few(r.cut)}`);
+  ok(!r.alone.length, `its bracket, quote mark or full stop is on the same line${few(r.alone)}`);
+  ok(r.broke > 0 && !r.brackets.length && !r.out.length, `one wider than the note goes on in the next line, not in the middle of its brackets${few(r.brackets)}${few(r.out)}`);
+}
 ok(!errors.length, `no page errors${errors.length ? `: ${errors[0]}` : ""}`);
 await browser.close();

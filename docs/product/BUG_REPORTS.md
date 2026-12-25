@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Formulas cut in two at the end of a line** (found Dec 25, on v1.4.0): `M(x) = −P(L −` here, `x)` on the next | Fixed. Next release | The browser may break a formula after every + and =, and between it and its bracket or full stop. | In one piece, with what touches it. Only a very long one breaks, never inside its brackets. Three checks in `unit-render`, all fail on the old code. |
 | **Websites: printing a page printed Margin's pink marking too** (found Dec 25, on v1.4.0) | Fixed. Next release | Notes stayed off the paper, the marking didn't. | Clean page on paper. Check in `e2e-web-lines`, fails on the old code. |
 | **Chats: select two paragraphs, only the first lights up** (found Dec 25, on v1.4.0) | Fixed. Next release | A note marked one line. | All selected words light up, also after a reload. A click on any of them goes to the note. Check in `e2e-big`, fails on the old code. |
 | **Chats: selecting from a main point into the point under it glued two words** (found Dec 25, on v1.4.0) | Fixed. Next release | No space where the list begins. | Check in `e2e-math`, fails on the old code. |
