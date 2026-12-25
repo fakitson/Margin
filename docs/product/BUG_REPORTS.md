@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites: a sentence began in the middle, after words only screen readers get** (found Dec 25) | Fixed. Next release | Those hidden words counted as a new line. A big first letter, as in magazines, did too. | Hidden words are left out, the big letter belongs to its word. Checks in `e2e-web-lines`, failed before. |
 | **"Let Z1, . . . , Zn be…": the line began in the middle, at ", Zn"** (found Dec 25, in real maths papers) | Fixed. Next release | Spaced dots counted as the end of a sentence. | They don't any more. Check in `unit-pure`, failed before. |
 | **On docs sites, a heading's quote ended in "#"** (found Dec 25, on v1.3.1) | Fixed. Next release | That sign is the site's own link to the heading. | Left out: of the quote, the highlight and the question. Check in `e2e-web-lines`, failed before. |
 | **Your internet drops right after you ask on a website: no answer, or a stuck note** (found Dec 24, on v1.3.1) | Fixed. Next release | Margin typed the question into a background tab, which had no internet either. | Margin checks the connection first. A short drop: it waits. Offline: the note says so, and asks by itself once you're back. ChatGPT and Gemini too. Checks in `e2e-web`, failed before. |
