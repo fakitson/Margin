@@ -11,6 +11,24 @@ const add = (map, k, n = 1) => map.set(k, (map.get(k) || 0) + n);
 const most = (map) => ([...map].sort((a, b) => b[1] - a[1])[0] || [])[0];
 const masked = (t) => flat(t).replace(/\d+/g, "#").toLowerCase(); // (a page number counts as the same)
 
+// ---------- letters older LaTeX hides ----------
+// Its fonts can be pictures of letters, with only a number for each: "fi" is 28, so "definition" came as
+// "de", an invisible sign, "nition". For text the numbers are always the same (LaTeX's T1, and the older OT1
+// for the joined letters), so they're put back. Not in a formula's fonts: there they mean something else.
+const T1 = { "\x10": "“", "\x11": "”", "\x12": "„", "\x13": "«", "\x14": "»", "\x15": "–", "\x16": "—", "\x17": "", "\x1b": "ff", "\x1c": "fi", "\x1d": "fl", "\x1e": "ffi", "\x1f": "ffl", "\x7f": "-" };
+const OT1 = { "\x0b": "ff", "\x0c": "fi", "\x0d": "fl", "\x0e": "ffi", "\x0f": "ffl" };
+// items: a page's words as PDF.js gives them, changed in place. known: this file's fonts so far, { text, old }
+export function spell(items, known) {
+  for (const { str, fontName } of items) if (str && /[a-z]{3}/i.test(str)) known.text.add(fontName);
+  for (const { str, fontName } of items) if (str && known.text.has(fontName) && /[\x10-\x16\x1b-\x1f]/.test(str)) known.old.add(fontName);
+  for (const i of items) {
+    if (!i.str || !known.text.has(i.fontName)) continue;
+    i.str = i.str.replace(/[\x10-\x17\x1b-\x1f\x7f]/g, (c) => T1[c]).replace(/(?<=\p{L})[\x0b-\x0f]|[\x0b-\x0f](?=\p{L})/gu, (c) => OT1[c]);
+    if (known.old.has(i.fontName)) i.str = i.str.replace(/(?<=\p{Ll})ÿ/gu, "ß"); // (the same number)
+  }
+  return items;
+}
+
 // ---------- a page's title ----------
 // Nothing says "title" in a PDF. But it's bigger than the text, it's at the top, and it isn't what stands
 // on every page (the course, the date).

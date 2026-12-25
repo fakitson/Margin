@@ -30,7 +30,7 @@ addEventListener(
 );
 
 import { figuresOn } from "./figures.js"; // finds the pictures, graphs and tables on a page
-import { glance, titlesOf, isSlides, lecture, partOf } from "./pdf-text.js"; // what the AI gets to read
+import { glance, titlesOf, isSlides, lecture, partOf, spell } from "./pdf-text.js"; // what the AI gets to read
 const VENDOR = chrome.runtime.getURL("vendor/pdfjs/");
 const pdfjs = await import("../vendor/pdfjs/pdf.min.mjs").catch(() => null); // (null: a browser too old for it)
 if (pdfjs) pdfjs.GlobalWorkerOptions.workerSrc = `${VENDOR}pdf.worker.min.mjs`;
@@ -455,6 +455,7 @@ function drop(c) {
   if (spare.length > 2) spare.shift().width = 0; // (frees its memory now)
 }
 
+const fonts = { text: new Set(), old: new Set() }; // (the file's own, see spell)
 // The page's words, invisible, over the drawing: what you select, and what Margin reads.
 function words(s) {
   if (!doc) return Promise.resolve();
@@ -463,6 +464,7 @@ function words(s) {
 async function makeWords(s) {
   const page = s.page || (s.page = await doc.getPage(s.n));
   const content = await page.getTextContent();
+  spell(content.items, fonts);
   if (near(s) || s.looking) s.items = content.items; // (lookFor needs them in a moment)
   s.text = content.items
     .map((i) => (i.str || "") + (i.hasEOL ? "\n" : ""))
@@ -582,7 +584,7 @@ async function lookFor(s, ops) {
       await new Promise((r) => spareTime(r, { timeout: 500 }));
       since = performance.now();
     };
-    const items = s.items || (await s.page.getTextContent()).items;
+    const items = s.items || spell((await s.page.getTextContent()).items, fonts);
     found = await figuresOn(ops || (await s.page.getOperatorList()), pdfjs.OPS, s.page.getViewport({ scale: 1 }), items, breathe);
   } catch {}
   s.looking = false;

@@ -1,7 +1,7 @@
 // What the AI gets to read of a PDF (src/pdf-text.js), no browser: every slide's title, without what stands on
 // every page, your part marked, and of a long one the pages that matter for your question.
 // Run: node test/unit-pdf-text.mjs
-import { glance, titlesOf, isSlides, tidied, placeOf, lecture, partOf } from "../src/pdf-text.js";
+import { glance, titlesOf, isSlides, tidied, placeOf, lecture, partOf, spell } from "../src/pdf-text.js";
 
 const ok = (c, m, extra) => {
   console.log(`${c ? "PASS" : "FAIL"}  ${m}${!c && extra !== undefined ? `  ${JSON.stringify(extra).slice(0, 600)}` : ""}`);
@@ -15,6 +15,15 @@ const SHEET = { width: 595, height: 842, transform: [1, 0, 0, -1, 0, 842] };
 const items = (view, list) => list.map(([str, size, x, y, fontName = "f1"]) => ({ str, transform: [size, 0, 0, size, x, view.height - y], width: str.length * size * 0.5, height: size, fontName, hasEOL: true }));
 const page = (view, ...list) => glance(items(view, list), view);
 const foot = () => ["Data course", 12, 40, 520];
+
+// ---------- letters older LaTeX hides ----------
+{
+  const say = (...list) => spell(list.map(([str, fontName]) => ({ str, fontName })), { text: new Set(), old: new Set() }).map((i) => i.str);
+  same(say(["The de\x1cnition of e\x1bect, su\x1ecient", "a"]), ["The definition of effect, sufficient"], "older LaTeX: the joined letters fi, ff, ffi are read");
+  same(say(["\x10walk up\x11, pages 3\x155", "a"], ["De\x0cne every word", "b"]), ["“walk up”, pages 3–5", "Define every word"], "...its quotes and dashes, and the still older fonts");
+  same(say(["Begri\x1b, groÿ", "a"], ["Louÿs lived there", "b"]), ["Begriff, groß", "Louÿs lived there"], "...the German ß, and a real ÿ stays");
+  same(say(["text of the page", "a"], ["\x12", "m"], ["x\x0c", "m"]), ["text of the page", "\x12", "x\x0c"], "...in a formula's own fonts nothing is touched");
+}
 
 // ---------- titles ----------
 {

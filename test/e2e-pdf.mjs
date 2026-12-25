@@ -81,6 +81,20 @@ endstream endobj
 5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
 trailer<</Root 1 0 R>>
 %%EOF`);
+// (older LaTeX: letters are pictures with a number, "fi" is 28 = \034)
+const OLDTEX = Buffer.from(`%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 58>>stream
+BT /F1 18 Tf 72 700 Td (The de\\034nition is short) Tj ET
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type3/FontBBox[0 0 500 700]/FontMatrix[.001 0 0 .001 0 0]/CharProcs<</g 6 0 R>>/Encoding<</Type/Encoding/Differences[0 ${"/g ".repeat(28)}/a28 ${"/g ".repeat(3)}]>>/FirstChar 0/LastChar 127/Widths[${"600 ".repeat(128)}]/Resources<<>>>>endobj
+6 0 obj<</Length 33>>stream
+600 0 0 0 500 700 d1 0 0 400 500 re f
+endstream endobj
+trailer<</Root 1 0 R>>
+%%EOF`);
 // (one page with a password on it, "open sesame")
 const PROTECTED = Buffer.from("JVBERi0xLjMKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSCj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9CYXNlRm9udCAvSGVsdmV0aWNhIC9FbmNvZGluZyAvV2luQW5zaUVuY29kaW5nIC9OYW1lIC9GMSAvU3VidHlwZSAvVHlwZTEgL1R5cGUgL0ZvbnQKPj4KZW5kb2JqCjMgMCBvYmoKPDwKL0NvbnRlbnRzIDggMCBSIC9NZWRpYUJveCBbIDAgMCA2MTIgNzkyIF0gL1BhcmVudCA3IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9QYWdlTW9kZSAvVXNlTm9uZSAvUGFnZXMgNyAwIFIgL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL0F1dGhvciAoXDI2MFwwMDBNXDMxMmRcMjIwXDMxNVwwMjRhKSAvQ3JlYXRpb25EYXRlIChcMjI1VFwwMjBcMjI0L1wzMTNcMjIzUyBcMDM0XDIyMFwyNzByXDMxNlwyNDB3IFwzMDJkN1wyNDNyXDI0NykgL0NyZWF0b3IgKFwyNjBcMDAwTVwzMTJkXDIyMFwzMTVcMDI0YSkgL0tleXdvcmRzICgpIC9Nb2REYXRlIChcMjI1VFwwMjBcMjI0L1wzMTNcMjIzUyBcMDM0XDIyMFwyNzByXDMxNlwyNDB3IFwzMDJkN1wyNDNyXDI0NykgL1Byb2R1Y2VyIChcMjAzXDAxM1JcMzEzb1wyMTFcMzU2XDAwMHBcMDE3XDM2MFwzMTRcMDA3XDMzMFwzMzZcKGlcMjAwNWJcMzUyYlwyNTVcMjI1XDAyNFFzXDAxN1wyMjZcMjAwUS1aXDI3M1wyNjVNKSAKICAvU3ViamVjdCAoXDI0NFwwMDBRXDMyNHhcMjM2XDMxM1wwMDd7SlwzMDQpIC9UaXRsZSAoXDIyNFwwMjZDXDMxMT1cMjM0XDMxNFwwMjJlSlwzMjJcMzczKSAvVHJhcHBlZCAvRmFsc2UKPj4KZW5kb2JqCjYgMCBvYmoKPDwKL0ZpbHRlciAvU3RhbmRhcmQgL0xlbmd0aCAxMjggL08gPDlGNTREQTc0QUI2RDlCN0M5MUU1QUNGQkZGRjJEQkNEMUQzM0E5NzkzMUU0MjE4REU2NzUyMkU0RDFGRTU3MTA+IC9QIC00IC9SIDMgL1UgPDQ1QTdDMEE2MjYzMTg1MUIzRkY0RjFEMEREQjdDMzFFMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA+IAogIC9WIDIKPj4KZW5kb2JqCjcgMCBvYmoKPDwKL0NvdW50IDEgL0tpZHMgWyAzIDAgUiBdIC9UeXBlIC9QYWdlcwo+PgplbmRvYmoKOCAwIG9iago8PAovRmlsdGVyIFsgL0FTQ0lJODVEZWNvZGUgL0ZsYXRlRGVjb2RlIF0gL0xlbmd0aCAxMTYKPj4Kc3RyZWFtChJ4ICnvJdnzBztOWUWPnVPPcSG2FOxO7qgBqJjsxRQ8IGlkxl77dxfqQdm9aM+evI/WpJgE0WkduNp0Sz/HLo9lGR7kLQxqe49IIT0I30kUx8iAnJwsFLf7kCdM2dQhr/x8Hq2V8DvAydOZY/JxyXjWGSdFZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgOQowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwNjEgMDAwMDAgbiAKMDAwMDAwMDA5MiAwMDAwMCBuIAowMDAwMDAwMTk5IDAwMDAwIG4gCjAwMDAwMDAzOTIgMDAwMDAgbiAKMDAwMDAwMDQ2MCAwMDAwMCBuIAowMDAwMDAwOTQ5IDAwMDAwIG4gCjAwMDAwMDExNTkgMDAwMDAgbiAKMDAwMDAwMTIxOCAwMDAwMCBuIAp0cmFpbGVyCjw8Ci9FbmNyeXB0IDYgMCBSCi9JRCAKWzw5YTFkOGIyNjkxYTgxMTQxNTg4YzAxZjExMjAwY2E2ZT48OWExZDhiMjY5MWE4MTE0MTU4OGMwMWYxMTIwMGNhNmU+XQolIFJlcG9ydExhYiBnZW5lcmF0ZWQgUERGIGRvY3VtZW50IC0tIGRpZ2VzdCAob3BlbnNvdXJjZSkKCi9JbmZvIDUgMCBSCi9Sb290IDQgMCBSCi9TaXplIDkKPj4Kc3RhcnR4cmVmCjE0MjQKJSVFT0YK", "base64");
 
@@ -95,7 +109,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // pictures uploaded to claude.ai
 const pdfGets = []; // the course site's PDFs, fetched: { path, cookie }
-const FILES = { "/files/onepage.pdf": ONEPAGE, "/files/lecture.pdf": LECTURE, "/files/42/download": LECTURE, "/files/slides.pdf": SLIDES, "/files/handout.pdf": HANDOUT, "/files/scan.pdf": SCAN, "/files/columns.pdf": COLUMNS, "/files/protected.pdf": PROTECTED };
+const FILES = { "/files/onepage.pdf": ONEPAGE, "/files/oldtex.pdf": OLDTEX, "/files/lecture.pdf": LECTURE, "/files/42/download": LECTURE, "/files/slides.pdf": SLIDES, "/files/handout.pdf": HANDOUT, "/files/scan.pdf": SCAN, "/files/columns.pdf": COLUMNS, "/files/protected.pdf": PROTECTED };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = req.headers.host || "";
   const u = new URL(req.url, "https://x");
@@ -636,6 +650,11 @@ await page.goto(viewer({ file: "https://school.example/files/onepage.pdf", from:
 await M(".card.asking .field input").waitFor({ timeout: 6000 }).catch(() => {});
 ok((await M(".card.asking .quote").textContent().catch(() => "")) === "Bring your notes", "...on a one-page PDF too", await M(".card").count());
 await esc(page);
+// one made with older LaTeX: "fi" is just a number in it
+await page.goto(viewer({ file: "https://school.example/files/oldtex.pdf" }));
+await ready(page);
+const oldTex = await page.locator(".page .textLayer").textContent();
+ok(oldTex.trim() === "The definition is short", "a PDF by older LaTeX: no letters missing in what you ask about", oldTex);
 
 // ---------- 14. which line: columns, lists, tables, a formula with a fraction ----------
 await page.goto(viewer({ file: "https://school.example/files/handout.pdf" }));
