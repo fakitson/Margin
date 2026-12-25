@@ -441,6 +441,21 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- Windows' high contrast: no shadows, no tints ----------
+{
+  await page.emulateMedia({ forcedColors: "active" });
+  await dbl("#short", "band");
+  const edge = (sel) => S(sel).first().evaluate((el) => ((c) => c.outlineStyle === "solid" && parseFloat(c.outlineWidth) >= 1)(getComputedStyle(el)));
+  const edges = {};
+  for (const sel of [".card", ".field", ".more button"]) edges[sel] = await edge(sel);
+  await ask("why?");
+  edges.note = await edge(".card");
+  await page.emulateMedia({ forcedColors: "none" });
+  const plain = await S(".card").first().evaluate((el) => getComputedStyle(el).outlineStyle);
+  ok(Object.values(edges).every(Boolean) && plain === "none", "in Windows' high contrast the box, its field, its buttons and the note have an edge", { edges, plain });
+  await clearAll();
+}
+
 // ---------- copying ----------
 await clearAll();
 {
