@@ -696,10 +696,12 @@ ${globalThis.MarginMd.css}
   // A word worth a "What does it mean?" of its own (not "the" or "of").
   const COMMON = new Set("the and for are but not you all any can had her was one our out has him his how its may new now old see two way who did get got let put say she too use that with have this will your from they know want been good much some time very when come here just like long make many more only over such take than them well were what also into then there these those their which while where would could should about after again being below between both does down during each further most once other same under until each every because before since still upon than though through".split(" "));
   const askable = (w) => (/^\p{L}[\p{L}\p{M}'’-]{2,29}$/u.test(w) && !COMMON.has(w.toLowerCase())) || /^[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]{2,12}$/.test(w);
+  // On something you press, move or type in? (Also when it's inside a site's own component.)
+  const pressable = (e) => e.composedPath().some((x) => x instanceof Element && x.matches(NOT_A_LINE));
   // { range, quote, word }: what you double-clicked; null: nothing to ask about there.
   function lineAt(e) {
     const el = e.composedPath()[0];
-    if (!(el instanceof Element) || el.closest(NOT_A_LINE) || el.isContentEditable || document.designMode === "on") return null;
+    if (!(el instanceof Element) || pressable(e) || el.isContentEditable || document.designMode === "on") return null;
     const f = formulaOf(el);
     if (!f && (el instanceof SVGElement || getComputedStyle(el).cursor === "pointer")) return null;
     const sel = getSelection();
@@ -711,7 +713,7 @@ ${globalThis.MarginMd.css}
     if (aid) at = document.createTreeWalker(aid.closest("ruby") || aid, NodeFilter.SHOW_TEXT).nextNode();
     if (!at || (!f && at.nodeType !== 3)) return null;
     const block = blockAt(f ? f.parentElement : at);
-    if (!block || !block.contains(el)) return null;
+    if (!block || !block.contains(e.target)) return null; // (e.target: a site's own component, when the words show inside one)
     let range = PDF ? null : rowOf(block);
     if (!range) {
       const bits = PDF ? PDF.paragraph(at) : ownText(block);
@@ -2916,7 +2918,7 @@ ${globalThis.MarginMd.css}
     (e) => {
       if (e.button !== 0 || e.composedPath().includes(host)) return;
       const el = e.composedPath()[0];
-      const pressed = e.detail > 1 && el instanceof Element && el.closest(NOT_A_LINE); // a button pressed twice, not a word you picked
+      const pressed = e.detail > 1 && pressable(e); // a button pressed twice, not a word you picked
       setTimeout(() => {
         if (!webOn || !auto || offHere || sensitive()) return;
         const info = selectionInfo();
@@ -2977,7 +2979,7 @@ ${globalThis.MarginMd.css}
     clearTimeout(clicked);
     if (!webOn || !notes.length || e.defaultPrevented || e.button !== 0 || e.detail !== 1 || e.composedPath().includes(host)) return;
     const el = e.composedPath()[0];
-    if (!(el instanceof Element) || el.closest(NOT_A_LINE) || !getSelection().isCollapsed) return;
+    if (!(el instanceof Element) || pressable(e) || !getSelection().isCollapsed) return;
     const on = notes.findLast((n) => n.turns.length && !n.kind && ((cards.get(n.id) || {}).range?.getClientRects().length || 0) && onText(cards.get(n.id).range, e)) || (PDF && notes.findLast((n) => n.turns.length && n.kind === "picture" && pictureEl(n) && pictureEl(n) === PDF.figureAt(e.clientX, e.clientY)));
     if (on && on.id !== left) clicked = setTimeout(() => notes.includes(on) && openNote(on), 280);
   });
