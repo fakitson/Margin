@@ -197,7 +197,7 @@ function relay(tabId, msg) {
 // on, to the tab the page is in now, and one that's finished meanwhile is there.
 const lately = new Map(); // reqId -> its finished answer
 // (the browser stops this background part after half a minute with nothing to do: they're kept, the last 30)
-const keepLately = () => chrome.storage.session.set({ lately: [...lately].slice(-30) }).catch(() => {});
+const keepLately = () => loadLately.then(() => chrome.storage.session.set({ lately: [...lately].slice(-30) })).catch(() => {});
 const loadLately = chrome.storage.session
   .get("lately")
   .then((r) => (r.lately || []).forEach(([id, m]) => lately.has(id) || lately.set(id, m)))

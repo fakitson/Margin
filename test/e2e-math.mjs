@@ -62,6 +62,26 @@ const UNIT_SRC = [
   await page.addScriptTag({ path: path.join(ext, "src/md.js") });
   await page.evaluate((src) => (window.M = new Function(src)()), UNIT_SRC);
 
+  // A short formula never breaks over two lines, wherever the line ends; a long one may.
+  const broken = await page.evaluate(() => {
+    const css = document.head.appendChild(document.createElement("style"));
+    css.textContent = MarginMd.css;
+    const box = document.getElementById("host").appendChild(document.createElement("div"));
+    box.className = "a";
+    const lines = (md, w) => {
+      box.style.width = `${w}px`;
+      box.innerHTML = M.renderMd(md);
+      return new Set([...box.querySelectorAll(".base")].map((b) => Math.round(b.getBoundingClientRect().bottom / 12))).size;
+    };
+    const out = [];
+    for (const t of ["C_1 = 0", "x < y", "a^2 + b^2 = c^2", "\\alpha \\to \\beta"]) for (let w = 150; w < 330; w += 5) if (lines(`The answer is in the wall, since $${t}$.`, w) > 1) out.push(`${t} at ${w}`);
+    const long = lines("Since $a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 = b_1 + b_2 + b_3 + b_4$.", 200);
+    box.remove();
+    css.remove();
+    return { out, long };
+  });
+  ok(!broken.out.length && broken.long > 1, `a short formula stays on one line, a long one wraps ${broken.out.length ? JSON.stringify(broken).slice(0, 200) : ""}`);
+
   // renderMd: input -> { tex: the formulas KaTeX rendered (in order), text: what must read,
   // not: what must not appear in the visible text, html: what the HTML must contain, src: raw-TeX fallbacks }
   const CASES = [

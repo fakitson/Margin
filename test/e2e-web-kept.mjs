@@ -219,6 +219,26 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await p.close();
 }
 {
+  // an answer finished while you were away, and you only come back the next day, with another question
+  const p = await open(8);
+  await ask(p, 0, "WORD6 why?");
+  await until(p, () => went.includes("WORD6"));
+  await p.goto("https://news.example/elsewhere");
+  await pause(3500);
+  const v = await get(8);
+  v.notes[0].unfinished -= 24 * 3600e3;
+  await put(8, v.notes);
+  const o = await open(8);
+  const card = o.locator("margin-page").locator(".card").first();
+  await card.locator(".head").click();
+  await card.locator(".field input").fill("WORD7 something else?");
+  await card.locator(".field input").press("Enter");
+  const w = await stored(8, (w) => w.notes[0].turns.some((t) => t.q.startsWith("WORD7") && t.a), 8000);
+  ok(answered(w, "WORD7") && went.includes("WORD7"), "a new question in a note that was cut off gets its own answer, not the old one", { went, turns: w.notes[0].turns });
+  await o.close();
+  await p.close();
+}
+{
   // the browser stops Margin's background part while the answer comes
   const p = await open(7);
   await ask(p, 0, "WORD4 why?");

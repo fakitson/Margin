@@ -96,7 +96,10 @@
     }
   }
 
+  const going = new Set(); // the questions being answered here (sent again, one of them isn't asked twice)
   async function run(m) {
+    if (going.has(m.reqId)) return;
+    going.add(m.reqId);
     const post = (x) => chrome.runtime.sendMessage({ type: "proxy-progress", reqId: m.reqId, to: m.to, ...x }).catch(() => {});
     let last = 0;
     const onText = (t) => {
@@ -150,8 +153,10 @@
       if (!res.text) throw Object.assign(new Error("empty answer"), { status: 502 });
       // the stream closed without claude.ai saying the answer was done: it broke off (asked once more: pageAsk)
       if (res.cutOff) throw Object.assign(new Error("cut off"), { status: 0, partial: res.text });
+      going.delete(m.reqId);
       post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null, noPicture: left });
     } catch (e) {
+      going.delete(m.reqId);
       post({ error: String((e && e.message) || e), status: (e && e.status) || 0, ...(e && e.noUpload ? { noUpload: true } : {}), ...(e && e.partial ? { partial: e.partial } : {}) });
     } finally {
       clearInterval(alive);

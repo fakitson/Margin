@@ -861,7 +861,7 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
 // Asking Claude from a website: background.js asks claude-proxy.js, in a claude.ai tab. (On a clock of
 // its own: an answer here takes minutes.)
 {
-  const askOnce = async ({ send, dead = false }, minutes) => {
+  const askOnce = async ({ send, dead = false, twice = false }, minutes) => {
     let now = 0;
     let n = 0;
     const due = new Map();
@@ -884,6 +884,7 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
     vm.runInContext(`${bg.match(/^const passOn = .*$/m)[0]}\n${bg.match(/^const viaProxy = .*$/m)[0]}\n${cut("askViaProxy", bg)}`, back);
     let end = null;
     back.askViaProxy({ reqId: "r", fullPrompt: "why?" }, { id: 1 }, 7).then(() => (end = `answered: ${relayed.at(-1).text}`), (e) => (end = `no: ${e.message}`));
+    if (twice) await settle(), inTab({ type: "proxy-ask", reqId: "r", fullPrompt: "why?" }, {}, () => {});
     for (await settle(); !end && now < minutes * 60e3; await settle()) {
       const [id, t] = [...due].sort((a, b) => a[1].at - b[1].at)[0] || [];
       if (!t) break;
@@ -898,6 +899,9 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   ok(long === "answered: a long one", "websites: an answer Claude writes for five minutes comes too", long);
   const busy = await askOnce({ send: async (o, { now }) => { if (now() < 90e3) throw Object.assign(new Error("busy"), { status: 409 }); return { text: "at last" }; } }, 8);
   ok(busy === "answered: at last", "websites: all of Claude's side chats are busy for a while: your question waits", busy);
+  let asks = 0;
+  const again = await askOnce({ twice: true, send: async (o, { wait }) => (asks++, await wait(60e3), { text: "once", convId: o.convId }) }, 8);
+  ok(again === "answered: once" && asks === 1, "websites: a question sent again while Claude is at it isn't asked twice", { again, asks });
   const dead = await askOnce({ dead: true }, 8);
   ok(dead === "no: timeout", "websites: a claude.ai tab that gives no sign of life isn't waited for", dead);
 }

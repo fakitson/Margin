@@ -1663,6 +1663,7 @@ var __marginMain = () => {
   const goOn = (note) => upNext(note) && runTurn(note);
   async function followUp(note, question, extra) {
     countUse(null, "");
+    note.reqId = null; // (a new question: not the answer to one that was cut off here before)
     note.turns.push({ q: question, a: "", ...(extra || {}) });
     const rec = live.get(note.id);
     if (rec) rec.follow = true;
