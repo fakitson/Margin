@@ -64,6 +64,7 @@ await sw.evaluate((seed) => chrome.storage.local.set(seed), {
       { id: "b3", title: "الانحناء 梁 🙂", quote: "a < b & c", createdAt: 3e12, turns: turns("ما هو؟", "الانحناء هو `x<y>` 梁。") },
     ],
   },
+  "margin:claude:cccccccc-2222-4222-8222-222222222222": { chatTitle: "Long line", updated: 1, notes: [{ id: "q1", title: "Long line", quote: `${"some words of a long line ".repeat(30)}and the very end.`, createdAt: 1, turns: turns("What?", "This.") }] },
   "margin:claude:bbbbbbbb-2222-4222-8222-222222222222": { chatTitle: "Long", updated: 1, notes: [{ id: "l1", title: "Long", quote: "", createdAt: 1, turns: turns("All?", words) }] },
 });
 
@@ -124,6 +125,7 @@ const at = async (hash) => {
   await mp.waitForTimeout(300);
   return { h: await text("h1"), n: await mp.locator(".f").count(), sub: await text("#sub") };
 };
+const make = (d, notes) => sp.evaluate(async ([d, notes]) => new URL(await MarginShareLink.pack(d, notes)).hash, [d, notes]);
 const good = new URL(link.text || "https://x/#").hash;
 for (const [name, h] of [["cut short", good.slice(0, -40)], ["cut in the middle, with a z", `${good.slice(0, 60)}z`], ["not ours", "#1abcz"], ["of another kind", `#2${good.slice(2)}`]]) {
   const r = await at(h);
@@ -133,8 +135,21 @@ ok((await at("")).h === "No notes in this link", "no notes in it: it says so");
 ok((await at(good)).n === 2, "the whole link in the same tab: the notes are there");
 ok((await at(`${good}.`)).n === 2, "a full stop after it, taken along from the message, doesn't matter");
 
+ok((await at(`${good}_`)).n === 2 && (await at(`${good}-`)).n === 2, "...nor an underscore, from a link in italics");
+const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const changed = await sp.evaluate(async ([h, abc]) => {
+  let shown = 0;
+  for (let i = 2; i < h.length - 1; i += 3) if (await MarginShareLink.open(h.slice(0, i) + abc[(abc.indexOf(h[i]) + 32) % 64] + h.slice(i + 1))) shown++;
+  return shown;
+}, [good, letters]);
+ok(changed === 0, "a link damaged on its way never shows other words", `${changed} opened`);
+const tall = await make({ title: "Tall", from: "", day: "" }, Array.from({ length: 40 }, () => ({ title: "a", q: "b", a: "c" })));
+await at(tall);
+await mp.evaluate(() => scrollTo(0, 2000));
+await at(await make({ title: "Tall too", from: "", day: "" }, Array.from({ length: 40 }, () => ({ title: "c", q: "b", a: "a" }))));
+ok((await text("h1")) === "Tall too" && (await mp.evaluate(() => scrollY)) === 0, "another link in the same tab starts at the top");
+
 // 4) A link made by someone with bad ideas: it's shown as text, nothing runs, nothing is fetched
-const make = (d, notes) => sp.evaluate(async ([d, notes]) => new URL(await MarginShareLink.pack(d, notes)).hash, [d, notes]);
 const bad = '<img src=x onerror="window.__bad=1"><script>window.__bad=1</script><svg onload="window.__bad=1">';
 const evil = await make({ title: bad, from: bad, day: bad }, [
   { title: bad, quote: `\`${bad}\` ${bad}`, q: bad, a: `${bad}\n\n\`\`\`html\n${bad}\n\`\`\`\n\n[tap](javascript:window.__bad=1) ![p](https://evil.example/p.png) <javascript:window.__bad=1> $\\href{javascript:window.__bad=1}{x}$ $\\includegraphics{https://evil.example/q.png}$ $\\htmlStyle{background:url(https://evil.example/r.png)}{x}$ [q](https://a.example/"onclick="window.__bad=1)` },
@@ -151,8 +166,26 @@ const found = await mp.evaluate(() => ({
 }));
 ok(e.n === 2 && !found.ran && !found.tags.length && !found.on.length && !found.links.length, "a link made with bad ideas: only text, nothing runs", { n: e.n, ...found });
 ok(!asked.length, "...and nothing is fetched", asked);
+// (the line that says it isn't Margin's stays in sight, whatever the link holds)
+const inSight = () =>
+  mp.evaluate(() => {
+    const by = document.getElementById("by");
+    const r = by.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= innerHeight && [0.1, 0.3, 0.5, 0.9].every((x) => [0.3, 0.7].every((y) => document.elementFromPoint(r.left + r.width * x, r.top + r.height * y) === by));
+  });
+await mp.setViewportSize({ width: 1100, height: 900 });
+const cover = await make({ title: "x", from: "y", day: "z" }, ["1em", "3em", "5em", "7em"].map((h) => ({ title: "a", quote: `$\\smash{\\kern-0.8em\\textcolor{#fffefb}{\\rule[${h}]{60em}{9em}}}$`, q: "q", a: "a" })));
+ok((await at(cover)).n === 4 && (await inSight()), "a formula drawn over “Not written by Margin” doesn't cover it");
+await at(await make({ title: "long ".repeat(1500), from: "from ".repeat(900), day: "d".repeat(4000) }, [{ title: "a", a: "b" }]));
+ok(await inSight(), "...nor does an endless title push it away");
 const bomb = await make({ title: "x", from: "", day: "" }, [{ title: "a", a: "a".repeat(5e6) }]);
 ok((await at(bomb)).n === 0, "a small link that unfolds to millions of letters isn't shown", bomb.length);
+
+// What you see is what you share: a long line shows whole
+const whole = await shareOf("margin:claude:cccccccc-2222-4222-8222-222222222222");
+const wl = await copy(whole);
+await at(new URL(wl.text || "https://x/#").hash);
+ok(/the very end\.$/.test(await whole.locator(".q").innerText()) && /the very end\.$/.test(await text(".q")), "a long line you highlighted shows whole, here and there: you see what you share");
 
 // 5) A very long one still works, and says some apps may cut it
 const lp = await shareOf("margin:claude:bbbbbbbb-2222-4222-8222-222222222222");

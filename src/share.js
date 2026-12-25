@@ -37,7 +37,7 @@ function render() {
   }
   $("list").innerHTML = doc.notes
     .map((f) => {
-      const quote = f.quote ? `<div class="q"${dir(f.quote)}>${line(f.quote, { max: 400 })}</div>` : "";
+      const quote = f.quote ? `<div class="q"${dir(f.quote)}>${line(f.quote)}</div>` : "";
       const more = f.cut ? '<button class="whole" type="button">Whole answer</button>' : "";
       return `<section class="f" data-ref="${esc(f.ref)}"><button class="tick" type="button" role="checkbox" aria-checked="true" aria-label="Share “${esc(f.title)}”">${CHECK}</button><div class="body"><div class="ft"${dir(f.title)}><span class="n"></span> ${esc(f.title)}${f.key ? ' <span class="star" title="Key idea">★</span>' : ""}</div>${quote}<div class="ask"${dir(f.q)}>${esc(f.q)}</div><div class="a">${md(f.a)}</div>${more}</div></section>`;
     })

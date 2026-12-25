@@ -23,13 +23,13 @@
     $("by").hidden = false;
     $("list").innerHTML = doc.notes
       .map((f, i) => {
-        const quote = f.quote ? `<div class="q"${dir(f.quote)}>${line(f.quote, { max: 400 })}</div>` : "";
+        const quote = f.quote ? `<div class="q"${dir(f.quote)}>${line(f.quote)}</div>` : "";
         const star = f.key ? ' <span class="star" title="Key idea">★</span>' : "";
         return `<section class="f"><h2${dir(f.title)}><span class="n">${i + 1}.</span> ${esc(f.title)}${star}</h2>${quote}<div class="ask"${dir(f.q)}>${esc(f.q)}</div><div class="a">${md(f.a)}</div></section>`;
       })
       .join("");
   };
   if (globalThis.MarginMd) MarginMd.dress(document);
-  addEventListener("hashchange", show);
+  addEventListener("hashchange", () => (scrollTo(0, 0), show()));
   show();
 })();

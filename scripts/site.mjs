@@ -16,6 +16,7 @@ export function siteFiles(root) {
     ["katex.min.js", read("vendor/katex/katex.min.js")],
     ["mhchem.min.js", read("vendor/katex/contrib/mhchem.min.js")],
     ["katex.min.css", Buffer.from(css)],
+    ["KATEX-LICENSE.txt", read("vendor/katex/LICENSE")],
     ...fonts.map((f) => [f, read(`vendor/katex/${f}`)]),
   ];
 }
