@@ -684,6 +684,13 @@ await clearAll();
   ok(all.text.startsWith(NOTE) && all.text.endsWith(` (${URL1})`) && /^<blockquote>Some pools.*<\/blockquote><p><strong>MATHS please<\/strong><\/p>.*<ol><li>Measure V\.<\/li>/.test(all.html), "Copy this note: the line, your question, the answer and where it's from", all);
   await page.emulateMedia({ media: "print" });
   ok((await S(".root").evaluate((el) => getComputedStyle(el).display)) === "none", "printing the page prints the page: no notes across its text");
+  // (what a noted line looks like: its colour, under any highlight there is)
+  const tinted = () => page.evaluate(() => [...CSS.highlights].flatMap(([name, h]) => [...h].map((r) => getComputedStyle(r.startContainer.parentElement, `::highlight(${name})`).backgroundColor)).filter((c) => !/, 0\)$|transparent/.test(c)).length);
+  const onPaper = await tinted();
+  await page.emulateMedia({ media: "screen" });
+  const onScreen = await tinted();
+  await page.emulateMedia({ media: "print" });
+  ok(onScreen > 0 && onPaper === 0, "...and no tint on the lines with a note", { onScreen, onPaper });
   await page.emulateMedia({ media: null });
   // on a page that isn't https (read back on one that is)
   await forget();

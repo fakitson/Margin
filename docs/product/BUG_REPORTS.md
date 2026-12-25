@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites: printing a page printed Margin's pink marking too** (found Dec 25, on v1.4.0) | Fixed. Next release | Notes stayed off the paper, the marking didn't. | Clean page on paper. Check in `e2e-web-lines`, fails on the old code. |
 | **Chats: select two paragraphs, only the first lights up** (found Dec 25, on v1.4.0) | Fixed. Next release | A note marked one line. | All selected words light up, also after a reload. A click on any of them goes to the note. Check in `e2e-big`, fails on the old code. |
 | **Chats: selecting from a main point into the point under it glued two words** (found Dec 25, on v1.4.0) | Fixed. Next release | No space where the list begins. | Check in `e2e-math`, fails on the old code. |
 | **Chats: a double-click on a main point asked about the first point under it** (found Dec 25, on v1.4.0). Same for a step with a formula or code under it | Fixed. Next release | Margin only knew the innermost lines. In Gemini, and where ChatGPT's chat is read from the page, main points didn't reach the AI either. | A main point is a line of its own. Older notes still find theirs. Checks in `e2e-big` and `e2e-gemini`, fail on the old code. |

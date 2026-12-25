@@ -160,7 +160,7 @@
     if (dark === painted) return;
     painted = dark;
     root.classList.toggle("dark", dark);
-    const tint = (name, a, u) => `::highlight(${name}) { background-color: rgba(${dark ? "240,160,126" : "217,119,87"},${a}); text-decoration: underline 1px rgba(${dark ? "240,160,126" : "217,119,87"},${u}); text-underline-offset: 5px; }`;
+    const tint = (name, a, u) => `@media not print { ::highlight(${name}) { background-color: rgba(${dark ? "240,160,126" : "217,119,87"},${a}); text-decoration: underline 1px rgba(${dark ? "240,160,126" : "217,119,87"},${u}); text-underline-offset: 5px; } }`;
     try {
       pageSheet.replaceSync(dark ? `${tint("margin-note", 0.17, 0.42)} ${tint("margin-note-on", 0.12, 0.3)}` : `${tint("margin-note", 0.13, 0.4)} ${tint("margin-note-on", 0.1, 0.3)}`);
     } catch {}
