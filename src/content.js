@@ -60,7 +60,7 @@ var __marginMain = () => {
   const {
     CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, hasUnder, lineText, lineSaid, looseLine,
     isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange, overLines, moreLines,
-    boxOf, pickedText,
+    boxOf, seenOf, pickedText,
   } = window.MarginLines.create(() => domGen);
   // Which chat this is, where its answers and your messages are (src/site.js)
   const { site, HERE } = window.MarginSite.create({ gen: () => domGen, again: () => (domGen++, schedule()), here: () => convKey === HERE, BLOCK_SEL, CODE_SEL, LINE_SEL, PROSE_SEL });
@@ -3498,7 +3498,7 @@ ${followRule(note, turn.q)}`;
     return a && b ? Math.max(0, Math.min(parseFloat(getComputedStyle(a).marginBottom) || 0, parseFloat(getComputedStyle(b).marginTop) || 0)) : 0;
   };
   // The noted text's tint, and the lines to the notes (src/marks.js)
-  const { noMarks, markFor, markStart, defs, wash, curve, elbow, setMarkHover } = window.MarginMarks.create({ wires, sameLine, R, UNSORTED, OK_COLOR, CODE_SEL, ATOMIC_SEL, partRange, viewOf, onRow });
+  const { noMarks, markFor, markStart, defs, wash, curve, elbow, setMarkHover } = window.MarginMarks.create({ wires, sameLine, R, UNSORTED, OK_COLOR, CODE_SEL, ATOMIC_SEL, partRange, viewOf, seenOf, onRow });
   const spacers = new Map(); // anchor element -> spacer
   function spacerFor(el) {
     let sp = spacers.get(el);

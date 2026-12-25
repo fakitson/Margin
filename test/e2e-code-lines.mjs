@@ -6,6 +6,7 @@
 //  - the note, its mark and its line in the notes list stay with that line: after a reload, when the
 //    site's own button changes its words, in a small window, in a long script
 //  - several lines you select are asked about as lines
+//  - a formula or a table that scrolls sideways is tinted as far as you see it, as code is
 // In the markup of Claude, ChatGPT, Gemini and of an editor, and on a website.
 // Run: node test/e2e-code-lines.mjs
 import { createRequire } from "node:module";
@@ -460,6 +461,33 @@ for (const [kind, host] of [["claude", "claude.ai"], ["chatgpt", "chatgpt.com"],
   ok(back === 'const $box = $("#total");', "after a reload its line is found again", back);
   await page.close();
 }
+
+// ---------- a formula and a table wider than the answer: they scroll sideways, like code ----------
+await Promise.all(["claude.ai", "chatgpt.com"].map(async (host) => {
+  const tag = `[${host}]`;
+  const katex = createRequire(import.meta.url)(path.join(src, "vendor/katex/katex.min.js"));
+  const css = fs.readFileSync(path.join(src, "vendor/katex/katex.min.css"), "utf8");
+  const f = katex.renderToString(Array.from({ length: 40 }, (_, i) => `a_{${i}}x`).join(" + "), { displayMode: true });
+  const cells = (t) => Array.from({ length: 24 }, (_, i) => `<${t}>value ${i * 7}</${t}>`).join("");
+  const wide = host === "claude.ai" ? `<div class="far" style="overflow-x:auto">${f}</div>` : f.replace('class="katex-display"', 'class="katex-display far" style="overflow-x:auto"');
+  const page = await openChat(host, `<style>${css}</style><p>First some words on the beam.</p>${wide}<p>Some text in between.</p><div class="far" style="overflow-x:auto"><table style="white-space:nowrap"><tr>${cells("th")}</tr><tr id="row">${cells("td")}</tr></table></div>`);
+  for (const [i, q] of [".far .base:nth-of-type(4)", "#row td:nth-child(3)"].entries()) {
+    const b = await page.locator(q).first().boundingBox();
+    await dbl(page, { x: b.x + 12, y: b.y + b.height / 2 });
+    await page.keyboard.type("Why?");
+    await page.keyboard.press("Enter");
+    await until(async () => (await marks(page)).length > i);
+  }
+  for (const by of [0, 150]) {
+    await page.evaluate((by) => document.querySelectorAll(".far").forEach((e) => (e.scrollLeft = by)), by);
+    await page.mouse.move(5, 5);
+    await pause(600);
+    const frames = await page.evaluate(() => [...document.querySelectorAll(".far")].map((e) => ((r) => ({ left: r.left, right: r.right }))(e.getBoundingClientRect())));
+    const ms = await marks(page);
+    ok(ms.length === 2 && ms.every((m, i) => Math.abs(m.left - frames[i].left) < 20 && Math.abs(m.right - frames[i].right) < 20), `${tag} a wide formula and a wide table${by ? ", scrolled sideways" : ""}: the tint is as wide as what you see of them`, { ms, frames });
+  }
+  await page.close();
+}));
 
 await ctx.close();
 server.close();

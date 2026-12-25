@@ -1,7 +1,7 @@
 // What Margin draws over a chat: the noted text, tinted in the note's colour, and the line that leads
 // from it to its note. All of it is SVG text: the layout (content.js) puts it into wires.
 window.MarginMarks = {
-  create({ wires, sameLine, R, UNSORTED, OK_COLOR, CODE_SEL, ATOMIC_SEL, partRange, viewOf, onRow }) {
+  create({ wires, sameLine, R, UNSORTED, OK_COLOR, CODE_SEL, ATOMIC_SEL, partRange, viewOf, seenOf, onRow }) {
     // What Margin draws on the page: the noted text, highlighted and underlined in
     // the note's colour, and wires from the line to its note. Wires stay in the
     // margins where they can, so they don't cross text.
@@ -34,7 +34,8 @@ window.MarginMarks = {
     const BAND_PAD = 2; // how much higher a band is than its words
     function textBands(el, range) {
       const code = el.matches(CODE_SEL);
-      const box = code ? viewOf(el) : el.getBoundingClientRect();
+      const cut = !code && seenOf(el); // (a long formula: only as far as you see it)
+      const box = code ? viewOf(el) : cut || el.getBoundingClientRect();
       const bands = [];
       // the boxes of the text itself (an element's box can be far wider than its words:
       // a centred formula sits in a full-width block)
@@ -47,7 +48,7 @@ window.MarginMarks = {
         sub.selectNodeContents(n);
         if (n === range.startContainer) sub.setStart(n, range.startOffset);
         if (n === range.endContainer) sub.setEnd(n, range.endOffset);
-        for (const r of sub.getClientRects()) rects.push(r);
+        for (const r of sub.getClientRects()) rects.push(cut ? new DOMRect(Math.max(r.left, cut.left), r.top, Math.max(0, Math.min(r.right, cut.right) - Math.max(r.left, cut.left)), r.height) : r);
       }
       for (const r of rects) {
         // skip specks (a formula's hidden MathML) and boxes outside the line
@@ -74,7 +75,7 @@ window.MarginMarks = {
       const cls = `mk${strong ? " on" : ""}${lit({ el, part }) ? " hv" : ""}`;
       markEls.push({ el, part });
       // a code block, table row or quote is a block: mark the block, not every row inside it
-      if (!part && el.matches(ATOMIC_SEL) && !el.matches(".katex-display")) return markSvg(el.getBoundingClientRect(), color, cls);
+      if (!part && el.matches(ATOMIC_SEL) && !el.matches(".katex-display")) return markSvg((!el.matches(CODE_SEL) && seenOf(el)) || el.getBoundingClientRect(), color, cls);
       let range = partRange(el, part) || partRange(el);
       if (!range) {
         range = document.createRange();

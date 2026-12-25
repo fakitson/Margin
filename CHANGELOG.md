@@ -10,6 +10,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Double-click works on more websites.** Also where every word sits in a box of its own, or where the site blocks selecting text.
 - **Notes on websites behave.** What you delete stays deleted. Notes don't lie on each other or on the line you're asking about, and stay under the site's bars.
 - **Formulas, better everywhere.** On maths websites a double-click now takes the whole line, formulas and all. And more formulas in notes are drawn right, like the Laplace ℒ.
+- **Wide tables, long formulas, long code:** the tint stops where they do.
 - **ChatGPT: fewer "stopped answering" errors** for an answer that was there all along.
 
 ## v1.5.1

@@ -655,25 +655,26 @@ ${globalThis.MarginMd.css}
   function litOf(range) {
     let lit = parted.get(range);
     if (lit) return lit;
-    lit = { words: pieces(range), sums: [] };
+    lit = { words: pieces(range), sums: [], all: null }; // (all: both, in the order you read them)
     const at = range.commonAncestorContainer;
     if (!PDF && at.nodeType === 1) {
       const inIt = [...at.querySelectorAll(FORMULA)].filter((f) => !(f.parentElement && f.parentElement.closest(FORMULA)) && range.intersectsNode(f));
       // (not one you marked a part of)
       lit.sums = inIt.filter((f) => !f.contains(range.startContainer) && !f.contains(range.endContainer) && lit.words.some((q) => q.intersectsNode(f)));
       if (lit.sums.length) {
-        lit.words = lit.words.flatMap((q) => {
+        lit.all = lit.words.flatMap((q) => {
           const out = [];
           let rest = q.cloneRange();
           for (const f of lit.sums) {
             if (!rest.intersectsNode(f)) continue;
             const before = rest.cloneRange();
             before.setEndBefore(f);
-            out.push(before);
+            out.push(before, f);
             rest.setStartAfter(f);
           }
-          return [...out, rest].filter((x) => /\S/.test(x.toString()));
+          return [...out, rest].filter((x) => x instanceof Element || /\S/.test(x.toString()));
         });
+        lit.words = lit.all.filter((x) => !(x instanceof Element));
       }
     }
     parted.set(range, lit);
@@ -697,6 +698,30 @@ ${globalThis.MarginMd.css}
       for (const x of rows) (x.left = Math.max(x.left, b.left)), (x.right = Math.min(x.right, b.right));
     }
     return rows.filter((x) => x.right > x.left);
+  }
+  // Where a line shows, in the window. Not where it goes on out of sight, in a box that scrolls
+  // sideways (code, a long formula), and not the copy of a formula that's there for screen readers.
+  const frames = new WeakMap(); // the boxes a line may be cut off by
+  function rectsOf(range) {
+    if (PDF) return PDF.rects(range);
+    if (!frames.has(range)) {
+      const cut = [];
+      const at = range.commonAncestorContainer;
+      for (let p = at.nodeType === 1 ? at : at.parentElement; p && p !== document.body && cut.length < 3; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowX)) cut.push(p);
+      frames.set(range, cut);
+    }
+    const { all } = litOf(range);
+    const rects = (all ? all.flatMap((x) => (x instanceof Element ? boxesOf(x) : [...x.getClientRects()])) : everyRect(range)).filter((q) => q.right - q.left > 0.5 && q.bottom - q.top > 0.5);
+    let [lo, hi] = [-Infinity, Infinity];
+    for (const p of frames.get(range)) {
+      if (p.scrollWidth <= p.clientWidth + 1) continue;
+      const b = p.getBoundingClientRect();
+      if (b.width) (lo = Math.max(lo, b.left)), (hi = Math.min(hi, b.right));
+    }
+    const put = ({ left, right, top, bottom }) => ({ left: Math.min(Math.max(left, lo), hi - 1), right: Math.max(Math.min(right, hi), lo + 1), top, bottom });
+    if (lo === -Infinity) return rects.map(({ left, right, top, bottom }) => ({ left, right, top, bottom }));
+    const seen = rects.filter((q) => q.right > lo && q.left < hi);
+    return (seen.length ? seen : rects).map(put); // (all of it out of sight: at the edge it went over)
   }
   // how far under the bottom of its words a line's underline is (see tint)
   const drops = new Map();
@@ -857,7 +882,7 @@ ${globalThis.MarginMd.css}
     return r;
   }
   // is the mouse on this text, not on a blank spot beside or below it?
-  const onText = (range, e) => everyRect(range).some((q) => q.width && e.clientX > q.left - 6 && e.clientX < q.right + 6 && e.clientY > q.top - q.height * 0.45 && e.clientY < q.bottom + q.height * 0.45);
+  const onText = (range, e) => (PDF ? everyRect(range) : rectsOf(range)).some((q) => q.right > q.left && e.clientX > q.left - 6 && e.clientX < q.right + 6 && e.clientY > q.top - (q.bottom - q.top) * 0.45 && e.clientY < q.bottom + (q.bottom - q.top) * 0.45);
   // A word worth a "What does it mean?" of its own (not "the" or "of").
   const COMMON = new Set("the and for are but not you all any can had her was one our out has him his how its may new now old see two way who did get got let put say she too use that with have this will your from they know want been good much some time very when come here just like long make many more only over such take than them well were what also into then there these those their which while where would could should about after again being below between both does down during each further most once other same under until each every because before since still upon than though through".split(" "));
   const askable = (w) => (/^\p{L}[\p{L}\p{M}'’-]{2,29}$/u.test(w) && !COMMON.has(w.toLowerCase())) || /^[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]{2,12}$/.test(w);
@@ -2513,13 +2538,15 @@ ${globalThis.MarginMd.css}
   // stand beside it.)
   function columnOf(range, rects) {
     if (PDF) return PDF.column(range);
-    const el = blockOf(range.commonAncestorContainer);
+    let el = blockOf(range.commonAncestorContainer);
+    // (in a box that scrolls sideways: that box. What's in it slides along)
+    for (const p of frames.get(range) || []) if (p.scrollWidth > p.clientWidth + 1 && p.contains(el)) el = p;
     let { left, right } = el.getBoundingClientRect();
     const [first] = rects;
     let from = first.left;
     let to = first.right;
-    for (const q of el === document.body ? rects : [...rects, ...nearby(range).getClientRects()])
-      if (q.width > 0.5 && q.top < first.bottom - 3 && q.bottom > first.top + 3) (from = Math.min(from, q.left)), (to = Math.max(to, q.right));
+    for (const q of el === document.body ? rects : [...rects, ...rectsOf(nearby(range))])
+      if (q.right - q.left > 0.5 && q.top < first.bottom - 3 && q.bottom > first.top + 3) (from = Math.min(from, q.left)), (to = Math.max(to, q.right));
     const vw = document.documentElement.clientWidth;
     const widen = (box, most) => {
       if (!box || box === document.body) return;
@@ -2591,7 +2618,6 @@ ${globalThis.MarginMd.css}
   let lastAnchor = null;
   let follows = false; // a note that has to be moved as the page scrolls (pinned, or its line stays on screen)
   const layoutSoon = () => layoutRaf || (layoutRaf = requestAnimationFrame(() => ((layoutRaf = 0), layout())));
-  const rectsOf = (range) => (PDF ? PDF.rects(range) : everyRect(range).filter((q) => q.width > 0.5 && q.height > 0.5));
   const pressing = stillness(layoutSoon); // (nothing moves while the mouse button is down on a note)
   // And it stays there while the mouse is still on it, so a second click never lands on something
   // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.

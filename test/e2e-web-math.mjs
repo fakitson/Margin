@@ -25,10 +25,19 @@ const R = String.raw;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Beams</title><style>${CSS}
 body{font:17px/28px Georgia,serif;margin:0}main{width:640px;margin:40px 0 300px 120px}</style><main><h1>Beams</h1>${LINES.join("")}<p id="ml">The mean is <math><mfrac><mrow><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><msub><mi>x</mi><mn>2</mn></msub></mrow><mn>2</mn></mfrac></math> for two of them.</p></main>`;
+// one that's wider than the text: in a line it wraps (KaTeX keeps a copy for screen readers that
+// doesn't), on a line of its own it scrolls sideways, as long code does
+const katex = createRequire(import.meta.url)(path.join(here, "../vendor/katex/katex.min.js"));
+const SUM = Array.from({ length: 14 }, (_, i) => `a_{${i}}x_{${i}}`).join(" + ");
+const WIDE = `<!doctype html><meta charset="utf-8"><title>Sums</title><style>${fs.readFileSync(path.join(here, "../vendor/katex/katex.min.css"), "utf8")}
+body{font:17px/28px Georgia,serif;margin:0}main{width:560px;margin:40px 0 300px 60px}.far{overflow-x:auto}pre{font:14px/20px monospace}</style><main><h1>Sums</h1><p id="in">In words the whole sum is ${katex.renderToString(SUM)} and that's all.</p>
+<div class="far" id="own">${katex.renderToString(`${SUM} + ${SUM.replace(/a/g, "b")}`, { displayMode: true })}</div><p>Some text between the two of them.</p><pre class="far" id="code"><code>total = 0
+for beam in beams: total = total + beam.length * beam.width * beam.height * density_of(beam.material) * gravity * safety
+print(total)</code></pre></main>`;
 const asked = [];
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = (req.headers.host || "").split(":")[0];
-  if (host === "maths.example") return res.writeHead(200, { "content-type": "text/html" }), res.end(PAGE);
+  if (host === "maths.example") return res.writeHead(200, { "content-type": "text/html" }), res.end(req.url === "/wide" ? WIDE : PAGE);
   if (host !== "claude.ai") return res.writeHead(404), res.end();
   let body = "";
   req.on("data", (c) => (body += c));
@@ -172,6 +181,34 @@ try {
   const tops = await beside();
   const lines = await page.evaluate(() => [...document.querySelectorAll("main > :not(h1)")].map((e) => Math.round(e.getBoundingClientRect().top)));
   ok(tops.length === 4 && Math.abs(Math.min(...tops) - lines[0]) < 40, "after a reload all four notes are back, from the first line on", { tops, lines });
+
+  // ---------- wider than the text ----------
+  await page.goto("https://maths.example/wide");
+  await page.waitForSelector("margin-page", { state: "attached", timeout: 8000 }).catch(() => {});
+  await pause(400);
+  for (const at of ["#in", "#own .base", "#code"]) {
+    const before = asked.length;
+    const b = await page.locator(at).first().boundingBox();
+    await page.mouse.dblclick(b.x + 30, at === "#in" ? b.y + 14 : b.y + b.height / 2);
+    await until(box, 1500);
+    await page.keyboard.type("Why?");
+    await page.keyboard.press("Enter");
+    await until(() => page.evaluate((n) => document.querySelector("margin-page").shadowRoot.textContent.includes(`answer ${n}.`), before + 1));
+  }
+  // (the notes and the arrows' starts, from the text's right edge)
+  const drawn = () => page.evaluate(() => {
+    const root = document.querySelector("margin-page").shadowRoot;
+    const end = document.querySelector("main").getBoundingClientRect().right;
+    const from = (q) => [...root.querySelectorAll(q)].map((c) => Math.round(c.getBoundingClientRect().left - end));
+    return { notes: from(".card:not(.asking)"), arrows: from(".wires circle") };
+  });
+  const right = ({ notes, arrows }) => notes.length === 3 && arrows.length === 3 && notes.every((x) => x > 0 && x < 60) && arrows.every((x) => x < 20);
+  const still = await drawn();
+  ok(right(still), "a formula or code wider than the text: the note is beside the text, the arrow starts at its line", still);
+  await page.evaluate(() => document.querySelectorAll(".far").forEach((e) => (e.scrollLeft = 150)));
+  await pause(500);
+  const slid = await drawn();
+  ok(right(slid), "...also when you scroll it sideways", slid);
 } catch (e) {
   ok(false, "the test ran to its end", String(e && e.stack));
 } finally {
