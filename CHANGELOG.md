@@ -2,7 +2,7 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
-## Next release
+## v1.5.1
 
 - **Share your notes as a link.** *Copy link* on the share page. Anyone can open it, no Margin needed. The notes are inside the link, Margin keeps no copy.
 

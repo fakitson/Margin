@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-25 | **Release v1.5.1** the same day, before the real-site checks. Then: **the basics, nothing else.** | The Product Owner: "Just release it." "Continue developing and improving. BUT FOCUSING ON THE BASICS!!!" |
 | 2026-12-25 | **Share findings also as a link: the notes travel inside the link itself** ([#55](https://github.com/fakitson/margin/issues/55), option 2). A page on Margin's website opens it. No server, no account. That page says it isn't written by Margin, since anyone can make such a link. | The Product Owner said yes. Nothing is stored anywhere. |
 | 2026-12-25 | **Reading a long ChatGPT chat from ChatGPT itself stays** (since v1.4.0). | The Product Owner: "as long as it's useful." Without it, notes in long chats guess. Not useful any more: it goes. |
 | 2026-12-25 | **v1.5.0 goes out before the real-site checks** ([#35](https://github.com/fakitson/margin/issues/35)). | The Product Owner asked for it, and tries it themself. |

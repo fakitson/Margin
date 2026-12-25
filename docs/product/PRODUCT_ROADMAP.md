@@ -17,7 +17,7 @@ _Last updated: 2026-12-25_
 | Margin on PDFs | In v1.5.0 | *Open with Margin* on any PDF, then double-click a line: the answer is beside it. |
 | **v1.4.0: rock solid** (the core pass) | Completed (released 2026-12-25, [#71](https://github.com/fakitson/Margin/pull/71), [plan](plans/2026-12-24-core-pass.md)) | Reliability, answer quality, a tidier `content.js`, intuitive use, speed. No new features ([IDEAS](IDEAS.md#batch-5-simple-and-perfect-dec-22-before-anything-new) step 23). |
 | **v1.5.0: PDFs, and websites just as solid** | Completed (released 2026-12-25, [#72](https://github.com/fakitson/Margin/pull/72)) | Margin on PDFs. Nothing lost on websites, the AI reads their formulas too. Calmer notes, better formulas ([websites](reports/2026-12-25-websites.md), [pages and papers](reports/2026-12-25-real-pages-and-papers.md)). |
-| Share findings as a link | Built, for the next version | *Copy link*: your notes inside a link anyone can open ([#55](https://github.com/fakitson/margin/issues/55)). |
+| **v1.5.1: share as a link** | Completed (released 2026-12-25) | *Copy link*: your notes inside a link anyone can open ([#55](https://github.com/fakitson/margin/issues/55)). |
 | Chrome Web Store and Edge Add-ons | Planned, last | Once Margin is fully ready ([IDEAS](IDEAS.md#final-step) step 9). |
 | Maybe, parked and dropped ideas | — | In [IDEAS.md](IDEAS.md) sections B, C and Dropped. |
 
