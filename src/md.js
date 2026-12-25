@@ -969,6 +969,73 @@
     return html;
   }
 
+  // ---------- an AI's own shorthand ----------
+  // \newcommand{\R}{\mathbb{R}}, once, and then \R all through its answer. Each formula is drawn by
+  // itself, so it's written out wherever it's used, and what it means isn't shown.
+  const NAMES = /\\(?:(?:re)?newcommand|providecommand|DeclareMathOperator|def)(?![A-Za-z])/;
+  const NAMING = /\\(?:((?:re)?newcommand|providecommand|DeclareMathOperator)\*?\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))\s*(?:\[(\d)\]\s*)?(?:\[([^\]\n]*)\]\s*)?|def\s*\\([A-Za-z]+)((?:#\d)*)\s*)(?=\{|$)/g;
+  // where the { at i closes, or -1
+  const closing = (s, i) => {
+    for (let deep = 0; i < s.length; i++) {
+      if (s[i] === "\\") i++;
+      else if (s[i] === "{") deep++;
+      else if (s[i] === "}" && !--deep) return i;
+    }
+    return -1;
+  };
+  function spelledOut(s, live) {
+    if (!NAMES.test(s)) return s;
+    const own = { __proto__: null };
+    let out = "";
+    let at = 0;
+    NAMING.lastIndex = 0;
+    for (let m; (m = NAMING.exec(s)); ) {
+      const end = closing(s, NAMING.lastIndex);
+      if (end < 0) {
+        if (live) s = s.slice(0, m.index); // (still being written)
+        break;
+      }
+      const body = s.slice(NAMING.lastIndex + 1, end);
+      own[m[2] || m[3] || m[6]] = { n: +m[4] || (m[7] || "").length / 2, first: m[5], body: m[1] === "DeclareMathOperator" ? `\\operatorname{${body}}` : body };
+      out += `${s.slice(at, m.index)}\u0003`;
+      at = NAMING.lastIndex = end + 1;
+    }
+    out += s.slice(at);
+    if (!at) return out;
+    // (a formula that only said what they mean goes, with its signs)
+    out = out.replace(/(\$\$?|\\\(|\\\[)[\s;]*\u0003[\s;\u0003]*(\$\$?|\\\)|\\\])/g, "").replace(/\u0003[^\S\n]*/g, "");
+    const used = new RegExp(`\\\\(${Object.keys(own).join("|")})(?![A-Za-z])`);
+    // (one may use another. Never without end)
+    for (let i = 0, from = 0; i < 2000 && out.length < 60000; i++) {
+      const m = used.exec(out.slice(from));
+      if (!m) break;
+      const { n, first, body } = own[m[1]];
+      let end = from + m.index + m[0].length;
+      const args = [];
+      if (first != null && n) {
+        const own1 = /^\s*\[([^\]\n]*)\]/.exec(out.slice(end, end + 200));
+        args.push(own1 ? own1[1] : first);
+        if (own1) end += own1[0].length;
+      }
+      while (args.length < n) {
+        const a = /^\s*(?:(\{)|(\\[A-Za-z]+|\\?[^\s\\{}$]))/.exec(out.slice(end, end + 200));
+        const shut = a && a[1] ? closing(out, end + a[0].length - 1) : -1;
+        if (!a || (a[1] && shut < 0)) break;
+        args.push(a[1] ? out.slice(end + a[0].length, shut) : a[2]);
+        end = a[1] ? shut + 1 : end + a[0].length;
+      }
+      let said = body.replace(/#(\d)/g, (_, k) => args[k - 1] ?? "");
+      // x^\R, \frac\a\b: there it's one thing
+      const lead = /[\^_]\s*$|\\([A-Za-z]+)(\s*\{[^{}]*\})?\s*$/.exec(out.slice(Math.max(0, from + m.index - 200), from + m.index));
+      if (lead && (!lead[1] || TAKES[lead[1]] > (lead[2] ? 1 : 0))) said = `{${said}}`;
+      const next = out.slice(end);
+      const start = from + m.index;
+      out = out.slice(0, start) + said + (/\\[A-Za-z]+$/.test(said) && /^[A-Za-z]/.test(next) ? " " : "") + next;
+      from = new RegExp(`\\\\${m[1]}(?![A-Za-z])`).test(body) ? start + said.length : start; // (one that means itself: once)
+    }
+    return out;
+  }
+
   // ---------- a formula as you'd type it: δ = PL³/(3EI) ----------
   // For where nothing can be typeset: text you copy out of a note, a line in the notes list. The TeX
   // is read piece by piece, so what belongs together stays together, with brackets where a fraction
@@ -1509,6 +1576,7 @@
     s = s.replace(/(?<![`\\])(`+)(?!`)([^\n]*?[^`\n])\1(?!`)/g, (_, t, c) => code(c));
     if (live) lastLine((l) => l.replace(/(?<!\\)`+([^`]*)$/, (_, c) => (c.trim() ? code(c) : ""))); // `code being typed
 
+    s = spelledOut(s, live);
     const draw = typeof o.tex === "function" ? o.tex : o.tex ? (t, display) => esc(display ? `$$${t}$$` : `$${t}$`) : (t, display, as) => tex(t, display, as, !o.note);
     const wait = (display) => keep(`<span class="tex-wait${display ? "" : " inline"}"></span>`);
     if (live) {
