@@ -187,8 +187,8 @@ function relay(tabId, msg) {
   if (cap) return void cap(msg);
   if (msg && msg.type === "gpt-progress") {
     tabId = backIn.get(msg.reqId) || tabId;
-    if (msg.done) lately.set(msg.reqId, msg);
-    if (msg.done || msg.error) setTimeout(() => (lately.delete(msg.reqId), backIn.delete(msg.reqId)), 10 * 60e3);
+    if (msg.done) lately.set(msg.reqId, msg), keepLately();
+    if (msg.done || msg.error) setTimeout(() => (lately.delete(msg.reqId), backIn.delete(msg.reqId), keepLately()), 10 * 60e3);
   }
   chrome.tabs.sendMessage(tabId, msg).catch(() => {});
 }
@@ -196,11 +196,19 @@ function relay(tabId, msg) {
 // for the answer again, under the same name (reqId). That isn't asked twice: one on its way goes
 // on, to the tab the page is in now, and one that's finished meanwhile is there.
 const lately = new Map(); // reqId -> its finished answer
+// (the browser stops this background part after half a minute with nothing to do: they're kept, the last 30)
+const keepLately = () => chrome.storage.session.set({ lately: [...lately].slice(-30) }).catch(() => {});
+const loadLately = chrome.storage.session
+  .get("lately")
+  .then((r) => (r.lately || []).forEach(([id, m]) => lately.has(id) || lately.set(id, m)))
+  .catch(() => {});
 const backIn = new Map(); // reqId -> the tab its page came back in
 const onItsWay = new Set(); // questions from websites being answered
+const strays = new Map(); // reqId -> when Claude's tab last spoke of a question from before this part was stopped
+const knows = (id) => active.has(id) || pending.has(id) || onItsWay.has(id) || Date.now() - (strays.get(id) || 0) < 15000;
 function haveIt(msg, tabId) {
   const done = lately.get(msg.reqId);
-  if (!done && !active.has(msg.reqId) && !pending.has(msg.reqId) && !onItsWay.has(msg.reqId)) return false;
+  if (!done && !knows(msg.reqId)) return false;
   backIn.set(msg.reqId, tabId);
   if (done) relay(tabId, done);
   return true;
@@ -975,18 +983,19 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg.type === "gpt-status") {
     // the page hasn't heard from us in a while: do we still have its question?
-    loadJobs.then(() => reply({ known: active.has(msg.reqId) || pending.has(msg.reqId) }));
+    loadJobs.then(() => reply({ known: knows(msg.reqId) }));
     return true;
   }
   if (msg.type === "gpt-ask" && sender.tab) {
     const origin = sender.tab;
-    if (haveIt(msg, origin.id)) return void reply({ queued: true }); // sent again
-    const stopBeat = heartbeat(origin.id, msg.reqId);
-    inLane(msg, origin, siteOf(sender))
-      .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
-      .finally(stopBeat);
     reply({ queued: true });
-    return;
+    return void loadLately.then(() => {
+      if (haveIt(msg, origin.id)) return; // sent again
+      const stopBeat = heartbeat(origin.id, msg.reqId);
+      inLane(msg, origin, siteOf(sender))
+        .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
+        .finally(stopBeat);
+    });
   }
   if (msg.type === "gpt-warm" && sender.tab) {
     warm(msg, sender.tab, siteOf(sender));
@@ -1385,7 +1394,18 @@ async function claudeTab(originTab, skip) {
   return st.workerTabId;
 }
 
-// (ms: how long that tab may stay silent. It gives a sign of life every 20 s; how long an answer may
+const passOn = (tabId, m) => relay(tabId, { type: "gpt-progress", reqId: m.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, noPicture: !!m.noPicture, engine: "claude" } : {}) });
+// The browser stopped this background part while Claude was answering: that tab goes on, and its
+// answer still gets to your page. (If it fails, the page asks once more: see send in page.js.)
+const viaProxy = new Set(); // questions askViaProxy is seeing to
+chrome.runtime.onMessage.addListener((m, sender) => {
+  if (!m || m.type !== "proxy-progress" || !m.to || !sender.tab || viaProxy.has(m.reqId) || onItsWay.has(m.reqId)) return;
+  if (m.done || m.error) strays.delete(m.reqId);
+  else strays.set(m.reqId, Date.now());
+  if (typeof m.text === "string" && !m.error) passOn(m.to, m);
+});
+
+// (ms: how long that tab may stay silent. It gives a sign of life every 5 s; how long an answer may
 // take is up to claude-api.js.)
 function askViaProxy(msg, originTab, tabId, ms = 180000) {
   return new Promise((resolve, reject) => {
@@ -1396,15 +1416,17 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
       chrome.runtime.onMessage.removeListener(listener);
       chrome.tabs.onRemoved.removeListener(gone);
       clearTimeout(timer);
+      viaProxy.delete(msg.reqId);
       fn(v);
     };
+    viaProxy.add(msg.reqId);
     const listener = (m, sender) => {
       if (!m || m.type !== "proxy-progress" || m.reqId !== msg.reqId || !sender.tab || sender.tab.id !== tabId) return;
       wait();
       if (m.alive) return;
       if (m.error) return end(reject, Object.assign(new Error(m.error), { status: m.status || 0, noUpload: !!m.noUpload, partial: m.partial || "" }));
       if (m.step) return relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, step: m.step });
-      relay(originTab.id, { type: "gpt-progress", reqId: msg.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, noPicture: !!m.noPicture, engine: "claude" } : {}) });
+      passOn(originTab.id, m);
       if (m.done) end(resolve);
     };
     const gone = (id) => id === tabId && end(reject, Object.assign(new Error("tab closed"), { status: 0 }));
@@ -1413,7 +1435,7 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
     wait();
     chrome.runtime.onMessage.addListener(listener);
     chrome.tabs.onRemoved.addListener(gone);
-    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
+    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, to: originTab.id, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
       (r) => r || end(reject, Object.assign(new Error("no Margin in that claude.ai tab"), { status: 0, noProxy: true, tabId }))
     );
   });
@@ -1603,16 +1625,17 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !sender.tab) return;
   if (msg.type === "page-ask") {
     const origin = sender.tab;
-    if (haveIt(msg, origin.id)) return void reply({ queued: true, engine: null });
-    if (globalThis.MarginUsage) usageWrite((u) => MarginUsage.add(u, {})); // a question on a website: a day you used Margin
-    onItsWay.add(msg.reqId);
-    const stopBeat = heartbeat(origin.id, msg.reqId);
-    // (Claude answers through its web API in parallel; typed questions wait for a free lane.)
-    pageAsk(msg, origin)
-      .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
-      .finally(() => (onItsWay.delete(msg.reqId), stopBeat()));
     reply({ queued: true, engine: null });
-    return;
+    return void loadLately.then(() => {
+      if (haveIt(msg, origin.id)) return;
+      if (globalThis.MarginUsage) usageWrite((u) => MarginUsage.add(u, {})); // a question on a website: a day you used Margin
+      onItsWay.add(msg.reqId);
+      const stopBeat = heartbeat(origin.id, msg.reqId);
+      // (Claude answers through its web API in parallel; typed questions wait for a free lane.)
+      pageAsk(msg, origin)
+        .catch((e) => relay(origin.id, { type: "gpt-progress", reqId: msg.reqId, error: e.message || String(e) }))
+        .finally(() => (onItsWay.delete(msg.reqId), stopBeat()));
+    });
   }
   if (msg.type === "page-warm") return void pageWarm(!!msg.sure, sender.tab).catch(() => {}); // (if it can't, the question itself will say why)
   if (msg.type === "page-engine") {

@@ -37,8 +37,32 @@ fs.writeFileSync(path.join(ext, "src/background.js"), bg.replace('"src/page.js"]
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-web-kept-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=margin-test"], { stdio: "ignore" });
 const LINES = ["Rent control keeps rents down for people who already have a flat.", "Builders put up fewer new flats when they earn less from them.", "The queue for a flat in the city is now nine years long."];
+// Claude's own way of asking: every answer takes 2.5 seconds, and what was asked is counted
+let claude = null;
+const went = [];
+const answers = (req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", async () => {
+    const p = new URL(req.url, "https://claude.ai").pathname;
+    const json = (o) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(o)));
+    if (!p.startsWith("/api/")) return res.writeHead(200, { "content-type": "text/html" }), res.end("<!doctype html><title>Claude</title>");
+    if (p === "/api/organizations") return json([{ uuid: "org-1", capabilities: ["chat"] }]);
+    if (!p.endsWith("/completion")) return json(req.method === "POST" ? { uuid: JSON.parse(body || "{}").uuid || "side" } : {});
+    const q = (JSON.parse(body).prompt.match(/WORD\d/g) || []).pop();
+    went.push(q);
+    const ev = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    ev({ type: "message_start", message: { uuid: `a-${went.length}` } });
+    await pause(2500);
+    ev({ type: "content_block_delta", delta: { type: "text_delta", text: `Because of ${q}.` } });
+    ev({ type: "message_stop" });
+    res.end();
+  });
+};
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = (req.headers.host || "").split(":")[0];
+  if (host === "claude.ai" && claude) return void claude(req, res);
   if (host !== "news.example") return res.writeHead(404), res.end();
   res.writeHead(200, { "content-type": "text/html" });
   res.end(`<!doctype html><meta charset="utf-8"><title>Rent control</title><body style="font:18px/1.6 system-ui;margin:60px auto;width:640px"><article><h1>Rent control</h1>${LINES.map((l) => `<p>${l}</p>`).join("")}</article>`);
@@ -88,7 +112,7 @@ const look = (p) =>
   p.evaluate(() => {
     const el = document.querySelector("margin-page");
     const r = el && el.shadowRoot;
-    return r ? { notes: [...r.querySelectorAll(".card")].filter((c) => c.querySelector(".q, .title, .a")).length, says: [...r.querySelectorAll(".toast")].map((t) => t.innerText.replace(/\s+/g, " ")).join(" | "), box: !!r.querySelector("textarea") } : { notes: 0, says: "", box: false };
+    return r ? { text: r.textContent, notes: [...r.querySelectorAll(".card")].filter((c) => c.querySelector(".q, .title, .a")).length, says: [...r.querySelectorAll(".toast")].map((t) => t.innerText.replace(/\s+/g, " ")).join(" | "), box: !!r.querySelector("textarea") } : { notes: 0, says: "", box: false };
   });
 const until = async (p, test, ms = 6000) => {
   const t0 = Date.now();
@@ -155,6 +179,59 @@ const asked = (v, q) => (v.notes || []).some((n) => n && n.turns && n.turns.some
   await ask(p, 2, "Why nine years?");
   const v = await stored(4, (v) => asked(v, "Why nine years?"), 8000);
   ok(ids(v).includes("a") && asked(v, "Why nine years?"), "a save that fails is tried again", ids(v));
+  await p.close();
+}
+claude = answers;
+const stopBg = async (p) => {
+  const c = await ctx.newCDPSession(p);
+  const bgPart = (await c.send("Target.getTargets")).targetInfos.find((t) => t.type === "service_worker");
+  await c.send("Target.closeTarget", { targetId: bgPart.targetId });
+  await pause(300);
+};
+const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.startsWith(q) && t.a.includes(`Because of ${q}`)));
+{
+  // the page in two windows: one gets the answer, you type your next question in the other and close that
+  const p = await open(5);
+  const o = await open(5);
+  await p.bringToFront();
+  await ask(p, 0, "WORD1 why?");
+  await o.bringToFront();
+  await until(o, (l) => l.notes === 1);
+  await o.locator("margin-page").locator(".card .field input").fill("WORD2 and then?");
+  await o.locator("margin-page").locator(".card .field input").press("Enter");
+  await pause(400);
+  await o.close();
+  const v = await stored(5, (v) => answered(v, "WORD2"), 12000);
+  ok(answered(v, "WORD1") && answered(v, "WORD2") && went.join() === "WORD1,WORD2", "two windows: a next question typed in the one that isn't answering is asked, once, though you close it", { went, v: v.notes });
+  await p.close();
+}
+{
+  // you leave while the answer comes; by the time you're back the browser has stopped Margin's background part
+  const p = await open(6);
+  await ask(p, 0, "WORD3 why?");
+  await until(p, () => went.includes("WORD3"));
+  await p.goto("https://news.example/elsewhere");
+  await pause(3500);
+  await stopBg(p);
+  await p.goto(url(6));
+  const l = await until(p, (l) => l.text.includes("Because of WORD3"), 8000);
+  ok(l.text.includes("Because of WORD3") && went.filter((q) => q === "WORD3").length === 1, "you left, and come back later: the answer is there, without asking again", { went, l });
+  await p.close();
+}
+{
+  // the browser stops Margin's background part while the answer comes
+  const p = await open(7);
+  await ask(p, 0, "WORD4 why?");
+  await until(p, () => went.includes("WORD4"));
+  await stopBg(p);
+  const l = await until(p, (l) => l.text.includes("Because of WORD4"), 9000);
+  ok(l.text.includes("Because of WORD4") && went.filter((q) => q === "WORD4").length === 1, "Margin's background part is stopped meanwhile: the answer still arrives, asked once", { went, l });
+  // ...and while claude.ai's tab goes with it: it's asked again by itself
+  await ask(p, 1, "WORD5 why?");
+  await until(p, () => went.includes("WORD5"));
+  await Promise.all([stopBg(p), ...ctx.pages().filter((t) => t.url().startsWith("https://claude.ai")).map((t) => t.close())]);
+  const m = await until(p, (l) => l.text.includes("Because of WORD5"), 32000);
+  ok(m.text.includes("Because of WORD5"), "...and with it claude.ai's tab: it's asked again by itself", { went, m });
   await p.close();
 }
 ok(!errors.length, "no errors on the pages", errors);
