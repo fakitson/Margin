@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites and PDFs: two sentences picked instead of one** (found Dec 25) | Fixed. Next release | No space after the full stop, « oui. », "100 °C.", or a next sentence starting with "iPads". | Each is its own sentence now. 5 checks in `unit-pure`, 4 of them fail on the old code. |
 | **Websites: the question box was dead in a site's pop-up window, and invisible in full screen** (found Dec 25) | Fixed. Next release | The browser draws those above everything, and locks what's outside such a window. | Margin moves in there while you ask, and back when it closes. Pages zoomed by their own code: the box is beside its line again. 6 checks in `e2e-web-lines`; the old code fails in all three places. |
 | **Diagrams in slides: a double-click on one box took the words of the box beside it too** (found Dec 25, in slides like PowerPoint's) | Fixed in the PDF part | Boxes side by side were read as a row of a table. | Each box answers for itself. Check in `e2e-pdf-pictures`, failed before. |
 | **Handouts with several slides on a page: the frame around a picture took in the text next to it** (found Dec 25, in test 10) | Fixed in the PDF part | Margin looked at the page as one big slide. | It looks at each slide by itself. Check in `e2e-pdf-pictures`, failed before. |
