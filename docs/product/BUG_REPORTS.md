@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **PDFs: no "Ask" on some big tables, but one on the slide's title bar and menu logo** (found Dec 25, in real papers and slides) | Fixed in the PDF part | Texts that wrap hid the table. Bars under other bars looked like a picture. | "Table 8: …" next to three lines is a table. Bars and menus aren't pictures. Checks in `e2e-pdf-pictures`, failed before. |
 | **"Let Z1, . . . , Zn be…": the line began in the middle, at ", Zn"** (found Dec 25, in real maths papers) | Fixed. Next release | Spaced dots counted as the end of a sentence. | They don't any more. Check in `unit-pure`, failed before. |
 | **LaTeX slides: points 1 and 2 came along as one line** (found Dec 25, in test 7) | Fixed in the PDF part | Those slides number their points without a dot. | A bare number counts too, if the one before or after it is near. Check in `e2e-pdf`, failed before. |
 | **PDFs made with older LaTeX: "definition" was read as "de nition"** (found Dec 25, in test 7) | Fixed in the PDF part | In those files "fi", "ff", quotes and dashes are just numbers. You saw it right on the page, the AI didn't. | The letters are put back, the German ß too. Formulas aren't touched. Check in `e2e-pdf`, failed before; the rules in `unit-pdf-text`. |

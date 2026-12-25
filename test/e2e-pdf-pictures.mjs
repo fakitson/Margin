@@ -51,10 +51,19 @@ ${page_("Under the microscope", `<div style="position:absolute;left:90px;top:180
 ${page_("What to remember", "<p>The mean follows outliers. The median doesn't.</p>")}
 </body></html>`;
 const PAPER_HTML = `<html><head><title>A small study</title><style>body{font:15px/1.6 Georgia;margin:48px}</style></head><body><h1>A small study</h1><p>We asked four groups the same question in four years, and wrote down what they sold and what it cost them to sell it.</p><figure style="margin:20px 0">${graph}<figcaption>Figure 1: sales and costs per year, in thousands.</figcaption></figure><p>As the figure shows, the costs reached their peak in the second year and never came back to it, whatever the sales did.</p></body></html>`;
+// a long table with three lines and explanations that wrap, as in many papers; and slides with bars under each other and a menu with a logo
+const FUNCTIONS = [["anova", "Decomposition of the contributions,", "or a comparison of several models."], ["as.function", "Function returning the profiled deviance."], ["coef", "Sum of the random and the fixed effects."], ["confint", "Confidence intervals on the parameters.", "(Use level for the width of the intervals.)"], ["deviance", "Minus twice the maximum of the likelihood.", "(Use REMLcrit for the criterion itself.)"], ["fitted", "Fitted values given the conditional modes.", "(They have the length of the response.)"], ["logLik", "Maximum of the log-likelihood.", "(With its degrees of freedom next to it.)"]];
+const LONG_HTML = `<html><head><title>Models</title><style>body{font:15px/1.6 Georgia;margin:48px}td,th{padding:1px 18px 1px 4px;text-align:left;font-weight:400}hr{border:0;border-top:1px solid #000;margin:3px 0;width:560px}</style></head><body><p>These are the functions that work on a model you have fitted, with what each of them gives back.</p><hr><table style="border-spacing:0;width:560px"><tr><th style="width:150px">Generic</th><th>What it gives back</th></tr></table><hr><table style="border-spacing:0;width:560px">${FUNCTIONS.map(([f, ...t]) => t.map((x, i) => `<tr><td style="width:150px">${i ? "" : f}</td><td>${x}</td></tr>`).join("")).join("")}</table><hr><p style="margin:6px 0">Table 8: What you can do with a fitted model.</p><p>The rest of this section goes through them one by one, in the order in which you will need them.</p></body></html>`;
+const flower = `<svg width="150" height="110">${[0, 1, 2, 3, 4, 5].map((i) => `<circle cx="${75 + 36 * Math.cos(i)}" cy="${55 + 36 * Math.sin(i)}" r="${12 + i}" fill="hsl(${i * 60} 80% 45%)"/>`).join("")}</svg>`;
+const BARS_HTML = `<html><head><title>Bars</title><style>body{margin:0;font:26px/1.45 sans-serif}section{position:relative;width:1280px;height:720px;break-after:page;overflow:hidden}.b{position:absolute;left:0;width:1280px;color:#fff;box-sizing:border-box;padding-left:40px}</style></head><body><section><div class="b" style="top:0;height:56px;background:#000;font-size:15px">Introduction</div><div class="b" style="top:56px;height:24px;background:#223399;font-size:14px;line-height:24px">The problem</div>${[0, 1, 2, 3, 4].map((i) => `<div class="b" style="top:${80 + i * 15}px;height:15px;background:rgb(${40 + i * 4},${50 + i * 4},${200 - i * 12})"></div>`).join("")}<div class="b" style="top:90px">The formal problem</div><p style="position:absolute;left:100px;top:260px">We are interested in how hard it is to compute this.</p></section><section><div style="position:absolute;right:0;top:0;width:200px;height:720px;background:#d8d8d8;font-size:14px"><div style="margin:90px 20px 20px">${flower}</div>${["Goals", "Syntax", "Languages", "Semantics", "Alphabets", "Words", "Summary"].map((t) => `<div style="margin:12px 20px">${t}</div>`).join("")}</div><p style="position:absolute;left:100px;top:260px">How many words of length two are there?</p></section></body></html>`;
 const maker = await chromium.launch();
 const mk = await maker.newPage();
 await mk.setContent(SLIDES_HTML);
 const SLIDES = await mk.pdf({ width: "1280px", height: "720px", printBackground: true });
+await mk.setContent(LONG_HTML);
+const LONG = await mk.pdf({ format: "A4", printBackground: true });
+await mk.setContent(BARS_HTML);
+const BARS = await mk.pdf({ width: "1280px", height: "720px", printBackground: true });
 await mk.setContent(PAPER_HTML);
 const PAPER = await mk.pdf({ format: "A4", printBackground: true });
 await mk.setContent(`<body style="margin:0"><canvas id="c" width="800" height="1100"></canvas><script>const g=c.getContext("2d");g.fillStyle="#eee";g.fillRect(0,0,800,1100);g.fillStyle="#333";g.font="28px serif";for(let i=0;i<20;i++)g.fillText("A page of a book, photographed",80,90+i*48)</script></body>`);
@@ -71,7 +80,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/long.pdf": LONG, "/files/bars.pdf": BARS };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -497,6 +506,19 @@ for (const [w, h, what] of [[1440, 380, "the top of a graph is out of view"], [7
 await page.setViewportSize({ width: 1440, height: 860 });
 
 // ---------- 11. a scan: a page is a picture ----------
+await open("long.pdf");
+{
+  const f = await figure(1);
+  const [head, last] = [await words(1, "Generic"), await words(1, "With its degrees")];
+  ok(f.kind === "table" && head && last && f.top <= head.top && f.bottom >= last.bottom && (await figs(1)).length === 1, "a paper's long table, with only three lines and texts that wrap: found, all of it", { f, head, last });
+}
+await open("bars.pdf");
+await page.waitForFunction(() => document.querySelector('.page[data-page="1"] .textLayer span'));
+await wait(900);
+ok((await figs(1)).length === 0, "a slide's title bar, under other bars, is no picture", await figs(1));
+await goTo(2);
+await wait(900);
+ok((await figs(2)).length === 0, "...nor is the logo in the menu down its side", await figs(2));
 await open("scan.pdf");
 {
   ok(/Double-click a page to ask about it\./.test(await page.locator("#hint").innerText()), "a scan has no words: a quiet line says to double-click a page", await page.locator("#hint").innerText());

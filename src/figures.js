@@ -271,7 +271,17 @@ export async function figuresOn(ops, OPS, view, items = [], breathe = () => {}) 
   const band = (s) => (wide(s) > 0.88 * W && high(s) < 0.24 * H && (s.t < 0.03 * H || s.b > 0.97 * H)) || (high(s) > 0.88 * H && wide(s) < 0.24 * W && (s.l < 0.03 * W || s.r > 0.97 * W));
   const badge = (s) => high(s) < 0.13 * H && wide(s) < 0.24 * W && (s.t < 0.11 * H || s.b > 0.89 * H) && (s.b < 0.16 * H || s.t > 0.84 * H);
   const ruled = [(s) => flat(s) && wide(s) > 0.8 * W, (s) => s.thin && high(s) > 0.8 * H].filter((f) => all.filter(f).length > 9);
-  let shapes = all.filter((s) => !covers(s) && !band(s) && !badge(s) && !(s.kind !== "image" && s.fill && s.fill === paper) && !ruled.some((f) => f(s)));
+  // (bars lie under each other: the menu, the section, the title. And what's in a menu down the side goes with it)
+  const dress = new Set(all.filter(band));
+  const bar = (s) => s.kind !== "image" && wide(s) > 0.88 * W && high(s) < 0.24 * H;
+  for (let more = dress.size > 0 && dress.size < 200; more; ) {
+    more = all.filter((s) => bar(s) && !dress.has(s) && (s.b < 0.3 * H || s.t > 0.7 * H) && [...dress].some((d) => bar(d) && Math.abs(gapOf(d, s)) < 4 * u));
+    more.forEach((s) => dress.add(s));
+    more = more.length > 0;
+  }
+  const menus = [...dress].filter((s) => high(s) > 0.88 * H && lines.filter((l) => !l.prose && shared(l, s) > 0.6 * area(l)).length > 5);
+  const inMenu = (s) => menus.some((q) => s.l > q.l - 3 * u && s.r < q.r + 3 * u && high(s) < 0.3 * H);
+  let shapes = all.filter((s) => !covers(s) && !dress.has(s) && !inMenu(s) && !badge(s) && !(s.kind !== "image" && s.fill && s.fill === paper) && !ruled.some((f) => f(s)));
 
   // a box around what you read (a definition, a card with text) isn't a picture, nor is a mark behind words
   const inside = (l, s) => shared(l, s) > 0.6 * area(l);
@@ -300,6 +310,18 @@ export async function figuresOn(ops, OPS, view, items = [], breathe = () => {}) 
     const pile = bars.filter((o) => !taken.has(o) && sameEnds(o, s)).sort((a, b) => a.t - b.t);
     pile.forEach((o) => taken.add(o));
     const gaps = pile.slice(1).map((o, i) => o.t - pile[i].b);
+    // "Table 7: …" right above or below three lines or more, with the names of the columns between the first two: surely one
+    if (pile.length > 2 && pile.every(flat) && pile.length < 60) {
+      const whole = around(pile);
+      const named = lines.some((l) => /^tab/i.test(l.text) && CAPTION.test(l.text) && Math.min(l.r, whole.r) > Math.max(l.l, whole.l) && (l.t > whole.b - 2 * u ? l.t - whole.b : whole.t - l.b) < 34 * u && !inside(l, whole));
+      const head = rowsOf(textIn({ l: s.l, r: s.r, t: pile[0].b, b: pile[1].t })).rows;
+      const all = rowsOf(textIn(whole));
+      if (named && head.length && head.length < 4 && head.some((r) => r.length > 1) && all.many > 2 && !all.rows.some((r) => r.length === 1 && wide(r[0]) > 0.75 * wide(whole))) {
+        pile.forEach((o) => lone.delete(o));
+        tables.push({ ...whole, kind: "box", table: true });
+        continue;
+      }
+    }
     const usual = gaps.filter((g) => g > 3 * u).sort((a, b) => a - b);
     const most = Math.max(40 * u, 3 * (usual[usual.length >> 1] || 0));
     for (let i = 0, from = 0; i < pile.length; i++) {
