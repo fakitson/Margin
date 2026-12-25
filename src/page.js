@@ -150,8 +150,35 @@
     CSS.highlights.set("margin-note-on", markOn);
   }
   const mount = () => {
-    if (!host.isConnected && !retired) (document.documentElement || document.body).append(host);
+    if (!host.isConnected && !retired) stand(null);
   };
+  // A pop-up window of the site's, or something in full screen, is drawn above everything, and what's
+  // outside such a window can't be typed in. So Margin stands in it as long as you ask about its text.
+  let up = null; // what it stands in (null: the page)
+  function stand(line) {
+    const to = globalThis.MarginLayer.heldUp(line);
+    if (host.isConnected && to === up) return;
+    up = to;
+    host.removeAttribute("popover");
+    (up || document.documentElement || document.body).append(host);
+    upWatch.disconnect();
+    if (!up) return;
+    if (up.parentNode) upWatch.observe(up.parentNode, { childList: true }); // (taken off the page without being closed first)
+    if (!host.showPopover) return;
+    host.popover = "manual"; // (above it too, not cut off at its edge)
+    host.showPopover();
+  }
+  const upWatch = new MutationObserver(() => settle());
+  // It closed, or one opened that has notes in it
+  function settle() {
+    if (retired || !(up || notes.length)) return;
+    const lines = notes.map((n) => (cards.get(n.id) || {}).range).filter(Boolean).map((r) => r.startContainer);
+    const was = up;
+    stand(lines.find((el) => el && el.isConnected && globalThis.MarginLayer.heldUp(el)) || null);
+    if (was !== up) layoutSoon();
+  }
+  for (const t of ["close", "toggle", "fullscreenchange"]) hear(document, t, settle, true);
+  host.addEventListener("keydown", (e) => e.key === "Escape" && up && e.preventDefault()); // (closes Margin's box, not the site's window with it)
   mount();
   // (Copies up to v1.3.0 don't know that word, and stay: whatever they put on the page goes again.)
   const older = () => [...document.querySelectorAll("margin-page")].filter((e) => e !== host).map((e) => e.remove()).length;
@@ -2343,6 +2370,9 @@ ${globalThis.MarginMd.css}
   function layout() {
     if (held) return;
     mount();
+    if (up && !globalThis.MarginLayer.heldUp(up)) settle();
+    const zoom = host.parentElement.currentCSSZoom || 1; // (a page can be zoomed by its own code: Margin's places are the window's)
+    setS(host, "zoom", zoom === 1 ? "" : String(1 / zoom));
     leftBehind();
     if (PDF) PDF.tint(marks, markOn);
     follows = false;
@@ -2352,6 +2382,7 @@ ${globalThis.MarginMd.css}
       return;
     }
     const vw = document.documentElement.clientWidth;
+    const over = up && up.matches(":modal, :fullscreen");
     const [sx, sy] = [scrollX, scrollY];
     // first look at everything (in page coordinates), then move things: the browser measures once
     const items = [];
@@ -2391,8 +2422,9 @@ ${globalThis.MarginMd.css}
         }
       } else if (!n.off && !n.pin) it.gone = rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed || Date.now() < rec.soon; // its text is hidden for now (a closed section, another tab), or not there yet
       if (n.pin) follows = true;
+      if (over && n.kind !== "summary" && !(rec.range && up.contains(rec.range.startContainer))) (it.gone = true), (it.side = it.cover = null); // (behind the window Margin stands in)
       rec.cover = !!it.cover;
-      it.away = rec.cover && !!n.turns.length && n.id !== focusedId;
+      it.away = !it.gone && rec.cover && !!n.turns.length && n.id !== focusedId;
     }
     // how wide each note is, then how high that makes it
     for (const it of items) {
@@ -2885,6 +2917,7 @@ ${globalThis.MarginMd.css}
   }
   function showPill(info) {
     hidePill();
+    stand(info.range.startContainer);
     picked = info;
     const rects = info.range.getClientRects();
     const firstR = rects[0] || info.range.getBoundingClientRect();
@@ -3077,6 +3110,7 @@ ${globalThis.MarginMd.css}
     };
     closeEmpty(); // (one you've typed in stays: your words are never thrown away)
     notes.push(note);
+    stand(info.range.startContainer);
     anchor(note, info.range);
     Object.assign(cards.get(note.id), { word: info.word || null, picked: info.picked || "", look: PDF ? PDF.look(info.range) : null });
     getSelection().removeAllRanges();
@@ -3602,6 +3636,7 @@ ${globalThis.MarginMd.css}
     };
     closeEmpty(); // (one you've typed in stays: your words are never thrown away)
     notes.push(note);
+    stand(el);
     if (el) liveEls.set(note.id, el);
     if (src) srcs.set(note.id, src);
     anchor(note, el && el.parentNode ? pictureRange(note) : null);
@@ -3665,6 +3700,7 @@ ${globalThis.MarginMd.css}
     paint(el.fig ? null : el);
     const box = document.createElement("div");
     box.className = "askpic";
+    stand(el);
     box.innerHTML = `<button class="ask" title="Ask about this ${theWord(el)}">${ICON.note}Ask</button>${PDF ? "" : `<button class="no" title="Don't show this on pictures" aria-label="Don't show Ask on pictures">${ICON.small}</button>`}`;
     root.append(box);
     const at = cornerFor(el, box.offsetWidth || 58, 26);
