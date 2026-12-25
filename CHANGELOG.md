@@ -8,6 +8,10 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Websites:** notes no longer lie on each other next to a box that scrolls.
 - **Notes stay under a site's bars.** Scrolling at the wrong moment could leave them on top until you reloaded.
 
+## v1.5.1
+
+- **Share your notes as a link.** *Copy link* on the share page. Anyone can open it, no Margin needed. The notes are inside the link, Margin keeps no copy.
+
 ## v1.5.0
 
 **Margin on PDFs. Any lecture, any line.**
