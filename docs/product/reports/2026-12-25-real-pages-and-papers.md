@@ -1,0 +1,17 @@
+# Dec 25: tried on real pages and papers
+
+**Done, on the branch. Not released.**
+
+- **Offline while asking:** Margin waits for the internet, then asks by itself. ChatGPT and Gemini too.
+- **The right line:** a heading's "#" is left out. "Z1, . . . , Zn" doesn't cut a sentence any more.
+
+**Done, in the PDF part. Not on GitHub yet.**
+
+- **Older LaTeX:** no letters missing in what you ask about.
+- **Slides:** points without a dot are a line each.
+- **Tables:** long ones get an *Ask*. Title bars and menu logos don't.
+- **Code:** each command is a line of its own.
+
+**Checked:** the website and PDF suites, the main chat suites, and copies of real websites, papers and slides.
+
+**Not checked:** the smaller chat suites after the last fixes, and the real claude.ai, chatgpt.com and gemini.google.com ([#35](https://github.com/fakitson/margin/issues/35)).
