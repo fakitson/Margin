@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **The result of a long formula hid past the edge** (found Dec 25, on v1.4.0): `… = 0 ⟹`, and `x = −b/2a` out of sight | Fixed. Next release | A formula on its own line never went on in the next one. You had to scroll it. | It goes on after an `=` or `⟹`, in a long sum after a `+`. Four checks in `unit-render`, all fail on the old code. |
 | **A formula too wide for a narrow note was cut off** (found Dec 25, on v1.4.0), and in a list the whole note slid sideways | Fixed. Next release | A long root, or words written as a formula, can't break. Nothing showed there was more. | Its own line scrolls and fades at the edge, like wide tables. Long words go on in the next line. Two checks in `unit-render`, both fail on the old code. |
 | **Formulas cut in two at the end of a line** (found Dec 25, on v1.4.0): `M(x) = −P(L −` here, `x)` on the next | Fixed. Next release | The browser may break a formula after every + and =, and between it and its bracket or full stop. | In one piece, with what touches it. Only a very long one breaks, never inside its brackets. Three checks in `unit-render`, all fail on the old code. |
 | **Websites: printing a page printed Margin's pink marking too** (found Dec 25, on v1.4.0) | Fixed. Next release | Notes stayed off the paper, the marking didn't. | Clean page on paper. Check in `e2e-web-lines`, fails on the old code. |

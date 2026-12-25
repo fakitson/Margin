@@ -19,6 +19,7 @@
 - **Printing a website:** no pink marking on paper. Selecting words on websites: ten kinds tried, all right.
 - **Formulas in notes stay in one piece.** Before, a line's end could cut one in two.
 - **Chats at every browser zoom,** 50% to 200%: notes never over the text, over each other or off the screen.
+- **Long formulas go on in the next line,** so their result is in sight.
 - **Too-wide formulas:** only their own line scrolls, not the note.
 - **Websites at every browser zoom,** 50% to 200%: the question box opens at the right line and stays on screen.
 - **Seen once, not again (4 more runs):** in `e2e-canvas` a note 2 px off while scrolling, with four suites running at once. Cause unknown.

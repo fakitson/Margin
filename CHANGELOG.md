@@ -11,7 +11,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Touch screens and high contrast** work in chats and on websites.
 - **Newest Opus and Sonnet,** by themselves. Not on your plan? Your usual Claude answers.
 - **Main points in lists.** Double-click one: Margin asks about it, not the point under it.
-- **Formulas stay in one piece.** No more half on the next line, or cut off in a narrow note.
+- **Formulas read right in narrow notes.** Short ones stay in one piece, long ones go on in the next line. The result is always in sight.
 - **Cleaner quotes in chats.** No source labels ("Wikipedia +2"), no words stuck together.
 
 ## v1.4.0

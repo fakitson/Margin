@@ -823,6 +823,28 @@
     }
     return head + [...out, ...held].join("<wbr>") + end;
   }
+  // One on a line of its own, too long for the note: after an = or a ⟹ it goes on in the next line
+  // (in a long sum after a + too), so what comes out of it is never past the edge.
+  function steps(h) {
+    const [head, ...parts] = h.split(/(?=<span class="base">)/);
+    let deep = 0;
+    let long = 0; // since the last = or ⟹
+    let sum = []; // where that stretch can go on in the next line
+    const ends = new Set();
+    parts.forEach((p, i) => {
+      const last = i === parts.length - 1;
+      deep += (p.match(/class="mopen"/g) || []).length - (p.match(/class="mclose"/g) || []).length;
+      long += size(`${FORM}>${p}`);
+      const rel = deep <= 0 && /(?:[=<>≤≥≈≡∼≃≅∝→⇒⟹⟶⇔⟺]|&[lg]t;)$/.test(p.replace(/<[^>]*>|&nbsp;|[\s\u200b]/g, ""));
+      if (rel || last) {
+        if (long > 24) sum.forEach((k) => ends.add(k));
+        if (rel && !last) ends.add(i);
+        long = 0;
+        sum = [];
+      } else if (deep <= 0) sum.push(i);
+    });
+    return head + parts.map((p, i) => (ends.has(i) ? `${p}<wbr>` : p)).join("");
+  }
   const FX = /(?:[(\[“„‘«¿¡]|&quot;|&#39;)*(?:<(strong|em)>\u0000(\d+)\u0000<\/\1>|\u0000(\d+)\u0000)(?:[\w)\]”’».,;:!?…%°/-]|&quot;|&#39;){0,8}/g;
   const uncut = (s, piece) =>
     s.replace(FX, (as, _, bold, i) => (piece(bold || i).startsWith('<span class="katex"') ? `<span class="fx">${as}</span>` : as));
@@ -845,7 +867,7 @@
     const done = (h) => {
       const long = !display && !h.startsWith('<span class="katex-display"') && size(h) > 18;
       const wide = long && h.split(/(?=<span class="base">)/).some((p, i) => i && size(`${FORM}>${p}`) > 14); // (a piece of it that can't be broken)
-      return (long ? together(h) : h).replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"${wide ? " data-wide" : ""}`); // (its TeX, for copying and tests)
+      return (long ? together(h) : h.startsWith('<span class="katex-display"') ? steps(h) : h).replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"${wide ? " data-wide" : ""}`); // (its TeX, for copying and tests)
     };
     for (const x of new Set([x0, x1])) {
       const h = html(x);
@@ -1979,6 +2001,7 @@
 /* (formulas and code read from left to right in every language) */
 .katex, .a :is(code, pre), .tex-src { direction: ltr; unicode-bidi: isolate; }
 .fx { white-space: nowrap; }
+.katex-display .base:has(~ wbr), .katex-display wbr ~ .base { margin: .12em 0; }
 /* (a line with a formula too wide for the note: that line scrolls, not the note) */
 .a .wide { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .a li > .wide:first-child { margin: 0; }
