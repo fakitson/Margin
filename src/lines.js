@@ -34,13 +34,20 @@ window.MarginLines = {
         k.replaceWith(document.createTextNode(t));
       }
     }
+    // A line break, or a list in a table's cell, stands between two words: they're never glued together.
+    const BREAK_SEL = "br, li, p, div";
+    function spaced(root) {
+      for (const b of root.querySelectorAll(BREAK_SEL)) b.after(" ");
+      return root;
+    }
     function lineText(el) {
       const wrap = el.parentElement && el.parentElement.closest("[data-math]");
       if (wrap) return norm(`$$${wrap.getAttribute("data-math")}$$`);
       const row = el.tagName === "TR";
-      if (!row && !el.querySelector(MATH_SEL)) return norm(el.textContent); // plain text: no copy needed
+      if (!row && !el.querySelector(`${MATH_SEL}, ${BREAK_SEL}`)) return norm(el.textContent); // plain text: no copy needed
       const clone = el.cloneNode(true);
       mathToTex(clone);
+      spaced(clone);
       // a table row reads "cell | cell", not the cells run together
       return row ? [...clone.children].map((c) => norm(c.textContent)).join(" | ") : norm(clone.textContent);
     }

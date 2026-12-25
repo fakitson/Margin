@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Chats: words glued together at a line break** (found Dec 25, on v1.4.0): "fixedno slope" | Fixed. Next release | Common in tables. Glued in the note's quote and in what the AI gets. | A space stays. Old notes still find their line. Check in `e2e-math`, fails on the old code. |
 | **Chinese keyboard: switching language with Shift could turn Margin off** (found Dec 25, on v1.4.0) | Fixed. Next release | Shift twice is Margin's on/off. *Shift, a letter, Shift* counted too. | Only twice in a row counts. Check in `e2e`, fails on the old code. |
 | **Websites: pick a Claude model your plan doesn't have, and you got an error** (found Dec 25, on v1.4.0) | Fixed. Next release | Margin took the "no" for a login problem. | Your usual model answers, as in the chats. 1 check in `e2e-web`, fails on the old code. |
 | **Websites: a page with a very big code block froze when you asked, up to 30 seconds** (found Dec 25) | Fixed. Next release | Reading the text around your line got far slower the longer the block. | Under a second now. 2 checks in `e2e-web-lines`; the old code takes 13 seconds there. |
