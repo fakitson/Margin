@@ -372,7 +372,7 @@
     // (The site said no: not again for a minute.)
     const warm = () => void (hasCopy() && !(refused.key === key() && Date.now() - refused.at < 60e3) && fetchCopy(key(), COPY_MS, 0));
 
-    return { watch, conversation, prepare, gather, find, since, warm, whole, askedOf, saying, shownAt };
+    return { watch, conversation, prepare, gather, find, since, warm, whole, askedOf, saying, shownAt, remembers: (text) => goneWith(letters(text)).length > 0 };
   }
 
   window.MarginChat = { create };

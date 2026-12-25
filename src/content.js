@@ -932,6 +932,17 @@ var __marginMain = () => {
     const top = known ? was.r.top + was.y - (was.in ? was.in.scrollTop : scrollY) : bottom + 1;
     return { lost: !known, mr, r: new DOMRect(mr.left, top, mr.width, known ? was.r.height : 26) };
   }
+  // Is it gone for good (you changed your message, say), not just scrolled away? The page holds the whole chat without
+  // it, or shows the place where it was, and no answer it has shown elsewhere says it.
+  function goneForGood(c) {
+    if (!c.gone || performance.now() - c.gone < 300) return false; // (it may only be drawn anew)
+    if (chat.whole()) return true;
+    const { lost, r } = awayAt(c);
+    if (lost || chat.remembers(c.lineText)) return false;
+    const by = scrolls ? chatEl : document.scrollingElement;
+    const end = (scrolls ? by.getBoundingClientRect().top : 0) + by.scrollHeight - by.scrollTop;
+    return (r.bottom > 0 && r.top < innerHeight) || r.top > end;
+  }
   // Another chat, or Margin off: what you're typing waits, here in memory, until you're back.
   const waiting = new Map(); // chat -> its question box
   function putAway() {
@@ -1005,6 +1016,12 @@ var __marginMain = () => {
       if (boxLine(composer)) readLine(composer); // (it may be another element by now, and its answer all there)
       const { lineEl, msg, lineText, near, msgIndex, where } = composer;
       const at = { lineEl, msg, lineText, near, msgIndex, where, quote, part, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
+      if (goneForGood(composer)) {
+        // the note stays on the screen, where the box is
+        const { left, top, bottom } = card.getBoundingClientRect();
+        const spot = standAt(); // (a pinned one can be wider than the box: not over the edge)
+        at.pin = bottom > 0 && top < innerHeight ? { x: Math.round(Math.min(left, spot.x)), y: Math.round(Math.max(8, top)) } : spot;
+      }
       closeComposer();
       ask(at, q, accent, len);
     };
@@ -1492,9 +1509,11 @@ var __marginMain = () => {
       unfinished: Date.now(),
       lastUuid: null,
       state: "open",
-      mode: "dock",
+      mode: at.pin ? "pin" : "dock",
+      ...(at.pin ? { scr: at.pin } : {}),
       createdAt: Date.now(),
     };
+    if (at.pin) toast(GONE_LINE, 5000);
     const earlier = earlierNotes(note); // the notes before this one
     anchorCache.set(note.id, at.lineEl);
     countUse(at.lineEl, at.quote);
@@ -3173,14 +3192,17 @@ ${followRule(note, turn.q)}`;
   // Its line isn't there (the answer changed since), or can't be told from others: the note is
   // pinned on screen, so it never just vanishes. Put notes back returns it to its line.
   const GONE_LINE = "Its line is gone. The note is pinned here.";
-  function stand(note) {
-    if (note.mode === "pin" || !live.has(note.id)) return;
-    const w = Math.min(note.w || 340, innerWidth - 32);
+  function standAt(wide) {
+    const w = Math.min(wide || 340, innerWidth - 32);
     const tray = barMount.querySelector(".mb-tray");
     const tr = bar && bar.isOpen() && tray ? tray.getBoundingClientRect() : null;
     const right = tr && tr.width ? tr.left - 16 : innerWidth - 24;
+    return { x: Math.round(Math.max(16, right - w)), y: Math.round(Math.max(72, innerHeight * 0.14)) };
+  }
+  function stand(note) {
+    if (note.mode === "pin" || !live.has(note.id)) return;
     note.mode = "pin";
-    note.scr = { x: Math.round(Math.max(16, right - w)), y: Math.round(Math.max(72, innerHeight * 0.14)) };
+    note.scr = standAt(note.w);
     renderNote(note);
     saveSoon();
     schedule();
