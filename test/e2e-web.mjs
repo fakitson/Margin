@@ -947,6 +947,26 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
     ok(waits && bodies.length === had + (typed ? 0 : 1) && !after.some((c) => c.busy || /offline|helper tab/i.test(c.text)) && (typed || (await sw.evaluate(async () => (await chrome.tabs.query({})).length)) === tabs), `the connection drops right after you asked (${how}): the answer comes by itself once it's back`); // prettier-ignore
     if (typed) await sw.evaluate(() => chrome.storage.local.remove("pageEngine"));
   }
+  // ...and when ChatGPT has your question already (it says "Something went wrong" then)
+  await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "chatgpt" }));
+  await dragSelect("the decision had been widely expected", "article p:nth-of-type(3)");
+  await M(".pill .ask").click();
+  await M(".card.asking .field input").waitFor();
+  await page.keyboard.type("FAILONCE is it?");
+  await page.keyboard.press("Enter");
+  let has = false; // (ChatGPT has it, before the line goes)
+  for (let i = 0; i < 200 && !has; i++) {
+    for (const p of ctx.pages()) if (/^https:\/\/chatgpt\.com/.test(p.url())) has ||= await p.evaluate(() => localStorage.getItem("failedOnce") === "1").catch(() => false);
+    if (!has) await page.waitForTimeout(50);
+  }
+  drop = true;
+  await page.waitForTimeout(8000); // (long enough for a second try without a connection to give up)
+  drop = false;
+  const its = () => M(".card").evaluateAll((cs) => cs.filter((c) => /FAILONCE/.test(c.innerText)).map((c) => ({ busy: c.classList.contains("busy"), err: (c.querySelector(".err-msg") || {}).innerText || "", a: (c.querySelector(".a") || {}).innerText || "" }))[0] || {});
+  for (let i = 0; i < 100 && ((await its()).busy || !(await its()).a) && !(await its()).err; i++) await page.waitForTimeout(100);
+  const late = await its();
+  ok(has && !late.err && !late.busy && late.a.length > 20, `...also when ChatGPT already had your question (${late.err || late.a.slice(0, 60)})`);
+  await sw.evaluate(() => chrome.storage.local.remove("pageEngine"));
   await page.goto("about:blank");
   await page.waitForTimeout(300);
   await sw.evaluate((b) => chrome.storage.local.set(b), before); // (as before this check, for the next ones)
