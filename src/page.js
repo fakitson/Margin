@@ -305,10 +305,10 @@ ${globalThis.MarginMd.css}
 .field:focus-within, .asking .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
 .field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; outline: none; text-overflow: ellipsis; }
 .field input::placeholder { color: var(--faint); }
-.go { transition: opacity .18s ease, filter .15s ease; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; }
+.go { transition: opacity .18s ease, visibility .18s, filter .15s ease; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; }
 .go:hover { filter: brightness(1.06); }
 /* (under an answer, the arrow comes once there's something to send) */
-.card:not(.asking) .field input:placeholder-shown + .go { opacity: 0; pointer-events: none; }
+.card:not(.asking) .field input:placeholder-shown + .go { opacity: 0; visibility: hidden; }
 .more { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 14px; }
 /* a button's words sit exactly in its middle, whatever the font (older browsers: a hair too high) */
 .more button { text-box: trim-both cap alphabetic; }
@@ -1255,6 +1255,7 @@ ${globalThis.MarginMd.css}
             : ""
       }`;
     if (!asking && card.classList.contains("asking")) card.style.setProperty("--least", `${card.offsetHeight}px`); // (the question box becomes the note, and keeps its room for the answer)
+    const held = card.querySelector("button:focus-visible"); // (pressed with the keyboard: you keep your place, see below)
     grow(rec, () => {
       dress(note, card);
       card.classList.toggle("asking", asking);
@@ -1264,7 +1265,8 @@ ${globalThis.MarginMd.css}
       hintFor(card);
     });
     if (pic) paintThumb(note, card);
-    if (asking) card.querySelector(".field input").focus({ preventScroll: true });
+    // (the button you were on, or if that's gone, the field for your next question)
+    if (asking || (held && !card.querySelector(":focus"))) ((!asking && held.dataset.act && card.querySelector(`button[data-act="${held.dataset.act}"]`)) || card.querySelector(".field input")).focus({ preventScroll: true });
     keepPlace(card, rec.follow, readTo);
     if (note.id === big.id) big.ready();
   }

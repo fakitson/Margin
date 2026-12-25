@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Keyboard only: pressing Pin or "Simpler" threw you out of the note** (found Dec 25) | Fixed on websites. Next release. Chats: not looked at yet | The note redraws, and the pressed button was gone. Tab also stopped at an invisible Ask button. | You stay on the button, or land in the field. Tab only stops at what you can see. 2 checks in `e2e-web-lines`, both failed before. |
 | **Windows' high contrast: notes had no edges, only loose text** (found Dec 25) | Fixed on websites. Next release. Chats: not looked at yet | That mode switches off shadows and tints. | Real lines there. Nothing changes for anyone else. Check in `e2e-web-lines`, failed before. |
 | **Touch screen: a tap on a note's top right corner deleted it** (found Dec 25, on v1.3.1) | Fixed on websites. Next release. Chats: still to do, built the same way | The small buttons were there before you could see them. | The first tap only brings them up. Check in `e2e-web-lines`, failed before. |
 | **Some websites: a double-click on certain words did nothing** (found Dec 25) | Fixed. Next release | The site shows them through a component of its own (a glossary term, a post). Margin thought the click was outside the text. | Those words are a line too. Its buttons stay buttons. Check in `e2e-web-lines`, failed before. |

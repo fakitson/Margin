@@ -442,6 +442,28 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- with the keyboard: a note's buttons don't lose your place ----------
+{
+  await dbl("#short", "band");
+  await ask("why?");
+  const on = () => page.evaluate(() => ((a) => (a ? a.dataset.act || (a.matches("input") ? "field" : a.textContent) : "page"))(document.querySelector("margin-page").shadowRoot.activeElement));
+  await page.keyboard.press("Tab");
+  const next = await on();
+  await S('.card [data-act="pin"]').focus();
+  await page.keyboard.press("Enter");
+  await pause(400);
+  const pinned = await on();
+  await page.keyboard.press("Enter");
+  await pause(400);
+  await S('.card .more button:has-text("Simpler")').focus();
+  await page.keyboard.press("Enter");
+  await pause(1500);
+  const asked = await on();
+  ok(next === "Simpler", "Tab after the field goes to a button you can see", { next });
+  ok(pinned === "pin" && asked === "field", "pressing a note's button with the keyboard keeps you in that note", { pinned, asked });
+  await clearAll();
+}
+
 // ---------- Windows' high contrast: no shadows, no tints ----------
 {
   await page.emulateMedia({ forcedColors: "active" });
