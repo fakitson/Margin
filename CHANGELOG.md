@@ -8,6 +8,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Big pages stay quick.** No more freeze on very long code.
 - **The right sentence.** One double-click, one sentence, side notes left out.
 - **Internet drops on a website?** Margin asks once you're back.
+- **Newest Opus and Sonnet,** by themselves. Not on your plan? Your usual Claude answers.
 
 ## v1.4.0
 

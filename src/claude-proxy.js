@@ -80,14 +80,18 @@
     throw Object.assign(new Error("Claude is still answering other notes. Try again in a moment."), { status: 409 });
   }
 
+  const refused = new Set(); // models claude.ai didn't take: not tried again in this tab
   async function withModel(opts) {
-    const { model } = await chrome.storage.local.get("model").catch(() => ({}));
-    if (!model) return API.send(opts);
+    const model = globalThis.MarginModels.newest((await chrome.storage.local.get("model").catch(() => ({}))).model);
+    if (!model || refused.has(model)) return API.send(opts);
     try {
       return await API.send({ ...opts, model });
     } catch (e) {
-      if (!(e.status >= 400 && e.status < 500) || [401, 403, 429].includes(e.status)) throw e;
-      return API.send(opts); // claude.ai didn't take that model: your usual one
+      // (a 403 is about your login, unless claude.ai says it's the model: not on your plan)
+      if (!(e.status >= 400 && e.status < 500) || [401, 429].includes(e.status) || (e.status === 403 && !/model/i.test(e.detail || e.body || ""))) throw e;
+      const res = await API.send(opts); // claude.ai didn't take that model: your usual one
+      if (e.status === 403) refused.add(model);
+      return res;
     }
   }
 

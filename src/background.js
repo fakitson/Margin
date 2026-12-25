@@ -1301,7 +1301,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 async function toClaudeTab(tabId, msg) {
   const r = await chrome.tabs.sendMessage(tabId, msg).catch(() => null);
   if (r) return r;
-  const ok = await chrome.scripting.executeScript({ target: { tabId }, files: ["src/claude-api.js", "src/claude-proxy.js"] }).then(() => true, () => false);
+  const ok = await chrome.scripting.executeScript({ target: { tabId }, files: ["src/models.js", "src/claude-api.js", "src/claude-proxy.js"] }).then(() => true, () => false);
   return ok ? chrome.tabs.sendMessage(tabId, msg).catch(() => null) : null;
 }
 async function claudeTab(originTab, skip) {

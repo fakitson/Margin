@@ -21,6 +21,7 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | `marks.js` | The tint on a noted line, and the line to its note |
 | `quiz.js`, `cards.js` | *Test me*: the questions and how they're read. Flashcards |
 | `note.js`, `words.js` | What chats and websites share: how a note behaves, what an AI is told |
+| `models.js` | The Claude models you can pick: a new version goes here |
 | `chat.js`, `context.js` | What the AI gets of a chat: reads it, and picks what matters from a long one |
 | `page.js`, `place.js` | Notes on any other website |
 | `md.js` | How every answer looks: text, tables, code, formulas |

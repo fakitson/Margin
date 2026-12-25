@@ -93,6 +93,7 @@ let uploadMode = "ok"; // "ok", "newer" (only the /api/organizations/… upload 
 let busyOnce = false; // the next answer asked for gets "busy" (409), like a side chat answering in another tab
 const bodies = [];
 let drop = false; // the connection is gone: nothing gets through
+let refusedFor = ""; // ...the model that one asked for
 let refuse = null; // [status, answer]: claude.ai says no to the next question
 let apiBroken = false; // claude.ai's API "changed": Margin must still answer, by typing in its tab
 const creates = [];
@@ -159,6 +160,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
         if (refuse) {
           const [status, says] = refuse;
           refuse = null;
+          refusedFor = JSON.parse(raw).model || "";
           return json(status, says);
         }
         // like claude.ai: one answer at a time per chat; a second one meanwhile gets 409
@@ -925,6 +927,15 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
   await askOne("one economist said", 3);
   const login = await errorNote(2);
   ok(login.says === "Log in to claude.ai in this browser." && login.can.join() === "Try again,Open claude.ai -> https://claude.ai/", `not logged in: a way there, beside Try again (${login.says} ${login.can})`);
+  // "Opus", picked when that was an older one: today's is asked for. Not on your plan: your usual one answers
+  await sw.evaluate(() => chrome.storage.local.set({ model: "claude-opus-5-5" }));
+  refuse = [403, { type: "error", error: { type: "permission_error", message: "Your plan doesn't include this model" } }];
+  const asked = bodies.length;
+  await askOne("labour market", 1);
+  for (let i = 0; i < 60 && bodies.length === asked; i++) await page.waitForTimeout(100);
+  await page.waitForTimeout(900);
+  ok(refusedFor === "claude-opus-5-6" && bodies.length === asked + 1 && !bodies[asked].model && (await M(".card .err").count()) === 2, `your pick is always the newest of its kind; not on your plan: your usual model answers (${refusedFor}, ${bodies.length - asked} answered, ${await M(".card .err").count()} errors)`);
+  await sw.evaluate(() => chrome.storage.local.remove("model"));
   // offline: said at once; asked by itself when you're back
   const n = bodies.length;
   await ctx.setOffline(true);

@@ -11,6 +11,7 @@
 - **Sentences:** a double-click no longer takes two when the page forgot a space, or after "100 °C.".
 - **Side notes and hover tips** inside a paragraph no longer cut the sentence.
 - **Very big code blocks:** asking froze the page for up to 30 seconds. Now under one.
+- **Opus and Sonnet are 5.6 now,** also if you picked them before. One list, in `src/models.js`. Not tried on the real claude.ai; if it says no, your usual model answers.
 - **Keyboard only:** pressing a note's button keeps you in the note. Chats: not looked at yet.
 
 **Done, in the PDF part. Not on GitHub yet.**

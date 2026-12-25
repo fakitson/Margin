@@ -874,7 +874,7 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
     const tab = vm.createContext({ ...clock, console, chrome: { storage: { local: { get: async () => ({ sideChats: { _i: "a", "_i~1": "b", "_i~2": "c" } }), set: async () => {} } }, runtime: { sendMessage: async (m) => void heard.forEach((f) => f(m, { tab: { id: 7 } })), onMessage: { addListener: (f) => (inTab = f) } } } });
     vm.runInContext("var window = globalThis; window.top = window;", tab);
     tab.MarginClaude = { send: (o) => send(o, { now: () => now, wait: (ms) => new Promise((r) => clock.setTimeout(r, ms)) }) };
-    vm.runInContext(read("src/claude-proxy.js"), tab);
+    vm.runInContext(`${read("src/models.js")}\n${read("src/claude-proxy.js")}`, tab);
     const relayed = [];
     const back = vm.createContext({
       ...clock, relay: (_, m) => relayed.push(m), toClaudeTab: async (_, m) => (dead || inTab(m, {}, () => {}), { ok: true }),

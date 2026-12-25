@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites: pick a Claude model your plan doesn't have, and you got an error** (found Dec 25, on v1.4.0) | Fixed. Next release | Margin took the "no" for a login problem. | Your usual model answers, as in the chats. 1 check in `e2e-web`, fails on the old code. |
 | **Websites: a page with a very big code block froze when you asked, up to 30 seconds** (found Dec 25) | Fixed. Next release | Reading the text around your line got far slower the longer the block. | Under a second now. 2 checks in `e2e-web-lines`; the old code takes 13 seconds there. |
 | **Websites: a hover tip or a side note cut a sentence in half** (found Dec 25) | Fixed. Next release | Margin took it for the end of the line. | It's left out: whole sentence picked, only the sentence tinted. 3 checks in `e2e-web-lines`, all fail on the old code. Still to do (rare): an ad put inside a paragraph, and each word in a box of its own. |
 | **Websites and PDFs: two sentences picked instead of one** (found Dec 25) | Fixed. Next release | No space after the full stop, « oui. », "100 °C.", or a next sentence starting with "iPads". | Each is its own sentence now. 5 checks in `unit-pure`, 4 of them fail on the old code. |

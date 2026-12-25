@@ -386,7 +386,7 @@ completions.length = 0;
 plan = ["model403"];
 await ask("Why are the constants zero?");
 await waitAnswer("clamps the beam");
-ok(completions.length === 2 && completions[0].body.model === "claude-opus-5-5" && !completions[1].body.model && (await S(".card .err").count()) === 0, "model refused -> answered with the usual model");
+ok(completions.length === 2 && completions[0].body.model === "claude-opus-5-6" && !completions[1].body.model && (await S(".card .err").count()) === 0, "model refused -> answered with the usual model");
 await deleteAll();
 completions.length = 0;
 await ask("What does the minus sign mean?");
