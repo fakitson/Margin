@@ -9,7 +9,7 @@ var __marginMain = () => {
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-    stranded, sign, isOwn, wrote,
+    stranded, sign, isOwn, wrote, firstTap,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
@@ -215,6 +215,7 @@ var __marginMain = () => {
   // ---------- overlay UI ----------
   const host = document.createElement("margin-notes");
   const shadow = host.attachShadow({ mode: "open" });
+  firstTap(shadow); // (with a finger: never a button you can't see yet)
   copying(shadow, hear); // (what you copy out of a note pastes the way it reads)
   const style = document.createElement("style");
   style.textContent = window.MarginCSS + (window.MarginBar ? window.MarginBar.css || "" : "");
@@ -2440,6 +2441,7 @@ ${followRule(note, turn.q)}`;
     const more = !note.busy && !note.error && (asks || tail) ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${asks}<span class="tail">${tail}</span></div></div></div>` : "";
     const answers = lastTurn(note).kind === "quiz" && !note.error && (note.busy || awaitingAnswer(note)); // (what you type is your answer to the test question)
     card.classList.remove("tight", "short"); // (put back below, once measured)
+    const held = card.querySelector("button:focus-visible"); // (pressed with the keyboard: you keep your place, see below)
     const input = redraw(card, `
       <div class="head"${note.id === big.id ? "" : ` title="Drag to move · click the title to fold · double-click to put it back"`}>
         <button class="dot${level ? "" : " plain"}${level === "got" ? " got" : ""}" data-act="color" title="${level ? `${esc(levels[level].name)}: click to change` : "How well do you get this?"}" aria-label="How well you understand this note"></button>
@@ -2469,6 +2471,8 @@ ${followRule(note, turn.q)}`;
       if (halfTyped.has(note.id)) (input.value = halfTyped.get(note.id)), halfTyped.delete(note.id);
       liveField(input);
     }
+    // (the button you were on, or if that's gone, the field for your next question)
+    if (held && !card.querySelector(":focus")) ((held.dataset.act && card.querySelector(`button[data-act="${held.dataset.act}"]`)) || input || card.querySelector(".hb")).focus({ preventScroll: true });
     bindLen(card.querySelector(".meta .len"), (v) => {
       note.len = v; // (the slider already shows the new length; the next answer uses it)
       saveSoon();

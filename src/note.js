@@ -92,10 +92,24 @@ globalThis.MarginNote = {
     const isOwn = (rec) => ownSaves.delete((rec || {}).by);
     const wrote = new Map(); // when this tab last changed a note (id → time)
 
+    // With a finger there's no pointing at a note first: a tap where its small buttons will be only
+    // brings them up. (It used to press the one you couldn't see yet, often the ✕.)
+    const firstTap = (root) => {
+      let blind = null;
+      root.addEventListener("pointerdown", (e) => {
+        const b = e.pointerType !== "mouse" && e.target.closest(".hbs");
+        blind = b && +getComputedStyle(b).opacity < 0.5 ? b : null;
+      }, true); // prettier-ignore
+      root.addEventListener("click", (e) => {
+        if (blind && e.detail && blind.contains(e.target)) e.stopImmediatePropagation(), e.preventDefault();
+        blind = null;
+      }, true); // prettier-ignore
+    };
+
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
       calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-      stranded, sign, isOwn, wrote,
+      stranded, sign, isOwn, wrote, firstTap,
     };
   },
 };

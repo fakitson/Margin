@@ -20,7 +20,7 @@
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, seen, offline, stranded, sign,
-    isOwn, wrote,
+    isOwn, wrote, firstTap,
   } = globalThis.MarginNote.create();
   let retired = false;
   // In Margin's own PDF viewer (src/pdf.js): what the PDF is. Notes are kept under its address,
@@ -114,17 +114,7 @@
   const root = document.createElement("div");
   root.className = PDF ? "root inpdf" : "root";
   shadow.append(root);
-  // With a finger there's no pointing at a note first: a tap where its small buttons will be only
-  // brings them up. (It used to press the one you couldn't see yet, often the ✕.)
-  let blind = null;
-  root.addEventListener("pointerdown", (e) => {
-    const b = e.pointerType !== "mouse" && e.target.closest(".hbs");
-    blind = b && +getComputedStyle(b).opacity < 0.5 ? b : null;
-  }, true); // prettier-ignore
-  root.addEventListener("click", (e) => {
-    if (blind && e.detail && blind.contains(e.target)) e.stopImmediatePropagation(), e.preventDefault();
-    blind = null;
-  }, true); // prettier-ignore
+  firstTap(root); // (with a finger: never a button you can't see yet)
   // Constructed style sheets: allowed even on pages whose security policy blocks <style>.
   const sheet = new CSSStyleSheet();
   shadow.adoptedStyleSheets = [sheet];

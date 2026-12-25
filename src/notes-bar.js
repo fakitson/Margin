@@ -478,6 +478,12 @@
   .mb-asking .mb-pick-ask { flex: 1 0 100%; padding: 0 2px 2px; }
   .mb-asking :is(.mb-pick-no, .mb-pick-yes) { flex: 1; }
 }
+/* Windows' high contrast: see ui-css.js */
+@media (forced-colors: active) {
+  .mb-bar :is(.mb-pill, .mb-power, .mb-tray, .mb-pop, .mb-quick, .mb-menu-card, .mb-pick-row button):not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .mb-seg button[aria-checked="true"], .mb-bar :is(.mb-mi, .mb-tool, .mb-main):is(:hover, :focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mb-sw, .mb-tick i { forced-color-adjust: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .mb-menu, .mb-menu-open .mb-menu, .mb-quick, .mb-quick-open .mb-quick, .mb-seg-thumb, .mb-sw::after { transition: none; }
   .mb-tray, .mb-open .mb-tray, .mb-pop, .mb-more-open .mb-pop, .mb-caret, .mb-main, .mb-acts, .mb-status, .mb-tick i { transition: none; }

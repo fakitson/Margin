@@ -180,6 +180,65 @@ for (const [way, back] of [
   ok(!a.big && !a.shade && a.notes === 4 && same(a.places, before.places) && a.scrolled === before.scrolled && !a.asking, `chat: ${way} puts it back exactly where it was, and nothing is left over`, { places: a.places, before: before.places, notes: a.notes, shade: a.shade });
 }
 
+// With a finger, with the keyboard, in Windows' high contrast (websites: test/e2e-web-lines.mjs)
+{
+  await chat(four());
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  const b = await card(0).locator('.hb[data-act="del"]').boundingBox();
+  const tap = async () => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await wait(700);
+  };
+  await tap();
+  const first = [await card(0).count(), await card(0).locator(".hbs").evaluate((h) => +getComputedStyle(h).opacity).catch(() => 0)];
+  await tap();
+  ok(first.join() === "1,1" && !(await card(0).count()), "chat: a finger on a note's corner: its buttons come up; only the next tap presses one", first);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await cdp.detach();
+
+  await chat(four());
+  await card(0).locator(".foot input").focus();
+  await page.keyboard.press("Tab");
+  const next = () => page.evaluate(() => (document.querySelector("margin-notes").shadowRoot.activeElement || {}).className || "");
+  const empty = await next();
+  await card(0).locator(".foot input").focus();
+  await page.keyboard.type("why?");
+  await page.keyboard.press("Tab");
+  ok(!/\bgo\b/.test(empty) && /\bgo\b/.test(await next()), "chat: Tab goes to the send button only once there's something to send", { empty });
+
+  await chat(four());
+  await card(0).locator(".a").first().click({ position: { x: 5, y: 5 } });
+  await wait(settled);
+  await page.keyboard.press("Tab"); // (from here on it's the keyboard)
+  const on = () => page.evaluate(() => {
+    const a = document.querySelector("margin-notes").shadowRoot.activeElement;
+    return a ? a.dataset.act || a.localName : "nothing";
+  }); // prettier-ignore
+  const kept = [];
+  for (const act of ["pin", "pin"]) {
+    await card(0).locator(`.hb[data-act="${act}"]`).focus();
+    await page.keyboard.press("Enter");
+    await wait(settled);
+    kept.push(await on());
+  }
+  await card(0).locator(".more-row > button").first().focus();
+  await page.keyboard.press("Enter");
+  await wait(settled);
+  kept.push(await on());
+  ok(kept.join() === "pin,pin,input", "chat: pressing a note's button with the keyboard keeps you in that note", kept);
+
+  await chat(four());
+  await page.emulateMedia({ forcedColors: "active" });
+  await S(".mb-pill").click();
+  await wait(500);
+  const edges = await page.evaluate(() => [".card", ".field", ".mb-pill", ".mb-tray"].filter((q) => getComputedStyle(document.querySelector("margin-notes").shadowRoot.querySelector(q)).outlineStyle !== "solid"));
+  ok(!edges.length, "chat: in Windows' high contrast, notes, fields and the list keep an edge", edges);
+  await page.emulateMedia({ forcedColors: null });
+  await chat(four());
+}
+
 // Study mode's suggestions take two rows in a slim note. The last notes of a chat keep that much room
 // from the start, so nothing slips when you get to one, make it big and put it back.
 {
