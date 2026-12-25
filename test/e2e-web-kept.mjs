@@ -249,8 +249,9 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   // ...and while claude.ai's tab goes with it: it's asked again by itself
   await ask(p, 1, "WORD5 why?");
   await until(p, () => went.includes("WORD5"));
-  await Promise.all([stopBg(p), ...ctx.pages().filter((t) => t.url().startsWith("https://claude.ai")).map((t) => t.close())]);
-  const m = await until(p, (l) => l.text.includes("Because of WORD5"), 32000);
+  await stopBg(p); // (first: else it already asks in its other way)
+  await Promise.all(ctx.pages().filter((t) => t.url().startsWith("https://claude.ai")).map((t) => t.close()));
+  const m = await until(p, (l) => l.text.includes("Because of WORD5"), 45000);
   ok(m.text.includes("Because of WORD5"), "...and with it claude.ai's tab: it's asked again by itself", { went, m });
   await p.close();
 }

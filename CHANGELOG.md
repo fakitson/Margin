@@ -2,6 +2,14 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## Next release
+
+**Websites, just as solid.**
+
+- **Nothing you ask gets lost.** Leave the page, come back, use two windows: your question and its answer are there.
+- **Formulas on websites:** the AI now reads all of them, on Wikipedia too.
+- **Short formulas stay on one line.**
+
 ## v1.4.0
 
 **Rock solid. Long chats too.**
