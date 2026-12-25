@@ -1853,7 +1853,8 @@ var __marginMain = () => {
       renderNote(note);
       return void goOn(note);
     }
-    for (const t0 = Date.now(); !findAnchor(note) && Date.now() - t0 < 8000; ) await sleep(200); // (the chat fills in first)
+    // (the chat fills in first; a page with a part of it may not have the line at all)
+    for (const t0 = Date.now(); !findAnchor(note) && Date.now() - t0 < (site.assistantMessages().length && !chat.whole() ? 1500 : 8000); ) await sleep(200);
     if (!still()) return;
     await askAgain(note);
   }

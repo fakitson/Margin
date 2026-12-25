@@ -17,7 +17,7 @@ const ok = (c, m, x) => {
 };
 
 // A long chat on the stand-in page, which holds only the messages near the screen
-async function open({ home, chat, notes, init = "", copyAfter }) {
+async function open({ home, chat, notes, init = "", copyAfter, asked = () => {} }) {
   const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-own-")), {
     channel: "chromium",
     headless: true,
@@ -34,6 +34,8 @@ async function open({ home, chat, notes, init = "", copyAfter }) {
       const chat_messages = said.map(([uuid, sender, text], i) => ({ uuid, index: i, sender, parent_message_uuid: i ? said[i - 1][0] : "00000000-0000-4000-8000-000000000000", content: [{ type: "text", text }] }));
       return route.fulfill({ json: { uuid: "c", name: "", current_leaf_message_uuid: said.at(-1)[0], chat_messages } }).catch(() => {});
     }
+    if (p.endsWith("/completion")) asked();
+    if (p.endsWith("/chat_conversations")) return route.fulfill({ json: route.request().method() === "POST" ? { uuid: "side-1" } : [] });
     if (/^\/(api|backend-api)\//.test(p)) return route.fulfill({ json: {} });
     const page = /^\/(chat|c)\/[\w-]{8,}/.test(p) ? "mock-live.html" : home.includes("claude") ? "mock-claude.html" : "mock-chatgpt.html";
     return route.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(ROOT, "test", page), "utf8") });
@@ -112,6 +114,18 @@ async function open({ home, chat, notes, init = "", copyAfter }) {
   await pause(7000);
   const s = await T.until(() => T.see(29, LINE, "why zero?"), (s) => s.note == null, 3000);
   ok(s.note == null, "Claude slow to hand over the chat: an older note doesn't stay beside another answer that says the same", s);
+  await T.ctx.close();
+}
+{
+  // you left while an answer was on its way, and its line is far up: it's asked for as soon as the chat is there
+  const chat = Array.from({ length: 30 }, (_, i) => ({ q: `Question number ${i}?`, a: `Part ${i} of the beam bends a little.\n\nAnd so on for ${i}, ${"with a few more words ".repeat(20)}.` }));
+  const line = "Part 3 of the beam bends a little.";
+  const notes = [{ id: "n1", msgIndex: 3, lineText: line, quote: line, turns: [{ q: "why?", a: "" }], unfinished: Date.now(), title: "", state: "open", mode: "dock", createdAt: Date.now() }];
+  let at = 0;
+  const T = await open({ home: "https://claude.ai/chat/11111111-2222-4333-8444-555555555555", chat, notes, copyAfter: 0, asked: () => (at = at || Date.now()) });
+  const t0 = Date.now();
+  await T.until(() => at, Boolean, 12000);
+  ok(at && at - t0 < 5000, "back in a long chat, an answer that was on its way comes at once, also for a line far up", at ? `${at - t0} ms` : "never asked");
   await T.ctx.close();
 }
 process.exit(failed ? 1 : 0);
