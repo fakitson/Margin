@@ -701,5 +701,34 @@ for (const [name, md] of Object.entries(WIDE)) {
   ok(r.own.length === 3 && r.own.every(Boolean) && r.note <= 0 && r.plain, `a formula too wide for the note: only its own line scrolls, fading at the edge (${JSON.stringify([r.own, r.note, r.plain])})`);
   ok(r.words <= 0 && r.inLine && /counted only once\./.test(r.said), `words written as a formula go on in the next line (${r.words}px too wide)`);
 }
+// A formula on a line of its own, too long for a narrow note: it goes on in the next line after an
+// = or a ⟹ (in a long sum after a +), so its result is in sight. With room it stays on one line.
+{
+  const r = await page.evaluate(() => {
+    const card = window.BODY.closest(".card");
+    const at = (f, w) => {
+      card.style.width = `${w}px`;
+      window.A.innerHTML = window.M.renderMd(`So:\n\n$$${f}$$\n\nDone.`);
+      const d = window.A.querySelector(".katex-display");
+      const b = [...d.querySelectorAll(".base")];
+      const box = b.map((e) => e.getBoundingClientRect());
+      const ends = b.filter((_, i) => i < b.length - 1 && box[i + 1].left < box[i].left).map((e) => e.textContent.replace(/[\s\u200b]/g, "").slice(-1));
+      let deep = 0;
+      const inside = b.some((e, i) => ((deep += e.querySelectorAll('[class="mopen"]').length - e.querySelectorAll('[class="mclose"]').length), deep > 0 && i < b.length - 1 && box[i + 1].left < box[i].left));
+      return { over: d.scrollWidth - d.clientWidth, ends: ends.join(""), inside };
+    };
+    const F = {
+      "a result after ⟹": "\\frac{d}{dx}\\left(ax^2 + bx + c\\right) = 2ax + b = 0 \\implies x = -\\frac{b}{2a}",
+      "a row of =": "\\sigma = \\frac{M y}{I} = \\frac{12 \\cdot 10^6 \\cdot 150}{4.5 \\cdot 10^7} = 40\\ \\mathrm{N/mm^2} < 235\\ \\mathrm{N/mm^2}",
+      "a long sum": "S = a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10}",
+      "= inside brackets": "P(A = 1, B = 2, C = 3, D = 4) = P(A = 1) P(B = 2)",
+    };
+    const out = Object.entries(F).map(([n, f]) => [n, at(f, 248), at(f, 700)]);
+    card.style.width = "340px";
+    return out;
+  });
+  for (const [name, narrow, roomy] of r)
+    ok(narrow.over <= 0 && /^[=<>⟹+]+$/.test(narrow.ends) && !narrow.inside && roomy.over <= 0 && !roomy.ends, `a long formula goes on in the next line, whole and in sight: ${name} (${JSON.stringify([narrow, roomy])})`);
+}
 ok(!errors.length, `no page errors${errors.length ? `: ${errors[0]}` : ""}`);
 await browser.close();
