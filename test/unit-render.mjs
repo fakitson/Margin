@@ -730,6 +730,41 @@ for (const [name, md] of Object.entries(WIDE)) {
   for (const [name, narrow, roomy] of r)
     ok(narrow.over <= 0 && /^[=<>⟹+]+$/.test(narrow.ends) && !narrow.inside && roomy.over <= 0 && !roomy.ends, `a long formula goes on in the next line, whole and in sight: ${name} (${JSON.stringify([narrow, roomy])})`);
 }
+// Reactions too: after the arrow, in a long side after a +, and before a remark like "ΔH = …".
+// Where there's room they look exactly as KaTeX draws them.
+{
+  const r = await page.evaluate(() => {
+    const card = window.BODY.closest(".card");
+    const at = (f, w) => {
+      card.style.width = `${w}px`;
+      window.A.innerHTML = window.M.renderMd(`So:\n\n$$${f}$$\n\nDone.`);
+      const d = window.A.querySelector(".katex-display");
+      const b = [...d.querySelectorAll(".base")];
+      const box = b.map((e) => e.getBoundingClientRect());
+      const last = (e) => (e.lastElementChild.previousElementSibling?.matches(".x-arrow") ? "→" : /^[12]em$/.test(e.lastElementChild.style.marginRight) ? "_" : e.textContent.replace(/[\s\u200b]/g, "").slice(-1));
+      const ends = b.filter((_, i) => i < b.length - 1 && box[i + 1].left < box[i].left).map(last).join("");
+      return { over: d.scrollWidth - d.clientWidth, ends, wide: Math.round(box.at(-1).right - box[0].left), text: d.querySelector(".katex-html").textContent };
+    };
+    const F = {
+      "an ion too many": ["\\ce{MnO4- + 8H+ + 5Fe^{2+} -> Mn^{2+} + 5Fe^{3+} + 4H2O}", "→"],
+      "both ways": ["\\ce{CH3COOH + H2O <=> CH3COO^- + H3O^+}", "→"],
+      "with its heat": ["\\ce{N2(g) + 3H2(g) <=>[Fe][450\\,°C] 2NH3(g)} \\quad \\Delta H = -92\\ \\text{kJ/mol}", "_"],
+      "an arrow with words": ["6\\,\\mathrm{CO_2(g)} + 6\\,\\mathrm{H_2O(l)} \\xrightarrow{\\text{light}} \\mathrm{C_6H_{12}O_6(aq)} + 6\\,\\mathrm{O_2(g)}", "→"],
+      "a long side": ["\\ce{A2B3C4 + D2E3F4 + G2H3I4 + J2K3L4 + M2N3O4 -> P}", "+"],
+    };
+    const out = Object.entries(F).map(([n, [f, end]]) => {
+      const narrow = at(f, 248);
+      const roomy = at(f, 700);
+      window.A.innerHTML = katex.renderToString(f, { displayMode: true, output: "html" });
+      const b = [...window.A.querySelectorAll(".base")].map((e) => e.getBoundingClientRect());
+      const same = Math.abs(roomy.wide - (b.at(-1).right - b[0].left)) < 1.5 && roomy.text === window.A.querySelector(".katex-html").textContent;
+      return { n, over: narrow.over, ends: narrow.ends, right: narrow.ends.includes(end), roomy: roomy.over <= 0 && !roomy.ends, same };
+    });
+    card.style.width = "340px";
+    return out;
+  });
+  for (const x of r) ok(x.over <= 0 && x.right && x.roomy && x.same, `a long reaction goes on in the next line, whole and in sight: ${x.n} (${JSON.stringify(x)})`);
+}
 // Crossed-out formulas show their line, and code that goes on in the next line does it at a / or
 // a dot, with its rounded edges on both lines. Its text stays the same (for copying).
 {

@@ -16,7 +16,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Newest Opus and Sonnet,** by themselves. Not on your plan? Your usual Claude answers.
 - **Main points in lists.** Double-click one: Margin asks about it, not the point under it.
 - **Follow-ups are calm.** Ask again and the note glides to make room. No more bobbing. A long answer fades where it goes on.
-- **Formulas read right in narrow notes.** Short ones stay in one piece, long ones go on in the next line. The result is always in sight. Crossed out looks crossed out. No flicker while they arrive.
+- **Formulas read right in narrow notes.** Short ones stay in one piece, long ones go on in the next line, chemical reactions too. The result is always in sight. Crossed out looks crossed out. No flicker while they arrive.
 - **Cleaner quotes in chats.** No source labels ("Wikipedia +2"), no words stuck together.
 
 ## v1.4.0

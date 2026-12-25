@@ -19,6 +19,7 @@
 - **Printing a website:** no pink marking on paper. Selecting words on websites: ten kinds tried, all right.
 - **Formulas in notes stay in one piece.** Before, a line's end could cut one in two.
 - **Chats at every browser zoom,** 50% to 200%: notes never over the text, over each other or off the screen.
+- **Long reactions fit.** Chemistry was drawn right, but ran off the edge of a narrow note.
 - **Long answers fade where they go on,** above and below. Before, a line was cut in half.
 - **Split screen:** four notes and a follow-up at 720 and 900 px, in a chat and on a website. Calm, nothing overlaps another note.
 - **Follow-ups are calm.** The note glides up once to make room. No more up and back.

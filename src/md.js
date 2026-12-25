@@ -823,9 +823,46 @@
     }
     return head + [...out, ...held].join("<wbr>") + end;
   }
+  // A reaction (\ce{… -> …}) comes as one box: opened, it has the same places to go on in the next
+  // line as any formula, and one after its arrow. So has a wide space: "…, ΔH = −92 kJ".
+  const kids = (h) => {
+    const out = [];
+    let deep = 0;
+    let from = 0;
+    for (const m of h.matchAll(/<(\/?)span\b[^>]*>/g)) {
+      deep += m[1] ? -1 : 1;
+      if (deep < 0) return null;
+      if (!deep) out.push(h.slice(from, (from = m.index + m[0].length)));
+    }
+    return deep || from !== h.length ? null : out;
+  };
+  const ARROW = '<span class="mrel x-arrow">';
+  const WIDE = /^<span class="mspace" style="margin-right:[12]em;">/;
+  const ON = "<!--on-->"; // (after it the next line can start)
+  function apart(h) {
+    if (!h.includes(ARROW) && !/margin-right:[12]em/.test(h)) return h;
+    const end = "</span>".repeat(h.startsWith('<span class="katex-display"') ? 3 : 2);
+    const [head, ...bases] = h.slice(0, h.length - end.length).split(/(?=<span class="base">)/);
+    const open = (k) => (k.startsWith('<span class="mord">') && k.includes(ARROW) && kids(k.slice(19, -7))) || [k];
+    const cut = (p) => {
+      const [strut, ...rest] = kids(p.slice(19, -7)) || [];
+      const all = rest.flatMap(open);
+      const parts = [""];
+      all.forEach((k, i) => {
+        parts[parts.length - 1] += k;
+        const sign = k.startsWith('<span class="mspace"') && (all[i - 1] || "").match(/^<span class="m(?:rel|bin)\b/);
+        const on = WIDE.test(k) || (sign && all[i - 1].startsWith(ARROW));
+        if (on) parts[parts.length - 1] += ON;
+        if (i < all.length - 1 && (on || sign)) parts.push("");
+      });
+      return strut ? parts.map((x) => `<span class="base">${strut}${x}</span>`).join("") : p;
+    };
+    return head + bases.map(cut).join("") + end;
+  }
   // One on a line of its own, too long for the note: after an = or a ⟹ it goes on in the next line
   // (in a long sum after a + too), so what comes out of it is never past the edge.
-  function steps(h) {
+  function steps(whole) {
+    const h = apart(whole);
     const [head, ...parts] = h.split(/(?=<span class="base">)/);
     let deep = 0;
     let long = 0; // since the last = or ⟹
@@ -835,7 +872,7 @@
       const last = i === parts.length - 1;
       deep += (p.match(/class="mopen"/g) || []).length - (p.match(/class="mclose"/g) || []).length;
       long += size(`${FORM}>${p}`);
-      const rel = deep <= 0 && /(?:[=<>≤≥≈≡∼≃≅∝→⇒⟹⟶⇔⟺]|&[lg]t;)$/.test(p.replace(/<[^>]*>|&nbsp;|[\s\u200b]/g, ""));
+      const rel = deep <= 0 && (p.includes(ON) || /(?:[=<>≤≥≈≡∼≃≅∝→⇒⟹⟶⇔⟺]|&[lg]t;)$/.test(p.replace(/<[^>]*>|&nbsp;|[\s\u200b]/g, "")));
       if (rel || last) {
         if (long > 24) sum.forEach((k) => ends.add(k));
         if (rel && !last) ends.add(i);
@@ -843,7 +880,7 @@
         sum = [];
       } else if (deep <= 0) sum.push(i);
     });
-    return head + parts.map((p, i) => (ends.has(i) ? `${p}<wbr>` : p)).join("");
+    return head + parts.map((p, i) => (ends.has(i) ? `${p}<wbr>` : p)).join("").replaceAll(ON, "");
   }
   const FX = /(?:[(\[“„‘«¿¡]|&quot;|&#39;)*(?:<(strong|em)>\u0000(\d+)\u0000<\/\1>|\u0000(\d+)\u0000)(?:[\w)\]”’».,;:!?…%°/-]|&quot;|&#39;){0,8}/g;
   const uncut = (s, piece) =>
@@ -867,7 +904,7 @@
     const done = (h) => {
       const long = !display && !h.startsWith('<span class="katex-display"') && size(h) > 18;
       const wide = long && h.split(/(?=<span class="base">)/).some((p, i) => i && size(`${FORM}>${p}`) > 14); // (a piece of it that can't be broken)
-      return (long ? together(h) : h.startsWith('<span class="katex-display"') ? steps(h) : h).replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"${wide ? " data-wide" : ""}`); // (its TeX, for copying and tests)
+      return (long ? together(apart(h).replaceAll(ON, "")) : h.startsWith('<span class="katex-display"') ? steps(h) : h).replace(/^<span class="katex(-display)?"/, (m) => `${m} data-tex="${esc(t)}"${wide ? " data-wide" : ""}`); // (its TeX, for copying and tests)
     };
     for (const x of new Set([x0, x1])) {
       const h = html(x);
