@@ -65,6 +65,7 @@
 - **Websites:** a note deleted right as its answer came in was back a moment later. Not any more.
 - **Split screen, looked at once more:** PDFs in three small windows are fine. On websites that scroll in a box of their own, the end of a long answer could hide. Fixed.
 - **Copies of 8 real web pages** (wikis, docs, package pages, a company site; their scripts left out): some 4,000 double-clicks on random words, half of them in a small window. Always the right line, whole. Then three questions on each, and a look at the notes. Two things fixed: an old note could hide the line you ask about (now it waits as a dot), and a note beside a tip box stood a little out of line.
+- **253 unusual formulas** (maths, physics, chemistry, units): some 25 showed a command's name as a word, like "laplace" for ℒ. Fixed. One small one is left: a shorthand the AI makes up in one formula and uses in the next.
 - **Reload those 8 pages:** the notes are back within 0.2 seconds, on the right lines. Also after resizing the window.
 - **All tests:** 64 of 64, with both fixes.
 - **Delete and Undo while an answer is coming:** right every time, on websites and in all three chats (on our copies).

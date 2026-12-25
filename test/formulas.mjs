@@ -59,6 +59,8 @@ const R = String.raw;
 export const COMMANDS = [
   // physics package
   R`\dv{x}{t}`, R`\dv[2]{x}{t}`, R`\pdv{L}{q}`, R`\pdv[2]{u}{x}`, R`\pdv{f}{x}{y}`, R`\dd{x}`, R`\dd x`, R`\dd[3]{x}`, R`\qty(\frac{a}{b})`, R`\qty[\frac{a}{b}]`, R`\qty{\frac ab}`, R`\abs{x}`, R`\norm{v}`, R`\abs*{x}`, R`\ev{H}`, R`\expval{H}`, R`\bra{\psi}`, R`\ket{\psi}`, R`\braket{a}{b}`, R`\braket{a|b}`, R`\ketbra{a}{b}`, R`\mel{a}{H}{b}`, R`\comm{A}{B}`, R`\vb{F}`, R`\vb*{F}`, R`\va{F}`, R`\vu{x}`, R`\grad f`, R`\div \vb{E}`, R`\curl \vb{B}`, R`\laplacian \phi`, R`\cross`, R`\vdot`, R`\order{x^2}`, R`\eval{x^2}_0^1`, R`\Tr A`, R`\tr(A)`, R`\rank A`, R`\erf(x)`, R`\Res`, R`\differential x`, R`\derivative{x}{t}`, R`\dotproduct`,
+  // names of an AI's own choosing, and rarer packages
+  R`\laplace\{f(t)\}`, R`\invlaplace\{F\}`, R`\fourier\{f\}`, R`\fdv{F}{g}`, R`\pb{f}{g}`, R`\numrange{1}{5}`, R`\numlist{1;2}`, R`\qtylist{1;2}{\metre}`, R`\qtyproduct{2 x 3}{\metre}`, R`\uuline{K}`, R`\overbracket{a}^{b}`, R`\underbracket{a}_{b}`, R`\smashoperator{\sum_{i}}`, R`\underaccent{\bar}{x}`, R`\adots`, R`\ointctrclockwise`, R`\dashint`, R`5\perthousand`, R`\boldmath x`, R`\newcommand{\R}{\mathbb{R}} x\in\R`, R`\newcommand{\f}[2]{\frac{#1}{#2}} \f{a}{b}`,
   // units and chemistry
   R`5\,\si{m/s}`, R`\SI{5}{m/s}`, R`\SI{9.81}{\meter\per\second\squared}`, R`\qty{5}{\kilo\gram}`, R`\unit{\newton}`, R`\num{1.5e3}`, R`\ang{45}`, R`\ce{H2O}`, R`\ce{2H2 + O2 -> 2H2O}`, R`\ce{SO4^2-}`, R`\ce{Fe^{3+}}`, R`\ce{A <=> B}`, R`\ce{CO2(g)}`, R`\pu{5 kJ/mol}`, R`90\degree`, R`90\degrees`, R`20\celsius`, R`20\degreeCelsius`, R`5\,\micro m`, R`10\,\ohm`, R`\textdegree`, R`\SIrange{1}{5}{m}`,
   // operators and signs

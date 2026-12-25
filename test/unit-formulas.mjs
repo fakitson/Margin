@@ -69,6 +69,9 @@ const SLOPPY = [
   [R`Since (n-1)\sigma^2 is known, [\hat x, \hat p] = i\hbar holds.`, R`Since ⟨(n-1)\sigma^2⟩ is known, ⟨[\hat x, \hat p] = i\hbar⟩ holds.`],
   [R`Dabei ist \theta der Winkel und \omega = 2\pi f die Kreisfrequenz.`, R`Dabei ist ⟨\theta⟩ der Winkel und ⟨\omega = 2\pi f⟩ die Kreisfrequenz.`],
   [R`其中(\alpha)是角度，\beta 是速度。`, R`其中⟨\alpha⟩是角度，⟨\beta⟩ 是速度。`],
+  // words in a formula, with a formula of their own in them
+  [R`So $y = 2 \text{ when $a=1$}$ here, and $5 there.`, R`So ⟨y = 2 \text{ when $a=1$}⟩ here, and $5 there.`],
+  [R`So \(y = 2 \text{ when \(a=1\)}\) here.`, R`So ⟨y = 2 \text{ when \(a=1\)}⟩ here.`],
   [R`Water is \ce{H2O}. It weighs \SI{5}{kg}.`, R`Water is ⟨\ce{H2O}⟩. It weighs ⟨\SI{5}{kg}⟩.`],
   // beside small words, lists and labels: those stay words
   [R`Per month it's (\alpha=\frac{r}{12}). It’s \alpha that matters, don't use \beta.`, R`Per month it's ⟨\alpha=\frac{r}{12}⟩. It’s ⟨\alpha⟩ that matters, don't use ⟨\beta⟩.`],
@@ -153,7 +156,7 @@ const STAYS = [
   const off = COMMANDS.filter((t) => [false, true].some((d) => !/^<span class="katex/.test(M.tex(t, d, t)) || /cc0000/.test(M.tex(t, d, t))));
   ok(!off.length, `${COMMANDS.length} commands an AI writes are drawn, none as code or in red${off.length ? `, ${off.length} aren't:` : ""}`, off);
   const LOOKS = [
-    [R`\dv{x}{t}`, "dtdx"], [R`\pdv[2]{u}{x}`, "∂x2∂2u"], [R`\SI{9.81}{\meter\per\second\squared}`, "9.81m/s2"], [R`\qty{5}{\kilo\gram}`, "5kg"], [R`\abs{x-1}`, "∣x−1∣"], [R`\norm{v}`, "∥v∥"], [R`\braket{a}{b}`, "⟨a∣b⟩"],
+    [R`\dv{x}{t}`, "dtdx"], [R`\laplace\{f\}=F(s)`, "L{f}=F(s)"], [R`\ilaplace\{F\}`, "L−1{F}"], [R`\fdv{F}{g}`, "δgδF"], [R`\numrange{1}{5}`, "1to5"], [R`\qtyproduct{2 x 3}{\metre}`, "2×3m"], [R`\newcommand{\R}{\mathbf{R}} x\in\R`, "x∈R"], [R`\newcommand{\f}[2]{\frac{#1}{#2}} \f{a}{b}`, "ba"], [R`\pdv[2]{u}{x}`, "∂x2∂2u"], [R`\SI{9.81}{\meter\per\second\squared}`, "9.81m/s2"], [R`\qty{5}{\kilo\gram}`, "5kg"], [R`\abs{x-1}`, "∣x−1∣"], [R`\norm{v}`, "∥v∥"], [R`\braket{a}{b}`, "⟨a∣b⟩"],
     [R`\curl \vb{B}`, "∇×B"], [R`\div \vb{E}`, "∇⋅E"], [R`6 \div 2`, "6÷2"], [R`\Tr A`, "TrA"], [R`\nicefrac{1}{2}`, "1/2"], [R`\num{1.5e3}`, "1.5×103"], [R`20\celsius`, "20∘C"], [R`\cdotx`, "⋅x"], [R`\foo x`, "foox"],
     ["x^10", "x10"], ["40%", "40%"], ["F_max", "Fmax"], ["a -> b", "a→b"], ["f′(x) + f″(x)", "f′(x)+f′′(x)"], [R`\href{https://a.example}{here}`, "here"], [R`\text{a_b}`, "a_b"], [R`\begin{eqnarray} a &=& b \end{eqnarray}`, "a=b"], [R`x \defeq y`, "x:=y"],
   ];
