@@ -336,6 +336,12 @@ ${globalThis.MarginMd.css}
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 .toast button { color: var(--focus); font-weight: 650; }
+/* Windows' high contrast switches shadows and tints off, and Margin's shapes are made of those: lines instead */
+@media (forced-colors: active) {
+  .card, .pill, .sumchip, .askpic, .toast, .dot, .field, .more button, .err { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .field:focus-within, .more button:is(:hover, :focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .swirl { forced-color-adjust: none; }
+}
 @media (prefers-reduced-motion: reduce) { .pill, .card, .card.box, .toast, .ring, .dot { animation: none; } .card.busy .turns > .a:last-child *::after { animation: none !important; } .ring { display: none; } .card, .pic canvas { transition: none; } }
 `);
 
