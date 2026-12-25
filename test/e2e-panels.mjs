@@ -281,6 +281,23 @@ if (only !== "web") {
     ok(half[0] >= 0 && half[1] >= 0 && wide[0] === 1240 && again[0] === 1240, "a pinned note stays whole when the window gets narrow, and is where you put it when it's wide again", { wide, half, again });
   }
 
+  {
+    // (in a narrow window notes stand between the lines, and the chat makes room for them)
+    await chat([noteOf(0), noteOf(1)], { size: [720, 900] });
+    const room = () => page.evaluate(() => [...document.querySelectorAll("[data-margin-spacer]")].map((e) => Math.round(e.getBoundingClientRect().height)));
+    let screen = [];
+    for (let i = 0; i < 40 && !(screen.length === 2 && screen.every((h) => h > 30)); i++) await wait(100), (screen = await room());
+    await wait(400); // (all of its room)
+    screen = await room();
+    await page.emulateMedia({ media: "print" });
+    const paper = await room();
+    const notes = await S(".root").evaluate((e) => getComputedStyle(e).display);
+    await page.emulateMedia({ media: "screen" });
+    await wait(300);
+    const after = await room();
+    ok(screen.length === 2 && screen.every((h) => h > 30) && paper.every((h) => h === 0) && notes === "none" && String(after) === String(screen), "printing a chat: no notes on paper, and no empty gaps where they stood", { screen, paper, notes, after });
+  }
+
   for (const [size, dir] of [[[820, 700], "header"], [[820, 700], "message box"], [[1440, 760], "header"]]) {
     // You were writing a question, scrolled on, and double-click another line: your words are kept, and you see them
     await chat([], { size, as: "over" });

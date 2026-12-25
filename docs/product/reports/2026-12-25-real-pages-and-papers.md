@@ -69,7 +69,8 @@
 - **Maths websites:** lines were cut off at the formula on sites with MathJax 3, and the AI never saw it. Fixed, and tried with the real MathJax 2, 3 and 4. 463 formulas read back and compared: the meaning is kept. The tint on a formula is now one calm box. Left as it is: with MathJax 4 as SVG, a double-click on the formula itself goes to MathJax (the words beside it work), and where a site turned MathJax's hidden MathML off, the line is whole but without its formula.
 - **Reload those 8 pages:** the notes are back within 0.2 seconds, on the right lines. Also after resizing the window.
 - **Wide tables, long formulas, long code:** the tint stuck out of the chat, and on websites the arrow began in empty space. Fixed everywhere.
-- **All tests:** a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
+- **Printing a chat or website:** no notes on the paper, and all back after. In a narrow window a chat printed with big empty gaps. Fixed.
+- **All tests:** 65 of 65 (the printing fix came after). Before that, a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
 - **Delete and Undo while an answer is coming:** right every time, on websites and in all three chats (on our copies).
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.

@@ -261,7 +261,8 @@ var __marginMain = () => {
       // text you select in an answer turns Margin's colour, so you see what you'll ask about
       const st = document.createElement("style");
       st.id = "margin-page-style";
-      st.textContent = `[data-margin-answer] ::selection, [data-margin-answer]::selection { background: rgba(201, 100, 66, .30) !important; color: inherit !important; }`;
+      st.textContent = `[data-margin-answer] ::selection, [data-margin-answer]::selection { background: rgba(201, 100, 66, .30) !important; color: inherit !important; }
+        @media print { [data-margin-spacer] { display: none !important; } }`; // (on paper there are no notes, so no room for them either)
       (document.head || document.documentElement).appendChild(st);
     }
   };
