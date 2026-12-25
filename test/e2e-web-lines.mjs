@@ -247,23 +247,28 @@ const near = (a, b, d = 2) => Math.abs(a - b) <= d;
   // words only a screen reader gets, in the middle of a sentence; and a big first letter, as in magazines
   {
     const was = await page.evaluate(() => {
-      const [a, b] = ["#short", "#tail"].map((x) => document.querySelector(x));
-      const old = [a.innerHTML, b.innerHTML];
+      const [a, b, c, d] = ["#short", "#tail", "#second", "#br"].map((x) => document.querySelector(x));
+      const old = [a, b, c, d].map((x) => x.innerHTML);
+      c.innerHTML = "これは<ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>の test です。";
+      d.innerHTML = '<span role="table" style="display:block"><span role="row" style="display:flex"><span role="cell" style="width:200px">Osmosis</span><span role="cell">Moves water</span></span></span>';
       a.innerHTML = 'The price fell<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"> (opens a chart)</span> sharply in spring.';
       b.innerHTML = '<span style="float:left;font-size:50px;line-height:44px">T</span>he pools are easy to visit at low tide.';
       return old;
     });
     const got = [];
-    for (const [sel, word] of [["#short", "sharply"], ["#tail", "visit"]]) {
+    for (const [sel, word] of [["#short", "sharply"], ["#tail", "visit"], ["#second", "test"], ["#br", "water"]]) {
+      if (sel === "#br") await page.evaluate(() => scrollTo(0, 0));
       await dbl(sel, word);
       got.push(((await look()).notes[0] || {}).quote);
       await page.keyboard.press("Escape");
       await pause(60);
     }
-    await page.evaluate((o) => ["#short", "#tail"].forEach((x, i) => (document.querySelector(x).innerHTML = o[i])), was);
+    await page.evaluate((o) => ["#short", "#tail", "#second", "#br"].forEach((x, i) => (document.querySelector(x).innerHTML = o[i])), was);
     await page.evaluate(() => document.querySelector("#short").scrollIntoView({ block: "center" }));
     await pause(300);
     ok(got[0] === "The price fell sharply in spring.", "words nobody sees (for screen readers) don't cut a sentence in two", got[0]);
+    ok(got[2] === "これは漢字の test です。", "Japanese: the small reading aids aren't mixed into the words", got[2]);
+    ok(got[3] === "Osmosis | Moves water", "a table a site builds without table tags: its row", got[3]);
     ok(got[1] === "The pools are easy to visit at low tide.", "a big first letter is part of the line", got[1]);
   }
   await page.evaluate(() => (window.__ownDbl = true));

@@ -455,6 +455,7 @@ const { transcriptMd, claudeKey, mcOf, quoteAt, quizShown } = vm.runInContext("(
     ["companies", "Apple Inc. said it would, and Alphabet Inc. did not.", "Both rose."],
     ["German", "Am 3. Oktober war es z. B. in Bonn kalt.", "Dr. Weber blieb zu Hause.", "Das war klug."],
     ["French", "M. Dupont est arriv\u00e9 \u00e0 l'heure\u00a0!", "Personne ne l'attendait.", "Il est reparti."],
+    ["Chinese, then a word in small Latin letters", "叶子里有很多水。", "pH值很重要。", "然后结束。"],
     ["dots LaTeX spaces out", "Let (Z1, . . . , Zn) be a sample from the model.", "The sum a1 + . . . + an is finite for i = 1, . . . , K.", "It goes on . . .", "The rest is clear."],
     ["Japanese", "\u6f6e\u304c\u5f15\u3044\u305f\u3002", "\u5ca9\u306e\u4e0a\u306b\u6c34\u304c\u6b8b\u308b\u3002", "\u9b5a\u3082\u3044\u308b\uff01"],
   ]) {
