@@ -46,7 +46,7 @@ const answers = (req, res) => {
   req.on("end", async () => {
     const p = new URL(req.url, "https://claude.ai").pathname;
     const json = (o) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(o)));
-    if (!p.startsWith("/api/")) return res.writeHead(200, { "content-type": "text/html" }), res.end("<!doctype html><title>Claude</title>");
+    if (!p.startsWith("/api/")) return res.writeHead(200, { "content-type": "text/html" }), res.end('<!doctype html><title>Claude</title><div class="ProseMirror" contenteditable="true" data-testid="chat-input" style="width:600px;height:60px"></div>');
     if (p === "/api/organizations") return json([{ uuid: "org-1", capabilities: ["chat"] }]);
     if (!p.endsWith("/completion")) return json(req.method === "POST" ? { uuid: JSON.parse(body || "{}").uuid || "side" } : {});
     const q = (JSON.parse(body).prompt.match(/WORD\d/g) || []).pop();
@@ -253,6 +253,12 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await Promise.all(ctx.pages().filter((t) => t.url().startsWith("https://claude.ai")).map((t) => t.close()));
   const m = await until(p, (l) => l.text.includes("Because of WORD5"), 45000);
   ok(m.text.includes("Because of WORD5"), "...and with it claude.ai's tab: it's asked again by itself", { went, m });
+  // ...or only that tab is closed
+  await ask(p, 2, "WORD8 why?");
+  await until(p, () => went.includes("WORD8"));
+  await Promise.all(ctx.pages().filter((t) => t.url().startsWith("https://claude.ai")).map((t) => t.close()));
+  const n = await until(p, (l) => l.text.includes("Because of WORD8"), 15000);
+  ok(n.text.includes("Because of WORD8"), "...or only that tab, by you: it's asked again right away", { went, n });
   await p.close();
 }
 ok(!errors.length, "no errors on the pages", errors);
