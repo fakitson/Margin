@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **"Let Z1, . . . , Zn be…": the line began in the middle, at ", Zn"** (found Dec 25, in real maths papers) | Fixed. Next release | Spaced dots counted as the end of a sentence. | They don't any more. Check in `unit-pure`, failed before. |
 | **LaTeX slides: points 1 and 2 came along as one line** (found Dec 25, in test 7) | Fixed in the PDF part | Those slides number their points without a dot. | A bare number counts too, if the one before or after it is near. Check in `e2e-pdf`, failed before. |
 | **PDFs made with older LaTeX: "definition" was read as "de nition"** (found Dec 25, in test 7) | Fixed in the PDF part | In those files "fi", "ff", quotes and dashes are just numbers. You saw it right on the page, the AI didn't. | The letters are put back, the German ß too. Formulas aren't touched. Check in `e2e-pdf`, failed before; the rules in `unit-pdf-text`. |
 | **On docs sites, a heading's quote ended in "#"** (found Dec 25, on v1.3.1) | Fixed. Next release | That sign is the site's own link to the heading. | Left out: of the quote, the highlight and the question. Check in `e2e-web-lines`, failed before. |

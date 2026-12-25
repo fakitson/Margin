@@ -614,7 +614,9 @@ ${globalThis.MarginMd.css}
       const rest = text.slice(end, end + 40).trimStart();
       const before = text.slice(Math.max(0, m.index - 16), m.index);
       if (rest) {
-        if (/^(?:\p{Ll}|\.)/u.test(rest)) continue; // it goes on in small letters, or it's the first dot of ". . ."
+        if (/^\p{Ll}/u.test(rest)) continue; // it goes on in small letters
+        if (/^[.,;:)\]]/.test(rest)) continue; // "Z1, . . . , Zn": LaTeX spaces its dots
+        if (/\.\s+$/.test(before) && m[0] === "." && !STARTS.test(rest)) continue; // "a1 + . . . + an"
         if (/^\.(?!\.)/.test(m[0])) {
           if (!ends.length && m.index < 90 && LABEL.test(text.slice(0, m.index))) continue; // it goes with the sentence after it
           if (TITLE.test(before) || (NUMBERED.test(before) && /^[\d(]/.test(rest))) continue;
