@@ -1,10 +1,11 @@
 // Share findings (IDEAS step 11): a chat's notes, or a study session's, as a short summary for
 // people who weren't there (src/findings.js): for each, the line, the question and the key part
 // of the answer. Untick what you'd rather keep to yourself, give it a title, then Copy (rich text
-// for a document, plain text for a group chat), Save .md or Print. Opened from a chat's notes list
-// (Share), or a session or a folder on your notes page (Share findings); the address names what's
-// shared: #<the chat's storage key>, #session=<id> or #folder=<name>.
+// for a document, plain text for a group chat), Copy link (share-link.js), Save .md or Print.
+// Opened from a chat's notes list (Share), or a session or a folder on your notes page (Share
+// findings); the address names what's shared: #<the chat's storage key>, #session=<id> or #folder=<name>.
 const FI = globalThis.MarginFindings;
+const LINK = globalThis.MarginShareLink;
 const { esc, line, md, dir, composing, dress } = globalThis.MarginMd;
 dress(document);
 const $ = (id) => document.getElementById(id);
@@ -30,7 +31,7 @@ function render() {
   $("sub").textContent = [doc.from, doc.day].filter(Boolean).join(" · ");
   if (!doc.notes.length) {
     $("list").innerHTML = '<div class="empty">No notes with an answer here yet.</div>';
-    for (const id of ["copy", "save", "print"]) $(id).disabled = true;
+    for (const id of ["copy", "link", "save", "print"]) $(id).disabled = true;
     $("tip").hidden = true;
     return;
   }
@@ -49,7 +50,7 @@ function number() {
   for (const sec of $("list").querySelectorAll(".f")) sec.querySelector(".n").textContent = off.has(sec.dataset.ref) ? "" : `${++n}.`;
   const all = doc.notes.length;
   $("tip").textContent = n === all ? "Untick anything you'd rather keep to yourself." : `${n} of ${plural(all, "note")} will be shared.`;
-  for (const id of ["copy", "save", "print"]) $(id).disabled = !n;
+  for (const id of ["copy", "link", "save", "print"]) $(id).disabled = !n;
 }
 
 $("list").addEventListener("click", (e) => {
@@ -73,21 +74,33 @@ $("list").addEventListener("click", (e) => {
 $("title").addEventListener("input", () => (document.title = `Share · ${current().title} · Margin`));
 $("title").addEventListener("keydown", (e) => e.key === "Enter" && !composing(e) && $("title").blur());
 
-// Copy: rich text for a document, plain text for a group chat (where you paste picks the one it takes)
-$("copy").addEventListener("click", async () => {
-  const d = current();
-  const list = picked();
-  const text = FI.text(d, list);
+// To the clipboard, as rich text and as plain text (where you paste picks the one it takes)
+async function toClipboard(text, html) {
   try {
-    await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([text], { type: "text/plain" }), "text/html": new Blob([FI.html(d, list)], { type: "text/html" }) })]);
+    await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([text], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]);
   } catch {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      return say("Couldn't copy. Save .md instead?");
+      say("Couldn't copy. Save .md instead?");
+      return false;
     }
   }
-  say(`Copied ${plural(list.length, "finding")}. Paste it in your group chat or a document.`);
+  return true;
+}
+// Copy: rich text for a document, plain text for a group chat
+$("copy").addEventListener("click", async () => {
+  const d = current();
+  const list = picked();
+  if (await toClipboard(FI.text(d, list), FI.html(d, list))) say(`Copied ${plural(list.length, "finding")}. Paste it in your group chat or a document.`);
+});
+// Copy link: the notes inside a link anyone can open (in a document it's the title, as a link)
+$("link").addEventListener("click", async () => {
+  const d = current();
+  const list = picked();
+  const url = await LINK.pack(d, list);
+  if (!(await toClipboard(url, `<a href="${esc(url)}">${esc(d.title)}</a>`))) return;
+  say(url.length > LINK.LONG ? "Link copied. It's long, some apps cut it. Fewer notes make it shorter." : `Link copied. Whoever has it can read ${list.length === 1 ? "this note" : `these ${list.length} notes`}.`);
 });
 // Save .md: a Markdown file in your Downloads
 const fileName = (s) => s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Findings";

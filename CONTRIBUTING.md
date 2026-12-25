@@ -40,6 +40,7 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | `notebook.*`, `folders.js`, `sessions.js`, `session-notes.js`, `sort.js` | The page with all your notes |
 | `study.js`, `sheet.*`, `usage.js` | Study mode, the study sheet, the streak |
 | `findings.js`, `share.*` | *Share my findings* |
+| `share-link.js` | the same as a link; `docs/share.html` opens it (its copies: `node scripts/site.mjs`) |
 | `vault.js` | Sync, and the backup folder |
 
 How it fits together: [ARCHITECTURE.md](docs/ARCHITECTURE.md).

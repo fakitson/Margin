@@ -4,6 +4,9 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-25 | **Share findings also as a link: the notes travel inside the link itself** ([#55](https://github.com/fakitson/margin/issues/55), option 2). A page on Margin's website opens it. No server, no account. That page says it isn't written by Margin, since anyone can make such a link. | The Product Owner said yes. Nothing is stored anywhere. |
+| 2026-12-25 | **Reading a long ChatGPT chat from ChatGPT itself stays** (since v1.4.0). | The Product Owner: "as long as it's useful." Without it, notes in long chats guess. Not useful any more: it goes. |
+| 2026-12-25 | **v1.5.0 goes out before the real-site checks** ([#35](https://github.com/fakitson/margin/issues/35)). | The Product Owner asked for it, and tries it themself. |
 | 2026-12-25 | **The PDF viewer goes into a version: v1.5.0,** together with the parallel reliability fixes. | The Product Owner: "Just push the pdf part into a whole new version of margin. But check the other work that was done in parallel." |
 | 2026-12-24 | **A PDF's notes use the chats' own list,** without study tools. *Create your notes* takes everything you asked, kept or not, and is itself not saved: print it or save it as a PDF. (Claude Code's proposal; the Product Owner tries it.) | "Like in normal Margin." One look to learn. *Keep* stays what's saved. |
 | 2026-12-24 | **On a PDF, the AI gets the whole lecture and a picture of your slide,** and answers in that lecture's own terms. The picture goes along by itself only with Claude. | The Product Owner: "it must be that Margin knows what the PDF is about." ChatGPT and Gemini count the pictures you send. |

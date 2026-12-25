@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- What's in a shared link can only ever be shown: no scripts but this site's own, nothing sent anywhere -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Shared notes · Margin</title>
+<meta property="og:title" content="Shared notes · Margin">
+<meta property="og:description" content="Notes from an AI chat: the line, the question, the answer.">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="share/katex.min.css">
+<style>
+  /* Same look as Share findings in Margin (src/share.html) */
+  :root {
+    --ink: #1d1d1f; --muted: #6e6e73; --canvas: #f5f4f0; --paper: #fffefb; --chip: #ebe9e4; --line: rgba(0,0,0,.08);
+    --focus: #b4532f; --key: #b7791f; --shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.05);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #f5f5f7; --muted: #a1a1a6; --canvas: #1f1e1c; --paper: #2a2927; --chip: #3a3936; --line: rgba(255,255,255,.10);
+      --focus: #e08a67; --key: #e0a84a; --shadow: 0 0 0 .5px rgba(255,255,255,.08), 0 1px 3px rgba(0,0,0,.3);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
+  [hidden] { display: none !important; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  .page { max-width: 760px; margin: 28px auto 60px; padding: 36px 44px 30px; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+  h1 { margin: 0; font-size: 26px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
+  .sub, .by { margin-top: 4px; color: var(--muted); font-size: 13px; }
+  .list { margin-top: 18px; }
+  .f { padding: 16px 0; border-top: .5px solid var(--line); }
+  h2 { margin: 0; font-weight: 650; font-size: 16.5px; line-height: 1.4; letter-spacing: -.01em; }
+  .n { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .star { color: var(--key); }
+  .q { margin: 6px 0 8px; padding-inline-start: 11px; border-inline-start: 2px solid color-mix(in srgb, var(--focus) 40%, var(--line)); color: var(--muted); font-style: italic; font-size: 14px; }
+  .ask { margin: 8px 0 3px; font-weight: 600; font-size: 14.5px; }
+  .fx { white-space: nowrap; }
+  del .katex .base { background: linear-gradient(currentColor, currentColor) 0 55% / 100% 1px no-repeat; }
+  .katex-display .base:has(~ wbr), .katex-display wbr ~ .base { margin: .12em 0; }
+  .a h4 { font-size: 15px; margin: 13px 0 4px; }
+  .foot { margin-top: 12px; padding-top: 14px; border-top: .5px solid var(--line); color: var(--muted); font-size: 12.5px; text-align: center; }
+  @media (max-width: 760px) { .page { margin: 0; min-height: 100vh; border-radius: 0; box-shadow: none; padding: 26px 20px; } }
+  @media print { :root { --ink: #1d1d1f; --muted: #6e6e73; --paper: #fff; --canvas: #fff; } .page { margin: 0; padding: 0; box-shadow: none; } .f { break-inside: avoid; } }
+</style>
+</head>
+<body>
+  <main class="page">
+    <h1 id="title"></h1>
+    <div class="sub" id="sub"></div>
+    <div class="by" id="by" hidden>Shared by someone who uses Margin. Not written or checked by Margin.</div>
+    <div class="list" id="list"></div>
+    <div class="foot">Made with <a href="./">Margin</a>, notes beside your AI chats</div>
+  </main>
+  <noscript>Turn on JavaScript to read these notes.</noscript>
+  <script src="share/katex.min.js"></script>
+  <script src="share/mhchem.min.js"></script>
+  <script src="share/md.js"></script>
+  <script src="share/share-link.js"></script>
+  <script src="share/page.js"></script>
+</body>
+</html>
