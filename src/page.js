@@ -1279,6 +1279,7 @@ ${globalThis.MarginMd.css}
     stranded.delete(note.id);
     note.unfinished = Date.now(); // (your question is kept, also when you leave before its answer is here: resume)
     note.reqId = note.reqId || uid();
+    if (note.id === focusedId) goAlong(note.id);
     render(note);
     file(note);
     // A picture note: the picture itself goes along (usually ready by now: it's fetched while
@@ -2278,8 +2279,12 @@ ${globalThis.MarginMd.css}
       // how much of the window is above and below its line now: the note keeps inside that
       const { top, bottom } = textSeen();
       // (over: a picture that fills the window)
-      if (rec) rec.room = r && r.bottom > top && r.top < bottom ? { above: r.top - top, below: bottom - r.top, up: bottom - r.bottom < 320 && r.top - top > bottom - r.bottom, over: note.kind === "picture" && Math.max(r.top - top, bottom - r.bottom) < 240 } : null;
+      // (up: above its line. Once it's there it stays there, as long as the line hasn't moved)
+      const was = rec && rec.room;
+      const up = r && (was && Math.abs(was.y - r.top) < 60 ? was.up : bottom - r.bottom < 320 && r.top - top > bottom - r.bottom);
+      if (rec) rec.room = r && r.bottom > top && r.top < bottom ? { y: r.top, above: r.top - top, below: bottom - r.top, up, over: note.kind === "picture" && Math.max(r.top - top, bottom - r.bottom) < 240 } : null;
     }
+    if (move && id) goAlong(id);
     if (id !== focusedId) {
       const [old, now] = [cards.get(focusedId), cards.get(id)];
       focusedId = id;
@@ -2292,6 +2297,39 @@ ${globalThis.MarginMd.css}
       barSoon();
     }
     layoutSoon();
+  }
+  // A note under (or above) its line may have no room there: the page scrolls along with it, also while its
+  // answer grows, and your line stays in sight. Until you scroll yourself.
+  let along = null; // { id, till, goal }
+  const goAlong = (id) => (along = { id, till: performance.now() + 900, goal: NaN });
+  const stopAlong = () => (along = null);
+  for (const t of ["wheel", "touchmove"]) hear(window, t, stopAlong, { capture: true, passive: true });
+  hear(window, "pointerdown", (e) => e.target.clientWidth && e.offsetX >= e.target.clientWidth && stopAlong(), true); // (the scrollbar)
+  hear(window, "keydown", (e) => /^(Page|Arrow|Home|End| )/.test(e.key) && !e.composedPath().includes(host) && stopAlong(), true);
+  function scrollAlong(it) {
+    const now = performance.now();
+    if (it.n.busy) along.till = now + 900;
+    if (now > along.till) return stopAlong();
+    const { top, bottom } = seenFor(it);
+    const y = it.y - scrollY;
+    const d = it.up ? Math.min(0, y - top - EDGE) : Math.max(0, Math.min(y + it.open + EDGE - bottom, it.top - scrollY - top - 2 * EDGE));
+    const box = it.rec.home.box || document.scrollingElement;
+    const goal = Math.round(box.scrollTop + d);
+    if (Math.abs(d) < 2 || Math.abs(goal - along.goal) < 2) return;
+    along.goal = goal;
+    box.scrollTo({ top: goal, behavior: calm.matches ? "auto" : "smooth" });
+  }
+  // the part of the window its text shows in
+  function seenFor(it) {
+    const { top, bottom } = textSeen();
+    return it.clip ? { top: Math.max(top, it.clip.top - scrollY), bottom: Math.min(bottom, it.clip.bottom - scrollY) } : { top, bottom };
+  }
+  // how high a note under (or above) its line can be: all of it fits in the window, its line too
+  function highest(it) {
+    const { top, bottom } = seenFor(it);
+    const box = it.rec.home.box;
+    const over = it.up ? it.top - 10 - EDGE - (box ? it.clip.top - box.scrollTop : BAR) : Infinity;
+    return Math.max(220, Math.min(bottom - top - (it.bottom - it.top) - 10 - 2 * EDGE, over));
   }
   // a note over the text (no room beside it) is open only while you're in it. The one it closed, or null.
   const leave = () => {
@@ -2504,6 +2542,8 @@ ${globalThis.MarginMd.css}
     for (const it of items) {
       if (!it.w) it.w = Math.min(it.rec.w || W, vw - 2 * EDGE);
       if (setW(it.card, it.w)) heights.delete(it.card);
+      const high = it.side === "under" ? `${Math.round(highest(it))}px` : "";
+      if (it.card.style.maxHeight !== high) (it.card.style.maxHeight = high), heights.delete(it.card);
       it.rec.w = it.w;
     }
     for (const it of items) {
@@ -2662,6 +2702,8 @@ ${globalThis.MarginMd.css}
     }
     if (wires.kept !== svg) wires.innerHTML = wires.kept = svg;
     if (moving) layoutSoon();
+    const on = along && items.find((it) => it.n.id === along.id);
+    if (on && on.side === "under" && on.n.id === focusedId && !on.away) scrollAlong(on);
     // (something may lie over a note that's new, or that's somewhere else now)
     const places = `${innerWidth},${innerHeight};${items.map((it) => [it.n.id, Math.round(it.x - sx), Math.round(it.y - sy), Math.round(it.h)]).join(";")}`;
     if (places !== placesSeen) (placesSeen = places), lookout.moved();

@@ -7,6 +7,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **ChatGPT: fewer "stopped answering" errors** for an answer that was there all along.
 - **Split screen: ask one more thing about the same line,** and the answer is in sight. Your earlier notes there shrink to their title.
 - **Small windows and split screen:** Margin's button makes way while you type in a note. A pinned note stays whole.
+- **Websites in split screen: the whole answer in sight, with your line.** The page scrolls along with it, until you scroll yourself.
 - **Websites:** notes no longer lie on each other next to a box that scrolls.
 - **Websites: the whole line, also where every word sits in a box of its own** (texts that light up as they're read).
 - **The same website open in two windows:** an answer could come 10 seconds late. Not any more.

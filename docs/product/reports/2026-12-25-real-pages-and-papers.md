@@ -60,5 +60,6 @@
 - **Another test that failed now and then was a real bug:** with a website open in two windows, an answer could come 10 seconds late. Fixed.
 - **Chats:** 24 ways to build an answer, on our copies of all three sites. Every normal line works. Text outside a paragraph doesn't light up; we don't expect it there.
 - **A PDF zoom test that failed now and then:** the test's fault, not Margin's. It jumped in the middle of a zoom. Now it waits.
+- **Websites in split screen:** a longer answer ran off the screen when the text fills the window. Now the page scrolls along and you see all of it, with your line.
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.

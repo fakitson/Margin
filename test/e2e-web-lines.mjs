@@ -61,6 +61,8 @@ const ALOUD = `<!doctype html><title>Read along</title><style>body{font:17px/1.6
 <div id="facts" style="display:flex;gap:40px"><div>Length of the beam</div><div>Load at the tip</div><div>Stiffness of steel</div><div>Width at the wall</div></div>
 <h3 id="copy">Why it bends <button>Copy link</button></h3><p id="more">The wall holds one end of it. <button>See more</button></p><p id="term">All of this is what we call a <button>cantilever</button></p>
 <div style="user-select:none"><p id="locked">Nobody may select this text here, but you can still ask about it.</p><p id="label">Zoom the map</p><p id="drag" style="cursor:grab">Hold this card and drag it to another list on the board.</p></div></main>`;
+// text from edge to edge, under a bar that stays: no room beside it in a small window
+const FULL = `<!doctype html><title>Edge to edge</title><style>body{font:17px/26px sans-serif;margin:0}header{position:sticky;top:0;height:60px;background:#fff;border-bottom:1px solid #999;z-index:5}main{padding:20px 24px 40px}p{margin:0 0 16px}</style><header>A site</header><main>${Array.from({ length: 24 }, (_, i) => `<p id="e${i + 1}">Pool ${i + 1} was half empty by noon. Two crabs had moved into the shade under the overhang, and the anemones on the sunny side were shut.</p>`).join("")}</main>`;
 // a site that tells its pages apart by "?v=…" alone, as many video sites, forums and course sites do
 const TALKS = { crab: ["How crabs count", "Fiddler crabs know how many steps they are from home, even when they can't see the burrow.", "They were made to walk over sandpaper, and came home just as straight."], kelp: ["Why kelp is not a plant", "Kelp has no roots at all, only a claw that holds on to the rock while the blades do the eating.", "It can grow half a metre in a single day."] };
 const talk = (v) => `<div id="talk"><h1>${TALKS[v][0]}</h1>${TALKS[v].slice(1).map((t, i) => `<p id="t${i + 1}">${t}</p>`).join("")}<p>${"Subscribe for a new talk every week, and tell us what you'd like to hear about next. ".repeat(3)}</p></div>`;
@@ -72,6 +74,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   req.on("end", async () => {
     if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
     if (p === "/watch") return res.writeHead(200, { "content-type": "text/html" }), res.end(`<!doctype html><title>${TALKS[searchParams.get("v")][0]} - Talks</title><style>body{font:17px/1.6 sans-serif;margin:0}#talk{width:660px;margin:30px 0 900px 200px}</style>${talk(searchParams.get("v"))}`);
+    if (p.endsWith("/Edge_to_edge")) return res.writeHead(200, { "content-type": "text/html" }), res.end(FULL);
     if (p.endsWith("/Read_along")) return res.writeHead(200, { "content-type": "text/html" }), res.end(ALOUD);
     if (p.endsWith("/Pool_maths")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MATHS_PAGE);
     if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
@@ -1476,6 +1479,45 @@ await clearAll();
   ok(locked === "Nobody may select this text here, but you can still ask about it.", "a site that lets nobody select its text: a double-click still asks about the line", locked);
   const apps = [await pick("#label", "Zoom"), await pick("#drag", "card")];
   ok(!apps.join(""), "...but not on a label, or on something you drag", apps);
+}
+
+// ---------- a small window full of text: the page scrolls along with the note, your line stays in sight ----------
+{
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.goto("https://wiki.example/wiki/Edge_to_edge");
+  await pause(700);
+  const put = async (sel, y) => (await page.evaluate(([sel, y]) => scrollBy({ top: document.querySelector(sel).getBoundingClientRect().top - y, behavior: "instant" }), [sel, y]), await pause(250));
+  const see = async (sel) => {
+    const n = (await look()).notes.find((n) => n.shown && !n.tight && n.quote.startsWith(sel)) || {};
+    const l = await page.locator(`#e${/\d+/.exec(sel)[0]}`).boundingBox();
+    return { note: [n.top, n.bottom].map(Math.round), line: [l.y, l.y + l.height].map(Math.round), up: n.bottom < l.y };
+  };
+  const whole = (v) => v.note[0] >= 60 && v.note[1] <= 600 && v.line[0] >= 60 && v.line[1] <= 600;
+  const got = [];
+  for (const [n, y] of [[6, 180], [9, 300], [12, 420], [15, 530]]) {
+    await put(`#e${n}`, y);
+    await dbl(`#e${n}`, "overhang", false);
+    const asking = await see(`Pool ${n} `);
+    await ask("LONG?");
+    await pause(500);
+    got.push({ asking, then: await see(`Pool ${n} `) });
+  }
+  ok(got.every((g) => whole(g.then)), "a small window full of text: the long answer is in sight, with its line, wherever that was", got);
+  ok(got.every((g) => g.asking.up === g.then.up), "...on the side where you asked", got);
+  await put("#e18", 180);
+  await dbl("#e18", "overhang", false);
+  await page.keyboard.type("LONG?");
+  await page.keyboard.press("Enter");
+  await pause(60);
+  await page.mouse.move(700, 560);
+  await page.mouse.wheel(0, -40);
+  await pause(120);
+  const y0 = await page.evaluate(() => scrollY);
+  await answered();
+  await pause(900);
+  const y1 = await page.evaluate(() => scrollY);
+  ok(near(y0, y1, 1), "...and once you scroll yourself, the page stays where you put it", [y0, y1]);
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 
 // ---------- a PDF: Margin's own viewer opens (e2e-pdf checks the rest); it can't summarise yet ----------
