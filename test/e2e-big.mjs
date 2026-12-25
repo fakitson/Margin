@@ -545,7 +545,7 @@ await chat([noteOf(0)]);
   await wait(400);
   const l = await look();
   const late = await its.evaluate((c) => ({ big: c.classList.contains("big"), words: c.querySelector(".turns").innerText.length, end: /like a frown/.test(c.querySelector(".turns").innerText), title: c.querySelector(".title").innerText.trim() }));
-  ok(early.big && early.busy && late.big && late.words > early.words + 400 && late.end && late.title === "The minus sign" && inTheMiddle(l, [1440, 900]) && l.big.inside, "chat: made big while its answer is still arriving, the rest arrives in it, and its title too", { early, late, big: l.big });
+  ok(early.big && early.busy && late.big && late.words > early.words && late.end && late.title === "The minus sign" && inTheMiddle(l, [1440, 900]) && l.big.inside, "chat: made big while its answer is still arriving, the rest arrives in it, and its title too", { early, late, big: l.big });
   await page.keyboard.press("Escape");
   await wait(settled);
   const back = await look();

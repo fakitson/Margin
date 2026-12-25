@@ -8,7 +8,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 - **Split screen: the whole answer in sight, next to your line.** The page scrolls along with it, until you scroll yourself. Margin's button makes way while you type.
 - **Double-click works on more websites.** Also where every word sits in a box of its own, or where the site blocks selecting text.
-- **Notes on websites behave.** What you delete stays deleted. Notes don't lie on each other, and stay under the site's bars.
+- **Notes on websites behave.** What you delete stays deleted. Notes don't lie on each other or on the line you're asking about, and stay under the site's bars.
 - **ChatGPT: fewer "stopped answering" errors** for an answer that was there all along.
 
 ## v1.5.1

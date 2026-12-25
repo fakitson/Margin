@@ -2515,6 +2515,7 @@ ${globalThis.MarginMd.css}
       const rects = rec.range ? rectsOf(rec.range) : [];
       if (rects.length) {
         const page = (q) => ({ left: q.left + sx, right: q.right + sx, top: q.top + sy, bottom: q.bottom + sy });
+        it.rows = rects.map(page);
         it.first = page(rects[0]);
         it.last = page(rects[rects.length - 1]);
         it.left = Math.min(...rects.map((q) => q.left)) + sx;
@@ -2623,6 +2624,12 @@ ${globalThis.MarginMd.css}
         for (let i = s + 1; i < list.length; i++) list[i].y = Math.max(list[i].y, list[i - 1].y + step(list[i - 1]));
       }
     }
+    // the line you're on is never hidden: a note that would lie on it (there's text on both sides of
+    // it) waits as a dot at the end of its own line
+    const mine = items.find((it) => it.n.id === (focusedId || anchorId) && !it.gone && !it.out && it.rows);
+    if (mine && !mine.n.pin && !mine.n.off)
+      for (const it of items)
+        if (it !== mine && it.side && !it.cover && !it.gone && !it.away && !it.behind && it.n.turns.length && mine.rows.some((q) => Math.min(q.right, it.x + it.w) - Math.max(q.left, it.x) > 6 && Math.min(q.bottom, it.y + (it.tight ? it.h : it.open)) - Math.max(q.top, it.y) > 4)) it.away = true;
     // when the note you're on changes, the others glide to their new places (scrolling, or a page
     // that grows, never animates: a note's place next to its line stays the same)
     const nowAnchor = `${anchorId}:${focusedId}:${items.map((it) => (it.out ? it.n.id : "")).join("")}`; // (and when a line scrolls out of its box, or into it)
@@ -2654,7 +2661,7 @@ ${globalThis.MarginMd.css}
         rec.dot.title = n.title || n.turns[0].q;
         rec.dot.setAttribute("aria-label", `Open the note: ${rec.dot.title}`);
         if (rec.dot.busy !== !!n.busy) rec.dot.innerHTML = (rec.dot.busy = !!n.busy) ? swirl() : ICON.note;
-        setS(rec.dot, "left", `${Math.round(Math.min(it.from + 3, sx + vw - 21))}px`);
+        setS(rec.dot, "left", `${Math.round(Math.min(it.end + 3, sx + vw - 21))}px`);
         setS(rec.dot, "top", `${Math.round(it.mid)}px`);
         continue;
       }
@@ -2901,6 +2908,7 @@ ${globalThis.MarginMd.css}
     const short = max - Math.max(it.right, c.to);
     const gap = (room) => (room >= W + 28 ? 28 : 20);
     const [from, to] = [c.from - 7, c.to + 7];
+    it.end = to; // (where its line ends)
     if (right >= W_MIN + 20) Object.assign(it, { side: "right", from: to, edge: Math.max(to, c.right), w: Math.min(W, right - gap(right)), x: c.right + gap(right) });
     else if (left >= W_MIN + 20) {
       it.w = Math.min(W, left - gap(left));

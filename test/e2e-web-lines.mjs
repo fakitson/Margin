@@ -65,6 +65,8 @@ const ALOUD = `<!doctype html><title>Read along</title><style>body{font:17px/1.6
 const FULL = `<!doctype html><title>Edge to edge</title><style>body{font:17px/26px sans-serif;margin:0}header{position:sticky;top:0;height:60px;background:#fff;border-bottom:1px solid #999;z-index:5}main{padding:20px 24px 40px}p{margin:0 0 16px}</style><header>A site</header><main>${Array.from({ length: 24 }, (_, i) => `<p id="e${i + 1}">Pool ${i + 1} was half empty by noon. Two crabs had moved into the shade under the overhang, and the anemones on the sunny side were shut.</p>`).join("")}</main>`;
 // a tip in a box of its own between the paragraphs
 const TIP = `<!doctype html><title>Tips</title><body style="font:17px/26px sans-serif;margin:0"><main style="width:640px;margin:40px auto 0 300px"><p id="t1">Some pools hold only a cupful, others are deep enough to swim in.</p><div style="padding:4px 18px;border-left:3px solid #27c"><p>Tip</p><p id="t2">Go at low tide, and never turn your back on the sea.</p></div><p>Take a hand lens, and put every stone back the way it lay.</p></main>`;
+// two columns: what's beside the left one is over the right one
+const COLUMNS = `<!doctype html><title>Columns</title><body style="font:16px/24px sans-serif;margin:0"><main style="position:relative;width:1130px;height:1400px;margin:0 24px"><section style="position:absolute;left:0;top:120px;width:530px"><p id="c1">Barnacles glue themselves to the rock head first and never let go of it again, whatever the waves throw at them for years.</p><p id="c2">Limpets wander off at night to graze, then find their way back to the very same spot before the tide goes out in the morning.</p></section><section style="position:absolute;left:580px;top:440px;width:530px"><p id="c3">Gulls drop mussels on the stones to crack them open, and the young ones learn the trick by watching the old ones do it.</p></section></main>`;
 // a site that tells its pages apart by "?v=…" alone, as many video sites, forums and course sites do
 const TALKS = { crab: ["How crabs count", "Fiddler crabs know how many steps they are from home, even when they can't see the burrow.", "They were made to walk over sandpaper, and came home just as straight."], kelp: ["Why kelp is not a plant", "Kelp has no roots at all, only a claw that holds on to the rock while the blades do the eating.", "It can grow half a metre in a single day."] };
 const talk = (v) => `<div id="talk"><h1>${TALKS[v][0]}</h1>${TALKS[v].slice(1).map((t, i) => `<p id="t${i + 1}">${t}</p>`).join("")}<p>${"Subscribe for a new talk every week, and tell us what you'd like to hear about next. ".repeat(3)}</p></div>`;
@@ -76,6 +78,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   req.on("end", async () => {
     if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
     if (p === "/watch") return res.writeHead(200, { "content-type": "text/html" }), res.end(`<!doctype html><title>${TALKS[searchParams.get("v")][0]} - Talks</title><style>body{font:17px/1.6 sans-serif;margin:0}#talk{width:660px;margin:30px 0 900px 200px}</style>${talk(searchParams.get("v"))}`);
+    if (p.endsWith("/Columns")) return res.writeHead(200, { "content-type": "text/html" }), res.end(COLUMNS);
     if (p.endsWith("/Tips")) return res.writeHead(200, { "content-type": "text/html" }), res.end(TIP);
     if (p.endsWith("/Edge_to_edge")) return res.writeHead(200, { "content-type": "text/html" }), res.end(FULL);
     if (p.endsWith("/Read_along")) return res.writeHead(200, { "content-type": "text/html" }), res.end(ALOUD);
@@ -1492,6 +1495,33 @@ await clearAll();
   for (const [sel, word] of [["#t1", "cupful"], ["#t2", "tide"]]) await dbl(sel, word, false), await ask("why?");
   const at = (await look()).notes.map((n) => n.left);
   ok(at.length === 2 && near(at[0], at[1], 1), "a tip in a box: its note lines up with the note above", at);
+}
+
+// ---------- two columns: a note from before never hides the line you ask about now ----------
+{
+  await page.setViewportSize({ width: 1180, height: 800 });
+  await page.goto("https://wiki.example/wiki/Columns");
+  await pause(700);
+  const hidden = () =>
+    page.evaluate(() => {
+      const r = document.createRange();
+      r.selectNodeContents(document.querySelector("#c3"));
+      const rows = [...r.getClientRects()];
+      const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].filter((c) => getComputedStyle(c).visibility === "visible").map((c) => c.getBoundingClientRect());
+      return cards.filter((c) => rows.some((q) => Math.min(c.right, q.right) - Math.max(c.left, q.left) > 6 && Math.min(c.bottom, q.bottom) - Math.max(c.top, q.top) > 4)).length;
+    });
+  const dots = () => page.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelectorAll(".dot").length);
+  await dbl("#c1", "Barnacles", false), await ask("one?");
+  await dbl("#c2", "Limpets", false), await ask("two?");
+  await dbl("#c3", "Gulls", false), await pause(400);
+  const typing = await hidden();
+  await ask("three?");
+  const reading = [await hidden(), await dots(), (await look()).notes.filter((n) => n.shown).length];
+  ok(typing === 0 && reading.join() === "0,1,2", "two columns: a note from before doesn't hide the line you ask about, it waits as a dot", [typing, reading]);
+  await page.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector(".dot")?.click());
+  await pause(500);
+  const back = (await look()).notes.map((n) => n.shown);
+  ok(back.join() === "true,true,true" && !(await dots()), "...and one click on the dot brings it back", back);
 }
 
 // ---------- a small window full of text: the page scrolls along with the note, your line stays in sight ----------
