@@ -326,6 +326,46 @@ window.MarginLines = {
     // block's "Copy" says "Copied!" for a moment): then they're looked for again. null: it says
     // something else now, and all of it is marked instead.
     const partSeen = new WeakMap(); // a part -> { el, r }
+    // A selection over more lines: what of the first one is in it, and the ones after it.
+    // more: [{ d: how many lines further, t: how that line starts, part: the bit of it (none: all of it) }]
+    function overLines(first, lines, range) {
+      const from = lines.indexOf(first);
+      if (from < 0 || first.contains(range.endContainer) && !hasUnder(first)) return { part: partOf(first, range), more: null };
+      const bitOf = (l) => {
+        const r = document.createRange();
+        const own = ownRange(l);
+        if (own) (r.setStart(own.startContainer, own.startOffset), r.setEnd(own.endContainer, own.endOffset));
+        else r.selectNodeContents(l);
+        if (r.compareBoundaryPoints(Range.START_TO_START, range) < 0) r.setStart(range.startContainer, range.startOffset);
+        if (r.compareBoundaryPoints(Range.END_TO_END, range) > 0) r.setEnd(range.endContainer, range.endOffset);
+        const said = norm(r.toString());
+        const all = own ? norm(own.toString()) : norm(l.textContent);
+        return said && { part: said === all ? null : partOf(l, r) };
+      };
+      try {
+        const more = [];
+        for (let d = 1; d <= 12 && from + d < lines.length; d++) {
+          const l = lines[from + d];
+          if (!range.intersectsNode(l)) break;
+          if (l.matches(".katex-display") && first.contains(l)) continue; // (in the middle of its sentence)
+          const bit = bitOf(l);
+          if (bit) more.push({ d, t: lineText(l).slice(0, 40), ...(bit.part ? { part: bit.part } : {}) });
+        }
+        const bit = more.length && bitOf(first);
+        return more.length ? { part: bit ? bit.part : null, more } : { part: partOf(first, range), more: null };
+      } catch {
+        return { part: partOf(first, range), more: null };
+      }
+    }
+    // …and those lines now: [{ el, part }] (one that says something else by now is left out)
+    function moreLines(first, lines, more) {
+      const from = lines.indexOf(first);
+      if (from < 0 || !Array.isArray(more)) return [];
+      return more.flatMap((m) => {
+        const el = m && lines[from + m.d];
+        return el && lineText(el).startsWith(m.t) ? [{ el, part: m.part || null }] : [];
+      });
+    }
     function partRange(lineEl, part) {
       if (!lineEl) return null;
       if (!part) return ownRange(lineEl);
@@ -413,7 +453,7 @@ window.MarginLines = {
 
     return {
       CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, hasUnder, lineText, lineSaid, looseLine,
-      isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange,
+      isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange, overLines, moreLines,
       boxOf, pickedText,
       selectionText, mathToTex, // (for the checks)
     };
