@@ -93,4 +93,5 @@
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.
 - **Press into a note while its answer is coming:** its end ran out of the window, in chats and on websites. Now the note grows upwards. Found by clicking and typing at random. Fixed, not released yet.
+- **Margin's own button lay on *Keep*** and the field, in PDFs in a small window. Now it waits beside the note. Fixed, not released yet.
 - **Buttons that ran away:** an answer came in just as you went for a note's button, and you pressed something else. Now they hold still. Fixed, not released yet.

@@ -14,6 +14,7 @@
 .mb-bar {
   position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end;
   pointer-events: none; font-size: 13px; line-height: 1.4; color: var(--ink); --mb-red: #c4372c;
+  transition: translate .35s cubic-bezier(.3, .7, .2, 1);
 }
 .dark .mb-bar { --mb-red: #ff7b70; }
 .mb-bar[hidden], .mb-bar [hidden] { display: none !important; }
@@ -32,6 +33,7 @@
 .mb-penwrap { position: relative; pointer-events: auto; display: inline-flex; }
 .mb-dragging, .mb-dragging * { cursor: grabbing !important; }
 .mb-dragging .mb-row { opacity: 1; }
+.mb-dragging { transition: none; }
 .mb-dragging .mb-power { transform: scale(1.12); }
 .mb-power {
   pointer-events: auto; position: relative; width: 32px; height: 32px; border-radius: 50%; padding: 0; cursor: pointer; touch-action: none;
@@ -972,13 +974,54 @@
       if (!bar.isConnected) return;
       const at = bar.getRootNode().activeElement;
       const card = at && !bar.contains(at) && at.matches("input, textarea") && at.closest(".card");
-      const [a, b] = card ? [card.getBoundingClientRect(), row.getBoundingClientRect()] : [];
+      const [a, b] = card ? [card.getBoundingClientRect(), restAt()] : [];
       const inTheWay = !!card && !drag && !bar.matches(".mb-open, .mb-menu-open, .mb-more-open, .mb-quick-open") && a.right > b.left - 4 && a.left < b.right + 4 && a.bottom > b.top - 4 && a.top < b.bottom + 4;
       row.classList.toggle("mb-way", inTheWay);
       if (card) wayTimer = setTimeout(makeWay, 150); // (the page scrolls, the note grows)
     }
     mount.getRootNode().addEventListener("focusin", makeWay);
     mount.getRootNode().addEventListener("focusout", () => (clearTimeout(wayTimer), (wayTimer = setTimeout(makeWay, 200))));
+
+    // ---- ...or over something you can press in the note you're using: then it waits beside that note ----
+    let aside = 0; // how far it has gone
+    let asideTimers = [];
+    // where it is when it hasn't gone anywhere
+    function restAt() {
+      const b = row.getBoundingClientRect();
+      const now = parseFloat(getComputedStyle(bar).translate) || 0; // (it may still be gliding)
+      return { left: b.left - now, right: b.right - now, top: b.top, bottom: b.bottom, width: b.width };
+    }
+    const meet = (a, b, by = 0) => a.right > b.left - by && a.left < b.right + by && a.bottom > b.top - by && a.top < b.bottom + by;
+    function goAside() {
+      if (!bar.isConnected || document.hidden || drag) return;
+      // (you're at it: it stays where it is)
+      if (pointerIn || bar.matches(".mb-open, .mb-menu-open, .mb-more-open, .mb-quick-open") || bar.querySelector(":focus-visible")) return;
+      const card = mount.getRootNode().querySelector(".card:is(.on, .focus):not(.big)");
+      let to = 0;
+      const b = card && restAt();
+      const c = b && b.width && card.getBoundingClientRect();
+      if (c && meet(c, b, 4) && [...card.querySelectorAll("button, textarea, input, a, .title")].some((x) => {
+        const r = x.getBoundingClientRect();
+        if (!r.width || !meet(r, b)) return false;
+        // (what the site's own bars cut off can't be pressed anyway)
+        const mid = (lo, hi, lo2, hi2) => (Math.max(lo, lo2) + Math.min(hi, hi2)) / 2;
+        return mount.getRootNode().elementsFromPoint(mid(r.left, r.right, b.left, b.right), mid(r.top, r.bottom, b.top, b.bottom)).some((e) => x.contains(e));
+      })) {
+        const left = bar.classList.contains("mb-left");
+        to = Math.round(left ? c.right + 10 - b.left : c.left - 10 - b.right);
+        const at = { left: b.left + to, right: b.right + to, top: b.top, bottom: b.bottom };
+        const box = opts.box && opts.box();
+        if (at.left < 8 || at.right > innerWidth - 8 || (box && box.width && meet(at, box))) to = 0; // (no room there)
+      }
+      if (to !== aside) bar.style.translate = (aside = to) ? `${to}px 0` : "";
+      if (card && card.matches(".busy")) lookAgain(); // (it's still growing)
+    }
+    // (a press, a scroll: once it's done, and once the note has its new height)
+    function lookAgain() {
+      asideTimers.forEach(clearTimeout);
+      asideTimers = [250, 700].map((ms) => setTimeout(goAside, ms));
+    }
+    for (const t of ["click", "scroll", "resize", "keyup"]) window.addEventListener(t, lookAgain, { capture: true, passive: true });
 
     // ---- the ✎ menu: appears when you point at ✎ (or click it) ----
     let menuOpen = false;
@@ -1309,6 +1352,8 @@
       if (!drag.on) {
         if (Math.hypot(dx, dy) < 5) return;
         drag.on = true;
+        bar.style.translate = ""; // (it's where your mouse is from now on)
+        aside = 0;
         bar.classList.add("mb-dragging");
         setMenu(false);
         setOpen(false);
@@ -1373,6 +1418,7 @@
       t.addEventListener("pointerleave", () => {
         pointerIn = false;
         wake();
+        lookAgain();
       });
     }
     bar.addEventListener("focusin", wake);
@@ -2172,7 +2218,7 @@
     renderSession();
 
     return {
-      update: () => render(false),
+      update: () => (lookAgain(), render(false)),
       // Study mode and its parts ({ on, colors, quiz, cards }): what the panel shows
       setStudy(v) {
         const now = v ? { ...v } : { ...ALL };
@@ -2246,6 +2292,8 @@
       showCardsHelp: (info) => showCardsHelp(info),
       destroy() {
         clearInterval(boxTimer);
+        asideTimers.forEach(clearTimeout);
+        for (const t of ["click", "scroll", "resize", "keyup"]) window.removeEventListener(t, lookAgain, true);
         window.removeEventListener("keydown", onKey, true);
         document.removeEventListener("pointerdown", onDown, true);
         window.removeEventListener("pointermove", onDragMove, true);

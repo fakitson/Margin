@@ -258,6 +258,40 @@ ok(at.page === 3, "...and ↑ the one before", at);
   ok(at.page === 3 && !at.folded, "a folded note opens when you get there", at);
 }
 
+// ---------- a small window: Margin's own button never lies on what you can press in your note ----------
+{
+  await goTo(2);
+  await step(".mb-nextn");
+  const f = M(".card.on .foot textarea");
+  await page.mouse.move(400, 300);
+  const home = await pill().boundingBox();
+  const b = await f.boundingBox();
+  // (the window ends just below the note's field)
+  await page.setViewportSize({ width: 1440, height: Math.round(b.y + b.height + 14) });
+  await page.mouse.move(400, 200);
+  await wait(1400);
+  const on = await page.evaluate(() => {
+    const r = document.querySelector("margin-page").shadowRoot;
+    const hits = [...r.querySelectorAll(".card.on .foot textarea, .card.on .foot [data-act=keep]")].map((e) => {
+      const q = e.getBoundingClientRect();
+      const under = r.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
+      return q.width && q.bottom < innerHeight ? [e.dataset.act || e.tagName, e.contains(under), under && under.className] : null;
+    }).filter(Boolean);
+    const p = r.querySelector(".mb-pill").getBoundingClientRect(), n = r.querySelector(".mb-row").getBoundingClientRect(), c = r.querySelector(".card.on").getBoundingClientRect();
+    return { hits, pill: [p.left, p.right, p.top].map(Math.round), row: [n.left, n.right].map(Math.round), card: [c.left, c.right, c.top, c.bottom].map(Math.round), high: innerHeight };
+  });
+  await shot("3-small-window");
+  ok(on.hits.length > 1 && on.hits.every((x) => x[1]), "a small window: Margin's own button doesn't lie on your note's field and Keep", on);
+  ok(on.row[1] <= on.card[0] && on.row[0] > 0, "...it waits beside the note", on);
+  await pill().click();
+  ok(await waitFor(() => M(".mb-open").count(), 2000), "...and works there");
+  await pill().click();
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await page.mouse.move(400, 300);
+  const back = await waitFor(async () => { const x = (await pill().boundingBox())?.x; return Math.abs(x - home.x) < 2 && [x]; }, 4000);
+  ok(!!back, "...and goes back to its corner when there's room", { was: home.x, now: (await pill().boundingBox())?.x });
+}
+
 // ---------- 4. create your notes ----------
 const make = async () => {
   await pill().click();
