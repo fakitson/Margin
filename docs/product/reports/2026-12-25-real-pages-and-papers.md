@@ -79,7 +79,8 @@
 - **120 notes on a website or a PDF, folded:** smooth, and the question box is there at once. 40 long ones all open in a PDF: the same. 120 all open: the box takes 0.3 seconds, *Unfold all* about 1.5. Rare, so left as it is.
 - **Many open notes on a PDF:** their arrows made a thick orange bar. Gone. (Found after that full run.)
 - **28 odd website styles** (zoomed, shifted, flipped, hidden …): two broke Margin. Both fixed. All tests after these: 67 of 67.
-- **Two versions of an answer in a chat (‹ 2/2 ›):** notes leave and come back with their version, also mid-answer. One thing was off: a note Margin had pinned itself stayed over the text. Now it goes home. Before that, a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
+- **Two versions of an answer in a chat (‹ 2/2 ›):** notes leave and come back with their version, also mid-answer. One thing was off: a note Margin had pinned itself stayed over the text. Now it goes home.
+- **Websites that change under your notes** (closed sections, accordions, tabs, feeds, redraws): 15 ways tried, 9 went wrong. A note stood at hidden text, or never came back. All fixed. Before that, a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
 - **Delete and Undo while an answer is coming:** right every time, on websites and in all three chats (on our copies).
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.

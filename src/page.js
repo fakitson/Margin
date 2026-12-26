@@ -2765,6 +2765,39 @@ ${globalThis.MarginMd.css}
     }
     return home;
   }
+  // Is this line shut away: in a closed section, however the site closes it? (The browser still gives it a
+  // place then.) Asked for every note in every layout, so styles are only read where a box leaves it out.
+  function shutAway(range, line) {
+    if (PDF) return false;
+    let el = range.commonAncestorContainer;
+    if (el.nodeType !== 1) el = el.parentElement;
+    for (let p = el; p && p.checkVisibility; p = p.parentElement) {
+      if (p.checkVisibility({ visibilityProperty: true })) break;
+      if (getComputedStyle(p).display !== "contents") return true;
+    }
+    // (what's placed on its own isn't cut off by a box it isn't placed in)
+    const heldBy = (box) => {
+      let loose = false;
+      for (let p = el; p !== box; p = p.parentElement) {
+        const { position } = getComputedStyle(p);
+        if (position === "fixed") return false;
+        if (position !== "static") loose = position === "absolute";
+      }
+      return !loose || getComputedStyle(box).position !== "static";
+    };
+    let across = range.getClientRects()[0]; // (a slide that moved out sideways)
+    for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const b = p.getBoundingClientRect();
+      const over = line.top >= b.bottom - 1 || line.bottom <= b.top + 1;
+      const beside = across && (across.left >= b.right - 1 || across.right <= b.left + 1);
+      if (!over && !beside) continue;
+      const { overflowX, overflowY, display } = getComputedStyle(p);
+      if (display === "contents" || display === "inline") continue;
+      if (((over && /hidden|clip/.test(overflowY)) || (beside && /hidden|clip/.test(overflowX))) && heldBy(p)) return true;
+      if (beside && /auto|scroll/.test(overflowX)) across = null; // (you can scroll to it: its note waits at the edge)
+    }
+    return false;
+  }
   let layoutRaf = 0;
   let lastAnchor = null;
   let follows = false; // a note that has to be moved as the page scrolls (pinned, or its line stays on screen)
@@ -2796,13 +2829,17 @@ ${globalThis.MarginMd.css}
     const [sx, sy] = [scrollX, scrollY];
     // first look at everything (in page coordinates), then move things: the browser measures once
     const items = [];
+    let lost = false;
     for (const n of notes) {
       let rec = cards.get(n.id);
       if (!rec || !rec.card) continue;
       if (rec.stand) rec = rec.stand; // (big, in the middle of the screen: its place stays free)
       const it = { n, rec, card: rec.card };
       items.push(it);
-      const rects = rec.range ? rectsOf(rec.range) : [];
+      let rects = rec.range ? rectsOf(rec.range) : [];
+      if (rects.length && shutAway(rec.range, rects[0])) rects = [];
+      if (lineGone(n, rec) && ownPage(n)) lost = true;
+      else rec.went = 0;
       if (rects.length) {
         const page = (q) => ({ left: q.left + sx, right: q.right + sx, top: q.top + sy, bottom: q.bottom + sy });
         it.rows = rects.map(page);
@@ -2833,17 +2870,21 @@ ${globalThis.MarginMd.css}
             if (n.kind !== "picture") behindIt(it, it.mid);
           }
         }
-      } else if (!n.off && !n.pin) it.gone = rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed || Date.now() < rec.soon; // its text is hidden for now (a closed section, another tab), or not there yet
+      } else if (!n.off && !n.pin) {
+        it.gone = rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed || Date.now() < rec.soon; // its text is hidden for now (a closed section, another tab), or not there yet
+        // (a page that draws itself anew is without it for a blink: the note stays where it is)
+        if (!it.gone && rec.was && Date.now() - (rec.went = rec.went || Date.now()) < 1500) (it.stays = rec.was), (it.w = rec.was.w);
+      }
       if (n.pin) follows = true;
       if (over && n.kind !== "summary" && !(rec.range && up.contains(rec.range.startContainer))) (it.gone = true), (it.side = it.cover = null); // (behind the window Margin stands in)
-      rec.cover = !!it.cover;
+      if (!it.stays) rec.cover = !!it.cover;
       it.away = !it.gone && rec.cover && !!n.turns.length && n.id !== focusedId;
     }
     // how wide each note is, then how high that makes it
     for (const it of items) {
       if (!it.w) it.w = Math.min(it.rec.w || W, vw - 2 * EDGE);
       if (setW(it.card, it.w)) heights.delete(it.card);
-      const high = it.side === "under" ? `${Math.round(highest(it))}px` : "";
+      const high = it.side === "under" ? `${Math.round(highest(it))}px` : it.stays ? it.card.style.maxHeight : "";
       if (it.card.style.maxHeight !== high) (it.card.style.maxHeight = high), heights.delete(it.card);
       it.rec.w = it.w;
     }
@@ -2928,7 +2969,7 @@ ${globalThis.MarginMd.css}
     const slide = (nowAnchor !== lastAnchor || items.some((it) => !!it.tight !== !!it.rec.tight)) && !calm.matches;
     lastAnchor = nowAnchor;
     let svg = items.map(sumsOf).join("");
-    let lostEnd = 0;
+    const adrift = [];
     let moving = false;
     for (const it of items) {
       const { n, rec, card } = it;
@@ -2943,7 +2984,8 @@ ${globalThis.MarginMd.css}
         continue;
       }
       if (it.away) {
-        if (it.out) continue;
+        if (it.out || it.stays) continue;
+        rec.was = { x: it.x, y: it.mid, w: it.w };
         if (!rec.dot) {
           rec.dot = document.createElement("button");
           rec.dot.className = "dot";
@@ -2958,21 +3000,27 @@ ${globalThis.MarginMd.css}
         continue;
       }
       const strong = n.id === focusedId || !n.turns.length;
-      if (card.classList.contains("free") !== !it.side) grow(rec, () => card.classList.toggle("free", !it.side));
+      if (!it.stays && card.classList.contains("free") !== !it.side) grow(rec, () => card.classList.toggle("free", !it.side));
       if (n.pin) {
         // on screen, never off its edge (the window may have shrunk)
         it.x = Math.max(EDGE, Math.min(n.pin.x, vw - it.w - EDGE)) + sx;
         it.y = Math.max(textSeen().top + EDGE, Math.min(n.pin.y, innerHeight - 44)) + sy;
       } else if (n.off) ({ x: it.x, y: it.y } = n.off);
+      else if (it.stays) ({ x: it.x, y: it.y } = it.stays);
       else if (!it.side) {
-        // its text isn't on the page any more: top right, where you were when it went
-        if (rec.lost == null) rec.lost = sy + 72;
+        // its text isn't on the page any more: top right, where you were when it went. (A feed drops what
+        // you've scrolled past: that note stays out of your way, up there where its line was)
+        const { was } = rec;
+        if (rec.lost == null) rec.lost = was && (was.y + it.h < sy || was.y > sy + innerHeight) && was.y + it.h < document.documentElement.scrollHeight ? was.y : sy + 72;
         it.x = sx + vw - it.w - 16;
-        it.y = Math.max(rec.lost, lostEnd);
-        lostEnd = it.y + it.h + 10;
+        it.y = rec.lost;
+        for (const q of adrift) if (it.y < q.end && it.y + it.h > q.y) it.y = q.end;
+        adrift.push({ y: it.y, end: it.y + it.h + 10 });
+        adrift.sort((a, b) => a.y - b.y);
       }
       if (it.side) {
         rec.lost = null;
+        rec.was = { x: it.x, y: it.y, w: it.w };
         const dy = it.y - it.top;
         // (your next question: near the foot of the window the note makes room for its answer. It glides there)
         const more = n.id === focusedId && !!card.querySelector(".more");
@@ -3019,6 +3067,7 @@ ${globalThis.MarginMd.css}
     const places = `${innerWidth},${innerHeight};${items.map((it) => [it.n.id, Math.round(it.x - sx), Math.round(it.y - sy), Math.round(it.h)]).join(";")}`;
     if (places !== placesSeen) (placesSeen = places), lookout.moved();
     lookout.run();
+    watchFor(lost);
   }
 
   // ---------- the site's own things over its text ----------
@@ -3283,6 +3332,28 @@ ${globalThis.MarginMd.css}
     layoutSoon();
   }, 1200);
   const lineGone = (n, { range: r }) => !r || !r.startContainer.isConnected || (r.collapsed && n.kind !== "picture");
+  // A line that went may come back (you scroll up again in a feed, or go back to that tab): whenever the
+  // page changes it's looked for, for as long as it takes. Never for more than a sliver of the time, as
+  // some pages change all day.
+  let watching = false;
+  let nextLook = 0;
+  let rest = 100;
+  const comesBack = new MutationObserver(() => {
+    nextLook = nextLook || setTimeout(() => {
+      nextLook = 0;
+      if (retired) return;
+      const late = notes.filter((n) => ownPage(n) && cards.has(n.id) && lineGone(n, cards.get(n.id)));
+      const t0 = performance.now();
+      late.forEach((n) => anchor(n));
+      rest = Math.min(10000, Math.max(100, (performance.now() - t0) * 40));
+      layoutSoon();
+    }, rest);
+  });
+  function watchFor(lost) {
+    if (lost === watching) return;
+    if ((watching = lost)) comesBack.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    else comesBack.disconnect();
+  }
   // A page that's still filling in: its notes come up as soon as their lines are there, and one from
   // the page before goes in the same frame as its line.
   let lookAgain = 0;
@@ -4486,9 +4557,10 @@ ${globalThis.MarginMd.css}
     leaving.abort();
     big.close({ quick: true });
     [keepUp, chipTimer, menuTimer].forEach(clearInterval);
-    [pageSize, sizes, filling, bodyWatch].forEach((o) => o.disconnect());
+    [pageSize, sizes, filling, bodyWatch, comesBack].forEach((o) => o.disconnect());
     lookout.stop();
     clearTimeout(fillTimer);
+    clearTimeout(nextLook);
     for (const [name, h] of [["margin-note", marks], ["margin-note-on", markOn]]) if (h && CSS.highlights.get(name) === h) CSS.highlights.delete(name);
     try {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets].filter((s) => s !== pageSheet);
