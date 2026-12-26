@@ -72,7 +72,8 @@
 - **Printing a chat or website:** no notes on the paper, and all back after. In a narrow window a chat printed with big empty gaps. Fixed.
 - **Text in columns** (like a long list of references): when a sentence ran on into the next column, other notes were pushed far away. Fixed.
 - **Plain text pages** (`.txt`, RFCs, old pages): a double-click took half a sentence. Now the whole one.
-- **All tests:** 65 of 65 (the fix for plain text came after). Before that, a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
+- **Pages of short lines, as wide as the window:** notes came back as dots beside an empty half page. Now they stay open beside their lines.
+- **All tests:** 64 of 65 before that last fix. The one that stopped was the test's own hurry (the note moved away under its mouse); it waits now. Before that, a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
 - **Delete and Undo while an answer is coming:** right every time, on websites and in all three chats (on our copies).
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.

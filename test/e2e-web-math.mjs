@@ -316,6 +316,29 @@ try {
     ["calm", "The sea is calm tonight and slow", "...so does a line of a poem"],
     ["2.41", "North pier 2.41 06:12", "...and a row of numbers"],
   ]);
+  const asks = asked.length;
+  const word1 = await page.evaluate(() => {
+    const t = document.querySelector("pre").firstChild;
+    const r = document.createRange();
+    r.setStart(t, t.data.indexOf("ashore")), r.setEnd(t, t.data.indexOf("ashore") + 6);
+    const b = r.getBoundingClientRect();
+    return [b.left + b.width / 2, b.top + b.height / 2];
+  });
+  await page.mouse.dblclick(...word1);
+  await until(box, 1500);
+  await page.keyboard.type("Why?");
+  await page.keyboard.press("Enter");
+  await until(() => page.evaluate((n) => document.querySelector("margin-page").shadowRoot.textContent.includes(`answer ${n}.`), asks + 1));
+  const place = () => page.evaluate(() => {
+    const c = document.querySelector("margin-page")?.shadowRoot.querySelector(".card:not(.asking)");
+    const lit = [...CSS.highlights].filter(([k]) => k.startsWith("margin-note")).flatMap(([, h]) => [...h]).map(String).join(" / ");
+    return c && c.getBoundingClientRect().height > 20 && { top: Math.round(c.getBoundingClientRect().top), open: getComputedStyle(c).visibility === "visible", lit };
+  });
+  await pause(600);
+  const was = await place();
+  await page.reload();
+  const again = (await until(place, 6000)) && (await pause(500), await place());
+  ok(was && again && again.open && Math.abs(again.top - was.top) < 3 && again.lit.endsWith(was.lit.split(" / ").at(-1)) && /^The numbers.*spoiled\.$/.test(again.lit), "...and after a reload the note is open beside that sentence, not folded to a dot", { was, again });
   await handWrapped("/old", [
     ["bulge", "That is why there is a bulge of water under the moon, and another one on the far side.", "an old page with a break at the end of every line: the whole sentence"],
     ["Islands", "Harbour Office for the Northern Coast and Islands", "...a line of an address stays a line"],

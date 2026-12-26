@@ -2629,6 +2629,48 @@ ${globalThis.MarginMd.css}
   // stand beside it.)
   function columnOf(range, rects) {
     if (PDF) return PDF.column(range);
+    const c = boxColumn(range, rects);
+    const vw = document.documentElement.clientWidth;
+    if (vw - EDGE - c.right >= W_MIN + 20 || c.left - EDGE >= W_MIN + 20 || vw - EDGE - rects[0].right < W_MIN + 20) return c;
+    // (as wide as the window, like a .txt file or a plain page of short lines: up to where its text ends)
+    const end = textEnd(range, rects[0]);
+    return end + W_MIN + 20 <= vw - EDGE ? { ...c, right: Math.max(end, c.to) } : c;
+  }
+  // How far right the text (or a picture) around a line reaches, as far down as a note does.
+  const ends = new WeakMap();
+  function textEnd(range, first) {
+    const at = Math.round(first.top + scrollY);
+    const key = `${innerWidth} ${at} ${document.documentElement.scrollHeight}`;
+    const was = ends.get(range);
+    if (was && was.key === key) return was.end + first.left;
+    let end = first.right;
+    const see = (rects) => {
+      for (const q of rects) if (q.width > 1 && q.bottom > first.top - 60 && q.top < first.top + 420) end = Math.max(end, q.right);
+    };
+    const start = range.startContainer;
+    const FAR = 4000;
+    for (const way of ["previousNode", "nextNode"]) {
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      w.currentNode = start;
+      let left = FAR;
+      for (let n = start, i = 0; n && left > 0 && i < 600; n = w[way](), i++) {
+        if (n.nodeType === 1) {
+          if (n.matches("img, svg, video, canvas, iframe, table, input, textarea, button")) see([n.getBoundingClientRect()]);
+          continue;
+        }
+        if (!/\S/.test(n.data)) continue;
+        const r = document.createRange();
+        const mid = n === start ? range.startOffset : way === "nextNode" ? 0 : n.length;
+        r.setStart(n, way === "nextNode" ? mid : Math.max(0, mid - left));
+        r.setEnd(n, way === "nextNode" ? Math.min(n.length, mid + left) : mid);
+        left -= Math.abs(r.endOffset - r.startOffset);
+        see(r.getClientRects());
+      }
+    }
+    ends.set(range, { key, end: end - first.left });
+    return end;
+  }
+  function boxColumn(range, rects) {
     let el = blockOf(range.commonAncestorContainer);
     // (in a box that scrolls sideways: that box. What's in it slides along)
     for (const p of framesOf(range)) if (p.scrollWidth > p.clientWidth + 1 && p.contains(el)) el = p;

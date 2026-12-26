@@ -672,6 +672,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await wait(150);
   await page.keyboard.press("Escape");
   await page.evaluate(() => (document.querySelector(".composer").style.display = ""));
+  await wait(700); // (the note makes way for the chat box first)
   await card(id.L).locator(".title").hover(); // (a pinned note shows its buttons under the mouse)
   await card(id.L).locator('[data-act="dock"]').click();
   await wait(300);
