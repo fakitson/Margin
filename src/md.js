@@ -1885,13 +1885,17 @@
 
   // The mouse rests on a note and you turn the wheel: an answer longer than its note scrolls, any other note
   // lets what's behind it scroll. The browser does that only when the whole page scrolls; a chat scrolls in a
-  // box of its own, and the notes aren't in it. boxOf(note): that box (null: leave it to the browser).
+  // box of its own, and the notes aren't in it. The same with a finger, and with the keys once you've pressed
+  // a note. boxOf(note): that box (null: leave it to the browser).
   function wheels(root, boxOf) {
     let box = null;
     let left = 0; // how far still to go
     let at = 0;
+    let pace = 45;
+    const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
     const step = (now) => {
-      const go = calm() ? left : left * (1 - Math.exp(-Math.min(50, now - at) / 45));
+      if (!left) return;
+      const go = calm() ? left : left * (1 - Math.exp(-Math.min(50, now - at) / pace));
       const by = Math.abs(left) < 1.5 ? left : Math.sign(left) * Math.max(1, Math.round(Math.abs(go)));
       const was = box.scrollTop;
       at = now;
@@ -1899,26 +1903,86 @@
       left = box.scrollTop === was ? 0 : left - by; // (its end)
       if (left) requestAnimationFrame(step);
     };
-    const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-    root.addEventListener("wheel", (e) => {
-      const card = e.target.closest && e.target.closest(".card, .pin");
-      if (!card || card.matches(".big") || e.ctrlKey || e.shiftKey || e.defaultPrevented || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      for (let el = e.target; el && el !== card.parentNode; el = el.parentElement)
-        if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return;
-      const to = boxOf(card);
-      if (!to) return;
-      // (at its end: the page around it, as the browser does)
-      const top = to.scrollTop;
-      to.scrollBy({ top: Math.sign(e.deltaY), behavior: "instant" });
-      if (to.scrollTop === top) return;
-      to.scrollTo({ top, behavior: "instant" });
-      e.preventDefault();
-      const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? to.clientHeight * 0.9 : 1);
+    function roll(to, dy, slow = 45) {
       if (to !== box || left * dy < 0) left = 0; // (the other way: at once)
       box = to;
+      pace = slow;
       if (!left) (at = performance.now() - 16), requestAnimationFrame(step);
       left += dy;
+    }
+    const noteOf = (el) => {
+      const card = el && el.closest && el.closest(".card, .pin");
+      return card && !card.matches(".big") ? card : null;
+    };
+    // the box that scrolls for `el`, `way` up or down; none if something in the note does, or it's at its end
+    // (then it's the page around it, as the browser does)
+    function boxAt(el, way, card = noteOf(el)) {
+      if (!card) return null;
+      for (let p = el; p && p !== card.parentNode; p = p.parentElement)
+        if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) return null;
+      const to = boxOf(card);
+      if (!to) return null;
+      const top = to.scrollTop;
+      to.scrollBy({ top: way, behavior: "instant" });
+      if (to.scrollTop === top) return null;
+      to.scrollTo({ top, behavior: "instant" });
+      return to;
+    }
+    root.addEventListener("wheel", (e) => {
+      if (e.ctrlKey || e.shiftKey || e.defaultPrevented || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const to = boxAt(e.target, Math.sign(e.deltaY));
+      if (!to) return;
+      e.preventDefault();
+      roll(to, e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? to.clientHeight * 0.9 : 1));
     }, { passive: false });
+
+    // the keys: they go where you pressed last
+    let pressed = null;
+    const page = (to) => Math.max(to.clientHeight * 0.875, to.clientHeight - 80);
+    const KEYS = { ArrowUp: () => -40, ArrowDown: () => 40, PageUp: (to) => -page(to), PageDown: page, " ": (to, e) => (e.shiftKey ? -1 : 1) * page(to), Home: (to) => -to.scrollHeight, End: (to) => to.scrollHeight };
+    addEventListener("pointerdown", (e) => {
+      const el = root.isConnected && e.composedPath().includes(root) ? e.composedPath()[0] : null;
+      pressed = noteOf(el) && { el, card: noteOf(el) };
+    }, true);
+    addEventListener("keydown", (e) => {
+      if (!pressed || !root.isConnected || e.defaultPrevented || !Object.hasOwn(KEYS, e.key) || e.ctrlKey || e.metaKey || e.altKey || (e.shiftKey && e.key !== " ")) return;
+      const on = root.getRootNode().activeElement;
+      if (on) {
+        if (!noteOf(on) || e.key === " " || on.matches("input, textarea, select")) return;
+      } else if (document.activeElement && !/^(BODY|HTML)$/.test(document.activeElement.tagName)) return;
+      const way = /Up|Home/.test(e.key) || e.shiftKey ? -1 : 1;
+      const el = on || (pressed.el.isConnected ? pressed.el : pressed.card); // (a press can draw a part of it anew)
+      const to = boxAt(el, way, on ? noteOf(on) : pressed.card);
+      if (!to) return;
+      e.preventDefault();
+      roll(to, KEYS[e.key](to, e));
+    });
+
+    // a finger (not on its title: that moves the note)
+    let finger = null;
+    root.addEventListener("touchstart", (e) => {
+      left = 0;
+      finger = e.touches.length === 1 && noteOf(e.target) && !e.target.closest(".head, input, textarea") ? { y: e.touches[0].clientY, x: e.touches[0].clientX, at: e.timeStamp, v: 0, to: undefined } : null;
+    }, { passive: true });
+    root.addEventListener("touchmove", (e) => {
+      if (!finger || e.touches.length !== 1) return void (finger = null);
+      const { clientX: x, clientY: y } = e.touches[0];
+      const dy = finger.y - y;
+      if (finger.to === undefined) {
+        if (!dy && x === finger.x) return;
+        finger.to = Math.abs(dy) > Math.abs(finger.x - x) ? boxAt(e.target, Math.sign(dy)) : null;
+      }
+      if (!finger.to || !e.cancelable) return void (finger = null);
+      e.preventDefault();
+      finger.to.scrollBy({ top: dy, behavior: "instant" });
+      const ms = Math.max(1, e.timeStamp - finger.at);
+      finger = { ...finger, x, y, at: e.timeStamp, v: finger.v * 0.4 + (dy / ms) * 0.6 };
+    }, { passive: false });
+    root.addEventListener("touchend", (e) => {
+      // (let go in full swing: it rolls on)
+      if (finger && finger.to && e.timeStamp - finger.at < 60 && Math.abs(finger.v) > 0.15 && !calm()) roll(finger.to, finger.v * 325, 325);
+      finger = null;
+    }, { passive: true });
   }
 
   // ---------- copying ----------

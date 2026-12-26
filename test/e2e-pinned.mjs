@@ -1,6 +1,6 @@
 // A pinned note stays on screen whole: not half behind the chat's message box or under the window's edge,
 // however low you pin or drop it, and however long its answer gets. And with the mouse on a note, the wheel
-// scrolls what's behind it. (Offline.) Run: node test/e2e-pinned.mjs
+// scrolls what's behind it; so do the keys once you've pressed it, and a finger. (Offline.) Run: node test/e2e-pinned.mjs
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
@@ -67,6 +67,7 @@ const to = `127.0.0.1:${server.address().port}`;
 const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-pinned-")), {
   channel: "chromium",
   headless: true,
+  hasTouch: true,
   viewport: { width: 1440, height: 860 },
   ignoreHTTPSErrors: true,
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP claude.ai:443 ${to},MAP wiki.example:443 ${to},MAP * ~NOTFOUND`],
@@ -120,6 +121,44 @@ async function check(name, url, host, line, foot) {
     const down = await turn(60);
     ok(Math.abs(p0 - up - 60) <= 1 && Math.abs(down - p0) <= 1, `${name}: the mouse on a note's ${what}: the wheel scrolls the page behind it`, { p0, up, down });
   }
+
+  // ---------- the keys, once you've pressed a note; and a finger ----------
+  const middle = async () => (await at.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" })), await pause(400));
+  for (const [what, sel] of [["answer", ".a"], ["title", ".title"]]) {
+    await middle();
+    const b = await note.locator(sel).first().boundingBox();
+    await page.mouse.click(b.x + 6, b.y + 6);
+    await pause(500);
+    const went = {};
+    for (const k of ["PageUp", "ArrowDown", "ArrowDown", "Home", "End"]) {
+      const p0 = await pos();
+      await page.keyboard.press(k);
+      await pause(450);
+      went[k] = (await pos()) - p0;
+    }
+    ok(went.PageUp < -200 && went.ArrowDown === 40 && went.Home < 0 && went.End > 200, `${name}: you press a note's ${what}: the keys scroll the page as before`, went);
+  }
+  await middle();
+  await note.locator(".title").first().click(); // (it was folded: open again)
+  await pause(500);
+  const swipe = async (x, y, dy, steps = 10) => {
+    const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    const p0 = await pos();
+    await touch("touchStart", [{ x, y }]);
+    for (let k = 1; k <= steps; k++) await touch("touchMove", [{ x, y: y + (dy * k) / steps }]), await pause(16);
+    const p1 = await pos();
+    await pause(150); // (held still: no swing)
+    await touch("touchEnd", []);
+    await pause(300);
+    return { moved: p1 - p0, after: (await pos()) - p1 };
+  };
+  const cdp = await ctx.newCDPSession(page);
+  const a0 = await note.locator(".a").first().boundingBox();
+  const swiped = await swipe(a0.x + 30, a0.y + 10, 100);
+  ok(swiped.moved < -60 && swiped.moved >= -101 && Math.abs(swiped.after) < 15, `${name}: a finger on a note's answer scrolls the page behind it`, swiped);
+  await middle();
+  await page.mouse.move(300, 300);
+  await pause(300);
 
   // ---------- pinned ----------
   // its line is low on the screen: so is the note

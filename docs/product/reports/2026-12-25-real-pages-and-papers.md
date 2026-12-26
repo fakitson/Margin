@@ -84,7 +84,7 @@
 - **Chats at 67 to 200 % browser zoom, printing a web page, copying a whole page:** fine.
 - **Private windows:** notes on websites were saved with your normal ones. No more: they go with the page. *Study sheet*, *Copy a link* and PDFs broke there; fixed too.
 - **Websites at 50 to 300 % browser zoom, busy pages (tickers, growing feeds), a chat at rest:** fine. Scrolling a chat with many notes takes Margin a fifth less work.
-- **A fresh look at every main screen** (light, dark): calm and clean. Two things wrong. A note pinned low hid behind the message box. And with the mouse on a note, the wheel did nothing. Both fixed, in chats and on websites.
+- **A fresh look at every main screen** (light, dark): calm and clean. Two things wrong. A note pinned low hid behind the message box. And with the mouse on a note, the wheel did nothing; nor did the keys after a press on it, or a finger. All fixed, in chats and on websites. All tests, before the keys and the finger: 72 of 72.
 - **Very long websites:** Margin worked every 1.2 seconds while you just read. Now it rests. A double-click at the end of a page with 13,000 headings: 75 ms, was 1 second.
 - **Triple-click to copy a paragraph:** fine.
 - **Plain text files:** dragging over sentences no longer sends them as code. Before that, a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
