@@ -986,8 +986,16 @@ await page.waitForURL(/pdf\.html/, { timeout: 5000 }).catch(() => {});
 ok(inViewer(page), "a click that got lost on its way: the PDF still opens, no second click", page.url());
 
 // ---------- 18b. a PDF that can't be opened ----------
+// (the worst case: the site says no before pdf.js's worker asks. A second copy of the error went astray.)
+const late = await page.context().newCDPSession(page);
+await late.send("Page.enable");
+const { identifier } = await late.send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `{ const on = Worker.prototype.addEventListener; Worker.prototype.addEventListener = function (t, f, o) { return on.call(this, t, t !== "message" ? f : (e) => (e.data && (e.data.stream || e.data.action === "ReaderHeadersReady") ? (window.__late = true, setTimeout(() => f(e), 700)) : f(e)), o); }; }`,
+});
 await page.goto(viewer({ file: "https://school.example/files/private.pdf", from: "viewer" }));
 await page.locator("#failed").waitFor({ timeout: 10000 });
+ok(await page.evaluate(() => window.__late === true), "(the site's no came first)");
+await late.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
 ok(/couldn't open/.test(await page.locator("#failTitle").textContent()) && /sign in/i.test(await page.locator("#failWhy").textContent()), "a PDF behind a sign-in: Margin says so plainly");
 ok(await page.locator("#failUsual").isVisible(), "with a way to the browser's viewer");
 await shot(page, "9-failed");

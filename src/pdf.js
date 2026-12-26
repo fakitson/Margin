@@ -131,9 +131,12 @@ async function openUrl(url) {
   // (still the address it came from: the PDF itself is fetched again by the browser, with your login)
   const task = pdfjs.getDocument({ url, withCredentials: true, ...OPTIONS });
   task.onProgress = ({ loaded, total }) => id === opening && total && progress(loaded / total);
+  // (a site that says no very fast: pdf.js drops a second copy of the error we catch and show here)
+  const copy = (e) => e.reason && e.reason.name === "ResponseException" && e.preventDefault();
+  addEventListener("unhandledrejection", copy);
   let got;
   try {
-    got = await task.promise;
+    got = await task.promise.finally(() => removeEventListener("unhandledrejection", copy));
   } catch (e) {
     if (id !== opening) return;
     if (onDisk(url) && !(e && /^(InvalidPDF|Password)Exception$/.test(e.name))) return askFile(); // (whatever the reason: choosing it always works)
