@@ -1194,15 +1194,24 @@ ${globalThis.MarginMd.css}
   function headingsAbove(node) {
     const el = node && (node.nodeType === 1 ? node : node.parentElement);
     if (!el) return "";
-    const above = [...document.querySelectorAll("h1, h2, h3, h4")].filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && !h.contains(el) && h.getClientRects().length && norm(h.innerText));
+    // (they stand in reading order: halving finds the last one before your line, also among thousands)
+    const all = document.querySelectorAll("h1, h2, h3, h4");
+    let [from, to] = [0, all.length];
+    while (from < to) {
+      const mid = (from + to) >> 1;
+      if (all[mid].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) from = mid + 1;
+      else to = mid;
+    }
     const chain = [];
     let level = 9;
-    for (let i = above.length - 1; i >= 0 && level > 1; i--) {
-      const l = +above[i].tagName[1];
-      if (l < level) {
-        chain.unshift(trimTo(norm(above[i].innerText), 100));
-        level = l;
-      }
+    for (let i = from - 1; i >= 0 && level > 1; i--) {
+      const h = all[i];
+      const l = +h.tagName[1];
+      if (l >= level || h.contains(el) || !h.getClientRects().length) continue;
+      const words = norm(h.innerText);
+      if (!words) continue;
+      chain.unshift(trimTo(words, 100));
+      level = l;
     }
     return chain.join(" › ");
   }
@@ -4403,9 +4412,29 @@ ${globalThis.MarginMd.css}
   }
   const visible = (el) => !!el && el.getClientRects().length > 0 && norm(el.innerText || "").length > 0;
   const paragraph = (p) => lengthOf(norm(p.textContent)) > 80; // (a real one, not a line under a picture)
-  // { word: "article" | "email" | …, head: the element the button sits beside (null: the page's headline) }, or null
+  // (four are enough to know: a book on one page has thousands)
+  const fourOf = (box) => {
+    let n = 0;
+    for (const p of box.getElementsByTagName("p")) if (paragraph(p) && ++n === 4) return true;
+    return false;
+  };
+  // { word: "article" | "email" | …, head: the element the button sits beside (null: the page's headline) }, or null.
+  // It's asked for all the time, and reading a long page takes a moment: so only while the page opens, and
+  // when it changed since, and never for more than a sliver of the time.
+  let kindMemo = { url: "", since: 0, at: 0, took: 0, size: 0, kind: null };
   function pageKind() {
     if (PDF) return { word: "PDF", head: null };
+    if (/^mail\.google\.com$|^outlook\.(live|office|office365)\.com$/.test(location.hostname)) return lookAtPage(); // (quick, and an email shows late)
+    const now = Date.now();
+    const size = document.getElementsByTagName("*").length;
+    const same = kindMemo.url === location.href;
+    if (same && (now - kindMemo.at < kindMemo.took * 40 || (now - kindMemo.since > 15000 && size === kindMemo.size))) return kindMemo.kind;
+    const from = performance.now();
+    const kind = lookAtPage();
+    kindMemo = { url: location.href, since: same ? kindMemo.since : now, at: now, took: performance.now() - from, size, kind };
+    return kind;
+  }
+  function lookAtPage() {
     const host = location.hostname;
     const path = location.pathname;
     // an email you've opened (not the inbox)
@@ -4424,18 +4453,25 @@ ${globalThis.MarginMd.css}
     if (/^\/(search|results)\b/i.test(path) || ((/^\/?$/.test(path) || /search/i.test(path)) && /[?&](q|query|search|s)=[^&]/.test(location.search))) return null;
     const types = ldTypes();
     const has = (re) => [...types].some((t) => re.test(t));
-    const paras = [...document.querySelectorAll("p")].filter(paragraph).length;
-    // (the biggest of them: on a post with its comments open, the first <article> is a short comment)
-    const body = [...document.querySelectorAll("article, main, [role=main]")].reduce((b, e) => ((e.textContent || "").length > (b ? b.textContent || "" : "").length ? e : b), null);
-    const words = wordsIn(((body || document.body).innerText || "").slice(0, 4000)); // (a few hundred are enough to know)
+    let count = -1;
+    const words = () => {
+      if (count >= 0) return count;
+      // (the biggest of them: on a post with its comments open, the first <article> is a short comment)
+      let [body, most] = [document.body, -1];
+      for (const e of document.querySelectorAll("article, main, [role=main]")) {
+        const n = (e.textContent || "").length;
+        if (n > most) [body, most] = [e, n];
+      }
+      return (count = wordsIn((body.innerText || "").slice(0, 4000))); // (a few hundred are enough to know)
+    };
     if (has(/^Recipe$/)) return { word: "recipe", head: null };
     if (has(/^JobPosting$/)) return { word: "job ad", head: null };
-    if (has(/ScholarlyArticle/) || /(^|\.)(arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov|doi\.org|sciencedirect\.com|nature\.com|springer\.com|jstor\.org|ssrn\.com|biorxiv\.org|medrxiv\.org)$/.test(host) && words > 150)
+    if (has(/ScholarlyArticle/) || /(^|\.)(arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov|doi\.org|sciencedirect\.com|nature\.com|springer\.com|jstor\.org|ssrn\.com|biorxiv\.org|medrxiv\.org)$/.test(host) && words() > 150)
       return { word: "paper", head: null };
     if (has(/^(DiscussionForumPosting|QAPage|SocialMediaPosting)$/) || (/(^|\.)(reddit\.com|stackoverflow\.com|stackexchange\.com|news\.ycombinator\.com|quora\.com|discourse\.)/.test(host) && /\/(comments|questions|item|t)\b|[?&]id=\d/.test(location.pathname + location.search)))
-      return words > 120 ? { word: has(/^SocialMediaPosting$/) ? "post" : "thread", head: null } : null;
-    if (has(/^Product$/) && words > 150) return { word: "product page", head: null };
-    if (path === "/" || path === "") return has(/Article|BlogPosting/) && paras >= 4 ? { word: "article", head: null } : null; // a front page
+      return words() > 120 ? { word: has(/^SocialMediaPosting$/) ? "post" : "thread", head: null } : null;
+    if (has(/^Product$/) && words() > 150) return { word: "product page", head: null };
+    if (path === "/" || path === "") return has(/Article|BlogPosting/) && fourOf(document) ? { word: "article", head: null } : null; // a front page
     if (appPage()) return null;
     if (articleLike(has(/^(Article|NewsArticle|BlogPosting|Report|TechArticle|OpinionNewsArticle|AnalysisNewsArticle|LiveBlogPosting)$/))) return { word: has(/BlogPosting/) ? "post" : "article", head: null };
     return null;
@@ -4466,10 +4502,8 @@ ${globalThis.MarginMd.css}
     }
     // pages that fill in late get 10 seconds to turn into an article
     if (!isArticle && Date.now() - articleSince < 10000) {
-      const paras = [...document.querySelectorAll("p")].filter(paragraph).length;
       const og = (document.querySelector('meta[property="og:type"]') || {}).content || "";
-      const inOne = Math.max(0, ...[...document.querySelectorAll("article")].map((a) => [...a.querySelectorAll("p")].filter(paragraph).length));
-      isArticle = paras >= 4 && (/article/i.test(og) || saysArticle || inOne >= 4);
+      isArticle = fourOf(document) && (/article/i.test(og) || saysArticle || [...document.querySelectorAll("article")].some(fourOf));
     }
     return isArticle;
   }

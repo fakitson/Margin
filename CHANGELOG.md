@@ -8,6 +8,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 - **Split screen: the whole answer in sight, next to your line.** The page scrolls along with it, until you scroll yourself. Margin's button makes way while you type.
 - **Double-click works on more websites.** Also where every word sits in a box of its own, where the site blocks selecting text, or in plain text files.
+- **Very long websites stay fast.** Margin rests while you read, and the box opens at once.
 - **Notes on websites behave.** What you delete stays deleted. Close a section and its note goes too; open it and it's back (in chats too). Notes don't lie on each other or on the line you're asking about, and stay under the site's bars.
 - **Formulas, better everywhere.** On maths websites a double-click now takes the whole line, formulas and all. And more formulas in notes are drawn right, like the Laplace ℒ.
 - **Wide tables, long formulas, long code:** the tint stops where they do.

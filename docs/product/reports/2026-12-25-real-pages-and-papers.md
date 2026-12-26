@@ -80,8 +80,10 @@
 - **Many open notes on a PDF:** their arrows made a thick orange bar. Gone. (Found after that full run.)
 - **28 odd website styles** (zoomed, shifted, flipped, hidden …): two broke Margin. Both fixed. All tests after these: 67 of 67.
 - **Two versions of an answer in a chat (‹ 2/2 ›):** notes leave and come back with their version, also mid-answer. One thing was off: a note Margin had pinned itself stayed over the text. Now it goes home.
-- **Websites that change under your notes** (closed sections, accordions, tabs, feeds, redraws): 15 ways tried, 11 went wrong. A note stood at hidden text, or never came back. All fixed. All tests after that: 69 of 69. Then the same in chats, and for "Show in page". Fixed too. All tests after the chat part: 69 of 69.
+- **Websites that change under your notes** (closed sections, accordions, tabs, feeds, redraws): 15 ways tried, 11 went wrong. A note stood at hidden text, or never came back. All fixed. All tests after that: 69 of 69. Then the same in chats, and for "Show in page". Fixed too. All tests, before the long websites: 69 of 69.
 - **Chats at 67 to 200 % browser zoom, printing a web page, copying a whole page:** fine.
+- **Very long websites:** Margin worked every 1.2 seconds while you just read. Now it rests. A double-click at the end of a page with 13,000 headings: 75 ms, was 1 second.
+- **Triple-click to copy a paragraph:** fine.
 - **Plain text files:** dragging over sentences no longer sends them as code. Before that, a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
 - **Delete and Undo while an answer is coming:** right every time, on websites and in all three chats (on our copies).
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
