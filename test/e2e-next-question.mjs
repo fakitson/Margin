@@ -675,6 +675,39 @@ for (const h of ["margin-notes", "margin-page"]) {
   const left = await S(".card:has(.turns) .foot textarea").evaluateAll((f) => f.map((e) => e.value));
   ok(left.filter((v) => v === "and with no").length === 1 && left.length === 2, `${name}: ...and what you had begun waits in its note`, left);
 }
+// What you type is always in sight: in a small window (a 1366 × 768 laptop at 125 %) the field was behind the
+// chat's own message box, and past the end of the window once you scrolled on
+page = await tab();
+await page.setViewportSize({ width: 1093, height: 496 });
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  const field = () => page.evaluate((h) => {
+    const t = document.querySelector(h).shadowRoot.activeElement;
+    const b = t.getBoundingClientRect();
+    return { shows: [b.top + 2, b.bottom - 2].every((y) => y > 0 && !!document.elementFromPoint(b.x + 30, y)?.matches(h)), note: Math.round(t.closest(".card").getBoundingClientRect().top) };
+  }, h); // prettier-ignore
+  seen = asked.length;
+  await askLine(0, "Why one?");
+  (await next()).done("It bends down. The moment falls to zero at the tip, and so on, all the way. ".repeat(9) + "\n\n$$M = PL$$\n\n- one\n- two\n- three");
+  await until2((l) => !l.busy);
+  await wait(900);
+  if (h === "margin-notes") {
+    const rest = await field();
+    await page.keyboard.type("And");
+    await wait(600);
+    const typing = await field();
+    ok(!rest.shows && typing.shows, `${name}: a small window: you type a follow-up, and you see what you type`, { rest, typing });
+  }
+  await page.mouse.move(h === "margin-page" ? 300 : 240, 200);
+  await page.mouse.wheel(0, 800);
+  await wait(600);
+  const gone = await field();
+  await page.keyboard.type("then");
+  await wait(700);
+  const back = await field();
+  ok(!gone.shows && back.shows && back.note >= 0, `${name}: you scrolled on, and type: the note is back, all of it`, { gone, back });
+}
+
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

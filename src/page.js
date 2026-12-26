@@ -1923,7 +1923,7 @@ ${globalThis.MarginMd.css}
     });
     // you're writing, or resting on a quick question (not just passing over it): you're about to ask
     let rest = 0;
-    card.addEventListener("input", () => getReady(true));
+    card.addEventListener("input", () => (getReady(true), showField(card)));
     card.addEventListener("pointerover", (e) => (clearTimeout(rest), (rest = e.target.closest("[data-q], [data-word]") ? setTimeout(getReady, 120, true) : 0)));
     card.addEventListener("pointerleave", () => clearTimeout(rest));
     card.addEventListener("keydown", (e) => {
@@ -2576,6 +2576,21 @@ ${globalThis.MarginMd.css}
     if (Math.abs(d) < 2 || Math.abs(goal - along.goal) < 2) return;
     along.goal = goal;
     box.scrollTo({ top: goal, behavior: calm.matches ? "auto" : "smooth" });
+  }
+  // You type in a note whose field is out of sight (you scrolled on): the page moves just enough to show
+  // what you type. (The browser does that too, but leaves half of it cut off, or behind a header.)
+  function showField(card) {
+    const field = card.querySelector(".foot textarea");
+    const rec = [...cards.values()].find((r) => r.card === card);
+    if (!field || !rec || card.matches(".pinned, .big, .asking")) return;
+    const f = field.getBoundingClientRect();
+    const { top, bottom } = textSeen();
+    const low = f.bottom + 12 - bottom;
+    const d = f.top < top + 8 ? Math.max(low, card.getBoundingClientRect().top - top - 12) : Math.max(low, 0); // (above: all of the note, its answer comes there)
+    if (Math.abs(d) < 2) return;
+    const box = rec.home.box || document.scrollingElement;
+    stopAlong();
+    box.scrollTo({ top: box.scrollTop + d, behavior: calm.matches ? "auto" : "smooth" });
   }
   // the part of the window its text shows in
   function seenFor(it) {

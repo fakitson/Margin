@@ -2285,6 +2285,7 @@ ${followRule(note, turn.q)}`;
       else if (e.key === "Escape") input.blur();
       else if (readsOn(e) && !card.matches(".big")) input.blur(), (along = null);
     });
+    card.addEventListener("input", (e) => e.target.closest && e.target.closest(".foot textarea") && showField(card));
     ownScroll(card, () => (rec.follow = false));
     INPUT_EVENTS.forEach((t) => card.addEventListener(t, (e) => e.target.closest && e.target.closest("input, textarea") && e.stopPropagation()));
     return rec;
@@ -3601,6 +3602,20 @@ ${followRule(note, turn.q)}`;
     if (d < 2 || Math.abs(goal - along.goal) < 2) return;
     along.goal = goal;
     box.scrollTo({ top: goal, behavior: calm.matches ? "auto" : "smooth" });
+  }
+  // You type in a note whose field is out of sight (behind the message box in a small window, or you
+  // scrolled on): the chat moves just enough to show what you type.
+  function showField(card) {
+    const note = byId(card.dataset.id);
+    if (!note || note.mode === "pin" || card.matches(".big")) return;
+    const f = card.querySelector(".foot textarea").getBoundingClientRect();
+    const { top, bottom } = pinView;
+    const low = f.bottom + 12 - footOf(f.left, f.right, top, bottom);
+    const d = f.top < top + 8 ? Math.max(low, card.getBoundingClientRect().top - top - 12) : Math.max(low, 0); // (above: all of the note, its answer comes there)
+    if (Math.abs(d) < 2) return;
+    const box = scrollerOf(site.assistantMessages()[0]) || document.scrollingElement;
+    along = null;
+    box.scrollTo({ top: box.scrollTop + d, behavior: calm.matches ? "auto" : "smooth" });
   }
   let lastAnchor = null;
 
