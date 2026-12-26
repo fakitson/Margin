@@ -157,7 +157,7 @@ async function run({ width, height, dark, name }) {
   await S('.card[data-id="open"] .title').hover();
   await wait(450);
   await shotEl(S('.card[data-id="open"]'), "note-open-hover");
-  await S('.card[data-id="open"] .foot input').click();
+  await S('.card[data-id="open"] .foot textarea').click();
   await page.keyboard.type("and if the load were in the middle?");
   await wait(300);
   await shotEl(S('.card[data-id="open"]'), "note-open-typing");
@@ -184,7 +184,7 @@ async function run({ width, height, dark, name }) {
   for (let i = 0; i < 8; i++) await shotEl(S(`.card[data-id="c${i}"]`), `tinted-${i}`);
   await S('.card[data-id="c2"] .title').hover();
   await wait(300);
-  await S('.card[data-id="c2"] .foot input').click();
+  await S('.card[data-id="c2"] .foot textarea').click();
   await wait(300);
   await shotEl(S('.card[data-id="c2"]'), "tinted-2-hover-focus");
   await S('.card[data-id="c1"] .dot').click();

@@ -340,8 +340,8 @@ for (const web of [false, true]) {
     return l;
   };
   for (const [what, url, lines, foot] of [
-    ["a chat", "https://claude.ai/chat/77777777-2222-4333-8444-555555555555", ".font-claude-response > *", ".foot input"],
-    ["a website", "https://coast.example/tides", "article p", ".foot input"],
+    ["a chat", "https://claude.ai/chat/77777777-2222-4333-8444-555555555555", ".font-claude-response > *", ".foot textarea"],
+    ["a website", "https://coast.example/tides", "article p", ".foot textarea"],
   ]) {
     const [a, b] = await Promise.all([A, B].map((c) => open(c, url)));
     const card = (page, q) => page.locator("margin-notes, margin-page").locator(".card:has(.turns)", { hasText: q });

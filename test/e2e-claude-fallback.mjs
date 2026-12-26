@@ -138,7 +138,7 @@ ok(one.said.startsWith("Answer 1") && !/Thought for|student|Searched|example\.co
 // Follow-ups, in the same tab: while the next answer is written, the page takes the ones before it
 // out. That one is still read to its end, and only that one.
 for (const n of [2, 3]) {
-  await note.locator(".foot input").focus();
+  await note.locator(".foot textarea").focus();
   await page.keyboard.type(`And question ${n}?`);
   await page.keyboard.press("Enter");
   const next = await answer(n);

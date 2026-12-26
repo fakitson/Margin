@@ -401,9 +401,27 @@ window.MarginLines = {
       } catch {}
       return null;
     }
+    // What you see of a line in a box that scrolls sideways (a long formula, a wide table): it goes on
+    // under the box's edges. Null where nothing scrolls.
+    const slides = new WeakMap(); // line -> the boxes around it that could
+    function seenOf(el) {
+      let boxes = slides.get(el);
+      if (!boxes || !boxes.every((b) => b.contains(el))) {
+        boxes = [];
+        for (let p = el, i = 0; p && p !== document.body && i < 5; p = p.parentElement, i++) if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowX)) boxes.push(p);
+        slides.set(el, boxes);
+      }
+      boxes = boxes.filter((b) => b.scrollWidth > b.clientWidth + 1);
+      if (!boxes.length) return null;
+      const r = el.getBoundingClientRect();
+      let left = r.left - el.scrollLeft;
+      let right = Math.max(r.right, left + el.scrollWidth); // (a formula can be wider than the box it's in)
+      for (const b of boxes.map((b) => b.getBoundingClientRect())) (left = Math.min(Math.max(left, b.left), b.right)), (right = Math.max(Math.min(right, b.right), b.left));
+      return new DOMRect(left, r.top, Math.max(0, right - left), r.height);
+    }
     // Where a note's line is on the screen: of a long paragraph or a code block, the words it's about
     function boxOf(el, part) {
-      const r = el.getBoundingClientRect();
+      const r = (!el.matches(CODE_SEL) && seenOf(el)) || el.getBoundingClientRect();
       const range = partRange(el, part) || partRange(el);
       const q = range && range.getBoundingClientRect();
       if (!q || !q.height) return r;
@@ -454,7 +472,7 @@ window.MarginLines = {
     return {
       CODE_SEL, LINE_SEL, ATOMIC_SEL, BLOCK_SEL, PROSE_SEL, NOT_CODE, linesOf, hasUnder, lineText, lineSaid, looseLine,
       isCode, codeOf, codeText, codeChanged, rowAt, rowRect, onRow, viewOf, rawOf, partOf, partRange, overLines, moreLines,
-      boxOf, pickedText,
+      boxOf, seenOf, pickedText,
       selectionText, mathToTex, // (for the checks)
     };
   },

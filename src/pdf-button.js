@@ -70,13 +70,22 @@ button { all: unset; cursor: pointer; display: flex; align-items: center; box-si
     sh.innerHTML = `<div class="b"><button class="go" aria-label="Open with Margin" title="Double-click any line of this PDF, and the answer appears beside it${kept ? ` (you kept ${words} on it)` : ""}">${pen}<span class="label">Open with Margin</span>${kept ? `<span class="n" aria-label="${words} kept">${kept}</span>` : ""}</button><button class="x" aria-label="Hide on this PDF" title="Hide on this PDF">${cross}</button></div>`;
     const b = sh.querySelector(".b");
     const go = sh.querySelector(".go");
-    go.onclick = () => {
-      store.set({ pdfUsed: (got.pdfUsed || 0) + 1 }).catch(() => {});
+    // The background opens it. A click right as that falls asleep would be lost: no word back, so ask again.
+    const open = (tries) => {
+      let again = () => {
+        again = () => {};
+        if (tries > 1) open(tries - 1);
+      };
       try {
-        chrome.runtime.sendMessage({ type: "pdf-open" }).catch(() => {}); // (the background opens it)
+        chrome.runtime.sendMessage({ type: "pdf-open" }).then((done) => (done ? (again = () => {}) : again()), () => again());
+        setTimeout(() => again(), 700);
       } catch {
         location.reload(); // (Margin was just updated: this tab still has the old one)
       }
+    };
+    go.onclick = () => {
+      store.set({ pdfUsed: (got.pdfUsed || 0) + 1 }).catch(() => {});
+      open(4);
     };
     go.onpointerenter = () => {
       try {

@@ -189,7 +189,7 @@ async function suite(name) {
     return cb.x >= tb.x + tb.width;
   });
   await step("follow-up answers in the same note", async () => {
-    await card.locator(".foot input").click();
+    await card.locator(".foot textarea").click();
     await page.keyboard.type("Explain more simply");
     await page.keyboard.press("Enter");
     await S('.card .a:has-text("Simply")').waitFor({ timeout: 60000 });
@@ -496,7 +496,7 @@ async function suite(name) {
     const last = page.locator(`${site.answer} p`).nth(i);
     await askAt(await lineAt(last), "Explain more simply", 1);
     for (let k = 0; k < 3; k++) {
-      await S(".card .foot input").click();
+      await S(".card .foot textarea").click();
       await page.keyboard.type("Explain more simply");
       await page.keyboard.press("Enter");
       await page.waitForTimeout(250);

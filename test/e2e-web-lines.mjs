@@ -51,6 +51,22 @@ const K = (tex, displayMode) => katex.renderToString(tex, { displayMode, output:
 const W = (tex) => `<span class="mwe-math-element"><span style="display:none"><math alttext="{\\displaystyle ${tex}}"><mi>x</mi></math></span><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="180" height="60" alt="{\\displaystyle ${tex}}"></span>`;
 const MATHS_PAGE = `<!doctype html><title>Pool maths</title><style>${fs.readFileSync(path.join(src, "vendor/katex/katex.min.css"), "utf8")}body{font:16px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 80px 180px}</style><main><h1>Pool maths</h1><p>What a pool loses in an hour is found from its size and how long the sea stays away.</p><dl><dd>${W("E={\\frac {V}{2t}}")}</dd></dl><p>Here ${W("V")} is the water in it, and ${W("t")} the hours it lies dry.</p>${Array.from({ length: 6 }, (_, i) => `<p>Pool ${i + 1} was measured twice a day for a month, in all weathers.</p>`).join("")}<p>The salt left is ${K("S_0 = m/V")}, and after a day:</p>${K("S = \\frac{m}{V - Et}", true)}<p><svg width="20" height="20"><title>An icon nobody reads</title><rect width="9" height="9"/></svg><video width="40" height="20">Your browser can't play this.</video>With ${K("z")} litres.</p><div class="MathJax_Display"><span class="MathJax">d = 4 m</span></div><script type="math/tex; mode=display">d = 4m</script><div>Loose words <br>on two lines with ${K("q")} in them<ul><li>first ${K("r")}</li><li>second</li></ul></div><p>Above the cliff the rate r is low. Call ${K("S_9")} the last.</p><table><tr><td>rate</td><td>${K("k_r")}</td></tr></table><dl>${["a=1", "b=2", "c=3"].map((t) => `<dd>${W(t)}</dd>`).join("")}</dl><pre>def pool(n):
     return n</pre><p>Nobody has counted what lives in them.</p><p id="alone">${K("S_9")}</p><p id="end">So the last pools of summer hold ${K("S_9")}</p></main>`;
+// each word in a box of its own: a transcript that lights up as it's read, a title that moves
+const SAID = ["The wall holds the beam, so nothing turns there.", "Doubling the length makes the tip move eight times as far."];
+const NEAR = ["A longer beam bends more.", "Its tip moves eight times as far when you double it."];
+const boxed = (tag, css, said = SAID) => said.join(" ").split(" ").map((w) => `<${tag} style="${css}">${w}</${tag}>`).join("");
+const ALOUD = `<!doctype html><title>Read along</title><style>body{font:17px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 900px 180px}</style><main><h1>Read along</h1><p>Press a word to hear it. The text lights up while it is read to you.</p>
+<p id="row" style="display:flex;flex-wrap:wrap;gap:0 5px">${boxed("span", "")}</p><div id="near" style="margin:30px 0">${boxed("div", "display:inline-block;margin-right:5px", NEAR)}</div>
+<h2 id="moves" style="display:flex;gap:9px">${["Why", "beams", "bend", "down"].map((w) => `<span>${[...w].map((c) => `<i style="display:inline-block;font-style:normal">${c}</i>`).join("")}</span>`).join("")}</h2>
+<div id="facts" style="display:flex;gap:40px"><div>Length of the beam</div><div>Load at the tip</div><div>Stiffness of steel</div><div>Width at the wall</div></div>
+<h3 id="copy">Why it bends <button>Copy link</button></h3><p id="more">The wall holds one end of it. <button>See more</button></p><p id="term">All of this is what we call a <button>cantilever</button></p>
+<div style="user-select:none"><p id="locked">Nobody may select this text here, but you can still ask about it.</p><p id="label">Zoom the map</p><p id="drag" style="cursor:grab">Hold this card and drag it to another list on the board.</p></div></main>`;
+// text from edge to edge, under a bar that stays: no room beside it in a small window
+const FULL = `<!doctype html><title>Edge to edge</title><style>body{font:17px/26px sans-serif;margin:0}header{position:sticky;top:0;height:60px;background:#fff;border-bottom:1px solid #999;z-index:5}main{padding:20px 24px 40px}p{margin:0 0 16px}</style><header>A site</header><main>${Array.from({ length: 24 }, (_, i) => `<p id="e${i + 1}">Pool ${i + 1} was half empty by noon. Two crabs had moved into the shade under the overhang, and the anemones on the sunny side were shut.</p>`).join("")}</main>`;
+// a tip in a box of its own between the paragraphs
+const TIP = `<!doctype html><title>Tips</title><body style="font:17px/26px sans-serif;margin:0"><main style="width:640px;margin:40px auto 0 300px"><p id="t1">Some pools hold only a cupful, others are deep enough to swim in.</p><div style="padding:4px 18px;border-left:3px solid #27c"><p>Tip</p><p id="t2">Go at low tide, and never turn your back on the sea.</p></div><p>Take a hand lens, and put every stone back the way it lay.</p></main>`;
+// two columns: what's beside the left one is over the right one
+const COLUMNS = `<!doctype html><title>Columns</title><body style="font:16px/24px sans-serif;margin:0"><main style="position:relative;width:1130px;height:1400px;margin:0 24px"><section style="position:absolute;left:0;top:120px;width:530px"><p id="c1">Barnacles glue themselves to the rock head first and never let go of it again, whatever the waves throw at them for years.</p><p id="c2">Limpets wander off at night to graze, then find their way back to the very same spot before the tide goes out in the morning.</p></section><section style="position:absolute;left:580px;top:440px;width:530px"><p id="c3">Gulls drop mussels on the stones to crack them open, and the young ones learn the trick by watching the old ones do it.</p></section></main>`;
 // a site that tells its pages apart by "?v=…" alone, as many video sites, forums and course sites do
 const TALKS = { crab: ["How crabs count", "Fiddler crabs know how many steps they are from home, even when they can't see the burrow.", "They were made to walk over sandpaper, and came home just as straight."], kelp: ["Why kelp is not a plant", "Kelp has no roots at all, only a claw that holds on to the rock while the blades do the eating.", "It can grow half a metre in a single day."] };
 const talk = (v) => `<div id="talk"><h1>${TALKS[v][0]}</h1>${TALKS[v].slice(1).map((t, i) => `<p id="t${i + 1}">${t}</p>`).join("")}<p>${"Subscribe for a new talk every week, and tell us what you'd like to hear about next. ".repeat(3)}</p></div>`;
@@ -62,6 +78,10 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   req.on("end", async () => {
     if (p.endsWith(".pdf")) return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
     if (p === "/watch") return res.writeHead(200, { "content-type": "text/html" }), res.end(`<!doctype html><title>${TALKS[searchParams.get("v")][0]} - Talks</title><style>body{font:17px/1.6 sans-serif;margin:0}#talk{width:660px;margin:30px 0 900px 200px}</style>${talk(searchParams.get("v"))}`);
+    if (p.endsWith("/Columns")) return res.writeHead(200, { "content-type": "text/html" }), res.end(COLUMNS);
+    if (p.endsWith("/Tips")) return res.writeHead(200, { "content-type": "text/html" }), res.end(TIP);
+    if (p.endsWith("/Edge_to_edge")) return res.writeHead(200, { "content-type": "text/html" }), res.end(FULL);
+    if (p.endsWith("/Read_along")) return res.writeHead(200, { "content-type": "text/html" }), res.end(ALOUD);
     if (p.endsWith("/Pool_maths")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MATHS_PAGE);
     if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
     if (!(req.headers.host || "").startsWith("claude.ai")) return res.writeHead(200, { "content-type": "text/html" }), res.end(fs.readFileSync(path.join(here, "mock-wiki.html")));
@@ -360,7 +380,7 @@ await clearAll();
   await pause(60);
   ok((await look()).notes.length === 1, "...one you've typed in stays");
   await dbl("#lead", "cupful", false);
-  ok((await look()).notes.length === 2 && (await S(".card .field input").first().inputValue()) === "half a question", "...even when you double-click another line");
+  ok((await look()).notes.length === 2 && (await S(".card .field textarea").first().inputValue()) === "half a question", "...even when you double-click another line");
   await clearAll();
   await dbl("#lead", "cupful", false);
   const y0 = await page.evaluate(() => scrollY);
@@ -531,14 +551,14 @@ await clearAll();
   await dbl("#inwin", "limpet");
   await page.keyboard.type("LONG which?");
   const box = await page.evaluate(() => {
-    const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => getComputedStyle(c).visibility + ":" + c.querySelector("input").value);
+    const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => getComputedStyle(c).visibility + ":" + c.querySelector("textarea").value);
     return { cards, win: document.querySelector("#win").open };
   });
   ok(box.cards.join() === "hidden:,visible:LONG which?", "in a site's pop-up window: you can type in the question box, the page's own notes wait behind it", box);
   await page.keyboard.press("Enter");
   await pause(1500);
   const read = await S(".card").last().locator(".turns .a").innerText();
-  await S(".card input").last().focus();
+  await S(".card textarea").last().focus();
   await page.keyboard.press("Escape");
   await pause(200);
   ok(/Point 1/.test(read) && (await page.evaluate(() => document.querySelector("#win").open)), "the answer comes there, and Esc in the note leaves the site's window open", read.slice(0, 60));
@@ -596,7 +616,7 @@ await clearAll();
   if (q) await page.mouse.click(q.x + q.width / 2, q.y + q.height / 2);
   await pause(500);
   await page.keyboard.type("what?");
-  const typed = await page.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector(".card.asking input")?.value);
+  const typed = await page.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector(".card.asking textarea")?.value);
   ok(!!q && typed === "what?", "a picture shown large in a site's window: its Ask works there", { q, typed });
   await clearAll();
 }
@@ -605,7 +625,7 @@ await clearAll();
 {
   await dbl("#short", "band");
   await ask("why?");
-  const on = () => page.evaluate(() => ((a) => (a ? a.dataset.act || (a.matches("input") ? "field" : a.textContent) : "page"))(document.querySelector("margin-page").shadowRoot.activeElement));
+  const on = () => page.evaluate(() => ((a) => (a ? a.dataset.act || (a.matches("textarea") ? "field" : a.textContent) : "page"))(document.querySelector("margin-page").shadowRoot.activeElement));
   await page.keyboard.press("Tab");
   const next = await on();
   await S('.card [data-act="pin"]').focus();
@@ -890,7 +910,12 @@ await clearAll();
   await page.waitForFunction(() => (document.querySelector("margin-page")?.shadowRoot.querySelectorAll(".card").length || 0) === 5, null, { timeout: 8000 });
   await pause(500);
   const inside = await page.evaluate(() => [...CSS.highlights.get("margin-note")].map((r) => ["row1", "fact", "m2", "code", "li2"].find((id) => document.getElementById(id).contains(r.startContainer) && document.getElementById(id).contains(r.endContainer)) || String(r)));
-  ok(inside.join() === "row1,fact,m2,code,li2", "after a reload: a table's row, a line with a formula, a line of code and a list item are found again", inside);
+  const formula = await page.evaluate(() => {
+    const f = document.querySelector("#m2 .mwe-math-element img").getBoundingClientRect();
+    return [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".wires .sum:not(.foot)")].filter((e) => ((b) => b.left <= f.left + 2 && b.right >= f.right - 2 && b.top <= f.top + 2 && b.bottom >= f.bottom - 2)(e.getBoundingClientRect())).length;
+  });
+  // (the line with a formula: the words before it, the words after it, and the formula in one piece)
+  ok(inside.join() === "row1,fact,m2,m2,code,li2" && formula === 1, "after a reload: a table's row, a line with a formula, a line of code and a list item are found again", { inside, formula });
 }
 
 // ---------- a long answer ----------
@@ -901,7 +926,7 @@ await clearAll();
   const body = S(".card .body");
   const m = await body.evaluate((b) => ({ top: b.scrollTop, more: b.scrollHeight - b.clientHeight }));
   ok(m.more > 60 && m.top === 0, "a long answer stays at its start when it's done (it used to jump to its end)", m);
-  await S(".card .field input").click();
+  await S(".card .field textarea").click();
   await ask("why is that?");
   const q = await body.evaluate((b) => ({ q: [...b.querySelectorAll(".turns .q")].pop().getBoundingClientRect().top - b.getBoundingClientRect().top, scrolled: b.scrollTop }));
   ok(q.scrolled > 60 && q.q >= -1 && q.q < 30, "after a follow-up, its question is at the top, with the answer below it", q);
@@ -965,7 +990,7 @@ await clearAll();
   const words = () =>
     page.evaluate(() => {
       const card = document.querySelector("margin-page").shadowRoot.querySelector(".card");
-      const field = card.querySelector(".field input");
+      const field = card.querySelector(".field textarea");
       const cs = getComputedStyle(field);
       const g = document.createElement("canvas").getContext("2d");
       g.font = cs.font;
@@ -1414,6 +1439,147 @@ await clearAll();
   await ask("what is it?");
   const alone = (/<the_page>\n([^]*?)\n<\/the_page>/.exec(bodies.at(-1)) || [])[1] || "";
   ok(alone.includes("lives in them.\n\n⟦$S_9$⟧\n\nSo the last") && alone.split("⟦").length === 2, "...and a formula on a line of its own is marked where you asked", alone.slice(-300));
+}
+
+// ---------- each word in a box of its own ----------
+{
+  await page.goto("https://wiki.example/wiki/Read_along");
+  await pause(700);
+  const picks = async (sel, word) => {
+    await dbl(sel, word);
+    const q = (await look()).notes.find((n) => n.asking)?.quote;
+    await page.keyboard.press("Escape");
+    await pause(200);
+    return q;
+  };
+  const all = SAID.join(" ");
+  const row = await picks("#row", "holds");
+  ok(row === all, "each word in a box of its own (a transcript that's read aloud): you get the line, not one word", row);
+  const title = await page.locator("#moves span").nth(1).boundingBox();
+  await page.mouse.dblclick(title.x + 6, title.y + title.height / 2);
+  await pause(140);
+  const moves = (await look()).notes.find((n) => n.asking)?.quote;
+  await page.keyboard.press("Escape");
+  await pause(200);
+  ok(moves === "Why beams bend down", "...a title with a box for every letter too", moves);
+  const fact = await picks("#facts", "tip");
+  ok(fact === "Load at the tip", "...but things side by side stay apart", fact);
+  await dbl("#near", "eight");
+  const glued = (await look()).notes.find((n) => n.asking)?.quote;
+  await ask("why eight?");
+  ok(glued === NEAR.join(" ") && bodies.at(-1).includes(`⟦${glued}⟧`), "...with only a gap between them: its words don't run together, also not in what the assistant reads", { glued, sent: (bodies.at(-1).match(/⟦[^⟧]*⟧/) || [])[0] });
+  await page.reload();
+  await pause(1500);
+  const back = (await look()).notes;
+  const line = await page.locator("#near").boundingBox();
+  ok(back.length === 1 && back[0].shown && back[0].top < line.y + line.height && back[0].bottom > line.y, "...and after a reload the note is back beside it", { back, line });
+}
+
+// ---------- buttons at the end of a line, and a site that lets nobody select its text ----------
+{
+  const pick = async (sel, word) => {
+    await dbl(sel, word);
+    const q = (await look()).notes.find((n) => n.asking)?.quote || "";
+    await page.keyboard.press("Escape");
+    await pause(200);
+    return q;
+  };
+  const got = [await pick("#copy", "bends"), await pick("#more", "wall"), await pick("#term", "call")];
+  ok(got.join("|") === "Why it bends|The wall holds one end of it.|All of this is what we call a cantilever", "a button after a line isn't part of it; one that's a word of the sentence is", got);
+  const locked = await pick("#locked", "select");
+  ok(locked === "Nobody may select this text here, but you can still ask about it.", "a site that lets nobody select its text: a double-click still asks about the line", locked);
+  const apps = [await pick("#label", "Zoom"), await pick("#drag", "card")];
+  ok(!apps.join(""), "...but not on a label, or on something you drag", apps);
+}
+
+// ---------- a tip in a box: its note lines up with the others ----------
+{
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("https://wiki.example/wiki/Tips");
+  await pause(700);
+  for (const [sel, word] of [["#t1", "cupful"], ["#t2", "tide"]]) await dbl(sel, word, false), await ask("why?");
+  const at = (await look()).notes.map((n) => n.left);
+  ok(at.length === 2 && near(at[0], at[1], 1), "a tip in a box: its note lines up with the note above", at);
+}
+
+// ---------- two columns: a note from before never hides the line you ask about now ----------
+{
+  await page.setViewportSize({ width: 1180, height: 800 });
+  await page.goto("https://wiki.example/wiki/Columns");
+  await pause(700);
+  const hidden = () =>
+    page.evaluate(() => {
+      const r = document.createRange();
+      r.selectNodeContents(document.querySelector("#c3"));
+      const rows = [...r.getClientRects()];
+      const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].filter((c) => getComputedStyle(c).visibility === "visible").map((c) => c.getBoundingClientRect());
+      return cards.filter((c) => rows.some((q) => Math.min(c.right, q.right) - Math.max(c.left, q.left) > 6 && Math.min(c.bottom, q.bottom) - Math.max(c.top, q.top) > 4)).length;
+    });
+  const dots = () => page.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelectorAll(".dot").length);
+  await dbl("#c1", "Barnacles", false), await ask("one?");
+  await dbl("#c2", "Limpets", false), await ask("two?");
+  await dbl("#c3", "Gulls", false), await pause(400);
+  const typing = await hidden();
+  await ask("three?");
+  const reading = [await hidden(), await dots(), (await look()).notes.filter((n) => n.shown).length];
+  ok(typing === 0 && reading.join() === "0,1,2", "two columns: a note from before doesn't hide the line you ask about, it waits as a dot", [typing, reading]);
+  await page.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector(".dot")?.click());
+  await pause(500);
+  const back = (await look()).notes.map((n) => n.shown);
+  ok(back.join() === "true,true,true" && !(await dots()), "...and one click on the dot brings it back", back);
+}
+
+// ---------- a small window full of text: the page scrolls along with the note, your line stays in sight ----------
+{
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.goto("https://wiki.example/wiki/Edge_to_edge");
+  await pause(700);
+  const put = async (sel, y) => (await page.evaluate(([sel, y]) => scrollBy({ top: document.querySelector(sel).getBoundingClientRect().top - y, behavior: "instant" }), [sel, y]), await pause(250));
+  const see = async (sel) => {
+    const n = (await look()).notes.find((n) => n.shown && !n.tight && n.quote.startsWith(sel)) || {};
+    const l = await page.locator(`#e${/\d+/.exec(sel)[0]}`).boundingBox();
+    return { note: [n.top, n.bottom].map(Math.round), line: [l.y, l.y + l.height].map(Math.round), up: n.bottom < l.y };
+  };
+  const whole = (v) => v.note[0] >= 60 && v.note[1] <= 600 && v.line[0] >= 60 && v.line[1] <= 600;
+  const got = [];
+  for (const [n, y] of [[6, 180], [9, 300], [12, 420], [15, 530]]) {
+    await put(`#e${n}`, y);
+    await dbl(`#e${n}`, "overhang", false);
+    const asking = await see(`Pool ${n} `);
+    await ask("LONG?");
+    await pause(500);
+    got.push({ asking, then: await see(`Pool ${n} `) });
+  }
+  ok(got.every((g) => whole(g.then)), "a small window full of text: the long answer is in sight, with its line, wherever that was", got);
+  ok(got.every((g) => g.asking.up === g.then.up), "...on the side where you asked", got);
+  await put("#e18", 180);
+  await dbl("#e18", "overhang", false);
+  await page.keyboard.type("LONG?");
+  await page.keyboard.press("Enter");
+  await pause(60);
+  await page.mouse.move(700, 560);
+  await page.mouse.wheel(0, -40);
+  await pause(120);
+  const y0 = await page.evaluate(() => scrollY);
+  await answered();
+  await pause(900);
+  const y1 = await page.evaluate(() => scrollY);
+  ok(near(y0, y1, 1), "...and once you scroll yourself, the page stays where you put it", [y0, y1]);
+  // the same text in a box that scrolls, close to its end: it can't go any further
+  await page.goto("https://wiki.example/wiki/Edge_to_edge?box");
+  await pause(700);
+  await page.evaluate(() => {
+    const m = document.querySelector("main");
+    m.style.cssText = "height: 540px; box-sizing: border-box; overflow: auto";
+    m.scrollTop = 1e6;
+  });
+  await pause(300);
+  await dbl("#e20", "overhang", false);
+  await ask("LONG?");
+  await pause(500);
+  const end = await see("Pool 20 ");
+  ok(whole(end), "...also near the end of a box that scrolls", end);
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 
 // ---------- a PDF: Margin's own viewer opens (e2e-pdf checks the rest); it can't summarise yet ----------

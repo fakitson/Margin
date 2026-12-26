@@ -267,7 +267,7 @@ const long = () => (longs++, Array.from({ length: 60 }, (_, i) => `<p>Line ${i +
 // RICH: code, a list, a table, a source. LONG: see above. TWOPARTS: text, a tool, text. SLOWLY: a
 // slow answer. PAUSE: stops writing for 2.5 s half-way, its Stop button still up (PAUSE7: 7 s).
 // THINK: 12 s without a word, the line above it counting. HANG: never a word, and nothing moves.
-// STALL: stops half-way for good. (Stop stays up in all of them.)
+// AT ONCE: all of it is there right away. STALL: stops half-way for good. (Stop stays up in all of them.)
 // APART: in two parts, and the first leaves the page once the second has pushed it far up.
 function answer(q) {
   const t = addTurn(q);
@@ -281,11 +281,11 @@ function answer(q) {
   stopBtn = btn(T.stop);
   form.append(stopBtn);
   refresh();
-  const step = /SLOWLY/.test(mine) ? 40 : 400;
+  const step = /SLOWLY/.test(mine) ? 40 : /AT ONCE/.test(mine) ? 1e6 : 400;
   let part = 0;
   let i = 0;
   const began = Date.now();
-  let wait = began + (/THINK/.test(mine) ? 12000 : /HANG/.test(mine) ? 1e9 : 400); // (it thinks for a moment)
+  let wait = began + (/THINK/.test(mine) ? 12000 : /HANG/.test(mine) ? 1e9 : /AT ONCE/.test(mine) ? 0 : 400); // (it thinks for a moment)
   let paused = false;
   writing = () => {
     if (/THINK/.test(mine) && !t.parts.length) for (const r of rows) if (r.turn === t) r.els.forEach((el) => (el.querySelector('.worked').textContent = `${T.think} ${Math.floor((Date.now() - began) / 1000)} s`));

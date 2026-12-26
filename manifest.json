@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Margin: quick answers beside the line, in Claude, ChatGPT and Gemini",
   "short_name": "Margin",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "Stuck on a line of a long AI answer? Double-click it and get a quick answer right beside it. No scrolling, no losing your place.",
   "icons": {
     "16": "icons/16.png",

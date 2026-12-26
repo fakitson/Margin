@@ -105,7 +105,7 @@ await page.waitForFunction(() => document.querySelector("margin-notes").shadowRo
 const typing = await page.evaluate(() => performance.now());
 await page.keyboard.type("why does this hold?");
 const typed = Math.round((await page.evaluate(() => performance.now())) - typing);
-ok((await page.evaluate(() => document.querySelector("margin-notes").shadowRoot.querySelector("textarea")?.value)) === "why does this hold?", "what you type is all there");
+ok((await page.evaluate(() => document.querySelector("margin-notes").shadowRoot.querySelector(".composer textarea")?.value)) === "why does this hold?", "what you type is all there");
 ok(typed < 900, `typing in the question box isn't slowed down (${typed} ms for 19 letters)`);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(400);

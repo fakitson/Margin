@@ -145,7 +145,7 @@ const look = () =>
       said: sk ? sk.querySelector(".say").innerText.trim() : "",
       label: sk ? sk.getAttribute("aria-label") : "",
       inTitle: getComputedStyle(card.querySelector(".title .swirl")).display !== "none",
-      field: card.querySelector(".foot input").placeholder,
+      field: card.querySelector(".foot textarea").placeholder,
     };
   });
 const start = await look();

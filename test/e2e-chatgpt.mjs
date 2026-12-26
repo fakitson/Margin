@@ -90,7 +90,7 @@ ok((await page.locator(R('div[data-user-message-bubble]')).count()) === 1, "main
 const focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
 ok(focused !== "IFRAME", `keyboard focus came back to the page (${focused})`);
 await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy):has(.turns)"), null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
-await S(".card .foot input").click();
+await S(".card .foot textarea").click();
 await page.keyboard.type("Explain more simply");
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("Simply")').waitFor({ timeout: 30000 }).catch(async (e) => {
@@ -101,6 +101,14 @@ await S('.card .a:has-text("Simply")').waitFor({ timeout: 30000 }).catch(async (
   throw e;
 });
 ok(true, "follow-up answered in the same bubble");
+// code pasted into a question keeps its lines and its indentation on the way into the AI's own box
+await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy)"));
+await S(".card .foot textarea").first().click();
+await page.evaluate(() => document.execCommand("insertText", false, "And this?\nfor x in beam:\n    if x > 0:\n        print(x)"));
+await page.keyboard.press("Enter");
+const typedIn = await helper.waitForFunction(() => /print\(x\)/.test(window.__lastTyped || "") && window.__lastTyped, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => "");
+ok(/And this\?\n+for x in beam:\n+ {4}if x > 0:\n+ {8}print\(x\)/.test(typedIn.replace(/\u00a0/g, " ")), "pasted code reaches ChatGPT line by line", typedIn.slice(0, 200));
+await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy)"), null, { timeout: 30000 });
 await page.mouse.move(1500, 900);
 await page.waitForTimeout(800);
 await page.screenshot({ path: path.join(out, "chatgpt.png") });

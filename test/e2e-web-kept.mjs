@@ -19,6 +19,9 @@ manifest.host_permissions = manifest.optional_host_permissions; // ("every websi
 fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(manifest));
 // <html data-fault='{"get":2,"set":"all"}'>: the next two reads of notes fail, and every save
 fs.writeFileSync(path.join(ext, "src/fault.js"), `(() => {
+  // {"lock":300}: this window's word "I'm on it" comes a moment after its note is saved
+  const lock = navigator.locks.request.bind(navigator.locks);
+  navigator.locks.request = async (...x) => (await new Promise((r) => setTimeout(r, +JSON.parse(document.documentElement.dataset.fault || "{}").lock || 0)), lock(...x));
   const area = chrome.storage.local;
   const notes = (x) => (typeof x === "string" ? [x] : Array.isArray(x) ? x : Object.keys(x || {})).some((k) => k.startsWith("margin-web:"));
   for (const op of ["get", "set", "remove"]) {
@@ -40,13 +43,14 @@ const LINES = ["Rent control keeps rents down for people who already have a flat
 // Claude's own way of asking: every answer takes 2.5 seconds, and what was asked is counted
 let claude = null;
 const went = [];
+let soon = null;
 const answers = (req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
   req.on("end", async () => {
     const p = new URL(req.url, "https://claude.ai").pathname;
     const json = (o) => (res.writeHead(200, { "content-type": "application/json" }), res.end(JSON.stringify(o)));
-    if (!p.startsWith("/api/")) return res.writeHead(200, { "content-type": "text/html" }), res.end("<!doctype html><title>Claude</title>");
+    if (!p.startsWith("/api/")) return res.writeHead(200, { "content-type": "text/html" }), res.end('<!doctype html><title>Claude</title><div class="ProseMirror" contenteditable="true" data-testid="chat-input" style="width:600px;height:60px"></div>');
     if (p === "/api/organizations") return json([{ uuid: "org-1", capabilities: ["chat"] }]);
     if (!p.endsWith("/completion")) return json(req.method === "POST" ? { uuid: JSON.parse(body || "{}").uuid || "side" } : {});
     const q = (JSON.parse(body).prompt.match(/WORD\d/g) || []).pop();
@@ -54,7 +58,9 @@ const answers = (req, res) => {
     const ev = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
     res.writeHead(200, { "content-type": "text/event-stream" });
     ev({ type: "message_start", message: { uuid: `a-${went.length}` } });
-    await pause(2500);
+    await pause(2450);
+    if (soon) await soon(); // (what you do right before the answer is there)
+    await pause(50);
     ev({ type: "content_block_delta", delta: { type: "text_delta", text: `Because of ${q}.` } });
     ev({ type: "message_stop" });
     res.end();
@@ -197,12 +203,27 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await ask(p, 0, "WORD1 why?");
   await o.bringToFront();
   await until(o, (l) => l.notes === 1);
-  await o.locator("margin-page").locator(".card .field input").fill("WORD2 and then?");
-  await o.locator("margin-page").locator(".card .field input").press("Enter");
+  await o.locator("margin-page").locator(".card .field textarea").fill("WORD2 and then?");
+  await o.locator("margin-page").locator(".card .field textarea").press("Enter");
   await pause(400);
   await o.close();
   const v = await stored(5, (v) => answered(v, "WORD2"), 12000);
   ok(answered(v, "WORD1") && answered(v, "WORD2") && went.join() === "WORD1,WORD2", "two windows: a next question typed in the one that isn't answering is asked, once, though you close it", { went, v: v.notes });
+  await p.close();
+}
+{
+  // the other window sees your question a moment before this one says it's on it: it mustn't take it over
+  const p = await open(9, { lock: 300 });
+  const o = await open(9);
+  await p.bringToFront();
+  await ask(p, 0, "WORD9 why?");
+  await o.bringToFront();
+  await until(o, (l) => l.notes === 1);
+  await pause(1500);
+  await o.close();
+  await p.bringToFront();
+  const l = await until(p, (l) => l.text.includes("Because of WORD9"), 7000);
+  ok(l.text.includes("Because of WORD9") && went.filter((q) => q === "WORD9").length === 1, "two windows, you close the one that didn't ask: the answer comes right away", { went, l });
   await p.close();
 }
 {
@@ -231,8 +252,8 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   const o = await open(8);
   const card = o.locator("margin-page").locator(".card").first();
   await card.locator(".head").click();
-  await card.locator(".field input").fill("WORD7 something else?");
-  await card.locator(".field input").press("Enter");
+  await card.locator(".field textarea").fill("WORD7 something else?");
+  await card.locator(".field textarea").press("Enter");
   const w = await stored(8, (w) => w.notes[0].turns.some((t) => t.q.startsWith("WORD7") && t.a), 8000);
   ok(answered(w, "WORD7") && went.includes("WORD7"), "a new question in a note that was cut off gets its own answer, not the old one", { went, turns: w.notes[0].turns });
   await o.close();
@@ -253,6 +274,25 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await Promise.all(ctx.pages().filter((t) => t.url().startsWith("https://claude.ai")).map((t) => t.close()));
   const m = await until(p, (l) => l.text.includes("Because of WORD5"), 45000);
   ok(m.text.includes("Because of WORD5"), "...and with it claude.ai's tab: it's asked again by itself", { went, m });
+  // ...or only that tab is closed
+  await ask(p, 2, "WORD8 why?");
+  await until(p, () => went.includes("WORD8"));
+  await Promise.all(ctx.pages().filter((t) => t.url().startsWith("https://claude.ai")).map((t) => t.close()));
+  const n = await until(p, (l) => l.text.includes("Because of WORD8"), 15000);
+  ok(n.text.includes("Because of WORD8"), "...or only that tab, by you: it's asked again right away", { went, n });
+  await p.close();
+}
+{
+  // you delete a note the moment its answer comes in
+  const p = await open(12);
+  soon = () => p.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector('.card [data-act="del"]').click());
+  await ask(p, 0, "WORD9 why?");
+  await until(p, (l) => l.says.includes("Note deleted"), 9000);
+  soon = null;
+  await pause(1500);
+  const l = await look(p);
+  const v = await get(12);
+  ok(!l.text.includes("WORD9") && !(v.notes || []).length, "a note deleted right as its answer comes in stays deleted", { l, v });
   await p.close();
 }
 ok(!errors.length, "no errors on the pages", errors);

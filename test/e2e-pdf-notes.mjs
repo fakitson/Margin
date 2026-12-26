@@ -58,6 +58,12 @@ const UNNAMED = await (await mk.setContent(SLIDES_HTML.replace(/<title>[^<]*/, "
 await mk.setContent(PAPER_HTML);
 const PAPER = await mk.pdf({ format: "A4", printBackground: true });
 await mk.setContent(`<body style="margin:0"><canvas id="c" width="800" height="1100"></canvas><script>const g=c.getContext("2d");g.fillStyle="#eee";g.fillRect(0,0,800,1100);g.fillStyle="#333";g.font="28px serif";for(let i=0;i<20;i++)g.fillText("A page of a book, photographed",80,90+i*48)</script></body>`);
+const pointOf = (i) => `Point ${i}: this load grows with the length of beam ${i}.`; // (eight lines a slide: many notes close together)
+const LINES = await (async () => {
+  const m = await maker.newPage();
+  await m.setContent(`<title>Points</title><style>body{margin:0;font:24px/1.5 sans-serif}section{width:1280px;height:720px;padding:40px 60px;box-sizing:border-box;break-after:page}</style>${[0, 1, 2, 3].map((s) => `<section><h1>Slide ${s + 1}</h1>${[0, 1, 2, 3, 4, 5, 6, 7].map((k) => `<p>${pointOf(s * 8 + k)}</p>`).join("")}</section>`).join("")}`);
+  return m.pdf({ width: "1280px", height: "720px", printBackground: true });
+})();
 const SCAN = await mk.pdf({ width: "800px", height: "1100px", printBackground: true });
 
 // ---------- a course site, and a stand-in claude.ai ----------
@@ -71,7 +77,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -152,7 +158,7 @@ const figure = async (n) => (await waitFor(async () => (await figs(n))[0], 6000)
 const words = (n, t) => page.evaluate(([n, t]) => { const w = document.createTreeWalker(document.querySelector(`.page[data-page="${n}"] .textLayer`), NodeFilter.SHOW_TEXT); for (let x = w.nextNode(); x; x = w.nextNode()) if (x.data.includes(t)) { const r = document.createRange(); r.setStart(x, x.data.indexOf(t)); r.setEnd(x, x.data.indexOf(t) + t.length); const b = r.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, x: b.left + b.width / 2, y: b.top + b.height / 2 }; } return null; }, [n, t]); // prettier-ignore
 const ask = () => page.evaluate(() => { const b = document.querySelector("margin-page").shadowRoot.querySelector(".askpic:not(.out)"); return b && (({ left, right, top, bottom }) => ({ left, right, top, bottom, x: (left + right) / 2, y: (top + bottom) / 2 }))(b.getBoundingClientRect()); }); // prettier-ignore
 const pointAt = async (x, y) => (await page.mouse.move(x - 6, y - 3), await page.mouse.move(x, y));
-const asking = () => page.evaluate(() => { const r = document.querySelector("margin-page").shadowRoot; const c = r.querySelector(".card.asking"); if (!c) return null; const b = c.getBoundingClientRect(); return { title: c.querySelector(".head").innerText.trim(), typing: r.activeElement === c.querySelector("input"), left: b.left, top: b.top, bottom: b.bottom, height: b.height, picture: !!(c.querySelector(".pic") && c.querySelector(".pic").getClientRects().length) }; }); // prettier-ignore
+const asking = () => page.evaluate(() => { const r = document.querySelector("margin-page").shadowRoot; const c = r.querySelector(".card.asking"); if (!c) return null; const b = c.getBoundingClientRect(); return { title: c.querySelector(".head").innerText.trim(), typing: r.activeElement === c.querySelector("textarea"), left: b.left, top: b.top, bottom: b.bottom, height: b.height, picture: !!(c.querySelector(".pic") && c.querySelector(".pic").getClientRects().length) }; }); // prettier-ignore
 const box_ = async () => { await waitFor(asking, 3000); await wait(250); return (await asking()) || {}; }; // prettier-ignore
 const esc = async () => (await page.keyboard.press("Escape"), await wait(120));
 // an answer: how many questions there were, and the last one
@@ -252,6 +258,40 @@ ok(at.page === 3, "...and ↑ the one before", at);
   ok(at.page === 3 && !at.folded, "a folded note opens when you get there", at);
 }
 
+// ---------- a small window: Margin's own button never lies on what you can press in your note ----------
+{
+  await goTo(2);
+  await step(".mb-nextn");
+  const f = M(".card.on .foot textarea");
+  await page.mouse.move(400, 300);
+  const home = await pill().boundingBox();
+  const b = await f.boundingBox();
+  // (the window ends just below the note's field)
+  await page.setViewportSize({ width: 1440, height: Math.round(b.y + b.height + 14) });
+  await page.mouse.move(400, 200);
+  await wait(1400);
+  const on = await page.evaluate(() => {
+    const r = document.querySelector("margin-page").shadowRoot;
+    const hits = [...r.querySelectorAll(".card.on .foot textarea, .card.on .foot [data-act=keep]")].map((e) => {
+      const q = e.getBoundingClientRect();
+      const under = r.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
+      return q.width && q.bottom < innerHeight ? [e.dataset.act || e.tagName, e.contains(under), under && under.className] : null;
+    }).filter(Boolean);
+    const p = r.querySelector(".mb-pill").getBoundingClientRect(), n = r.querySelector(".mb-row").getBoundingClientRect(), c = r.querySelector(".card.on").getBoundingClientRect();
+    return { hits, pill: [p.left, p.right, p.top].map(Math.round), row: [n.left, n.right].map(Math.round), card: [c.left, c.right, c.top, c.bottom].map(Math.round), high: innerHeight };
+  });
+  await shot("3-small-window");
+  ok(on.hits.length > 1 && on.hits.every((x) => x[1]), "a small window: Margin's own button doesn't lie on your note's field and Keep", on);
+  ok(on.row[1] <= on.card[0] && on.row[0] > 0, "...it waits beside the note", on);
+  await pill().click();
+  ok(await waitFor(() => M(".mb-open").count(), 2000), "...and works there");
+  await pill().click();
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await page.mouse.move(400, 300);
+  const back = await waitFor(async () => { const x = (await pill().boundingBox())?.x; return Math.abs(x - home.x) < 2 && [x]; }, 4000);
+  ok(!!back, "...and goes back to its corner when there's room", { was: home.x, now: (await pill().boundingBox())?.x });
+}
+
 // ---------- 4. create your notes ----------
 const make = async () => {
   await pill().click();
@@ -324,5 +364,37 @@ await open("Mean%20and%20median.pdf");
 ok((await called()) === "Mean and median", "a file name that says something stays", await called());
 
 await maker.close();
+// ---------- many open notes, close together ----------
+// Each one pushes the next further down. An arrow you never see both ends of isn't drawn: all of them
+// together were a thick orange bar down the page.
+{
+  const url = "https://school.example/files/points.pdf";
+  const many = Array.from({ length: 16 }, (_, j) => ({ id: `m${j}`, url, at: "", page: Math.floor(j / 4) + 1, pageTitle: "Points", quote: pointOf(j * 2 + 1), before: "", title: `Note ${j}`, created: 1e12 + j, turns: [{ q: "Why?", a: "It adds up along the beam, bit by bit. ".repeat(24) }] }));
+  await sw.evaluate((x) => chrome.storage.local.set(x), { [`margin-web:${url}`]: { title: "Points", url, updated: Date.now() - 5000, notes: many } });
+  await open("points.pdf");
+  await waitFor(async () => (await M(".card").count()) >= 16);
+  await pill().click();
+  await wait(300);
+  if (!(await M(".mb-bar.mb-more-open").count())) await M(".mb-more").click();
+  await wait(200);
+  await M('.mb-pop .mb-tool:not([hidden])[aria-label="Unfold all notes"]').click();
+  await wait(900);
+  const wires = () => page.evaluate(() => {
+    const r = document.querySelector("margin-page").shadowRoot;
+    return { open: r.querySelectorAll(".card:not(.folded)").length, tall: [...r.querySelectorAll(".wires g > path")].map((p) => Math.round(p.getBBox().height)), on: r.querySelectorAll(".wires g.on > path").length };
+  });
+  const w = await wires();
+  ok(w.open === 16 && w.tall.length > 0 && w.tall.every((h) => h <= 860), "many open notes: only arrows you can see both ends of, no thick bar down the page", w);
+  await goTo(4);
+  const at = await words(4, "Point 27:");
+  await page.mouse.click(at.x, at.y);
+  await wait(700);
+  const now = await page.evaluate(() => {
+    const c = document.querySelector("margin-page").shadowRoot.querySelector(".card.on");
+    return c && { title: c.querySelector(".title").innerText.trim(), top: Math.round(c.getBoundingClientRect().top) };
+  });
+  ok(now && now.title === "Note 13" && near(now.top, at.y, 60) && (await wires()).on === 1, "...press a line: its note comes beside it, arrow and all", { now, at, w: await wires() });
+  await shot("many-open");
+}
 await ctx.close();
 server.close();

@@ -161,10 +161,11 @@ svg.wires .mk.on .u { opacity: .56; }
   .title[dir="rtl"] ~ .hbs { left: 9px; padding: 0 20px 0 0; background: linear-gradient(-90deg, transparent, var(--card-bg) 18px); }
 }
 /* a pinned note shows its lit pin at rest, and nothing else: its title always leaves room for the
-   pin (so nothing reflows on hover), and at rest there's no fade over the end of the title */
-.card.pinned .title { padding-inline-end: 24px; }
+   pin (so nothing reflows on hover), and at rest there's no fade over the end of the title. The pin
+   stays exactly where it is when the others come: else the ✕ would slip under your mouse */
+.card.pinned .title { padding-inline-end: 68px; }
 .card.pinned:not(:hover) .hbs:not(:focus-within) { opacity: 1; background: none; padding: 0; }
-.card.pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { display: none; }
+.card.pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { opacity: 0; }
 .hb {
   flex: none; border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
   font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center;
@@ -219,11 +220,11 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.composer { display: block; }
 
 /* the answer */
-.body { padding: 0 0 14px var(--pad); max-height: 340px; overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.body { padding: 0 0 14px var(--pad); max-height: calc(340px - var(--typed, 0px)); overflow: auto; flex: 1 1 auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 /* a scrollbar stands in the margin: the text is as wide with it as without, so it never wraps anew */
 .body > * { box-sizing: border-box; width: calc(100cqw - 2 * var(--pad)); }
 .card.inline .body { padding-top: 2px; }
-.card.expanded .body { max-height: min(70vh, 720px); }
+.card.expanded .body { max-height: calc(min(70vh, 720px) - var(--typed, 0px)); }
 .card.sized .body { max-height: none; }
 .card.expanded .a { font-size: 14.5px; }
 /* a follow-up starts a new little section: a hairline, then your question */
@@ -365,11 +366,11 @@ ${window.MarginMd.css}
 .foot { flex: none; padding: 0 16px 14px; }
 .field { flex: 1; min-width: 0; position: relative; display: flex; align-items: flex-end; background: var(--chip); border-radius: 17px; transition: box-shadow .2s ease, background .2s ease; }
 .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
-.foot input, .compose textarea {
-  flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); outline: none;
-  font: inherit; font-size: 13px; line-height: 18px; padding: 8px 36px 8px 14px; resize: none;
+.foot :is(input, textarea), .compose textarea {
+  flex: 1; min-width: 0; border: 0; border-block: 8px solid transparent; background: transparent; color: var(--ink); outline: none;
+  font: inherit; font-size: 13px; line-height: 18px; padding: 0 36px 0 14px; resize: none;
 }
-.foot input::placeholder, .compose textarea::placeholder { color: var(--faint); }
+.foot :is(input, textarea)::placeholder, .compose textarea::placeholder { color: var(--quiet); }
 .go {
   position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
   background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center;
@@ -439,7 +440,7 @@ ${window.MarginMd.css}
 .compose { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
 .compose .field { border-radius: 13px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
 .compose .field:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
-.compose textarea { box-sizing: border-box; min-height: 42px; max-height: 140px; padding: 11px 44px 11px 14px; font-size: 14px; line-height: 20px; }
+.compose textarea { box-sizing: border-box; min-height: 42px; max-height: 142px; border-block-width: 11px; padding: 0 44px 0 14px; font-size: 14px; line-height: 20px; }
 .compose .go { width: 28px; height: 28px; right: 7px; bottom: 7px; }
 .compose .go svg { width: 15px; height: 15px; }
 /* quick questions: quiet outlines; they fade back once you start typing your own (and keep their place, so nothing moves) */

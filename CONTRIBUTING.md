@@ -23,7 +23,7 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | `note.js`, `words.js` | What chats and websites share: how a note behaves, what an AI is told |
 | `models.js` | The Claude models you can pick: a new version goes here |
 | `chat.js`, `context.js` | What the AI gets of a chat: reads it, and picks what matters from a long one |
-| `page.js`, `place.js` | Notes on any other website |
+| `page.js`, `place.js`, `mathml.js` | Notes on any other website (`mathml.js` reads its formulas) |
 | `pdf.*`, `pdf-button.js` | Margin's PDF viewer (PDF.js draws, `page.js` runs on top), and the button that opens it |
 | `figures.js` | Finds the pictures, graphs and tables on a PDF's page |
 | `pdf-text.js` | What the AI gets to read of a PDF: page titles, the whole text, or what matters of a book |

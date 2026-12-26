@@ -2,6 +2,21 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## Next release
+
+## v1.5.3
+
+**Smoother everywhere. Sixty small things fixed.**
+
+- **Split screen: the whole answer in sight, next to your line.** The page scrolls along, until you scroll yourself.
+- **Buttons don't run away.** Go for a button just as an answer comes in: it holds still. And Margin's own button no longer lies on your note.
+- **Type more, lose nothing.** The follow-up field grows as you type (Shift+Enter: a new line). Half a follow-up is still there after a reload.
+- **Scroll with the mouse on a note.** The page moves along.
+- **Double-click works on more websites.** And very long ones stay fast.
+- **Notes on websites behave.** What you delete stays deleted. In private windows nothing is saved.
+- **Formulas, better everywhere.** On maths websites a double-click takes the whole line, formulas and all.
+- **ChatGPT: fewer "stopped answering" errors** for an answer that was there all along.
+
 ## v1.5.2
 
 - **Many notes, still quick.** A chat with 100+ notes stuttered. Now it scrolls, opens and types like a new one.

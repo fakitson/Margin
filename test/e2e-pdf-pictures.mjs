@@ -167,7 +167,7 @@ const words = (n, t) => page.evaluate(([n, t]) => { const w = document.createTre
 const allWords = (n) => page.evaluate((n) => [...document.querySelectorAll(`.page[data-page="${n}"] .textLayer span`)].map((s) => s.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left, r.right, r.top, r.bottom]), n);
 const ask = () => page.evaluate(() => { const b = document.querySelector("margin-page").shadowRoot.querySelector(".askpic:not(.out)"); return b && (({ left, right, top, bottom }) => ({ left, right, top, bottom, x: (left + right) / 2, y: (top + bottom) / 2 }))(b.getBoundingClientRect()); }); // prettier-ignore
 const pointAt = async (x, y) => (await page.mouse.move(x - 6, y - 3), await page.mouse.move(x, y));
-const asking = () => page.evaluate(() => { const r = document.querySelector("margin-page").shadowRoot; const c = r.querySelector(".card.asking"); if (!c) return null; const b = c.getBoundingClientRect(); return { title: c.querySelector(".head").innerText.trim(), typing: r.activeElement === c.querySelector("input"), left: b.left, top: b.top, bottom: b.bottom, height: b.height, picture: !!(c.querySelector(".pic") && c.querySelector(".pic").getClientRects().length) }; }); // prettier-ignore
+const asking = () => page.evaluate(() => { const r = document.querySelector("margin-page").shadowRoot; const c = r.querySelector(".card.asking"); if (!c) return null; const b = c.getBoundingClientRect(); return { title: c.querySelector(".head").innerText.trim(), typing: r.activeElement === c.querySelector("textarea"), left: b.left, top: b.top, bottom: b.bottom, height: b.height, picture: !!(c.querySelector(".pic") && c.querySelector(".pic").getClientRects().length) }; }); // prettier-ignore
 const box_ = async () => { await waitFor(asking, 3000); await wait(250); return (await asking()) || {}; }; // prettier-ignore
 const esc = async () => (await page.keyboard.press("Escape"), await wait(120));
 // an answer: how many questions there were, and the last one
@@ -350,8 +350,8 @@ await goTo(3);
   ok(near(seen.w / seen.h, 16 / 9, 0.02) && seen.w > 1500 && seen.frame && seen.frame.l > 0.5 * seen.w && seen.frame.r < 0.95 * seen.w && seen.frame.t > 0.24 * seen.h && seen.frame.b < 0.5 * seen.h, "...the whole slide, sharp, with a green frame around your line", seen);
   ok(/\[p\. 3: Sales and costs\]/.test(a.prompt) && /⟦Sales went up again in 2024, while the costs stayed below their peak\.⟧/.test(a.prompt) && /It's on p\. 3 of 5, “Sales and costs”\./.test(a.prompt), "...and its words are marked in the lecture's text");
   const its = M(".card").last();
-  await its.locator(".field input").fill("And in 2023?");
-  await its.locator(".field input").press("Enter");
+  await its.locator(".field textarea").fill("And in 2023?");
+  await its.locator(".field textarea").press("Enter");
   await waitFor(async () => /And in 2023\?/.test(bodies.at(-1).prompt), 15000);
   await waitFor(async () => !(await M(".card.busy").count()), 15000);
   ok(uploads.length === n + 1 && !(bodies.at(-1).files || []).length, "a follow-up doesn't send it again", uploads.length - n);
