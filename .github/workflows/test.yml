@@ -79,6 +79,7 @@ jobs:
           - e2e-changes.mjs
           - e2e-long-page.mjs
           - e2e-private.mjs
+          - e2e-pinned.mjs
           - e2e-smooth.mjs
           - e2e-open-tabs.mjs
           - e2e-no-address.mjs

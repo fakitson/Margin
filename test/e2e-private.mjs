@@ -200,6 +200,23 @@ try {
   const said = await until(() => own.evaluate(async (tabId) => (await chrome.scripting.executeScript({ target: { tabId }, func: () => (document.querySelector("margin-says") || {}).textContent }))[0].result, pdf), 3000);
   const still = await own.evaluate(async (id) => (await chrome.tabs.get(id)).url, pdf);
   ok(/private window/.test(said) && still === "https://wiki.example/paper.pdf", "a PDF there stays as it is, and Margin says why it can't open it", { said, still });
+  // the toolbar menu: nothing in it that can't work there
+  await own.evaluate(() => chrome.storage.local.set({ studyMode: true, "margin-web:https://wiki.example/menu": { updated: Date.now(), notes: [{ id: "m", title: "T", quote: "Some line", createdAt: 1, turns: [{ q: "Why?", a: "Because." }] }] } }));
+  const site = await tabOf("https://wiki.example/menu");
+  for (const [tabId, name, what] of [[pdf, "a PDF", "#withMargin"], [site, "a website", "#sheetHere"]]) {
+    const tab = await own.evaluate((id) => chrome.tabs.get(id), tabId);
+    const menu = async (incognito) => {
+      const m = await ctx.newPage();
+      await m.setViewportSize({ width: 380, height: 600 }); // (as the toolbar shows it)
+      await m.addInitScript((t) => (chrome.tabs.query = async () => [t]), { ...tab, incognito });
+      await m.goto(own.url());
+      await pause(900);
+      const shows = await m.locator(what).isVisible();
+      await m.close();
+      return shows;
+    };
+    ok((await menu(false)) && !(await menu(true)), `the toolbar menu on ${name} there: without ${what}, which can't open`);
+  }
 } catch (e) {
   ok(false, "the test ran to its end", String((e && e.stack) || e));
 } finally {

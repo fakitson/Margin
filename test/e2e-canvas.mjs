@@ -331,13 +331,15 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     return { textEnd: Math.round(textEnd), pinLeft: Math.round(pin.getBoundingClientRect().left), fade };
   });
   ok(clash.textEnd <= clash.pinLeft && clash.fade === "none", "3. a pinned note's pin doesn't cover the end of its title", JSON.stringify(clash));
-  // drag a pinned note: stays pinned at the new spot
+  // drag a pinned note: stays pinned at the new spot (up: it's as low as it can be seen whole, see e2e-pinned)
+  const inView = await page.evaluate((h) => h <= document.querySelector('[contenteditable="true"], textarea').getBoundingClientRect().top, p0.y + p0.height);
+  ok(inView, "3. a pinned note is seen whole, above the message box", JSON.stringify(p0));
   const t = await box(card(id.B).locator(".title"));
-  await dragFrom(t.x + 20, t.y + t.height / 2, -900, 200);
+  await dragFrom(t.x + 20, t.y + t.height / 2, -900, -200);
   const p3 = await box(card(id.B));
   await scrollBy(150);
   const p4 = await box(card(id.B));
-  ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")) && Math.abs(p3.y - p4.y) <= 1 && Math.abs(p3.y - p0.y - 200) <= 2 && Math.abs(p3.x - p0.x + 900) <= 2, "3. dragging a pinned note moves it and keeps it pinned", `${p0.x},${p0.y} -> ${p3.x},${p3.y} -> after scroll ${p4.x},${p4.y}`);
+  ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")) && Math.abs(p3.y - p4.y) <= 1 && Math.abs(p3.y - p0.y + 200) <= 2 && Math.abs(p3.x - p0.x + 900) <= 2, "3. dragging a pinned note moves it and keeps it pinned", `${p0.x},${p0.y} -> ${p3.x},${p3.y} -> after scroll ${p4.x},${p4.y}`);
   await L.bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await wait(250);
   const p5 = await box(card(id.B));
@@ -346,6 +348,9 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   const p6 = await box(card(id.B));
   ok(await card(id.B).evaluate((c) => !c.classList.contains("pinned") && c.classList.contains("free")), "3. unpinning leaves it free (scrolling with its line)");
   ok(Math.abs(p6.y - p5.y) <= 2 && Math.abs(p6.x - p5.x) <= 2, "3. unpinning doesn't make it jump");
+  // (out of the way of what comes next)
+  const h = await box(card(id.B).locator(".title"));
+  await dragFrom(h.x + 20, h.y + h.height / 2, 0, 400);
 }
 
 // ---------------------------------------------------------------- 4. colour

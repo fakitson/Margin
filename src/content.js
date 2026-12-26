@@ -254,6 +254,7 @@ var __marginMain = () => {
   clip.append(wires, hoverMark);
   root.append(clip, selChip, barMount);
   shadow.appendChild(root);
+  window.MarginMd.wheels(root, () => (scrolls ? chatEl : null)); // (the wheel on a note scrolls the chat)
   [selChip, hoverMark].forEach((e) => (e.style.display = "none"));
   const mount = () => {
     if (!host.isConnected) document.documentElement.appendChild(host);
@@ -2612,7 +2613,7 @@ ${followRule(note, turn.q)}`;
         } else {
           const r = rec.card.getBoundingClientRect();
           note.mode = "pin";
-          note.scr = { x: Math.round(r.left), y: Math.round(r.top) };
+          pinAt(note, rec, r);
           if (!note.w) note.w = Math.round(r.width);
           toast("Pinned. It stays on screen while you scroll.", 2400, null, "pinned");
         }
@@ -2938,11 +2939,8 @@ ${followRule(note, turn.q)}`;
       setTimeout(() => (rec.justDragged = false), 0);
       if (kind === "move") {
         delete note.stood;
-        if (note.mode === "pin") note.scr = { x: Math.round(r.left), y: Math.round(r.top) };
-        else if (!toFree(note, r)) {
-          note.mode = "pin";
-          note.scr = { x: Math.round(r.left), y: Math.round(r.top) };
-        }
+        if (note.mode !== "pin" && !toFree(note, r)) note.mode = "pin";
+        if (note.mode === "pin") pinAt(note, rec, r);
         if (!note.w) note.w = Math.round(r.width);
       } else {
         note.w = Math.round(r.width);
@@ -3579,6 +3577,14 @@ ${followRule(note, turn.q)}`;
     }
     return foot;
   }
+  // A pinned note stays whole: not half behind the message box, however low you pinned or dropped it (it
+  // slides up), and however long its answer gets. (With no room for all of it, its top counts.)
+  let pinView = { top: 0, bottom: innerHeight };
+  const wholeAt = (x, y, w, high) => Math.round(Math.max(pinView.top + 4, Math.min(y, footOf(x, x + w, pinView.top, pinView.bottom) - high)));
+  function pinAt(note, rec, r) {
+    note.scr = { x: Math.round(r.left), y: Math.round(r.top) };
+    rec.down = r.top; // (its place is found at the next layout: pinned, it shows its line too, and is higher)
+  }
   function scrollAlong({ composer: asking, note, rec, r }, top, scroller, vpTop, vpBottom) {
     const now = performance.now();
     if (along.busy && !note.busy) along.till = now + SETTLE;
@@ -3971,6 +3977,7 @@ ${followRule(note, turn.q)}`;
     // text only end where something of the site lies over their own place.
     chatView = chatSeen(vp);
     const { top: vpTop, bottom: vpBottom } = beside ? chatSeen(vp, bars.side) : chatView;
+    pinView = { top: vpTop, bottom: vpBottom };
     const cut = ({ top, bottom }) => `inset(${top}px 0 ${Math.max(0, innerHeight - bottom)}px 0)`;
     setS(clip, "clipPath", cut({ top: vpTop, bottom: vpBottom }));
     setS(wires, "clipPath", cut(chatView));
@@ -4387,7 +4394,13 @@ ${followRule(note, turn.q)}`;
       let y;
       if (note.mode === "pin") {
         x = note.scr.x;
-        y = Math.max(vpTop + 4, Math.min(note.scr.y, vpBottom - 40));
+        const { down } = rec;
+        y = wholeAt(Math.max(8, Math.min(x, innerWidth - w - 8)), note.scr.y, w, down == null ? heightOf(card) : card.offsetHeight);
+        if (down != null && !busyHere) {
+          rec.down = null;
+          note.scr.y = y;
+          if (Math.abs(down - y) > 2 && !calm.matches) rec.slid = card.animate([{ transform: `translateY(${Math.round(down - y)}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22,.8,.24,1)" });
+        }
       } else {
         x = mr.left + note.off.dx;
         y = r.top + note.off.dy;

@@ -182,6 +182,12 @@
   for (const t of ["keydown", "keypress", "keyup", "input", "beforeinput", "paste", "copy", "cut", "mousedown", "mouseup", "pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"])
     host.addEventListener(t, (e) => e.stopPropagation());
 
+  // (its line is in a box that scrolls: the wheel on the note scrolls that box)
+  globalThis.MarginMd.wheels(shadow, (card) => {
+    const rec = [...cards.values()].find((r) => r.card === card);
+    return rec && rec.home ? rec.home.box : null;
+  });
+
   // Dark or light: what's really behind the line (the first solid background from there up).
   function isDark(from) {
     for (let el = from && from.isConnected ? from : document.body; el; el = el.parentElement) {
@@ -315,7 +321,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .hb { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); flex: none; pointer-events: auto; transition: background .15s ease, color .15s ease; }
 .hb:hover { color: var(--ink); background: var(--chip); }
 .hb.on { color: var(--focus); }
-.body { flex: 1 1 auto; min-height: 0; padding: 0 0 14px 16px; max-height: 360px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.body { flex: 1 1 auto; min-height: 0; padding: 0 0 14px 16px; max-height: 360px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.body[data-on] { overscroll-behavior: contain; } /* (only an answer that scrolls keeps the wheel for itself) */
 /* a scrollbar stands in the margin: the text is as wide with it as without, so it never wraps anew */
 .body > * { box-sizing: border-box; width: calc(100cqw - 32px); }
 /* folded: only its title (tight: folded by itself, because there's no room for it above the note you're on;
@@ -1897,8 +1904,10 @@ ${globalThis.MarginMd.css}
           note.pin = { x: Math.round(r.left), y: Math.round(Math.max(8, r.top)) };
           note.folded = false;
         }
+        const was = card.getBoundingClientRect();
         render(note);
         layout();
+        if (note.pin) slideUp(was);
         save();
         toast(note.pin ? "Pinned: it stays on screen as you scroll" : "Unpinned");
       }
@@ -1987,6 +1996,11 @@ ${globalThis.MarginMd.css}
         removeEventListener("pointermove", move, true);
         removeEventListener("pointerup", up, true);
         card.classList.remove("drag");
+        if (rec.dragged && note.pin) {
+          const was = card.getBoundingClientRect();
+          layout();
+          slideUp(was);
+        }
         if (rec.dragged) save();
         setTimeout(() => (rec.dragged = false), 0);
       };
@@ -1995,6 +2009,13 @@ ${globalThis.MarginMd.css}
     });
     card.addEventListener("dblclick", (e) => (note.off || note.pin) && note.id !== big.id && e.target.closest(".head") && !e.target.closest("button") && putBack());
     // a double-click on its title: a note you moved or pinned glides back beside its line
+    // pinned (or dropped) too low to be seen whole: it slides up, and that's its place
+    function slideUp(was) {
+      const { top } = card.getBoundingClientRect();
+      if (was.top - top <= 2) return;
+      note.pin.y = Math.round(top);
+      if (!calm.matches) rec.glide = card.animate([{ transform: `translateY(${Math.round(was.top - top)}px)` }, { transform: "none" }], { duration: 320, easing: EASE });
+    }
     function putBack() {
       const was = card.getBoundingClientRect();
       delete note.off;
@@ -3019,7 +3040,7 @@ ${globalThis.MarginMd.css}
       if (n.pin) {
         // on screen, never off its edge (the window may have shrunk)
         it.x = Math.max(EDGE, Math.min(n.pin.x, vw - it.w - EDGE)) + sx;
-        it.y = Math.max(textSeen().top + EDGE, Math.min(n.pin.y, innerHeight - 44)) + sy;
+        it.y = Math.max(textSeen().top + EDGE, Math.min(n.pin.y, textSeen().bottom - EDGE - it.h)) + sy; // (whole, also when its answer gets longer)
       } else if (n.off) ({ x: it.x, y: it.y } = n.off);
       else if (it.stays) ({ x: it.x, y: it.y } = it.stays);
       else if (!it.side) {

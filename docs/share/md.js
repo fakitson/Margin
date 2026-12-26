@@ -1883,6 +1883,44 @@
     for (const [el, on] of found) el.toggleAttribute("data-on", on);
   }
 
+  // The mouse rests on a note and you turn the wheel: an answer longer than its note scrolls, any other note
+  // lets what's behind it scroll. The browser does that only when the whole page scrolls; a chat scrolls in a
+  // box of its own, and the notes aren't in it. boxOf(note): that box (null: leave it to the browser).
+  function wheels(root, boxOf) {
+    let box = null;
+    let left = 0; // how far still to go
+    let at = 0;
+    const step = (now) => {
+      const go = calm() ? left : left * (1 - Math.exp(-Math.min(50, now - at) / 45));
+      const by = Math.abs(left) < 1.5 ? left : Math.sign(left) * Math.max(1, Math.round(Math.abs(go)));
+      const was = box.scrollTop;
+      at = now;
+      box.scrollBy({ top: by, behavior: "instant" });
+      left = box.scrollTop === was ? 0 : left - by; // (its end)
+      if (left) requestAnimationFrame(step);
+    };
+    const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+    root.addEventListener("wheel", (e) => {
+      const card = e.target.closest && e.target.closest(".card, .pin");
+      if (!card || card.matches(".big") || e.ctrlKey || e.shiftKey || e.defaultPrevented || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      for (let el = e.target; el && el !== card.parentNode; el = el.parentElement)
+        if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return;
+      const to = boxOf(card);
+      if (!to) return;
+      // (at its end: the page around it, as the browser does)
+      const top = to.scrollTop;
+      to.scrollBy({ top: Math.sign(e.deltaY), behavior: "instant" });
+      if (to.scrollTop === top) return;
+      to.scrollTo({ top, behavior: "instant" });
+      e.preventDefault();
+      const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? to.clientHeight * 0.9 : 1);
+      if (to !== box || left * dy < 0) left = 0; // (the other way: at once)
+      box = to;
+      if (!left) (at = performance.now() - 16), requestAnimationFrame(step);
+      left += dy;
+    }, { passive: false });
+  }
+
   // ---------- copying ----------
   // What you copy out of a note pastes the way it reads. Paragraphs, lists, tables and links stay what
   // they are, a formula is what you'd type (not the little pieces it's drawn with), and the note's own
@@ -2713,5 +2751,5 @@ ${swirlPath()}
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, readsOn, keepPlace, atEnd, ownScroll, ends, caretIn };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, readsOn, keepPlace, atEnd, ownScroll, ends, wheels, caretIn };
 })();
