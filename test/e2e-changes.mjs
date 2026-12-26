@@ -98,6 +98,11 @@ try {
     b = await until(async () => ((b = await see()), beside(b.INSIDE) && beside(b.AFTER) && b.wires === 2 && b), 3000);
     ok(a && b, `${name}: the note goes with its line, and comes back with it`, { then, back: b || (await see()) });
   }
+  await page.evaluate("x.style.cssText = 'height:70px;overflow:auto'; x.parentNode.style.overflow = 'hidden'; x.scrollTop = 0");
+  await pause(1500);
+  s = await see();
+  ok(s.INSIDE.seen && s.AFTER.seen, "a box you can scroll, in a frame that cuts it off: not closed, its note shows", s);
+  await page.evaluate("x.style.cssText = x.parentNode.style.cssText = ''");
   await page.evaluate("x.style.cssText = 'position:absolute;width:640px;top:900px;left:100px'; x.parentNode.style.cssText = 'height:0;overflow:hidden'");
   await pause(1500);
   s = await see();

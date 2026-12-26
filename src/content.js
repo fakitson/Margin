@@ -2696,7 +2696,7 @@ ${followRule(note, turn.q)}`;
   // Put a note where it is on screen, but tied to its line so it scrolls with it.
   function toFree(note, r) {
     const a = findAnchor(note);
-    if (!a) return false;
+    if (!a || shut(note, a)) return false;
     const ar = a.getBoundingClientRect();
     const mr = colRect(a);
     note.mode = "free";
@@ -3164,7 +3164,9 @@ ${followRule(note, turn.q)}`;
     if (rec) front(rec);
     seeking = null;
     const a = findAnchor(note, true);
-    if (a) arrive(note, a);
+    if (a) LAYER.openUp(a);
+    if (a && shut(note, a)) stand(note, "Its line is in a closed part. The note is pinned here.");
+    else if (a) arrive(note, a);
     else if (unsure.has(note) || chat.whole() || !site.assistantMessages().length) stand(note);
     else return void seek(note);
     flashCard(note);
@@ -3211,6 +3213,8 @@ ${followRule(note, turn.q)}`;
         if (cr && tr && cr.right > tr.left && cr.bottom > tr.top) bar.close();
       });
   }
+  // Its line is there, but in a part of the answer that's closed: its note goes with it
+  const shut = (note, el) => LAYER.shutAway(el, boxOf(el, note.part), el.getBoundingClientRect());
   // Its line isn't there (the answer changed since), or can't be told from others: the note is
   // pinned on screen, so it never just vanishes. Put notes back returns it to its line.
   const GONE_LINE = "Its line is gone. The note is pinned here.";
@@ -3228,12 +3232,12 @@ ${followRule(note, turn.q)}`;
     if (note.mode !== "pin") return void delete note.stood;
     const el = findAnchor(note);
     const r = el && boxOf(el, note.part);
-    if (!r || r.bottom <= chatView.top || r.top >= chatView.bottom) return;
+    if (!r || r.bottom <= chatView.top || r.top >= chatView.bottom || shut(note, el)) return;
     const { state } = note;
     dock(note);
     if (state === "min") (note.state = state), renderNote(note); // (you hid it meanwhile: it stays hidden)
   }
-  function stand(note) {
+  function stand(note, why) {
     if (note.mode === "pin" || !live.has(note.id)) return;
     note.mode = "pin";
     note.stood = true; // (Margin pinned it, not you: see goHome)
@@ -3241,7 +3245,7 @@ ${followRule(note, turn.q)}`;
     renderNote(note);
     saveSoon();
     schedule();
-    toast(unsure.has(note) ? "Which line? Several say the same." : GONE_LINE, 5000);
+    toast(why || (unsure.has(note) ? "Which line? Several say the same." : GONE_LINE), 5000);
   }
   // Today's pages hold only what's near the screen. For a note whose line isn't there the chat is gone
   // through, a screen at a time, until it is: from where the page last showed it, or from here. Not on once
@@ -3992,9 +3996,10 @@ ${followRule(note, turn.q)}`;
       if (rec.pin.textContent !== pinText) rec.pin.textContent = pinText;
       if (rec.stand) rec = rec.stand; // (big, in the middle of the screen: its place stays free)
       // (turning Margin off never hides notes: it's a notebook. Off only stops the hover highlight and new questions.)
-      const el = findAnchor(note);
+      let el = findAnchor(note);
       if (el) sought.delete(note.id);
       setLost(note, el || note.busy ? "" : whyLost(note));
+      if (el && shut(note, el)) el = null;
       if (!el && note.mode !== "pin") {
         show(rec.card, false);
         show(rec.pin, false);
@@ -4022,6 +4027,7 @@ ${followRule(note, turn.q)}`;
     });
     if (composer) {
       let el = boxLine(composer) ? composer.lineEl : null;
+      if (el && composer.was && shut(composer, el)) el = null; // (what you're typing stays)
       const r = el && boxOf(el, composer.part);
       if (el && !composer.was && (r.bottom < vpTop || r.top > vpBottom)) el = null; // (you're back from another chat, but not at its line yet)
       const it = { composer: true, rec: { card: composer.card }, el, r, note: { color: composer.accent, state: "open" } };

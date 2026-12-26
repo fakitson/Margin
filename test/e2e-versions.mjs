@@ -1,5 +1,6 @@
 // Two versions of one answer (mocked, offline): you press Retry, or flip with ‹ 2/2 ›. Notes belong to the
 // version they're on: they leave with it and come back with it, also when an answer ends in between.
+// The same for a part of an answer that closes.
 // Run: node test/e2e-versions.mjs
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -188,6 +189,46 @@ try {
   await flip(1);
   const still = (await see()).OLD;
   ok(put && still && still.pinned && still.x === put.x && still.y === put.y, "a note you put somewhere yourself stays there", { put, still });
+
+  // ---------- a part of the answer that closes ----------
+  await page.reload();
+  await page.evaluate((lines) => {
+    // (the chat scrolls in a box, in a frame that cuts it off, as on claude.ai)
+    document.getElementById("col").innerHTML = `<div data-margin-user>Question</div><div class="turn" data-is-streaming="false"><div class="font-claude-response"><details open><summary>More on this</summary><div id="x"><p>${lines[0]}</p><p>${lines[1]}</p></div></details><p>${lines[2]}</p>${Array.from({ length: 50 }, (_, i) => `<p>Then some more about flats, part ${i}.</p>`).join("")}</div></div>`;
+    window.x = document.getElementById("x");
+  }, ONE);
+  await until(async () => (await see()).NINE);
+  await S(".mb-pill").waitFor();
+  const all = async () => ["LESS", "NINE", "OLD"].filter(((v) => (n) => v[n] && !v[n].pinned)(await see())).join();
+  await fromList("OLD");
+  await S(".card.pinned .hb[data-act=pin]").first().click({ timeout: 1500 }).catch(() => {});
+  await page.keyboard.press("Escape");
+  await until(async () => (await all()) === "LESS,NINE,OLD");
+  ok((await all()) === "LESS,NINE,OLD", "three notes on an answer", await see());
+  for (const [name, close, open] of [
+    ["a closed section", "document.querySelector('details').open = false", "document.querySelector('details').open = true"],
+    ["one without height", "x.style.cssText = 'overflow:hidden;height:0'", "x.style.cssText = ''"],
+    ["one that's put away", "x.style.display = 'none'", "x.style.display = ''"],
+  ]) {
+    await page.evaluate(close);
+    await until(async () => (await names()) === "NINE", 3000);
+    const shut = await see();
+    await page.evaluate(open);
+    await until(async () => (await all()) === "LESS,NINE,OLD", 3000);
+    ok(Object.keys(shut).join() === "NINE" && (await all()) === "LESS,NINE,OLD", `${name}: its notes go with it, and come back`, { shut, open: await see() });
+  }
+  await page.evaluate("document.querySelector('details').open = false");
+  await pause(400);
+  await fromList("OLD");
+  await until(async () => (await all()) === "LESS,NINE,OLD", 3000);
+  ok((await page.evaluate("document.querySelector('details').open")) && (await all()) === "LESS,NINE,OLD", "click such a note in the list: the section opens, the note is beside its line", await see());
+  await page.evaluate("x.style.cssText = 'overflow:hidden;height:0'");
+  await pause(400);
+  const kept = await fromList("OLD");
+  ok(kept && kept.pinned && /closed part/.test(await S(".toast").innerText().catch(() => "")), "...one only the site can open: the note is pinned, and says why", kept);
+  await page.evaluate("x.style.cssText = ''");
+  await until(async () => (await all()) === "LESS,NINE,OLD", 3000);
+  ok((await all()) === "LESS,NINE,OLD", "...it opens: the note goes beside its line by itself", await see());
   ok(!errors.length, "no errors on the page", errors);
 } catch (e) {
   ok(false, "the test ran to its end", String(e && e.stack));

@@ -2765,39 +2765,10 @@ ${globalThis.MarginMd.css}
     }
     return home;
   }
-  // Is this line shut away: in a closed section, however the site closes it? (The browser still gives it a
-  // place then.) Asked for every note in every layout, so styles are only read where a box leaves it out.
-  function shutAway(range, line) {
-    if (PDF) return false;
-    let el = range.commonAncestorContainer;
-    if (el.nodeType !== 1) el = el.parentElement;
-    for (let p = el; p && p.checkVisibility; p = p.parentElement) {
-      if (p.checkVisibility({ visibilityProperty: true })) break;
-      if (getComputedStyle(p).display !== "contents") return true;
-    }
-    // (what's placed on its own isn't cut off by a box it isn't placed in)
-    const heldBy = (box) => {
-      let loose = false;
-      for (let p = el; p !== box; p = p.parentElement) {
-        const { position } = getComputedStyle(p);
-        if (position === "fixed") return false;
-        if (position !== "static") loose = position === "absolute";
-      }
-      return !loose || getComputedStyle(box).position !== "static";
-    };
-    let across = range.getClientRects()[0]; // (a slide that moved out sideways)
-    for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
-      const b = p.getBoundingClientRect();
-      const over = line.top >= b.bottom - 1 || line.bottom <= b.top + 1;
-      const beside = across && (across.left >= b.right - 1 || across.right <= b.left + 1);
-      if (!over && !beside) continue;
-      const { overflowX, overflowY, display } = getComputedStyle(p);
-      if (display === "contents" || display === "inline") continue;
-      if (((over && /hidden|clip/.test(overflowY)) || (beside && /hidden|clip/.test(overflowX))) && heldBy(p)) return true;
-      if (beside && /auto|scroll/.test(overflowX)) across = null; // (you can scroll to it: its note waits at the edge)
-    }
-    return false;
-  }
+  const shutAway = (range, line) => {
+    const at = range.commonAncestorContainer;
+    return !PDF && globalThis.MarginLayer.shutAway(at.nodeType === 1 ? at : at.parentElement, line, range.getClientRects()[0]);
+  };
   let layoutRaf = 0;
   let lastAnchor = null;
   let follows = false; // a note that has to be moved as the page scrolls (pinned, or its line stays on screen)
@@ -2871,7 +2842,7 @@ ${globalThis.MarginMd.css}
           }
         }
       } else if (!n.off && !n.pin) {
-        it.gone = rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed || Date.now() < rec.soon; // its text is hidden for now (a closed section, another tab), or not there yet
+        it.gone = !rec.told && rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed || Date.now() < rec.soon; // its text is hidden for now (a closed section, another tab), or not there yet
         // (a page that draws itself anew is without it for a blink: the note stays where it is)
         if (!it.gone && rec.was && Date.now() - (rec.went = rec.went || Date.now()) < 1500) (it.stays = rec.was), (it.w = rec.was.w);
       }
@@ -3019,6 +2990,7 @@ ${globalThis.MarginMd.css}
         adrift.sort((a, b) => a.y - b.y);
       }
       if (it.side) {
+        rec.told = false;
         rec.lost = null;
         rec.was = { x: it.x, y: it.y, w: it.w };
         const dy = it.y - it.top;
@@ -3572,7 +3544,10 @@ ${globalThis.MarginMd.css}
     const go = () => {
       const note = notes.find((n) => n.id === j.id);
       const rec = note && cards.get(note.id);
-      const gone = !note || lineGone(note, rec) || !rec.range.getClientRects().length;
+      const there = note && !lineGone(note, rec);
+      if (there && !yours) globalThis.MarginLayer.openUp(rec.range.startContainer.parentElement);
+      const line = there && rec.range.getClientRects()[0];
+      const gone = !line || shutAway(rec.range, line);
       if (yours || retired) return;
       if (gone && Date.now() - t0 < 6000) return void setTimeout(go, 200);
       if (!note) return;
@@ -3583,6 +3558,11 @@ ${globalThis.MarginMd.css}
           (c.nodeType === 1 ? c.childNodes[i] || c : c.parentElement).scrollIntoView?.({ block: "center", behavior: "instant" }); // (also in a box that scrolls)
           scrollBy({ top: (boxAt(rec.range) || rec.range.getBoundingClientRect()).top - innerHeight * 0.3, behavior: "instant" });
         }
+      }
+      if (gone && there) {
+        rec.told = true; // (in a closed part: you see the note all the same)
+        rec.was = rec.lost = null;
+        toast("Its line is in a closed part of the page.", 5000);
       }
       openNote(note);
       if (gone && rec.card) rec.card.scrollIntoView({ block: "nearest" });
