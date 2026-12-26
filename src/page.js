@@ -1960,6 +1960,7 @@ ${globalThis.MarginMd.css}
       return true;
     };
     const focus = () => focusedId !== note.id && notes.includes(note) && focusOn(note);
+    pressing.aims(card);
     card.addEventListener("focusin", () => pressing.held || focus());
     card.addEventListener("pointerdown", (e) => {
       if (note.id === big.id) return;
@@ -2598,10 +2599,11 @@ ${globalThis.MarginMd.css}
     const { top, bottom } = textSeen();
     const low = f.bottom + 12 - bottom;
     const d = f.top < top + 8 ? Math.max(low, card.getBoundingClientRect().top - top - 12) : Math.max(low, 0); // (above: all of the note, its answer comes there)
-    if (card.matches(".busy") && (!along || along.id !== id)) goAlong(id), (along.field = true); // (its answer is still coming: along with that)
+    // (and along with it from there: its answer may still be coming, or the note still be on its way)
+    if (!along || along.id !== id) goAlong(id), (along.field = true);
+    along.till = performance.now() + 900;
     if (Math.abs(d) < 2) return;
     const box = rec.home.box || document.scrollingElement;
-    if (!card.matches(".busy")) stopAlong();
     box.scrollTo({ top: box.scrollTop + d, behavior: calm.matches ? "auto" : "smooth" });
   }
   // the part of the window its text shows in
@@ -2880,7 +2882,7 @@ ${globalThis.MarginMd.css}
   // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
   let stay = null; // { id, dy: how far below the top of its line it is, room: around that line, while its answer comes }
   function layout() {
-    if (pressing.held) return;
+    if (pressing.held || pressing.aimed) return;
     mount();
     if (up && !globalThis.MarginLayer.heldUp(up)) settle();
     const zoom = host.parentElement.currentCSSZoom || 1; // (a page can be zoomed by its own code: Margin's places are the window's)

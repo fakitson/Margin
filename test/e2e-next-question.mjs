@@ -764,6 +764,58 @@ for (const h of ["margin-notes", "margin-page"]) {
   const after = await at();
   ok(before.shows && coming.shows && after.shows && after.scrolled === before.scrolled, `${name}: you press into a note while its answer comes: all of it stays in sight, and the page stands still`, { before, coming, after });
 }
+// You go for a button of a note and its answer comes in: the note grew upwards, and you pressed another
+// button, or another note. It holds still till you've pressed, then makes room.
+for (const h of ["margin-notes", "margin-page"]) for (const what of ["button", "title"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await wait(300);
+  const spot = await page.evaluate((sel) => {
+    for (const p of document.querySelectorAll(sel)) {
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      const b = r.getClientRects()[0];
+      if (p.innerText.length > 30 && b.top > 420 && b.top < 720) return { x: b.left + 60, y: b.top + b.height / 2 };
+    }
+  }, where[h].lines);
+  const text = "It bends down. The moment falls to zero at the tip, and so on, all the way. ";
+  await page.mouse.dblclick(spot.x, spot.y);
+  await wait(300);
+  await page.keyboard.type("Why there?\n");
+  (await next()).done(text.repeat(2));
+  await until2((l) => !l.busy);
+  await wait(700);
+  await page.keyboard.type("More\n");
+  const long = await next();
+  await page.mouse.move(420, 20);
+  await wait(700);
+  const button = S(`.card:has(.foot textarea) ${what === "title" ? ".title" : '.hbs [data-act="pin"]'}`).first();
+  const top = async () => Math.round((await button.boundingBox()).y);
+  const b = await button.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 });
+  long.say(text.repeat(10));
+  await wait(500);
+  const held = await top();
+  await wait(1200);
+  const later = await top();
+  ok(held === Math.round(b.y) && later < held - 20, `${name}: your mouse gets to a note's ${what} as its answer comes: it holds still, and the note makes room a moment later`, { was: Math.round(b.y), held, later });
+  await page.mouse.move(420, 20);
+  if (what === "title") {
+    long.done("");
+    await wait(300);
+    continue;
+  }
+  await wait(500);
+  const c = await button.boundingBox();
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2, { steps: 4 });
+  const t0 = Date.now();
+  await page.mouse.down();
+  await page.mouse.up();
+  const pinned = await until(() => S(".card.pinned").count(), 1000);
+  ok(!!pinned && Date.now() - t0 < 700, `${name}: ...and a press pins it at once`, Date.now() - t0);
+  long.done("");
+  await wait(300);
+}
 // ...and when you scrolled a bit while waiting: only as far as what you type needs it.
 {
   const h = "margin-page";

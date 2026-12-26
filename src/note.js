@@ -55,6 +55,32 @@ globalThis.MarginNote = {
             after();
           };
         },
+        // Nor does it move when your mouse has just got to a note's title or small buttons: its answer comes in, the
+        // note grows upwards, and you'd press another button, or another note.
+        aimed: null,
+        aims(card) {
+          let over = null;
+          const ends = ["pointerdown", "scroll", "resize", "keydown", "blur"];
+          const free = () => {
+            if (!still.aimed) return;
+            still.aimed = clearTimeout(still.aimed) || null;
+            for (const t of ends) removeEventListener(t, free, true);
+            after();
+          };
+          card.addEventListener("pointermove", (e) => {
+            const on = e.target.closest(".hbs, .title");
+            if (on === over || !(e.movementX || e.movementY)) return; // (a note that slid under a mouse at rest)
+            free();
+            over = on;
+            if (!on || e.pointerType !== "mouse" || e.buttons) return;
+            still.aimed = setTimeout(free, 1200);
+            for (const t of ends) addEventListener(t, free, true);
+          });
+          card.addEventListener("pointerleave", () => {
+            over = null;
+            free();
+          });
+        },
       };
       return still;
     };

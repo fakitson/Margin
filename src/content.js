@@ -2244,6 +2244,7 @@ ${followRule(note, turn.q)}`;
     live.set(note.id, rec);
     clip.append(card, pin);
     ro.observe(card);
+    pressing.aims(card);
     card.addEventListener("pointerleave", () => {
       if (!stay || stay.id !== card.dataset.id || rec.stand) return;
       stay = null;
@@ -3620,10 +3621,11 @@ ${followRule(note, turn.q)}`;
     const { top, bottom } = pinView;
     const low = f.bottom + 12 - footOf(f.left, f.right, top, bottom);
     const d = f.top < top + 8 ? Math.max(low, card.getBoundingClientRect().top - top - 12) : Math.max(low, 0); // (above: all of the note, its answer comes there)
-    if (note.busy && (!along || along.id !== note.id)) along = { id: note.id, till: performance.now() + SETTLE, busy: true, field: true }; // (its answer is still coming: along with that)
+    // (and along with it from there: its answer may still be coming, or the note still be on its way)
+    if (!along || along.id !== note.id) along = { id: note.id, busy: !!note.busy, field: true };
+    along.till = performance.now() + SETTLE;
     if (Math.abs(d) < 2) return;
     const box = scrollerOf(site.assistantMessages()[0]) || document.scrollingElement;
-    if (!note.busy) along = null;
     box.scrollTo({ top: box.scrollTop + d, behavior: calm.matches ? "auto" : "smooth" });
   }
   let lastAnchor = null;
@@ -3744,7 +3746,7 @@ ${followRule(note, turn.q)}`;
   };
   const moved = (el, was, now = across(el)) => Math.abs(now.left - was.left) > 0.5 || Math.abs(now.right - was.right) > 0.5;
   const reshape = new ResizeObserver(() => {
-    if (retired || pressing.held || ![...shape].some(([el, was]) => moved(el, was))) return; // (held: it's all put right when you let go)
+    if (retired || pressing.held || pressing.aimed || ![...shape].some(([el, was]) => moved(el, was))) return; // (held: it's all put right when you let go)
     cancelAnimationFrame(raf);
     layout();
   });
@@ -3964,7 +3966,7 @@ ${followRule(note, turn.q)}`;
   for (const t of ["pointerup", "click", "keyup"]) hear(window, t, (e) => e.target !== host && (overNow.length || LAYER.opens(e)) && lookout.pressed(), { capture: true, passive: true });
   function layout() {
     raf = 0;
-    if (retired || pressing.held) return;
+    if (retired || pressing.held || pressing.aimed) return;
     if (!alive()) return retire();
     mount();
     chat.watch();
