@@ -430,8 +430,8 @@ var __marginMain = () => {
   }
 
   // Focus mode: while you're in the middle of writing something in a note or a question box,
-  // the page stays quiet: no highlight, no hint, no chip, no new question box.
-  // You close the note first (one click anywhere), then you can highlight again.
+  // the page stays quiet: no highlight, no hint, no chip. A double-click on another line still asks
+  // about it, as on websites: what you had begun to type waits in its note.
   const noteFieldFocused = () => {
     const a = shadow.activeElement;
     return !!(a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && a.closest(".card:not(.composer)") && norm(a.value)); // (an empty field, as after a follow-up you sent, is no reason to: the next line is a double-click away)
@@ -476,7 +476,6 @@ var __marginMain = () => {
   }
   const composerTyped = () => !!(composer && norm(composer.card.querySelector("textarea").value));
   let downFromTyping = false; // the press that started this click/drag came while you were writing
-  let quietUntil = 0; // ...so the double-click it may be part of doesn't start a new note
   // a line that already has a note is tinted already: no highlight on top of that
   const noted = (hit) => notesOn(hit).some((n) => n.state !== "min");
   const hasSelection = () => {
@@ -669,7 +668,6 @@ var __marginMain = () => {
     (e) => {
       if (e.composedPath().includes(host)) return (downFromTyping = false);
       downFromTyping = noteFieldFocused() || composerTyped();
-      if (downFromTyping) quietUntil = performance.now() + 600;
       // A press on the lit line may be the first half of a double-click: the highlight stays
       // until the question box takes over from it (no blink in between). A drag puts it away.
       pressAt = null;
@@ -703,8 +701,7 @@ var __marginMain = () => {
   function dblOnLine(e) {
     if (retired || !convKey || hidden || e.composedPath().includes(host)) return null;
     clearTimeout(lineClickTimer);
-    // you were writing a note: this click just closed it. Double-click again to ask.
-    if (performance.now() < quietUntil || noteFieldFocused()) return "quiet";
+    if (composerTyped()) return "quiet"; // (you're writing a question: it's pointed at, never thrown away)
     return hitAt(e);
   }
   // The word under the mouse (or the formula, as TeX): maybe you double-clicked only to copy that
@@ -753,7 +750,7 @@ var __marginMain = () => {
       if (pressOpened) return void (pressOpened = false);
       if (e.detail > 2) return;
       const hit = dblOnLine(e);
-      if (hit === "quiet") return composerTyped() && nudgeComposer();
+      if (hit === "quiet") return nudgeComposer();
       if (hit) openFromDbl(hit, e);
     },
     true

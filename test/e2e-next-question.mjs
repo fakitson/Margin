@@ -658,6 +658,23 @@ for (const h of ["margin-notes", "margin-page"]) for (const dark of [false, true
   seen.off = await hint(".card:has(.turns) .foot textarea");
   ok(Object.values(seen).every((c) => c >= 3), `${name}, ${dark ? "dark" : "light"}: the hint in an empty field can be read`, seen);
 }
+// You've begun a follow-up, and double-click another line: its question box opens at once; your words wait in their note.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  (await next()).done("Because the wall holds the beam there.");
+  await until2((l) => !l.busy);
+  await wait(500);
+  await S(".card:has(.turns) .foot textarea").first().click();
+  await page.keyboard.type("and with no");
+  await askLine(1, "Why here?");
+  const it = await next(3000);
+  ok(has(it, "Why here?"), `${name}: with a half-written follow-up in a note, a double-click on another line asks about that line`, it && it.prompt.slice(-200));
+  if (it) it.done("Because of the load.");
+  await wait(900);
+  const left = await S(".card:has(.turns) .foot textarea").evaluateAll((f) => f.map((e) => e.value));
+  ok(left.filter((v) => v === "and with no").length === 1 && left.length === 2, `${name}: ...and what you had begun waits in its note`, left);
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

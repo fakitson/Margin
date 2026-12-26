@@ -669,7 +669,7 @@ if (!record) {
   });
   ok(onLine && (await lit()) === 0, "no highlight on a line that already has a note");
 
-  // writing in a note: no highlight, and a double-click on the page doesn't start a new question
+  // writing in a note: no highlight; a double-click on another line still asks about it, and your words wait in the note
   const firstNote = S(".card").first();
   await momentEq.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
@@ -684,15 +684,9 @@ if (!record) {
     await page.mouse.dblclick(tb.x + 60, tb.y + tb.height / 2);
   }
   await page.waitForTimeout(400);
-  ok((await S(".compose").count()) === 0, "a double-click while writing in a note just closes it: no new question box");
+  ok(await S(".compose textarea").isVisible(), "a double-click on another line asks about it, also while you were writing in a note");
   ok(await S(".sel-chip").isHidden(), "and no chip");
-  await page.waitForTimeout(500);
-  {
-    const tb = await tipP.boundingBox();
-    await page.mouse.dblclick(tb.x + 60, tb.y + tb.height / 2);
-  }
-  await page.waitForTimeout(400);
-  ok(await S(".compose textarea").isVisible(), "then a fresh double-click asks as usual");
+  ok((await firstNote.locator(".foot textarea").inputValue()) === "half a thought", "...and your words wait in that note");
 
   // a question box with text in it is never thrown away by a double-click elsewhere
   await page.keyboard.type("keep this");
