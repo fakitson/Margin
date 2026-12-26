@@ -31,6 +31,11 @@ const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ..
 const read = (f) => fs.readFileSync(path.join(here, f));
 const asked = []; // every question that got to Claude, oldest first
 let seen = 0; // how many of them this test has dealt with
+const PAPER = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj
+trailer<</Root 1 0 R>>`;
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const { pathname: p } = new URL(req.url, "https://x");
   const send = (type, body, code = 200) => (res.writeHead(code, { "content-type": type }), res.end(body));
@@ -38,6 +43,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", () => {
+    if (p === "/paper.pdf") return send("application/pdf", PAPER);
     if (!(req.headers.host || "").startsWith("claude.ai")) return send("text/html; charset=utf-8", read("mock-wiki.html"));
     if (p.startsWith("/__mock/")) return send(p.endsWith(".css") ? "text/css" : "text/javascript", fs.readFileSync(path.join(src, "vendor/katex", path.basename(p))));
     if (p === "/api/organizations") return json([{ uuid: "org-1", capabilities: ["chat"] }]);
@@ -172,6 +178,28 @@ try {
   await until(async () => ((all = await written()), all.includes(ANSWER)), 3000);
   ok(all.includes(ANSWER) && !/Private/.test((await look(normal)).toast), "...and that note is kept, as always");
   ok((await look(page)).cards.length === 1, "...the private window goes on as it was", await look(page));
+
+  // ---------- Margin's own pages: none can be in a private window ----------
+  const CHAT = "11111111-2222-4333-8444-555555555555";
+  const key = `margin:claude:${CHAT}`;
+  await own.evaluate((key) => chrome.storage.local.set({ [key]: { chatTitle: "Beams", updated: Date.now(), notes: [{ id: "a", title: "T", quote: "Some line", createdAt: 1, turns: [{ q: "Why?", a: "Because." }] }] } }), key);
+  const tabOf = async (url) => {
+    const id = await own.evaluate(async (url) => (await chrome.windows.create({ incognito: true, url })).tabs[0].id, url);
+    await pause(1500);
+    return id;
+  };
+  const says = (tabId, msg) => own.evaluate(([tabId, msg]) => chrome.scripting.executeScript({ target: { tabId }, args: [msg], func: (m) => void chrome.runtime.sendMessage(m).catch(() => {}) }), [tabId, msg]);
+  const chat = await tabOf(`https://claude.ai/chat/${CHAT}`);
+  for (const [type, file, name] of [["open-sheet", "sheet.html", "the study sheet"], ["open-share", "share.html", "the page for a link to your notes"]]) {
+    await says(chat, { type, key });
+    const there = await until(() => own.evaluate(async (file) => (await chrome.tabs.query({})).find((t) => (t.url || "").includes(file)), file), 3000);
+    ok(there && !there.incognito, `${name} opens, in a normal window`, there);
+  }
+  const pdf = await tabOf("https://wiki.example/paper.pdf");
+  await says(pdf, { type: "pdf-open" });
+  const said = await until(() => own.evaluate(async (tabId) => (await chrome.scripting.executeScript({ target: { tabId }, func: () => (document.querySelector("margin-says") || {}).textContent }))[0].result, pdf), 3000);
+  const still = await own.evaluate(async (id) => (await chrome.tabs.get(id)).url, pdf);
+  ok(/private window/.test(said) && still === "https://wiki.example/paper.pdf", "a PDF there stays as it is, and Margin says why it can't open it", { said, still });
 } catch (e) {
   ok(false, "the test ran to its end", String((e && e.stack) || e));
 } finally {

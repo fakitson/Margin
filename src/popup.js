@@ -393,6 +393,7 @@ if (!document.body.classList.contains("page") && chrome.tabs)
     // A PDF in the browser's own viewer: open it with Margin (also the way back to it after the ✕
     // on its corner button).
     const withMargin = () => {
+      if (tab.incognito) return; // (its viewer can't be in a private window)
       $("withMargin").classList.remove("hide");
       $("withMargin").onclick = () => chrome.tabs.update(tab.id, { url: `${chrome.runtime.getURL("src/pdf.html")}?${new URLSearchParams({ file: tab.url, from: "viewer" })}` }).then(() => window.close()).catch(() => {});
     };
@@ -412,7 +413,7 @@ if (!document.body.classList.contains("page") && chrome.tabs)
     const at = globalThis.MarginPlace.at(tab.url);
     const saved = ((await chrome.storage.local.get(pageKey))[pageKey] || {}).notes || [];
     const n = saved.filter((x) => x && (x.at === undefined || x.at === at) && Array.isArray(x.turns) && x.turns.some((t) => t && t.a && !t.kind)).length;
-    if (n) {
+    if (n && !tab.incognito) {
       $("sheetHere").textContent = `Study sheet for this page · ${n} note${n === 1 ? "" : "s"}`;
       $("sheetHere").classList.remove("hide");
       $("sheetHere").onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL(`src/sheet.html#${encodeURIComponent(pageKey + (at || "?"))}`), index: tab.index + 1 }).then(() => window.close()).catch(() => {});

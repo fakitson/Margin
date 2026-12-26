@@ -911,9 +911,33 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 // "Open with Margin" in the corner of the browser's own PDF viewer (page.js), or right-click →
 // Ask Margin on a line there: the PDF opens in Margin's viewer, in the same tab. It's opened from
 // here, not by the website's page, so no website can open or detect it, and reloading works.
+// (No page of Margin's own can be in a private window: the browser shows an error in its place. So the study
+// sheet and the like open in a normal one…
+async function beside(url, tab) {
+  if (!tab.incognito) return chrome.tabs.create({ url, index: tab.index + 1, openerTabId: tab.id });
+  const [w] = (await chrome.windows.getAll({ windowTypes: ["normal"] })).filter((w) => !w.incognito);
+  if (!w) return chrome.windows.create({ url });
+  await chrome.tabs.create({ url, windowId: w.id });
+  return chrome.windows.update(w.id, { focused: true });
+}
+// …and a PDF you opened privately stays where it is, and says why.)
+const pdfStays = (tabId) =>
+  chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => {
+      const el = document.createElement("margin-says");
+      el.textContent = "Margin can't open PDFs in a private window.";
+      el.setAttribute("role", "status");
+      el.style.cssText = "all:initial;position:fixed;left:50%;bottom:32px;transform:translateX(-50%);z-index:2147483647;padding:10px 16px;border-radius:999px;background:rgba(32,33,36,.92);color:#f5f5f7;font:500 13px/1.4 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.26)";
+      document.querySelectorAll("margin-says").forEach((x) => x.remove());
+      (document.body || document.documentElement).append(el);
+      setTimeout(() => el.remove(), 5000);
+    },
+  }).catch(() => {});
 const pdfViewer = (params) => `${chrome.runtime.getURL("src/pdf.html")}?${new URLSearchParams(params)}`;
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || msg.type !== "pdf-open" || !sender.tab || sender.frameId || !/^(https?|file):\/\//.test(sender.url || "")) return;
+  if (sender.tab.incognito) return void pdfStays(sender.tab.id).then(() => reply(true)) || true;
   const ask = typeof msg.ask === "string" ? msg.ask.slice(0, 1500) : "";
   chrome.tabs.update(sender.tab.id, { url: pdfViewer({ file: sender.url, from: "viewer", ...(ask ? { ask } : {}), ...(msg.summary ? { summary: "1" } : {}) }) }).then(() => reply(true), () => reply(false));
   return true;
@@ -1307,12 +1331,12 @@ async function intoTab(tabId, frameId, msg) {
 const PDF_VIEWER = /^(chrome-)?extension:\/\/mhjfbmdgcfjbbpaeojofohoefgiehjai\//;
 const bare = (url) => String(url || "").split("#")[0];
 async function clickedTab(info, tab) {
-  if (tab && tab.id >= 0) return { id: tab.id, index: tab.index, url: tab.url || info.pageUrl || "" };
+  if (tab && tab.id >= 0) return { id: tab.id, index: tab.index, incognito: tab.incognito, url: tab.url || info.pageUrl || "" };
   if (!PDF_VIEWER.test(info.pageUrl || "") || !info.frameUrl) return null;
   const active = await chrome.tabs.query({ active: true }).catch(() => []);
   const [front] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
   const t = front || active.find((x) => bare(x.url) === bare(info.frameUrl));
-  return t && { id: t.id, index: t.index, url: t.url || info.frameUrl, inViewer: true };
+  return t && { id: t.id, index: t.index, incognito: t.incognito, url: t.url || info.frameUrl, inViewer: true };
 }
 chrome.contextMenus.onClicked.addListener(async (info, from) => {
   const tab = await clickedTab(info, from);
@@ -1321,6 +1345,7 @@ chrome.contextMenus.onClicked.addListener(async (info, from) => {
   // in the same tab; a PDF shown inside a page (a course site) gets a tab of its own beside it
   const withMargin = (url, more = {}) => {
     if (!/^(https?|file):/.test(url || "")) return;
+    if (tab.incognito) return void pdfStays(tab.id);
     const own = bare(tab.url) === bare(url);
     const to = pdfViewer({ file: url, ...(own ? { from: "viewer" } : {}), ...more });
     (own ? chrome.tabs.update(tab.id, { url: to }) : chrome.tabs.create({ url: to, index: tab.index + 1, openerTabId: tab.id })).catch(() => {});
@@ -1720,7 +1745,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || msg.type !== "open-share" || !sender.tab) return;
   const ok = (s) => typeof s === "string" && s.length > 0 && s.length <= 1200;
   const what = ok(msg.session) ? `session=${msg.session}` : ok(msg.folder) ? `folder=${msg.folder}` : ok(msg.key) && /^margin(:(claude|chatgpt|gemini):|-web:)/.test(msg.key) ? msg.key : "";
-  if (what) chrome.tabs.create({ url: chrome.runtime.getURL(`src/share.html#${encodeURIComponent(what)}`), index: sender.tab.index + 1, openerTabId: sender.tab.id }).catch(() => {});
+  if (what) beside(chrome.runtime.getURL(`src/share.html#${encodeURIComponent(what)}`), sender.tab).catch(() => {});
 });
 // The study sheet (notes list → Study sheet): this chat's notes on one printable page, next to it.
 // From your notes page: a session's or a folder's, from every chat.
@@ -1729,5 +1754,5 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   const ok = (s) => typeof s === "string" && s.length > 0 && s.length <= 1200;
   const what = ok(msg.session) ? `session=${msg.session}` : ok(msg.folder) ? `folder=${msg.folder}` : /^margin:(claude|chatgpt|gemini):/.test(msg.key || "") ? msg.key : "";
   if (!what) return;
-  chrome.tabs.create({ url: chrome.runtime.getURL(`src/sheet.html#${encodeURIComponent(what)}`), index: sender.tab.index + 1, openerTabId: sender.tab.id }).catch(() => {});
+  beside(chrome.runtime.getURL(`src/sheet.html#${encodeURIComponent(what)}`), sender.tab).catch(() => {});
 });

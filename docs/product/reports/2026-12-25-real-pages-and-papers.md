@@ -80,9 +80,9 @@
 - **Many open notes on a PDF:** their arrows made a thick orange bar. Gone. (Found after that full run.)
 - **28 odd website styles** (zoomed, shifted, flipped, hidden …): two broke Margin. Both fixed. All tests after these: 67 of 67.
 - **Two versions of an answer in a chat (‹ 2/2 ›):** notes leave and come back with their version, also mid-answer. One thing was off: a note Margin had pinned itself stayed over the text. Now it goes home.
-- **Websites that change under your notes** (closed sections, accordions, tabs, feeds, redraws): 15 ways tried, 11 went wrong. A note stood at hidden text, or never came back. All fixed. All tests after that: 69 of 69. Then the same in chats, and for "Show in page". Fixed too. All tests, before the long websites: 69 of 69.
+- **Websites that change under your notes** (closed sections, accordions, tabs, feeds, redraws): 15 ways tried, 11 went wrong. A note stood at hidden text, or never came back. All fixed. All tests after that: 69 of 69. Then the same in chats, and for "Show in page". Fixed too. All tests with that, long websites and private windows: 71 of 71.
 - **Chats at 67 to 200 % browser zoom, printing a web page, copying a whole page:** fine.
-- **Private windows:** notes on websites were saved with your normal ones. No more: they go with the page.
+- **Private windows:** notes on websites were saved with your normal ones. No more: they go with the page. *Study sheet*, *Copy a link* and PDFs broke there; fixed too.
 - **Websites at 50 to 300 % browser zoom, busy pages (tickers, growing feeds), a chat at rest:** fine. Scrolling a chat with many notes takes Margin a fifth less work.
 - **Very long websites:** Margin worked every 1.2 seconds while you just read. Now it rests. A double-click at the end of a page with 13,000 headings: 75 ms, was 1 second.
 - **Triple-click to copy a paragraph:** fine.
