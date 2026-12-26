@@ -212,7 +212,7 @@ results["note answer streaming (long, math-heavy)"] = await cpuDuring(async () =
 });
 // a follow-up on the same note re-renders the first turn on every token too
 results["follow-up streaming (2nd long turn in same note)"] = await cpuDuring(async () => {
-  await S(".card[data-id] .foot input").focus();
+  await S(".card[data-id] .foot textarea").focus();
   await page.keyboard.type("More?");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
@@ -240,7 +240,7 @@ for (const [label, n, m] of [["small chat (1 answer)", 0, 0], ["long chat (120 a
   if (!req) console.log("no completion seen", log.slice(from));
   results[`Enter -> question sent, ${label}`] = { ms: req.t - t0, requestBytes: req.size };
   // follow-up: domTranscript runs again (newSince)
-  await S(".card[data-id] .foot input").focus();
+  await S(".card[data-id] .foot textarea").focus();
   await page.keyboard.type("And?");
   const f2 = log.length;
   const t1 = Date.now();

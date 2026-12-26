@@ -174,7 +174,7 @@ if (!only || only === "claude") {
   await say("What about a beam with two supports?", "With two supports the moment is $M(x) = Rx$ near the end.\n\nThe largest deflection is in the middle.\n\nLet me know if you'd like me to go through any step in more detail.");
   const follow = async (words) => {
     const k = asked.length;
-    await S(".card .foot input").last().click();
+    await S(".card .foot textarea").last().click();
     await page.keyboard.type(words);
     await page.keyboard.press("Enter");
     for (let t = 0; t < 100 && asked.length === k; t++) await wait(100);

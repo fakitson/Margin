@@ -202,6 +202,16 @@ async function check(name, url, host, line, foot) {
   ok(Math.abs(higher.y - (dropped.y - 150)) <= 3, `${name}: dropped where there's room, it's just there`, { higher, dropped });
   await drag(150);
 
+  // a long question makes it longer as you type
+  const field = S(".card:not(.composer, .asking) :is(input, textarea)").first();
+  await field.click();
+  await page.keyboard.type("And what happens to it once the beam is twice as long, with the load in the middle?");
+  await pause(300);
+  const typed = await still();
+  ok(typed.height > dropped.height + 30 && whole(typed), `${name}: you type a long question: it grows with it, still whole`, { typed, dropped, end });
+  await field.fill("");
+  await pause(300);
+
   // the next answer makes it longer
   await S(".card:not(.composer, .asking) :is(input, textarea)").first().click();
   await page.keyboard.type("And then?");

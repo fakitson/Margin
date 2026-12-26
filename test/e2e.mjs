@@ -361,8 +361,8 @@ if (!record)
 const first = S(".card").first();
 await momentEq.evaluate((e) => e.scrollIntoView({ block: "center" }));
 await page.waitForTimeout(300);
-await glide(first.locator(".foot input"));
-await first.locator(".foot input").click();
+await glide(first.locator(".foot textarea"));
+await first.locator(".foot textarea").click();
 await page.keyboard.type("Explain more simply", { delay: record ? 40 : 0 });
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("bending stiffness")').waitFor();
@@ -387,7 +387,7 @@ if (!record) {
   await bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
   await reach(second.locator(".foot"));
-  await second.locator(".foot input").click();
+  await second.locator(".foot textarea").click();
   await page.keyboard.type("I still don't get it");
   await page.keyboard.press("Enter");
   await second.locator('.a:has-text("as a vice")').waitFor({ timeout: 8000 }).catch(() => {});
@@ -673,7 +673,7 @@ if (!record) {
   const firstNote = S(".card").first();
   await momentEq.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
-  await firstNote.locator(".foot input").click();
+  await firstNote.locator(".foot textarea").click();
   await page.keyboard.type("half a thought");
   await tipP.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(200);
@@ -715,7 +715,7 @@ if (!record) {
   ok((await S(".compose").count()) === 0, "emptied, a click elsewhere puts the question box away");
   await momentEq.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
-  await firstNote.locator(".foot input").fill("");
+  await firstNote.locator(".foot textarea").fill("");
   await page.mouse.click(5, 300);
   await page.waitForTimeout(300);
 
@@ -904,7 +904,7 @@ if (!record) {
   await S('.palette.menu [data-m="claude-opus-5-6"]').click();
   await page.waitForTimeout(300);
   ok((await newCard.locator(".meta").textContent()).includes("→ Opus"), "the note shows its next answer will come from Opus");
-  await newCard.locator(".foot input").fill("And for 3L?");
+  await newCard.locator(".foot textarea").fill("And for 3L?");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(2600);
   ok(bodies[bodies.length - 1].model === "claude-opus-5-6", `the follow-up goes to Opus (${bodies[bodies.length - 1].model})`);
@@ -919,7 +919,7 @@ if (!record) {
       { id: "l1", title: "Moments about a point", subject: "mechanics", turns: [{ q: "why", a: "An answer." }], tests: right(3) },
     ]);
     await page.waitForTimeout(3400); // (Margin re-reads your other notes 3 s after a change)
-    await newCard.locator(".foot input").click();
+    await newCard.locator(".foot textarea").click();
     await newCard.locator('[data-act="quiz"]').click();
     await newCard.locator(".mc-opt").first().waitFor({ timeout: 8000 });
     const qp = bodies[bodies.length - 1].prompt;
@@ -934,7 +934,7 @@ if (!record) {
     await newCard.locator('[data-act="copy"]').click();
     const pasted = await page.waitForTimeout(200).then(() => page.evaluate(() => navigator.clipboard.readText()));
     ok(/half/.test(pasted) && /eighth/.test(pasted) && !/Answer:|Why:|propto/.test(pasted), "...nor by copying the note", pasted.slice(-300));
-    const field = newCard.locator(".foot input");
+    const field = newCard.locator(".foot textarea");
     ok((await field.getAttribute("placeholder")) === "Tap an answer, or type your own…" && (await newCard.locator('[data-act="quiz"]').count()) === 0, "...and the box under it takes a typed answer too");
     const sent = bodies.length;
     await newCard.locator('.mc-opt[data-pick="A"]').click();
@@ -1041,7 +1041,7 @@ if (!record) {
       const big = await newCard.boundingBox();
       const vw = page.viewportSize().width;
       const fs = await newCard.locator(".a").first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
-      ok((await newCard.evaluate((c) => c.classList.contains("big"))) && big.width > small.width + 200 && Math.abs(big.x + big.width / 2 - vw / 2) < 4 && fs >= 16 && (await newCard.locator(".foot input").isVisible()), `...it opens in the middle of the screen, wide, in bigger type, and still takes follow-ups (${Math.round(big.width)}px, ${fs}px text)`);
+      ok((await newCard.evaluate((c) => c.classList.contains("big"))) && big.width > small.width + 200 && Math.abs(big.x + big.width / 2 - vw / 2) < 4 && fs >= 16 && (await newCard.locator(".foot textarea").isVisible()), `...it opens in the middle of the screen, wide, in bigger type, and still takes follow-ups (${Math.round(big.width)}px, ${fs}px text)`);
       const onTop = await newCard.evaluate((c) => {
         const r = c.getBoundingClientRect();
         const hit = c.getRootNode().elementFromPoint(r.left + r.width / 2, r.top + 40);
@@ -1127,11 +1127,11 @@ if (!record) {
     const quizzes = await S(".a.quiz").count();
     await pop.locator("#revise button.row").first().click();
     await page.bringToFront();
-    await newCard.locator('.foot input[placeholder="Tap an answer, or type your own…"]').waitFor({ state: "attached", timeout: 10000 }).catch(() => {});
+    await newCard.locator('.foot textarea[placeholder="Tap an answer, or type your own…"]').waitFor({ state: "attached", timeout: 10000 }).catch(() => {});
     void quizzes;
-    ok((await newCard.locator(".foot input").getAttribute("placeholder")) === "Tap an answer, or type your own…", "popup: one tap opens that chat and starts revising it");
+    ok((await newCard.locator(".foot textarea").getAttribute("placeholder")) === "Tap an answer, or type your own…", "popup: one tap opens that chat and starts revising it");
     await pop.close().catch(() => {});
-    await newCard.locator(".foot input").fill("an eighth");
+    await newCard.locator(".foot textarea").fill("an eighth");
     await page.keyboard.press("Enter");
     await newCard.locator('[data-act="rev-next"]').waitFor({ state: "attached", timeout: 10000 });
     await newCard.locator('[data-act="rev-next"]').evaluate((b) => b.click());

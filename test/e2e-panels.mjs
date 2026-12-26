@@ -477,7 +477,7 @@ if (only !== "chat") {
     for (const [text, q] of quotes) {
       const b = await page.evaluate((t) => { const p = [...document.querySelectorAll("main p")].find((e) => e.innerText.startsWith(t.slice(0, 18))); const r = p.getBoundingClientRect(); return { x: r.left + 90, y: r.top + 12 }; }, text); // prettier-ignore
       await page.mouse.dblclick(b.x, b.y);
-      await S(".card.asking input").waitFor();
+      await S(".card.asking textarea").waitFor();
       await page.keyboard.type(q);
       await page.keyboard.press("Enter");
       await page.waitForFunction((q) => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card:not(.busy, .asking) .a")].length === q, quotes.indexOf(quotes.find((x) => x[1] === q)) + 1);
@@ -495,7 +495,7 @@ if (only !== "chat") {
     const askAt = async (sel, q, dx = 90) => {
       const b = await page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left, y: r.top + 12 }; }, sel);
       await page.mouse.dblclick(b.x + dx, b.y);
-      await S(".card.asking input").waitFor();
+      await S(".card.asking textarea").waitFor();
       await page.keyboard.type(q);
       await page.keyboard.press("Enter");
       await page.waitForFunction((q) => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card:not(.busy, .asking)")].some((c) => c.textContent.includes(q) && c.querySelector(".a")), q);

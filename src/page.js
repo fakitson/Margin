@@ -303,7 +303,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .card.drag { transition: none; }
 /* pinned: stays on screen as you scroll */
 .card.pinned { position: fixed; }
-.card.pinned .body { max-height: min(360px, calc(100vh - 190px)); }
+.card.pinned .body { max-height: calc(min(360px, 100vh - 190px) - var(--typed, 0px)); }
 .head { position: relative; flex: none; display: flex; align-items: flex-start; padding: 12px 16px 7px; cursor: grab; user-select: none; touch-action: none; }
 .head .title { flex: 1; min-width: 0; padding-top: 3px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; cursor: pointer; }
 .card:is(.folded, .tight):not(.folding) .title { display: block; white-space: nowrap; }
@@ -321,7 +321,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .hb { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); flex: none; pointer-events: auto; transition: background .15s ease, color .15s ease; }
 .hb:hover { color: var(--ink); background: var(--chip); }
 .hb.on { color: var(--focus); }
-.body { flex: 1 1 auto; min-height: 0; padding: 0 0 14px 16px; max-height: 360px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.body { flex: 1 1 auto; min-height: 0; padding: 0 0 14px 16px; max-height: calc(360px - var(--typed, 0px)); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .body[data-on] { overscroll-behavior: contain; } /* (only an answer that scrolls keeps the wheel for itself) */
 /* a scrollbar stands in the margin: the text is as wide with it as without, so it never wraps anew */
 .body > * { box-sizing: border-box; width: calc(100cqw - 32px); }
@@ -348,12 +348,12 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .asking .head .title { padding: 0 26px 0 0; }
 .asking .body { padding-top: 10px; padding-bottom: 0; }
 .asking .foot { padding: 12px 14px 0; }
-.asking .field { height: 42px; border-radius: 13px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); padding-right: 6px; }
-.asking .field input { font-size: 14px; }
-.asking .go { width: 28px; height: 28px; }
+.asking .field { min-height: 42px; border-radius: 13px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); padding-right: 6px; }
+.asking .field textarea { font-size: 14px; line-height: 20px; border-block-width: 11px; max-height: 122px; }
+.asking .go { width: 28px; height: 28px; margin-bottom: 7px; }
 .asking .more { padding: 12px 14px 14px; transition: opacity .2s ease; }
 /* (once you type your own question they fade back, and keep their place) */
-.asking:has(.field input:not(:placeholder-shown)) .more:not(:hover, :focus-within) { opacity: .4; }
+.asking:has(.field textarea:not(:placeholder-shown)) .more:not(:hover, :focus-within) { opacity: .4; }
 .asking .more button { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .asking .more button:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
 /* a follow-up starts a new little section: a hairline, then your question */
@@ -378,23 +378,23 @@ ${globalThis.MarginMd.css}
 .err [data-act="retry"] { color: var(--focus); font-weight: 600; }
 .err :is(button, a):hover { text-decoration: underline; }
 .foot { flex: none; padding: 0 16px 14px; }
-.foot:has(> .keep) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 6px; }
+.foot:has(> .keep) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 6px; }
 .foot:has(> .keep) .queue { grid-column: 1 / -1; }
-.field { flex: 1; min-width: 0; display: flex; align-items: center; height: 34px; border-radius: 17px; background: var(--chip); padding: 0 5px 0 14px; transition: box-shadow .2s ease, background .2s ease; }
+.field { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 6px; min-height: 34px; border-radius: 17px; background: var(--chip); padding: 0 5px 0 14px; transition: box-shadow .2s ease, background .2s ease; }
 .field:focus-within, .asking .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
-.field input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; outline: none; text-overflow: ellipsis; }
-.field input::placeholder { color: var(--faint); }
+.field textarea { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 18px; padding: 0; border-block: 8px solid transparent; outline: none; }
+.field textarea::placeholder { color: var(--faint); }
 /* on a PDF: whether this note stays when you close it */
 .keep { flex: none; display: flex; align-items: center; gap: 5px; height: 34px; padding: 0 13px; border-radius: 17px; font-size: 12.5px; font-weight: 600; color: var(--muted); background: var(--chip); transition: background .15s ease, color .15s ease; }
 .keep:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 .keep.on { color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, transparent); padding-left: 10px; }
 .slim .keep { padding: 0 11px; }
 .slim .keep.on { padding: 0 10px 0 8px; }
-.slim:not(.asking) .field input:placeholder-shown + .go { display: none; }
-.go { transition: opacity .18s ease, visibility .18s, filter .15s ease; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; }
+.slim:not(.asking) .field textarea:placeholder-shown + .go { display: none; }
+.go { transition: opacity .18s ease, visibility .18s, filter .15s ease; width: 24px; height: 24px; margin-bottom: 5px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; }
 .go:hover { filter: brightness(1.06); }
 /* (under an answer, the arrow comes once there's something to send) */
-.card:not(.asking) .field input:placeholder-shown + .go { opacity: 0; visibility: hidden; }
+.card:not(.asking) .field textarea:placeholder-shown + .go { opacity: 0; visibility: hidden; }
 .more { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 14px; }
 /* a button's words sit exactly in its middle, whatever the font (older browsers: a hair too high) */
 .more button, .keep span { text-box: trim-both cap alphabetic; }
@@ -459,7 +459,7 @@ ${globalThis.MarginMd.css}
   // puts it into its own space (the page can't see it) and hands over its style and fonts as data,
   // so the page never loads Margin's files. Until then (or if it can't), a formula shows as its TeX.
   let mathState = ""; // "" · "loading" · "ready" · "failed"
-  const { md, line, show, tex, problem, dir, wordsIn, lengthOf, bare, composing, copying, copyNote, asCode, codeIn, queue, redraw, readsOn, keepPlace, atEnd, ownScroll } = globalThis.MarginMd;
+  const { md, line, show, tex, problem, dir, wordsIn, lengthOf, bare, composing, copying, copyNote, asCode, codeIn, queue, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll } = globalThis.MarginMd;
   copying(shadow, hear); // (what you copy out of a note pastes the way it reads)
   const typeset = (t, display, as) => {
     if (!window.katex && !mathState) setTimeout(loadMath);
@@ -1757,7 +1757,7 @@ ${globalThis.MarginMd.css}
         ${note.error ? errorHtml(note) : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">The picture couldn't be sent. This answer comes from the words in it and around it.</div>` : ""}
       </div>`}
-      <div class="foot"><div class="queue">${queue.html(note)}</div><div class="field"><input dir="auto" data-wide="${asking ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div>${PDF && !asking && note.turns[0].a ? `<button class="keep${note.keep ? " on" : ""}" data-act="keep" title="${note.keep ? "Kept with this PDF and in Your notes. Click to let it go." : "Keep this note: it's here next time you open this PDF, and in Your notes"}" aria-pressed="${!!note.keep}">${note.keep ? `${ICON.check}<span>Kept</span>` : "<span>Keep</span>"}</button>` : ""}</div>
+      <div class="foot"><div class="queue">${queue.html(note)}</div><div class="field"><textarea rows="1" dir="auto" data-wide="${asking ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div>${PDF && !asking && note.turns[0].a ? `<button class="keep${note.keep ? " on" : ""}" data-act="keep" title="${note.keep ? "Kept with this PDF and in Your notes. Click to let it go." : "Keep this note: it's here next time you open this PDF, and in Your notes"}" aria-pressed="${!!note.keep}">${note.keep ? `${ICON.check}<span>Kept</span>` : "<span>Keep</span>"}</button>` : ""}</div>
       ${
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
@@ -1778,7 +1778,7 @@ ${globalThis.MarginMd.css}
     if (pic) paintThumb(note, card);
     barSoon();
     // (the button you were on, or if that's gone, the field for your next question)
-    if (asking || (held && !card.querySelector(":focus"))) ((!asking && held.dataset.act && card.querySelector(`button[data-act="${held.dataset.act}"]`)) || card.querySelector(".field input")).focus({ preventScroll: true });
+    if (asking || (held && !card.querySelector(":focus"))) ((!asking && held.dataset.act && card.querySelector(`button[data-act="${held.dataset.act}"]`)) || card.querySelector(".field textarea")).focus({ preventScroll: true });
     keepPlace(card, rec.follow, readTo);
     if (note.id === big.id) big.ready();
   }
@@ -1823,20 +1823,21 @@ ${globalThis.MarginMd.css}
   function showQueue(note) {
     const rec = cards.get(note.id);
     const end = !rec.follow && atEnd(rec.card, growing(rec));
-    grow(rec, () => (rec.card.querySelector(".queue").innerHTML = queue.html(note)));
+    grow(rec, () => ((rec.card.querySelector(".queue").innerHTML = queue.html(note)), fitField(rec.card)));
+    rec.eases = true; // (a long question goes from the field into one line: lower down the window it glides there)
     if (end) keepPlace(rec.card, false, 1e6);
     write();
   }
 
   function bind(note, rec) {
     const { card } = rec;
-    const field = () => card.querySelector(".field input");
+    const field = () => card.querySelector(".field textarea");
     // asked now, or once the answer that's on its way is here (queue)
     const ask = (q) => {
       q = norm(q);
       const first = !note.turns.length;
       if (!q && !first) return;
-      if (first) field().value = "";
+      if (first) keepSize(field()), (field().value = "");
       if (note.busy || note.queue) {
         queue.add(note, q);
         if (note.busy) return showQueue(note);
@@ -1849,6 +1850,7 @@ ${globalThis.MarginMd.css}
     };
     const askTyped = () => {
       const q = field().value;
+      keepSize(field());
       field().value = "";
       ask(q);
       field().focus({ preventScroll: true }); // (you can type the next one right away)
@@ -1870,6 +1872,7 @@ ${globalThis.MarginMd.css}
       if (act === "send") return askTyped();
       if (act === "unqueue") {
         // one that waits, back in the field, before what's there
+        keepSize(field());
         field().value = [queue.take(note, Number(b.dataset.i)), norm(field().value)].filter(Boolean).join(" ");
         showQueue(note);
         return field().focus({ preventScroll: true });
@@ -1922,8 +1925,9 @@ ${globalThis.MarginMd.css}
     card.addEventListener("pointerover", (e) => (clearTimeout(rest), (rest = e.target.closest("[data-q], [data-word]") ? setTimeout(getReady, 120, true) : 0)));
     card.addEventListener("pointerleave", () => clearTimeout(rest));
     card.addEventListener("keydown", (e) => {
-      if (!e.target.matches(".field input") || composing(e)) return;
+      if (!e.target.matches(".field textarea") || composing(e)) return;
       if (e.key === "Enter") {
+        if (e.shiftKey) return; // (a new line)
         e.preventDefault();
         askTyped();
       } else if (e.key !== "Escape" && !readsOn(e)) return;
@@ -1936,7 +1940,7 @@ ${globalThis.MarginMd.css}
     });
     // …nor from copying the word you double-clicked
     card.addEventListener("copy", (e) => {
-      if (note.turns.length || !rec.picked || !e.target.matches(".field input") || e.target.value) return;
+      if (note.turns.length || !rec.picked || !e.target.matches(".field textarea") || e.target.value) return;
       e.clipboardData.setData("text/plain", rec.picked);
       e.preventDefault();
       remove(note);
@@ -3061,7 +3065,8 @@ ${globalThis.MarginMd.css}
         const dy = it.y - it.top;
         // (your next question: near the foot of the window the note makes room for its answer. It glides there)
         const more = n.id === focusedId && !!card.querySelector(".more");
-        const asked = rec.hadMore && !more && n.id === focusedId && !calm.matches;
+        const asked = (rec.eases || (rec.hadMore && !more && n.id === focusedId)) && !calm.matches;
+        rec.eases = false;
         rec.hadMore = more;
         if ((slide || asked) && rec.dy != null && Math.abs(rec.dy - dy) > 2) {
           const from = rec.dy - dy + glideOf(rec);
@@ -3279,7 +3284,7 @@ ${globalThis.MarginMd.css}
   // the grey words in a note's field: fewer in a narrow note, so they aren't cut off
   function hintFor(card) {
     const slim = (parseFloat(card.style.width) || W) < 270;
-    const field = card.querySelector(".field input");
+    const field = card.querySelector(".field textarea");
     if (field) field.placeholder = slim ? field.dataset.slim : field.dataset.wide;
     card.classList.toggle("slim", slim);
   }
@@ -3537,7 +3542,7 @@ ${globalThis.MarginMd.css}
   );
   // An empty question box, gone again: you clicked elsewhere, or went on reading.
   const closeEmpty = () => {
-    for (const n of [...notes]) if (!n.turns.length && !((cards.get(n.id) || {}).card?.querySelector(".field input") || {}).value) remove(n);
+    for (const n of [...notes]) if (!n.turns.length && !((cards.get(n.id) || {}).card?.querySelector(".field textarea") || {}).value) remove(n);
   };
   hear(document,
     "mousedown",

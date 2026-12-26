@@ -2399,6 +2399,10 @@ ${swirlPath()}
 /* Your next questions, until it's their turn: faint, just above the field (see queue) */
 .queue { max-height: 100px; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 4px; padding: 0 14px 9px; }
 .queue:empty { display: none; }
+/* your next question: the field grows with it, up to five lines
+   (the room above and below is a border: scrolled, the text ends there, not at the field's own edge) */
+.foot textarea { box-sizing: border-box; field-sizing: content; max-height: 106px; resize: none; overflow-wrap: anywhere; scrollbar-width: none; }
+.foot textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .queue > button {
   flex: none; border: 0; padding: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 20px; text-align: start; cursor: pointer;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .5; transition: opacity .15s ease;
@@ -2429,7 +2433,7 @@ ${swirlPath()}
 .card.big .q { margin: 22px 0 10px; padding-top: 22px; font-size: 15.5px; line-height: 22px; }
 .card.big .q:first-child { margin-top: 0; padding-top: 0; }
 .card.big .foot { padding: 0 var(--pad) 20px; }
-.card.big .foot input { font-size: 14.5px; }
+.card.big .foot :is(input, textarea) { font-size: 14.5px; }
 .card.big > .more:not(:has(.more-row)), .card.big .more-row { padding: 0 var(--pad) 24px; }
 .card.big .hbs { opacity: 1; top: 18px; right: 18px; padding: 0; background: none; }
 .card.big .title[dir="rtl"] ~ .hbs { left: 18px; right: auto; padding: 0; background: none; }
@@ -2476,8 +2480,8 @@ ${swirlPath()}
         const c = into.appendChild(el.cloneNode(true));
         const pics = el.querySelectorAll("canvas"); // (a copy of a picture is empty, and so is one of a field)
         c.querySelectorAll("canvas").forEach((cv, i) => pics[i].width && cv.getContext("2d").drawImage(pics[i], 0, 0));
-        const typed = el.querySelector("input");
-        if (typed) c.querySelector("input").value = typed.value;
+        const typed = el.querySelector("input, textarea");
+        if (typed) c.querySelector("input, textarea").value = typed.value;
         return c;
       };
       const placed = [];
@@ -2545,7 +2549,7 @@ ${swirlPath()}
       const at = e.composedPath()[0];
       if (e.type !== "keydown" || !body) return;
       if (e.key === "Tab") {
-        const stops = [...now.card.querySelectorAll("button, input, a[href]")].filter((el) => !el.disabled && el.checkVisibility({ visibilityProperty: true }));
+        const stops = [...now.card.querySelectorAll("button, input, textarea, a[href]")].filter((el) => !el.disabled && el.checkVisibility({ visibilityProperty: true }));
         if (at === stops[e.shiftKey ? 0 : stops.length - 1]) stops[e.shiftKey ? stops.length - 1 : 0].focus(), e.preventDefault(); // (round and round in it)
         return;
       }
@@ -2743,6 +2747,20 @@ ${swirlPath()}
     });
     for (const o of was.slice(to.length)) o.remove();
   }
+  // The field for your next question grows as you type. In a note that's as tall as it gets, the answer
+  // gives it that room (--typed): the note itself stays put, then and when you send it.
+  function fitField(card) {
+    const field = card.querySelector(".foot textarea");
+    if (!field) return;
+    field.style.height = "";
+    const more = `${Math.max(0, field.offsetHeight - 34)}px`;
+    if ((card.style.getPropertyValue("--typed") || "0px") === more) return;
+    const end = atEnd(card);
+    card.style.setProperty("--typed", more);
+    if (end && card.querySelector(".body")) card.querySelector(".body").scrollTop = 1e6;
+  }
+  // Emptied, or filled, by Margin: it keeps its height until the note is drawn anew, to glide on from there
+  const keepSize = (field) => void (field.style.height = `${field.offsetHeight}px`);
   // Draws a note anew around its field: what you're typing there goes on as if nothing had happened
   // (your words, the cursor, a character you're still choosing). Gives back the field.
   function redraw(card, html) {
@@ -2753,7 +2771,7 @@ ${swirlPath()}
     const next = t.content.querySelector(".foot");
     if (!foot) card.replaceChildren(t.content);
     else {
-      const [was, now] = [foot, next].map((f) => f.querySelector("input"));
+      const [was, now] = [foot, next].map((f) => f.querySelector("input, textarea"));
       for (const { name } of [...was.attributes]) if (!now.hasAttribute(name)) was.removeAttribute(name);
       for (const { name, value } of now.attributes) if (was.getAttribute(name) !== value) was.setAttribute(name, value);
       const [field, newField] = [foot, next].map((f) => f.querySelector(":scope > .field"));
@@ -2775,7 +2793,10 @@ ${swirlPath()}
       } else foot.before(...parts.slice(0, at));
       foot.after(...parts.slice(at + 1));
     }
-    return card.querySelector(".foot input");
+    const field = card.querySelector(".foot :is(input, textarea)");
+    if (!foot && field) field.addEventListener("input", () => fitField(card));
+    fitField(card);
+    return field;
   }
   // The keys that scroll do that from an empty field too: the cursor being there never keeps you from reading on
   const READ_ON = [" ", "PageDown", "PageUp", "ArrowDown", "ArrowUp"];
@@ -2797,7 +2818,7 @@ ${swirlPath()}
   function ownScroll(card, fn) {
     for (const t of ["wheel", "touchmove"]) card.addEventListener(t, fn, { passive: true });
     card.addEventListener("pointerdown", (e) => e.target.matches(".body") && e.offsetX >= e.target.clientWidth && fn()); // (its scrollbar)
-    card.addEventListener("keydown", (e) => !e.target.matches("input") && /^(Page|Arrow|Home|End| )/.test(e.key) && fn());
+    card.addEventListener("keydown", (e) => !e.target.matches("input, textarea") && /^(Page|Arrow|Home|End| )/.test(e.key) && fn());
   }
 
   // Margin's own pages (your notes, the study sheet, sharing): the same looks, and the page's own rules
@@ -2815,5 +2836,5 @@ ${swirlPath()}
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, readsOn, keepPlace, atEnd, ownScroll, ends, wheels, caretIn };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll, ends, wheels, caretIn };
 })();

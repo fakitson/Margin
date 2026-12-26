@@ -360,11 +360,11 @@ for (const [way, back] of [
   await cdp.detach();
 
   await chat(four());
-  await card(0).locator(".foot input").focus();
+  await card(0).locator(".foot textarea").focus();
   await page.keyboard.press("Tab");
   const next = () => page.evaluate(() => (document.querySelector("margin-notes").shadowRoot.activeElement || {}).className || "");
   const empty = await next();
-  await card(0).locator(".foot input").focus();
+  await card(0).locator(".foot textarea").focus();
   await page.keyboard.type("why?");
   await page.keyboard.press("Tab");
   ok(!/\bgo\b/.test(empty) && /\bgo\b/.test(await next()), "chat: Tab goes to the send button only once there's something to send", { empty });
@@ -388,7 +388,7 @@ for (const [way, back] of [
   await page.keyboard.press("Enter");
   await wait(settled);
   kept.push(await on());
-  ok(kept.join() === "pin,pin,input", "chat: pressing a note's button with the keyboard keeps you in that note", kept);
+  ok(kept.join() === "pin,pin,textarea", "chat: pressing a note's button with the keyboard keeps you in that note", kept);
 
   await chat(four());
   await page.emulateMedia({ forcedColors: "active" });
@@ -463,19 +463,19 @@ await wait(settled);
   ok([wheeled, paged, end, beside].every((l) => l.scrolled === was), "chat: ...and never move the chat behind it, not even past its end or beside it", [was, wheeled.scrolled, paged.scrolled, end.scrolled, beside.scrolled]);
 
   // asking on in it
-  await S(".card.big .foot input").click();
+  await S(".card.big .foot textarea").click();
   await page.keyboard.type("Why the wall?");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => /Because the wall holds/.test(document.querySelector("margin-notes").shadowRoot.querySelector(".card.big .turns").innerText) && !document.querySelector("margin-notes").shadowRoot.querySelector(".card.big.busy"), null, { timeout: 15000 }).catch(() => {});
   await wait(500);
   const asked = await look();
   ok(!!asked.big && asked.big.box[2] === 780 && (await S(".card.big .q").count()) >= 1 && /Because the wall holds/.test(await S(".card.big .turns").innerText()), "chat: you can ask on in the big note, and its answer comes there", { big: asked.big });
-  await S(".card.big .foot input").click();
+  await S(".card.big .foot textarea").click();
   await page.keyboard.type("and then");
   await page.keyboard.press("Escape");
   await wait(settled);
   const l = await look();
-  const small = await card(1).evaluate((c) => ({ typed: c.querySelector(".foot input").value, end: c.querySelector(".body").scrollTop + c.querySelector(".body").clientHeight >= c.querySelector(".body").scrollHeight - 2, text: /Because the wall holds/.test(c.querySelector(".turns").innerText) }));
+  const small = await card(1).evaluate((c) => ({ typed: c.querySelector(".foot textarea").value, end: c.querySelector(".body").scrollTop + c.querySelector(".body").clientHeight >= c.querySelector(".body").scrollHeight - 2, text: /Because the wall holds/.test(c.querySelector(".turns").innerText) }));
   ok(!l.big && small.text && small.end && small.typed === "and then", "chat: ...back beside its line it shows the new answer, and what you had begun to type", small);
 }
 

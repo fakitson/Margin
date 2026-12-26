@@ -106,7 +106,7 @@ ok((await page.locator(R("user-query")).count()) === 1, "main chat untouched");
 await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy):has(.turns)"), null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
 const link = await S(".card a.icon").getAttribute("href").catch(() => null);
 ok(/^https:\/\/gemini\.google\.com\/app\/[0-9a-f]{8,}$/.test(link || ""), `↗ opens the saved Gemini side chat (${link})`);
-await S(".card .foot input").click();
+await S(".card .foot textarea").click();
 await page.keyboard.type("Explain more simply");
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("Simply")').waitFor({ timeout: 30000 });

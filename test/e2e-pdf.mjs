@@ -348,7 +348,7 @@ const dbl = async (pg, n, words) => {
       card: box(card),
       line: (q.querySelector("img") || {}).alt || q.textContent,
       picture: !!q.querySelector("img"),
-      typing: root.activeElement === card.querySelector("input"),
+      typing: root.activeElement === card.querySelector("textarea"),
       bands: [...document.querySelectorAll(".band.on")].map(box),
       wire: wire ? box(wire) : null,
     };
@@ -414,7 +414,7 @@ ok((await M(".card .keep").textContent()).includes("Kept"), "and the button says
   ok(norm(await page.evaluate(() => getSelection().toString())) === "A control volume exchanges" && (await M(".pill .no").count()) === 0, "you can also drag over exactly the words you mean: Ask Margin shows by the mouse");
   await M(".pill .ask").click();
 }
-await M(".card.asking .field input").waitFor();
+await M(".card.asking .field textarea").waitFor();
 await enter(page, "Why is that?");
 await M('.card .a:has-text("nothing piles up")').waitFor({ timeout: 30000 });
 ok(/<my_earlier_notes>[^<]*- p\. 1, "In steady flow the stored energy does not change\."\. I asked: What does this mean\? You said: It's the first law for a steady flow[^<]*<\/my_earlier_notes>/.test(bodies.at(-1).prompt), "the next question goes with what you asked before, and what you were told", (bodies.at(-1).prompt.match(/<my_earlier_notes>[^<]*/) || [])[0]);
@@ -489,8 +489,8 @@ ok(maths.bands.length === 1, "...with one band over all of it", maths.bands);
   const early = await dbl(page, 3, "ΔS");
   await page.keyboard.type("What");
   const came = await waitFor(async () => (await M(".card.asking img").count()) > 0, 4000);
-  ok(!early.picture && came && (await M(".card.asking input").inputValue()) === "What", "its page isn't drawn yet? The picture comes a moment later, and what you're typing stays", [early.picture, came, await M(".card.asking input").inputValue()]);
-  await M(".card.asking input").fill("");
+  ok(!early.picture && came && (await M(".card.asking textarea").inputValue()) === "What", "its page isn't drawn yet? The picture comes a moment later, and what you're typing stays", [early.picture, came, await M(".card.asking textarea").inputValue()]);
+  await M(".card.asking textarea").fill("");
 }
 await enter(page, "What does this formula say?");
 await M('.card .a:has-text("never goes down")').waitFor({ timeout: 30000 });
@@ -662,7 +662,7 @@ await sw.evaluate(async (u) => {
   chrome.contextMenus.onClicked.dispatch({ menuItemId: "ask-margin", frameId: 999999, selectionText: "The Rankine cycle turns heat into work" }, t);
 }, LECTURE_URL);
 await waitFor(async () => inViewer(page));
-await M(".card .field input").first().waitFor({ timeout: 15000 }).catch(() => {});
+await M(".card .field textarea").first().waitFor({ timeout: 15000 }).catch(() => {});
 await page.waitForTimeout(400);
 {
   const rk = await page.locator('.page[data-page="30"] .textLayer span', { hasText: "Rankine" }).first().boundingBox();
@@ -672,7 +672,7 @@ await page.waitForTimeout(400);
 await esc(page);
 // a one-page PDF: its words are read before Margin's notes have started
 await page.goto(viewer({ file: "https://school.example/files/onepage.pdf", from: "viewer", ask: "Bring your notes" }));
-await M(".card.asking .field input").waitFor({ timeout: 6000 }).catch(() => {});
+await M(".card.asking .field textarea").waitFor({ timeout: 6000 }).catch(() => {});
 ok((await M(".card.asking .quote").textContent().catch(() => "")) === "Bring your notes", "...on a one-page PDF too", await M(".card").count());
 await esc(page);
 // one made with older LaTeX: "fi" is just a number in it
@@ -904,7 +904,7 @@ ok(await waitFor(async () => inViewer(page) && page.url().includes(encodeURIComp
 await page.goto(DISK_URL);
 await inEdge({ menuItemId: "ask-margin", selectionText: "It is not a wall" }, DISK_URL);
 await waitFor(async () => inViewer(page));
-await M(".card .field input").first().waitFor({ timeout: 15000 }).catch(() => {});
+await M(".card .field textarea").first().waitFor({ timeout: 15000 }).catch(() => {});
 ok(inViewer(page) && (await M(".card.asking").count()) === 1, "...and Ask Margin on some text there opens the question box at that text", page.url());
 await page.goto("https://school.example/course");
 {

@@ -90,7 +90,7 @@ ok((await page.locator(R('div[data-user-message-bubble]')).count()) === 1, "main
 const focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
 ok(focused !== "IFRAME", `keyboard focus came back to the page (${focused})`);
 await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy):has(.turns)"), null, { timeout: 90000 }).catch(() => console.log("FAIL  bubble never finished"));
-await S(".card .foot input").click();
+await S(".card .foot textarea").click();
 await page.keyboard.type("Explain more simply");
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("Simply")').waitFor({ timeout: 30000 }).catch(async (e) => {

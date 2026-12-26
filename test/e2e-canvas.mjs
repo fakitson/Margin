@@ -436,7 +436,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   const g2 = await box(card(id.B).locator(".grip"));
   await dragFrom(g2.x + 5, g2.y + 5, 0, -(r2.height - 130));
   const r3 = await box(card(id.B));
-  const fb = await box(card(id.B).locator(".foot input"));
+  const fb = await box(card(id.B).locator(".foot textarea"));
   ok(r3.height < 150 && fb.y + fb.height <= r3.y + r3.height + 1, "5. shrinking a card keeps its follow-up box visible", `card ${r3.y}+${r3.height}, input bottom ${fb.y + fb.height}`);
   ok(await card(id.B).locator(".body").evaluate((b) => b.scrollHeight > b.clientHeight && getComputedStyle(b).overflowY === "auto"), "5. ...and its body scrolls");
 }
@@ -635,7 +635,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await wait(800);
   await page.keyboard.press("Escape");
   await page.evaluate(() => (window.__keys = 0)); // (that Esc may reach the page if the tray already got out of the way)
-  const input = card(id.C).locator(".foot input");
+  const input = card(id.C).locator(".foot textarea");
   await input.click();
   await page.keyboard.type("abc /?k");
   await page.evaluate(() => navigator.clipboard.writeText("pasted"));

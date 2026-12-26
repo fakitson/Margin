@@ -190,11 +190,11 @@ const two = await open(CHAT);
 }
 {
   // a follow-up in one tab, a new question in the other, at the same time
-  await card(two, "Q4").locator(".foot input").fill("and Q5?");
+  await card(two, "Q4").locator(".foot textarea").fill("and Q5?");
   await dbl(one, 11);
   await one.keyboard.type("why Q6?");
   hold = 600;
-  await Promise.all([one.keyboard.press("Enter"), card(two, "Q4").locator(".foot input").press("Enter")]);
+  await Promise.all([one.keyboard.press("Enter"), card(two, "Q4").locator(".foot textarea").press("Enter")]);
   const all = ["Q2", "Q3", "Q4+Q5", "Q6"];
   const [here, there] = await Promise.all([one, two].map((p) => until(p, (l) => has(l, ...all), 8000)));
   hold = 0;
@@ -210,8 +210,8 @@ const two = await open(CHAT);
   await one.keyboard.press("Enter");
   await until(two, (l) => l.notes.some((n) => /Q7/.test(n.q)), 2000);
   await two.bringToFront();
-  await card(two, "Q7").locator(".foot input").fill("and Q8?");
-  await card(two, "Q7").locator(".foot input").press("Enter");
+  await card(two, "Q7").locator(".foot textarea").fill("and Q8?");
+  await card(two, "Q7").locator(".foot textarea").press("Enter");
   await pause(500);
   await two.reload();
   hold = 0;
@@ -230,13 +230,13 @@ const two = await open(CHAT);
   await until(two, (l) => l.notes.some((n) => /Q9/.test(n.q)), 2000);
   await two.bringToFront();
   const back = async (page) => {
-    await card(two, "Q9").locator(".foot input").fill("and Q10?");
-    await card(two, "Q9").locator(".foot input").press("Enter");
+    await card(two, "Q9").locator(".foot textarea").fill("and Q10?");
+    await card(two, "Q9").locator(".foot textarea").press("Enter");
     const waits = card(page, "Q9").locator('[data-act="unqueue"]');
     await card(one, "Q9").locator('[data-act="unqueue"]').waitFor({ timeout: 2500 });
     await page.bringToFront();
     await waits.click();
-    await card(page, "Q9").locator(".foot input").fill("");
+    await card(page, "Q9").locator(".foot textarea").fill("");
     await pause(300);
   };
   await back(two);

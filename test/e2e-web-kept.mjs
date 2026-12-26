@@ -203,8 +203,8 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await ask(p, 0, "WORD1 why?");
   await o.bringToFront();
   await until(o, (l) => l.notes === 1);
-  await o.locator("margin-page").locator(".card .field input").fill("WORD2 and then?");
-  await o.locator("margin-page").locator(".card .field input").press("Enter");
+  await o.locator("margin-page").locator(".card .field textarea").fill("WORD2 and then?");
+  await o.locator("margin-page").locator(".card .field textarea").press("Enter");
   await pause(400);
   await o.close();
   const v = await stored(5, (v) => answered(v, "WORD2"), 12000);
@@ -252,8 +252,8 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   const o = await open(8);
   const card = o.locator("margin-page").locator(".card").first();
   await card.locator(".head").click();
-  await card.locator(".field input").fill("WORD7 something else?");
-  await card.locator(".field input").press("Enter");
+  await card.locator(".field textarea").fill("WORD7 something else?");
+  await card.locator(".field textarea").press("Enter");
   const w = await stored(8, (w) => w.notes[0].turns.some((t) => t.q.startsWith("WORD7") && t.a), 8000);
   ok(answered(w, "WORD7") && went.includes("WORD7"), "a new question in a note that was cut off gets its own answer, not the old one", { went, turns: w.notes[0].turns });
   await o.close();

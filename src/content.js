@@ -82,7 +82,7 @@ var __marginMain = () => {
   const uid = () => Math.random().toString(36).slice(2, 10);
 
   // ---------- answers (drawn by src/md.js, the same everywhere) ----------
-  const { dir, wordsIn, bare, composing, copying, copyNote, asCode, codeIn, signed, queue, redraw, readsOn, keepPlace, atEnd, ownScroll } = window.MarginMd;
+  const { dir, wordsIn, bare, composing, copying, copyNote, asCode, codeIn, signed, queue, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll } = window.MarginMd;
   const renderMd = (src, live) => window.MarginMd.md(src, { note: true, live });
   const quoteHtml = (q) => window.MarginMd.line(q, { note: true });
 
@@ -1643,7 +1643,7 @@ var __marginMain = () => {
   }
   // What's in a note's field is asked: now, or once the answer that's on its way is here (queue)
   function sendTyped(note) {
-    const input = live.get(note.id).card.querySelector(".foot input");
+    const input = live.get(note.id).card.querySelector(".foot textarea");
     const q = norm(input.value);
     if (!q || (note.busy && lastTurn(note).kind === "quiz")) return; // (a test question is on its way: this is your answer to it)
     fill(input, "");
@@ -2162,9 +2162,9 @@ ${followRule(note, turn.q)}`;
     const field = input.closest(".field");
     const sync = () => {
       field.classList.toggle("has-text", !!norm(input.value));
-      if (input.tagName === "TEXTAREA") {
+      if (input.closest(".compose")) { // (a note's own field grows by itself, see .foot textarea)
         input.style.height = "auto";
-        input.style.height = `${Math.min(140, input.scrollHeight)}px`;
+        input.style.height = `${Math.min(142, input.scrollHeight + input.offsetHeight - input.clientHeight)}px`;
       }
     };
     input.addEventListener("input", sync);
@@ -2173,8 +2173,8 @@ ${followRule(note, turn.q)}`;
   }
 
   // (what's in a note's field, changed by Margin itself)
-  const fill = (input, text) => ((input.value = text), input.closest(".field").classList.toggle("has-text", !!norm(text)));
-  const typeIn = (note) => live.get(note.id)?.card.querySelector(".foot input").focus({ preventScroll: true });
+  const fill = (input, text) => (keepSize(input), (input.value = text), input.closest(".field").classList.toggle("has-text", !!norm(text)));
+  const typeIn = (note) => live.get(note.id)?.card.querySelector(".foot textarea").focus({ preventScroll: true });
   // The questions that wait, above it
   function showQueue(note) {
     const rec = live.get(note.id);
@@ -2182,6 +2182,8 @@ ${followRule(note, turn.q)}`;
     const from = card.offsetHeight;
     const end = atEnd(card, growing(rec));
     card.querySelector(".queue").innerHTML = queue.html(note);
+    fitField(card);
+    rec.eases = true; // (a long question goes from the field into one line: lower down the window it glides there)
     rec.shape = shapeOf(note);
     stopGlide(rec);
     if (end && !rec.follow) card.querySelector(".body").scrollTop = 1e6;
@@ -2276,12 +2278,13 @@ ${followRule(note, turn.q)}`;
       if (n && e.target.closest(".head") && !e.target.closest("button") && n.mode !== "dock") dock(n);
     });
     card.addEventListener("keydown", (e) => {
-      const input = e.target.closest && e.target.closest(".foot input");
+      const input = e.target.closest && e.target.closest(".foot textarea");
       if (!input) return;
       e.stopPropagation();
       if (composing(e)) return;
       const n = byId(card.dataset.id);
-      if (e.key === "Enter" && n) sendTyped(n);
+      if (e.key === "Enter" && e.shiftKey) return; // (a new line)
+      if (e.key === "Enter") e.preventDefault(), n && sendTyped(n);
       else if (e.key === "Escape") input.blur();
       else if (readsOn(e) && !card.matches(".big")) input.blur(), (along = null);
     });
@@ -2295,7 +2298,7 @@ ${followRule(note, turn.q)}`;
     const rec = live.get(id);
     if (!rec) return;
     if (id === big.id) big.close({ quick: true });
-    const { value } = rec.card.querySelector(".foot input") || {};
+    const { value } = rec.card.querySelector(".foot textarea") || {};
     if (norm(value)) halfTyped.set(id, value);
     ro.unobserve(rec.card);
     rec.card.remove();
@@ -2429,7 +2432,7 @@ ${followRule(note, turn.q)}`;
       return;
     }
     if (rec.streamFrame) rec.streamFrame = (cancelAnimationFrame(rec.streamFrame), 0);
-    const oldInput = card.querySelector(".foot input");
+    const oldInput = card.querySelector(".foot textarea");
     const oldBody = card.querySelector(".body");
     if (oldBody) rec.bodyScroll = oldBody.scrollTop;
     const last = note.turns[note.turns.length - 1];
@@ -2483,7 +2486,7 @@ ${followRule(note, turn.q)}`;
       </div>
       <div class="foot">
         <div class="queue">${queue.html(note)}</div>
-        <div class="field"><input dir="auto" placeholder="${!answers ? "Follow up…" : !note.busy && mcOf(last.a) ? "Tap an answer, or type your own…" : "Your answer…"}" aria-label="${answers ? "Your answer" : "Follow-up question"}"/><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><textarea rows="1" dir="auto" placeholder="${!answers ? "Follow up…" : !note.busy && mcOf(last.a) ? "Tap an answer, or type your own…" : "Your answer…"}" aria-label="${answers ? "Your answer" : "Follow-up question"}"></textarea><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
       </div>
       ${more}
       <div class="grip" title="Drag to resize"></div>`);
@@ -2634,7 +2637,7 @@ ${followRule(note, turn.q)}`;
         return sendTyped(note);
       case "unqueue": {
         // one that waits, back in the field, before what's there
-        const input = rec.card.querySelector(".foot input");
+        const input = rec.card.querySelector(".foot textarea");
         fill(input, [queue.take(note, Number(actEl.dataset.i)), norm(input.value)].filter(Boolean).join(" "));
         showQueue(note);
         return typeIn(note);
@@ -4237,8 +4240,10 @@ ${followRule(note, turn.q)}`;
         // when the note in focus changes, the others glide to their new places
         // (scrolling never animates: a note's place next to its line stays the same)
         const dy = top - r.top;
+        const eases = rec.eases && !calm.matches;
+        rec.eases = false;
         const rises = still && grew && i <= from && rec.dy - dy > 2; // (another line of its answer, or of the one below it)
-        if ((slide || rises) && !it.composer && !dragging && rec.dy != null && Math.abs(rec.dy - dy) > 2 && card.style.display !== "none" && card.animate) {
+        if ((slide || rises || eases) && !it.composer && !dragging && rec.dy != null && Math.abs(rec.dy - dy) > 2 && card.style.display !== "none" && card.animate) {
           const by = rec.dy - dy + wayOf(rec);
           rec.slid = card.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: slide ? 320 : 220, easing: "cubic-bezier(.22,.8,.24,1)" });
           rec.slidBy = by;

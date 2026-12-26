@@ -107,7 +107,7 @@ async function open(site, live = {}) {
           boxes: asking.length,
           ...(asking[0] ? { text: asking[0].querySelector("textarea").value, seen: shown(asking[0]), typing: root.activeElement === asking[0].querySelector("textarea"), beside: beside(asking[0]), gap: at && Math.round(box(asking[0]).top - at.bottom), quote: asking[0].querySelector(".quote").textContent } : {}),
           notes: cards.filter(shown).length,
-          ...(mine ? { note: { shown: shown(mine), beside: beside(mine), answer: [...mine.querySelectorAll(".turns > .a")].map((a) => a.textContent.trim()).at(-1), field: mine.querySelector(".foot input").value } } : {}),
+          ...(mine ? { note: { shown: shown(mine), beside: beside(mine), answer: [...mine.querySelectorAll(".turns > .a")].map((a) => a.textContent.trim()).at(-1), field: mine.querySelector(".foot textarea").value } } : {}),
           tints: tints.length,
           tinted: !!at && tints.some((g) => box(g).top < at.bottom && box(g).bottom > at.top),
         };
@@ -248,7 +248,7 @@ async function typing({ page, ok, until, look, go, inPage, dbl, type, press, S, 
   ok(await note((l) => l.tinted && l.tints === 1 && (site !== "claude" || /step before/.test(l.note.answer))), "you scroll back: the note stands beside its line", l);
 
   // a follow-up, half typed, in the note's own field
-  await S(".card .foot input").click();
+  await S(".card .foot textarea").click();
   await type("and if it's lon");
   await other(ELSEWHERE);
   await pause(700);

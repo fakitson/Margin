@@ -109,7 +109,7 @@ const look = (n = 0, on = page) =>
       const r = document.querySelector(host).shadowRoot;
       const c = [...r.querySelectorAll(".card:has(.turns)")].filter((c) => !c.matches(".stand"))[n];
       if (!c) return null;
-      const field = c.querySelector(".foot input");
+      const field = c.querySelector(".foot textarea");
       const seen = (e) => !!e && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
       const site = document.querySelector("[contenteditable]");
       return {
@@ -251,7 +251,7 @@ for (const h of ["margin-notes", "margin-page"]) {
 
   // 7) You reload the page: both still come
   await wait(400); // (the note is done growing: Playwright scrolls the page to reach a field that moves)
-  await S(".foot input").first().click();
+  await S(".foot textarea").first().click();
   await page.keyboard.type("before the reload?");
   await page.keyboard.press("Enter");
   let a8 = await next();
@@ -275,7 +275,7 @@ for (const h of ["margin-notes", "margin-page"]) {
   const b1 = await next();
   const far = () => page.evaluate(() => Math.round([...document.querySelectorAll("*")].reduce((n, e) => n + e.scrollTop, 0)));
   const was = await far();
-  const cursor = await page.evaluate((h) => ((a) => !!a && a.matches(".card.busy .foot input"))(document.querySelector(h).shadowRoot.activeElement), h);
+  const cursor = await page.evaluate((h) => ((a) => !!a && a.matches(".card.busy .foot textarea"))(document.querySelector(h).shadowRoot.activeElement), h);
   await page.keyboard.press("PageDown");
   await wait(600);
   const down = await far();
@@ -309,7 +309,7 @@ await open("margin-notes");
   const now = await top();
   ok(was > 20 && was < 300 && Math.abs(now - was) < 3, `chat: you're reading the start of a long answer: it ends, and you stay where you are (${was} → ${now})`);
   // ...and so do you when the question behind it goes out
-  await S(".foot input").first().click();
+  await S(".foot textarea").first().click();
   await page.keyboard.type("one more?");
   await page.keyboard.press("Enter");
   const c = await next();
@@ -503,7 +503,7 @@ for (const h of ["margin-notes", "margin-page"]) {
       return Math.round(c.querySelector(".turns .a").getBoundingClientRect().top - c.getBoundingClientRect().top + c.querySelector(".body").scrollTop);
     }, h);
   const before = await first();
-  await page.locator(h).locator(".card:has(.turns) .foot input").click();
+  await page.locator(h).locator(".card:has(.turns) .foot textarea").click();
   await page.keyboard.type("And at the tip?");
   await page.keyboard.press("Enter");
   const b = await next();
@@ -514,6 +514,43 @@ for (const h of ["margin-notes", "margin-page"]) {
   await wait(700);
   const shown = await page.evaluate((h) => [...document.querySelector(h).shadowRoot.querySelectorAll(".card .turns > .q")].filter((q) => q.offsetHeight).map((q) => q.textContent), h);
   ok(Math.abs(asked - before) <= 1 && Math.abs((await first()) - before) <= 1 && shown.join() === "And at the tip?", `${name}: a follow-up doesn't push down the answer above it`, { before, asked, shown });
+}
+// A longer question: the field grows with it, so you see all you typed; sent, it's one line again.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  const a = await next();
+  a.say("Because the wall holds the beam there.");
+  a.done("");
+  await until2((l) => !l.busy);
+  await wait(500);
+  const field = S(".card:has(.turns) .foot :is(input, textarea)").first();
+  const size = () =>
+    field.evaluate((e) => {
+      const [f, c] = [e.closest(".field"), e.closest(".card")].map((x) => x.getBoundingClientRect());
+      return { high: Math.round(f.height), all: e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight, inside: f.bottom < c.bottom && c.bottom <= innerHeight, text: e.value };
+    });
+  await field.click();
+  const empty = await size();
+  await page.keyboard.type("Why?");
+  const short = await size();
+  await page.keyboard.type(" And what happens to it once the beam is twice as long, say?");
+  const long = await size();
+  ok(empty.high === 34 && short.high === 34 && long.high > 60 && long.all && long.inside, `${name}: you see all of a longer question as you type it, and a short one takes no more room`, { empty, short, long });
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Thanks");
+  await wait(200);
+  ok(asked.length === seen && (await size()).text.endsWith("say?\nThanks"), `${name}: Shift+Enter starts a new line, as everywhere`, await size());
+  await field.fill("one line after another ".repeat(30));
+  const most = await size();
+  ok(most.high === 106 && most.inside, `${name}: a very long one scrolls in its field`, most);
+  await field.fill("And if the beam is twice as long, does it still hold there, or not?");
+  await page.keyboard.press("Enter");
+  const b = await next();
+  const after = await size();
+  ok(has(b, "twice as long") && after.high === 34 && !after.text, `${name}: Enter sends it, and the field is one line again`, after);
+  if (b) b.say("Yes."), b.done("");
+  await until2((l) => !l.busy);
 }
 ok(!errors.length, "no errors on any page", errors);
 

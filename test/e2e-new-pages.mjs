@@ -186,7 +186,7 @@ async function open(name) {
     return { id, card, ...(await answered(card, 1)) };
   }
   async function follow(note, q, turn, meanwhile) {
-    await note.card.locator(".foot input").click();
+    await note.card.locator(".foot textarea").click();
     await page.keyboard.type(q);
     await page.keyboard.press("Enter");
     return answered(note.card, turn, meanwhile);

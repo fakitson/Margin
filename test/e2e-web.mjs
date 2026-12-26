@@ -340,8 +340,8 @@ ok(await M(".pill .ask").isVisible(), "highlighting text shows a small Ask Margi
 await shot(page, "1-pill");
 ok((await page.evaluate(() => getSelection().toString())) === "yield curve inversion", "your highlight is untouched");
 await M(".pill .ask").click();
-await M(".card .field input").waitFor();
-ok(await M(".card .field input").evaluate((el) => el.getRootNode().activeElement === el), "the question box opens, ready to type");
+await M(".card .field textarea").waitFor();
+ok(await M(".card .field textarea").evaluate((el) => el.getRootNode().activeElement === el), "the question box opens, ready to type");
 await shot(page, "2-ask");
 await page.keyboard.type("What does this mean?");
 await page.keyboard.press("Enter");
@@ -377,7 +377,7 @@ ok(creates.length === 1 && creates[0] === "✎ Margin notes", "it goes into the 
 ok(createBodies[0] && createBodies[0].is_temporary === true && !createBodies[0].project_uuid, "that side chat is incognito: claude.ai keeps it out of your chat list");
 
 // a follow-up continues the same branch
-await M(".card .field input").fill("simpler?");
+await M(".card .field textarea").fill("simpler?");
 await page.keyboard.press("Enter");
 await M('.card .a:has-text("Picture borrowing")').waitFor({ timeout: 20000 });
 ok(bodies.length === 2 && !bodies[1].parent_message_uuid.startsWith("00000000"), "a follow-up continues the note's own thread");
@@ -436,7 +436,7 @@ ok(/Write in the language of the page, even though these instructions are in Eng
   page.on("request", (r) => r.url().startsWith("chrome-extension://") && extReqs.push(r.url()));
   await dragSelect("Mortgage rates have already started", "article p:nth-of-type(4)");
   await M(".pill .ask").click();
-  await M(".card .field input").last().fill("FORMULA for this?");
+  await M(".card .field textarea").last().fill("FORMULA for this?");
   await page.keyboard.press("Enter");
   const mcard = M(".card").last();
   await mcard.locator(".a .katex-display").waitFor({ timeout: 30000 }).catch(async () => console.log("DIAG maths:", await mcard.innerText().catch(() => "?")));
@@ -468,7 +468,7 @@ ok(/Write in the language of the page, even though these instructions are in Eng
   const O = (s) => own.locator("margin-page").locator(s);
   const para = await own.locator("article p").nth(2).boundingBox();
   await own.mouse.dblclick(para.x + 90, para.y + 12);
-  await O(".card .field input").waitFor();
+  await O(".card .field textarea").waitFor();
   await own.keyboard.type("FORMULA for this?");
   await own.keyboard.press("Enter");
   await O(".card .a .katex-display").waitFor({ timeout: 30000 }).catch(() => {});
@@ -505,7 +505,7 @@ ok(/Write in the language of the page, even though these instructions are in Eng
   await page.mouse.dblclick(pt.x, pt.y);
   await page.waitForTimeout(300);
   const card = M(".card").last();
-  ok((await M(".pill").count()) === 0 && (await card.locator(".field input").evaluate((el) => el.getRootNode().activeElement === el)), "double-clicking a line opens its question box at once, ready to type (no button in between)");
+  ok((await M(".pill").count()) === 0 && (await card.locator(".field textarea").evaluate((el) => el.getRootNode().activeElement === el)), "double-clicking a line opens its question box at once, ready to type (no button in between)");
   const chips = await card.locator(".more button").allInnerTexts();
   ok(chips[0] === "What does “policy” mean?", `...and the first button asks about the word you double-clicked (${chips.join(", ")})`);
   let n = bodies.length;
@@ -518,7 +518,7 @@ ok(/Write in the language of the page, even though these instructions are in Eng
   const chips2 = await M(".card").last().locator(".more button").allInnerTexts();
   ok(chips2[0] === "What does it mean?", `for a word or short term you select, the first button is What does it mean? (${chips2.join(", ")})`);
   n = bodies.length;
-  await M(".card").last().locator(".field input").press("Enter");
+  await M(".card").last().locator(".field textarea").press("Enter");
   const got2 = await asked(n);
   ok(got2 === "inflation?", `...and Enter on its own asks that too (${got2})`);
 }
@@ -910,7 +910,7 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
   const askOne = async (words, p) => {
     await dragSelect(words, `article p:nth-of-type(${p})`);
     await M(".pill .ask").click();
-    await M(".card .field input").last().waitFor();
+    await M(".card .field textarea").last().waitFor();
     await page.keyboard.type("what is that?");
     await page.keyboard.press("Enter");
   };
@@ -972,7 +972,7 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
   await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "chatgpt" }));
   await dragSelect("the decision had been widely expected", "article p:nth-of-type(3)");
   await M(".pill .ask").click();
-  await M(".card.asking .field input").waitFor();
+  await M(".card.asking .field textarea").waitFor();
   await page.keyboard.type("FAILONCE is it?");
   await page.keyboard.press("Enter");
   let has = false; // (ChatGPT has it, before the line goes)
@@ -1028,13 +1028,13 @@ const twoBefore = await M(".card").count();
 const bodiesBefore = bodies.length;
 await dragSelect("labour market", "article p:nth-of-type(1)");
 await M(".pill .ask").click();
-await M(".card .field input").last().waitFor();
+await M(".card .field textarea").last().waitFor();
 await page.keyboard.type("SLOWLY what is that?");
 await page.keyboard.press("Enter");
 await page.waitForTimeout(300);
 await dragSelect("one economist said", "article p:nth-of-type(3)");
 await M(".pill .ask").click();
-await M(".card .field input").last().waitFor();
+await M(".card .field textarea").last().waitFor();
 await page.keyboard.type("who is that?");
 await page.keyboard.press("Enter");
 const both = [M(".card").nth(twoBefore), M(".card").nth(twoBefore + 1)];
@@ -1067,12 +1067,12 @@ await page.waitForTimeout(700);
 const webBefore = await M(".card").count();
 await dragSelect("Mortgage rates", "article p:nth-of-type(4)");
 await M(".pill .ask").click();
-await M(".card .field input").last().waitFor();
+await M(".card .field textarea").last().waitFor();
 await page.keyboard.type("SLOWLY why?");
 await page.keyboard.press("Enter");
 const webCard = M(".card").nth(webBefore);
 await webCard.locator('.a:has-text("square wave")').waitFor({ timeout: 60000 }).catch(async () => console.log("DIAG web card:", await webCard.innerText().catch(() => "?")));
-const ended = (card) => card.locator(".foot input:enabled, .err").first().waitFor({ timeout: 60000 }).catch(() => console.log("DIAG: an answer that didn't end"));
+const ended = (card) => card.locator(".foot textarea:enabled, .err").first().waitFor({ timeout: 60000 }).catch(() => console.log("DIAG: an answer that didn't end"));
 await ended(webCard); // (all of it: an answer you leave half-way is picked up when you're back)
 const gCard = G(".card:not(.composer)").first();
 await gCard.locator('.a:has-text("square wave")').waitFor({ timeout: 60000 }).catch(async () => console.log("DIAG chat card:", await gCard.innerText().catch(() => "?")));
@@ -1081,8 +1081,8 @@ ok((await gCard.locator(".a").innerText().catch(() => "")).includes("square wave
 const gptHelpers = ctx.pages().filter((p) => p !== gpt && /^https:\/\/chatgpt\.com\/.*temporary-chat/.test(p.url()));
 {
   // (what ChatGPT says of a question that's too long points to a chat: here there's none)
-  await webCard.locator(".foot input").fill("TOOBIG and why that?");
-  await webCard.locator(".foot input").press("Enter");
+  await webCard.locator(".foot textarea").fill("TOOBIG and why that?");
+  await webCard.locator(".foot textarea").press("Enter");
   await webCard.locator(".err").waitFor({ timeout: 60000 }).catch(() => {});
   const said = await webCard.locator(".err").innerText().catch(() => "");
   ok(/^That's too much text to ask about at once\. Highlight a shorter part\./.test(said), `too long for ChatGPT, on a website: one line says what to do (${JSON.stringify(said || (await webCard.innerText()).slice(-160))})`);
@@ -1097,7 +1097,7 @@ await gpt.close();
   await page.waitForTimeout(700);
   await dragSelect("Mortgage rates", "article p:nth-of-type(4)");
   await M(".pill .ask").click();
-  await M(".card.asking .field input").waitFor();
+  await M(".card.asking .field textarea").waitFor();
   await page.waitForTimeout(700);
   const opened = helpers();
   await page.keyboard.type("why");
@@ -1284,7 +1284,7 @@ await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "auto" }));
   await jp.waitForTimeout(300);
   await J(".pill .ask").click();
   const sent = bodies.length;
-  await J(".card").last().locator(".field input").press("Enter");
+  await J(".card").last().locator(".field textarea").press("Enter");
   for (let i = 0; i < 40 && bodies.length === sent; i++) await jp.waitForTimeout(250);
   const pr = String((bodies[bodies.length - 1] || {}).prompt || "");
   const about = (pr.match(/<about_the_page>([\s\S]*?)<\/about_the_page>/) || [])[1] || "";
@@ -1333,7 +1333,7 @@ async function pictureTests() {
     const { at, button } = await pointAt(sel);
     if (button) await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
     const card = M(".card").last();
-    await card.locator(".field input").waitFor({ timeout: 3000 }).catch(() => {});
+    await card.locator(".field textarea").waitFor({ timeout: 3000 }).catch(() => {});
     return { card, at };
   };
   const diag = (card) => async () => console.log("DIAG picture card:", await card.innerText().catch(() => "?"));
@@ -1362,9 +1362,9 @@ async function pictureTests() {
   ok(await askOn.isVisible(), "...it waits for you on your way to it");
   await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
   const pc = M(".card").last();
-  await pc.locator(".field input").waitFor();
+  await pc.locator(".field textarea").waitFor();
   ok((await page.evaluate(() => scrollY)) === 0, "...and opening it doesn't move the page");
-  ok(await pc.locator(".field input").evaluate((el) => el.getRootNode().activeElement === el), "pictures: the question box opens, ready to type");
+  ok(await pc.locator(".field textarea").evaluate((el) => el.getRootNode().activeElement === el), "pictures: the question box opens, ready to type");
   const chips = await pc.locator(".more button").allInnerTexts();
   ok(chips.join("|") === "Why it's here|Read the text", `...with two sharp questions for a picture (${chips.join(", ")})`);
   ok(!(await pc.locator(".pic").isVisible()) && (await pc.locator(".quote").count()) === 0, "...and no second copy of the picture right beside it");
@@ -1372,7 +1372,7 @@ async function pictureTests() {
   ok(cb.x >= ph.b.x + ph.b.width && Math.abs(cb.y - ph.b.y) < 30, `...beside the picture (note at ${Math.round(cb.x)},${Math.round(cb.y)}; picture ends at x=${Math.round(ph.b.x + ph.b.width)}, top y=${Math.round(ph.b.y)})`);
   let sent = bodies.length;
   let up = uploads.length;
-  await pc.locator(".field input").press("Enter");
+  await pc.locator(".field textarea").press("Enter");
   await pc.locator('.a:has-text("I can see the picture")').waitFor({ timeout: 30000 }).catch(diag(pc));
   const pb = bodies[sent] || { prompt: "", files: [] };
   const upl = uploads[up] || {};
@@ -1423,7 +1423,7 @@ async function pictureTests() {
     await cc.locator(".pic canvas.on").waitFor({ timeout: 5000 }).catch(() => {});
     await shot(page, "11-chart-ask");
   }
-  await cc.locator(".field input").press("Enter");
+  await cc.locator(".field textarea").press("Enter");
   await cc.locator('.a:has-text("I can see the picture")').waitFor({ timeout: 30000 }).catch(diag(cc));
   const tried = uploads.slice(up);
   const cbody = bodies[sent] || { prompt: "" };
@@ -1440,7 +1440,7 @@ async function pictureTests() {
   sent = bodies.length;
   await dragSelect("fish stocks collapsed", "#p2");
   await M(".pill .ask").click();
-  await M(".card").last().locator(".field input").press("Enter");
+  await M(".card").last().locator(".field textarea").press("Enter");
   for (let i = 0; i < 40 && bodies.length === sent; i++) await page.waitForTimeout(250);
   const tb = bodies[sent] || { prompt: "" };
   ok(tb.prompt.includes("[Picture: Fishing boats in the old harbour at dusk — The old harbour at dusk, 1932.]") && tb.prompt.includes("⟦fish stocks collapsed⟧") && !(tb.files || []).length, "highlighted text: the page's pictures are named where they sit, and no picture is sent");
@@ -1494,7 +1494,7 @@ async function pictureTests() {
     const { button: again } = await pointAt("#wiki-pic");
     ok(!scrolled && again, "scroll: it's gone, move the mouse and it's back", { scrolled, again });
     if (again) await page.mouse.click(again.x + again.width / 2, again.y + again.height / 2);
-    await M(".card.asking input").waitFor({ timeout: 3000 }).catch(() => {});
+    await M(".card.asking textarea").waitFor({ timeout: 3000 }).catch(() => {});
     ok((await M(".card.asking").count()) === 1 && (await page.locator(".lightbox").count()) === 0 && page.url() === wiki, "press it: the question box opens, the picture doesn't", { url: page.url(), boxes: await page.locator(".lightbox").count() });
     await page.keyboard.press("Escape");
     // a click on the picture is still the site's; its large picture has a button too, and its note is on top there
@@ -1504,12 +1504,12 @@ async function pictureTests() {
     const { button: large } = await pointAt("#large");
     ok((await page.locator(".lightbox").count()) === 1 && large, "a click on it opens it large, as always; Ask is there too");
     if (large) await page.mouse.click(large.x + large.width / 2, large.y + large.height / 2);
-    await M(".card.asking input").waitFor({ timeout: 3000 }).catch(() => {});
+    await M(".card.asking textarea").waitFor({ timeout: 3000 }).catch(() => {});
     await page.waitForTimeout(500);
     const inView = () => M(".card.asking").last().evaluate((c) => {
-      const [r, i] = [c.getBoundingClientRect(), c.querySelector("input").getBoundingClientRect()];
+      const [r, i] = [c.getBoundingClientRect(), c.querySelector("textarea").getBoundingClientRect()];
       const top = document.elementFromPoint(i.left + i.width / 2, i.top + i.height / 2);
-      return { top: r.top, bottom: r.bottom, whole: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, on: !!top && top.localName, typing: c.getRootNode().activeElement === c.querySelector("input") };
+      return { top: r.top, bottom: r.bottom, whole: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, on: !!top && top.localName, typing: c.getRootNode().activeElement === c.querySelector("textarea") };
     }).catch(() => null); // prettier-ignore
     const fine = (s) => s && s.whole && s.on === "margin-page" && s.typing;
     const seen = await inView();
@@ -1573,7 +1573,7 @@ async function pictureTests() {
     // double-click still works on a picture that does nothing by itself
     const zp = await center("#zoom-pic");
     await page.mouse.dblclick(zp.x, zp.y);
-    await M(".card.asking input").waitFor({ timeout: 3000 }).catch(() => {});
+    await M(".card.asking textarea").waitFor({ timeout: 3000 }).catch(() => {});
     ok((await M(".card.asking .title").innerText().catch(() => "")) === "Ask about this picture" && (await page.evaluate(() => getSelection().toString())) === "", "double-click a picture: its question box, at once");
     await page.keyboard.press("Escape");
   }
@@ -1605,7 +1605,7 @@ async function pictureTests() {
     const up = uploads.length;
     busyOnce = true;
     const { card } = await openPicture("#photo");
-    await card.locator(".field input").press("Enter");
+    await card.locator(".field textarea").press("Enter");
     await card.locator('.a:has-text("I can see the picture")').waitFor({ timeout: 60000 }).catch(diag(card));
     const b = bodies.slice(sent).find((x) => (x.files || []).length) || {};
     const mine = uploads.slice(up).find((u) => u.ok && u.id === (b.files || [])[0]);
@@ -1622,7 +1622,7 @@ async function pictureTests() {
   await ready();
   {
     const { card } = await openPicture("#photo");
-    await card.locator(".field input").press("Enter");
+    await card.locator(".field textarea").press("Enter");
     await card.locator('.a:has-text("Via the helper tab")').waitFor({ timeout: 60000 }).catch(diag(card));
     await done(card);
     ok((await card.locator(".nopic").count()) === 1 && (await card.locator(".err").count()) === 0, "no upload works: the answer still arrives, and the note says it couldn't send the picture itself");
@@ -1636,7 +1636,7 @@ async function pictureTests() {
   await ready();
   {
     const { card } = await openPicture("#photo");
-    await card.locator(".field input").press("Enter");
+    await card.locator(".field textarea").press("Enter");
     await card.locator('.a:has-text("I can see the picture you pasted")').waitFor({ timeout: 60000 }).catch(diag(card));
     await done(card);
     const t =await card.locator(".a").innerText().catch(() => "");
@@ -1654,7 +1654,7 @@ async function pictureTests() {
   await ready();
   {
     const { card } = await openPicture("#photo");
-    await card.locator(".field input").press("Enter");
+    await card.locator(".field textarea").press("Enter");
     await card.locator('.a:has-text("I can see the picture you pasted")').waitFor({ timeout: 60000 }).catch(diag(card));
     await done(card);
     const t = await card.locator(".a").innerText().catch(() => "");
