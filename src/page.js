@@ -383,7 +383,7 @@ ${globalThis.MarginMd.css}
 .field { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 6px; min-height: 34px; border-radius: 17px; background: var(--chip); padding: 0 5px 0 14px; transition: box-shadow .2s ease, background .2s ease; }
 .field:focus-within, .asking .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
 .field textarea { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 18px; padding: 0; border-block: 8px solid transparent; outline: none; }
-.field textarea::placeholder { color: var(--faint); }
+.field textarea::placeholder { color: var(--quiet); }
 /* on a PDF: whether this note stays when you close it */
 .keep { flex: none; display: flex; align-items: center; gap: 5px; height: 34px; padding: 0 13px; border-radius: 17px; font-size: 12.5px; font-weight: 600; color: var(--muted); background: var(--chip); transition: background .15s ease, color .15s ease; }
 .keep:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }

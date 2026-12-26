@@ -142,6 +142,7 @@ async function askLine(n, q, on = page) {
   await wait(120);
   await on.mouse.dblclick(at.x, at.y);
   await wait(250);
+  if (q === null) return; // (only the question box)
   await on.keyboard.type(q);
   await on.keyboard.press("Enter");
   await on.mouse.move(700, 880); // (out of the way: what a note shows by itself)
@@ -623,6 +624,39 @@ for (const h of ["margin-notes", "margin-page"]) {
     return { dark: !!b.closest(".root.dark"), contrast: +((hi + 0.05) / (lo + 0.05)).toFixed(2), on: s.backgroundColor };
   });
   ok(seen.dark && seen.contrast >= 3, `${name}: on a dark page the send button's arrow is easy to see`, seen);
+}
+// The quiet words in an empty field ("Follow up...") can be read: in the question box and in a note, light and dark, with the cursor in it or not.
+for (const h of ["margin-notes", "margin-page"]) for (const dark of [false, true]) {
+  const name = await open(h);
+  if (dark) {
+    await page.addStyleTag({ content: "html, body, body * { background-color: #1f1e1d !important; color: #eee !important }" });
+    await page.evaluate(() => (document.documentElement.dataset.mode = "dark"));
+    await wait(800);
+  }
+  const hint = (sel) => S(sel).first().evaluate((f) => {
+    const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const rgb = (...layers) => { cv.clearRect(0, 0, 1, 1); for (const c of layers) (cv.fillStyle = c), cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+    const light = (c) => c.map((v) => ((v /= 255), v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const under = [];
+    for (let e = f; e; e = e.parentElement) under.unshift(getComputedStyle(e).backgroundColor);
+    const [lo, hi] = [light(rgb(...under)), light(rgb(...under, getComputedStyle(f, "::placeholder").color))].sort((x, y) => x - y);
+    return +((hi + 0.05) / (lo + 0.05)).toFixed(2);
+  });
+  await askLine(0, null);
+  await wait(400);
+  const seen = { box: await hint(h === "margin-notes" ? ".composer textarea" : ".asking textarea") };
+  await page.keyboard.type("Why there?");
+  await page.keyboard.press("Enter");
+  (await next()).done("Because the wall holds the beam there.");
+  await until2((x) => !x.busy);
+  await wait(500);
+  await S(".card:has(.turns) .foot textarea").first().click();
+  await wait(300);
+  seen.on = await hint(".card:has(.turns) .foot textarea");
+  await S(".card:has(.turns) .foot textarea").first().evaluate((f) => f.blur());
+  await wait(300);
+  seen.off = await hint(".card:has(.turns) .foot textarea");
+  ok(Object.values(seen).every((c) => c >= 3), `${name}, ${dark ? "dark" : "light"}: the hint in an empty field can be read`, seen);
 }
 ok(!errors.length, "no errors on any page", errors);
 

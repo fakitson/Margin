@@ -369,7 +369,7 @@ ${window.MarginMd.css}
   flex: 1; min-width: 0; border: 0; border-block: 8px solid transparent; background: transparent; color: var(--ink); outline: none;
   font: inherit; font-size: 13px; line-height: 18px; padding: 0 36px 0 14px; resize: none;
 }
-.foot :is(input, textarea)::placeholder, .compose textarea::placeholder { color: var(--faint); }
+.foot :is(input, textarea)::placeholder, .compose textarea::placeholder { color: var(--quiet); }
 .go {
   position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
   background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center;
