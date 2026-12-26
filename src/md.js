@@ -1810,6 +1810,7 @@
     const now = [...to.childNodes];
     now.forEach((n, i) => {
       const o = was[i];
+      if (o && o.nodeType === 1 && o.hasAttribute("data-on")) n.setAttribute?.("data-on", ""); // (see ends: it's still too wide)
       if (!o) {
         el.append(n);
         if (was.length && LINE.test(n.nodeName) && !calm.matches) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease" });
@@ -1828,6 +1829,58 @@
     const t = el.ownerDocument.createElement("template");
     t.innerHTML = html;
     merge(el, t.content);
+    ends(el.closest(".card"));
+  }
+
+  // The caret stays where you typed or clicked last, even once that's gone or hidden (the question box
+  // closed, a note scrolled out of sight). The browser then looks for the nearest place to draw it,
+  // through all the hidden notes, in every frame: a chat with many notes stuttered. So it's put away.
+  // Gives back what does that, for each layout. (Asking the browser where the caret is takes as long:
+  // it's remembered here.) Words you selected stay selected.
+  function caretIn(shadow, hear) {
+    let at = null; // what you typed in or clicked last, in Margin
+    hear(window, "pointerdown", (e) => (at = e.target === shadow.host ? e.composedPath()[0] : null), true);
+    hear(window, "focusin", (e) => e.target !== shadow.host && (at = null), true);
+    hear(shadow, "focusin", (e) => (at = e.target), true); // (from one field of Margin to the next: only heard in here)
+    return () => {
+      if (!at || (at.isConnected && at.getClientRects().length)) return;
+      at = shadow.activeElement;
+      const on = document.activeElement;
+      if (at || (on && on !== document.body)) return; // (you're in a field, of Margin or of the page: the caret is there)
+      const sel = getSelection();
+      const [r] = sel.getComposedRanges ? sel.getComposedRanges({ shadowRoots: [shadow] }) : []; // (what's selected in a note looks collapsed from outside)
+      if (r ? r.collapsed : sel.type !== "Range") sel.removeAllRanges();
+    };
+  }
+
+  // ---------- where it goes on ----------
+  // A note's answer that's longer than the note, and a table, code or formula wider than it, fade where
+  // they go on (see css). Marked here (data-on), whenever the note is drawn, shown or gets another size.
+  const TOO_WIDE = ".a :is(table, pre, .katex-display, .wide)";
+  const look = new Set(); // the notes to look at in the next frame, together
+  let sized = null;
+  const roots = new Set(); // where they are
+  globalThis.document?.fonts?.addEventListener?.("loadingdone", () => { // (the formulas' own letters are wider)
+    for (const r of roots) mark(r.querySelectorAll(".card"));
+  });
+  function ends(card) {
+    if (!card || !globalThis.ResizeObserver) return;
+    sized ||= new ResizeObserver((list) => mark(new Set(list.map((e) => e.target.closest(".card")))));
+    sized.observe(card); // (and its text, see mark: a note can stay as high while that changes)
+    if (!look.size) requestAnimationFrame(() => (mark([...look]), look.clear()));
+    look.add(card);
+  }
+  function mark(cards) {
+    const found = [];
+    for (const card of cards) {
+      if (!card || !card.isConnected || !card.clientWidth) continue; // (not on the screen: once it is)
+      const body = card.querySelector(":scope > .body");
+      roots.add(card.getRootNode());
+      for (const el of [body, card.querySelector(".turns")]) if (el) sized.observe(el);
+      if (body) found.push([body, body.scrollHeight > body.clientHeight + 1]);
+      for (const el of card.querySelectorAll(TOO_WIDE)) found.push([el, el.scrollWidth > el.clientWidth + 1]);
+    }
+    for (const [el, on] of found) el.toggleAttribute("data-on", on);
   }
 
   // ---------- copying ----------
@@ -2178,10 +2231,12 @@ del .katex .base { background: linear-gradient(currentColor, currentColor) 0 55%
 @media print { :host .root { display: none; } }
 @media screen {
   @supports (animation-timeline: scroll()) {
-    .a :is(table, pre, .katex-display, .wide) { mask: linear-gradient(90deg, #000 calc(100% - 28px), transparent) 0 0 / calc(100% + 28px) 100% no-repeat; animation: goes-on linear both; animation-timeline: scroll(self inline); }
+    /* (in notes only what doesn't fit, see ends: the browser goes through every such effect each time a place on the
+       page is measured, and a chat's notes hold hundreds of formulas) */
+    .a :is(table, pre, .katex-display, .wide):where([data-on], :root *) { mask: linear-gradient(90deg, #000 calc(100% - 28px), transparent) 0 0 / calc(100% + 28px) 100% no-repeat; animation: goes-on linear both; animation-timeline: scroll(self inline); }
     /* an answer longer than its note: it fades where it goes on, above and below */
-    .card:not(.short, .folding) > .body { animation: goes-down linear both, goes-up linear both; animation-timeline: scroll(self); animation-range: calc(100% - 26px) 100%, 0 14px; }
-    .a :is(table[dir="rtl"], [dir="rtl"] table) { mask-image: linear-gradient(-90deg, #000 calc(100% - 28px), transparent); mask-position: 100% 0; }
+    .card:not(.short, .folding) > .body[data-on] { animation: goes-down linear both, goes-up linear both; animation-timeline: scroll(self); animation-range: calc(100% - 26px) 100%, 0 14px; }
+    .a :is(table[dir="rtl"], [dir="rtl"] table):where([data-on], :root *) { mask-image: linear-gradient(-90deg, #000 calc(100% - 28px), transparent); mask-position: 100% 0; }
   }
 }
 @keyframes goes-down { from, to { mask: linear-gradient(#000 calc(100% - 26px), transparent) no-repeat, linear-gradient(transparent, #000 14px) no-repeat; mask-composite: intersect; mask-size: 100% 100%, 100% calc(100% + 14px); } to { mask-size: 100% calc(100% + 26px), 100% calc(100% + 14px); } }
@@ -2565,7 +2620,7 @@ ${swirlPath()}
     html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
   };
   function sameLook(o, n) {
-    for (const a of [...o.attributes]) if (!n.hasAttribute(a.name)) o.removeAttribute(a.name);
+    for (const a of [...o.attributes]) if (a.name !== "data-on" && !n.hasAttribute(a.name)) o.removeAttribute(a.name); // (see ends)
     for (const a of n.attributes) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
   }
   // A note's text: what's above and below its answers is new, its answers and questions change in place
@@ -2589,6 +2644,7 @@ ${swirlPath()}
   // Draws a note anew around its field: what you're typing there goes on as if nothing had happened
   // (your words, the cursor, a character you're still choosing). Gives back the field.
   function redraw(card, html) {
+    ends(card);
     const t = card.ownerDocument.createElement("template");
     t.innerHTML = html;
     const foot = card.querySelector(":scope > .foot");
@@ -2657,5 +2713,5 @@ ${swirlPath()}
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, readsOn, keepPlace, atEnd, ownScroll };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, readsOn, keepPlace, atEnd, ownScroll, ends, caretIn };
 })();

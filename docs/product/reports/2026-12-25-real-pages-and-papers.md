@@ -75,7 +75,7 @@
 - **Pages of short lines, as wide as the window:** notes came back as dots beside an empty half page. Now they stay open beside their lines.
 - **Leave a website and press Back:** an answer that ended while you were away now shows at once. It hung for up to 12 seconds.
 - **Chrome's page translation** (imitated): nothing to fix. Notes stay with their lines, on websites and in Claude.
-- **All tests:** 64 of 65 before the Back fix. The one failure was the test's own timing (the answer was done before it looked); it answers slower now, and passes. Before that, a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
+- **All tests:** 66 of 66, with all of the above. After that v1.5.2 (many notes, still quick, from another session) was merged in. Before that, a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
 - **Delete and Undo while an answer is coming:** right every time, on websites and in all three chats (on our copies).
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.
