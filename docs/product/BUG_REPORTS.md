@@ -6,6 +6,8 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Margin's button covered the message box, Send too** (found Dec 26, on v1.5.2): on laptop-wide windows, on all three AIs | Fixed, next release | It stepped aside for the round ✎ only, not for "Margin · 2 notes" beside it. | It counts both. A check per AI in `e2e-small-screen`. |
+| **A stray bit of line under a note** (found Dec 26, on v1.5.2): when you ask about a point in a list, in a small window | Fixed, next release | The note's room is part of the point there. The line started at the end of it. | It starts under the words. A check per AI in `e2e-small-screen`. |
 | **A chat with many notes stuttered** (found Dec 25, on v1.5.1): with 150, scrolling fell to 10 frames a second, typing lagged | Fixed in v1.5.2 | Every formula had its own fade effect, even one that fits. And the cursor stayed behind in the closed question box: the browser searched for it in every frame. | Only what doesn't fit fades. The cursor is put away. 60 frames a second again. Checks in `e2e-many-notes`. |
 | **On a website, a new question could get an old answer** (found Dec 25, on v1.4.0) | Fixed in v1.5.0 | You left while the answer came, came back much later and asked something else in that note. | Each question has its own name. Checks in `e2e-web-kept`. |
 | **On a website, an answer could stay on its dots** (found Dec 25, on v1.4.0) | Fixed in v1.5.0 | The browser had stopped Margin's background part. Claude's answer reached nobody. | It gets through. If not, Margin asks again by itself. Checks in `e2e-web-kept`. |

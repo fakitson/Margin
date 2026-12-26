@@ -2,6 +2,10 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## Next release
+
+- **On a small laptop, Margin's button no longer covers Send.** It waits above the message box.
+
 ## v1.5.2
 
 - **Many notes, still quick.** A chat with 100+ notes stuttered. Now it scrolls, opens and types like a new one.

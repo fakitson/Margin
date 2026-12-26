@@ -4297,11 +4297,11 @@ ${followRule(note, turn.q)}`;
           setS(it.rec.card, "top", `${Math.round(top)}px`);
         }
         total += hs[i] + 10;
-        // (from under the line; from a line of code, down the side of its block)
+        // (from under the line, also in a list, where the note's room is part of the point; from a line of code, down the side of its block)
         const strong = it.composer || it.note.id === focusedId;
         const inside = it.el.matches(CODE_SEL) && partRange(it.el, it.composer ? composer.part : it.note.part);
         if (inside) svg += elbow(it.r.left - 7, it.r.top + midOf(it.r), mr.left + 20, top + HEAD_Y, colorOf(it.note), strong);
-        else svg += elbow((markStart(it.el) ?? it.r.left - 8) + 1, boxOf(it.el).bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
+        else svg += elbow((markStart(it.el) ?? it.r.left - 8) + 1, Math.min(boxOf(it.el).bottom, sr.top) + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
       });
     }
     if (shown && !closes) scrollAlong(...shown, scroller, vpTop, vpBottom); // (first the text closes up, then the chat scrolls to show it: one thing at a time)
