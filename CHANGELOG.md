@@ -4,21 +4,17 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 ## Next release
 
-**Smoother in split screen, and on websites.**
+## v1.5.3
 
-- **Split screen: the whole answer in sight, next to your line.** The page scrolls along with it, until you scroll yourself. Margin's button makes way while you type.
-- **Scroll with the mouse on a note.** The chat moves along. Before, nothing did. Keys and touch too.
-- **Long follow-up? See all of it.** The field grows as you type. Shift+Enter: a new line. Pasted code keeps its lines. On a small screen it never hides behind the message box.
-- **The end of the answer stays in sight.** Press into a note while its answer is coming: it now grows upwards when there's no room below.
-- **Buttons don't run away.** Your mouse gets to a note's button or field just as its answer comes in: it holds still till you've pressed. And Margin's own button no longer lies on them: it waits beside your note.
-- **Half a follow-up typed? It waits for you.** Even if the page reloads, or the browser put the tab to sleep. And you can double-click another line meanwhile.
-- **Pinned notes stay whole.** No more half a note behind the message box. And unpinning can't hit the ✕ by accident any more.
-- **Double-click works on more websites.** Also where every word sits in a box of its own, where the site blocks selecting text, or in plain text files.
-- **Very long websites stay fast.** Margin rests while you read, and the box opens at once.
-- **Private windows stay private.** Notes on websites there aren't saved.
-- **Notes on websites behave.** What you delete stays deleted. Close a section and its note goes too; open it and it's back (in chats too). Notes don't lie on each other or on the line you're asking about, and stay under the site's bars.
-- **Formulas, better everywhere.** On maths websites a double-click now takes the whole line, formulas and all. And more formulas in notes are drawn right, like the Laplace ℒ.
-- **Wide tables, long formulas, long code:** the tint stops where they do.
+**Smoother everywhere. Sixty small things fixed.**
+
+- **Split screen: the whole answer in sight, next to your line.** The page scrolls along, until you scroll yourself.
+- **Buttons don't run away.** Go for a button just as an answer comes in: it holds still. And Margin's own button no longer lies on your note.
+- **Type more, lose nothing.** The follow-up field grows as you type (Shift+Enter: a new line). Half a follow-up is still there after a reload.
+- **Scroll with the mouse on a note.** The page moves along.
+- **Double-click works on more websites.** And very long ones stay fast.
+- **Notes on websites behave.** What you delete stays deleted. In private windows nothing is saved.
+- **Formulas, better everywhere.** On maths websites a double-click takes the whole line, formulas and all.
 - **ChatGPT: fewer "stopped answering" errors** for an answer that was there all along.
 
 ## v1.5.2
