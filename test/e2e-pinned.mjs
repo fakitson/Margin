@@ -235,7 +235,21 @@ async function check(name, url, host, line, foot) {
   ok(top === 0 && on2 > 100 && (await turn(200)) === p1, `${name}: the mouse on a long answer: the wheel reads on in it, the page stays`, { top, on2, p1, now: await pos() });
   ok(tall.every(whole), `${name}: ...all the way`, { tall: tall.map((b) => Math.round(b.y + b.height)), end });
   {
-    // Straight to the lit pin, and press: it's the pin you press. (The other buttons come as the mouse does; the
+    // With a finger: a tap where the ✕ will be only brings up the buttons. (It deleted the note.)
+  {
+    await page.mouse.move(300, 20);
+    await page.waitForTimeout(400);
+    const x = await note.locator(".hbs .hb").evaluateAll((all) => { const b = all.filter((b) => b.offsetWidth).at(-1).getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }); // (the corner)
+    const finger = await page.context().newCDPSession(page);
+    await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x.x + x.width / 2, y: x.y + x.height / 2 }] });
+    await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(600);
+    const there = await S(".card.pinned").count();
+    const seen = there ? await note.locator('[data-act="del"]').evaluate((b) => +getComputedStyle(b).opacity) : 0;
+    ok(there === 1 && seen === 1, `${name}: a finger on a pinned note's corner: the buttons come up, the note stays`, { there, seen });
+    await finger.detach();
+  }
+  // Straight to the lit pin, and press: it's the pin you press. (The other buttons come as the mouse does; the
     // pin made room for them, and the ✕ slipped under the mouse: the note was deleted.)
     await page.mouse.move(300, 20);
     await page.waitForTimeout(400);

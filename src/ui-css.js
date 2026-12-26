@@ -165,7 +165,7 @@ svg.wires .mk.on .u { opacity: .56; }
    stays exactly where it is when the others come: else the ✕ would slip under your mouse */
 .card.pinned .title { padding-inline-end: 68px; }
 .card.pinned:not(:hover) .hbs:not(:focus-within) { opacity: 1; background: none; padding: 0; }
-.card.pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { visibility: hidden; }
+.card.pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { opacity: 0; }
 .hb {
   flex: none; border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
   font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center;

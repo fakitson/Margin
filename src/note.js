@@ -93,16 +93,18 @@ globalThis.MarginNote = {
     const wrote = new Map(); // when this tab last changed a note (id → time)
 
     // With a finger there's no pointing at a note first: a tap where its small buttons will be only
-    // brings them up. (It used to press the one you couldn't see yet, often the ✕.)
+    // brings them up. (It used to press the one you couldn't see yet, often the ✕.) A pinned note
+    // shows its pin all the time: that one can be pressed right away, the others can't.
     const firstTap = (root) => {
-      let blind = null;
+      let blind = [];
       root.addEventListener("pointerdown", (e) => {
-        const b = e.pointerType !== "mouse" && e.target.closest(".hbs");
-        blind = b && +getComputedStyle(b).opacity < 0.5 ? b : null;
+        const all = e.pointerType !== "mouse" && e.target.closest(".hbs");
+        const unseen = (b) => +getComputedStyle(b).opacity < 0.5;
+        blind = all ? [...all.querySelectorAll(".hb")].filter((b) => unseen(all) || unseen(b)) : [];
       }, true); // prettier-ignore
       root.addEventListener("click", (e) => {
-        if (blind && e.detail && blind.contains(e.target)) e.stopImmediatePropagation(), e.preventDefault();
-        blind = null;
+        if (e.detail && blind.some((b) => b.contains(e.target))) e.stopImmediatePropagation(), e.preventDefault();
+        blind = [];
       }, true); // prettier-ignore
     };
 
