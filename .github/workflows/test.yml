@@ -75,6 +75,7 @@ jobs:
           - e2e-web-kept.mjs
           - e2e-web-math.mjs
           - e2e-back.mjs
+          - e2e-versions.mjs
           - e2e-smooth.mjs
           - e2e-open-tabs.mjs
           - e2e-no-address.mjs

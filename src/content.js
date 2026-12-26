@@ -2602,6 +2602,7 @@ ${followRule(note, turn.q)}`;
         break;
       }
       case "pin":
+        delete note.stood;
         if (note.mode === "pin") {
           const r = rec.card.getBoundingClientRect();
           const a = findAnchor(note);
@@ -2706,6 +2707,7 @@ ${followRule(note, turn.q)}`;
 
   function dock(note) {
     note.mode = "dock";
+    delete note.stood;
     note.w = note.h = null;
     note.expanded = false;
     if (note.state === "min") note.state = "open";
@@ -2935,6 +2937,7 @@ ${followRule(note, turn.q)}`;
       rec.justDragged = true;
       setTimeout(() => (rec.justDragged = false), 0);
       if (kind === "move") {
+        delete note.stood;
         if (note.mode === "pin") note.scr = { x: Math.round(r.left), y: Math.round(r.top) };
         else if (!toFree(note, r)) {
           note.mode = "pin";
@@ -3218,9 +3221,22 @@ ${followRule(note, turn.q)}`;
     const right = tr && tr.width ? tr.left - 16 : innerWidth - 24;
     return { x: Math.round(Math.max(16, right - w)), y: Math.round(Math.max(72, innerHeight * 0.14)) };
   }
+  // ...and home again by itself, once you see its line (you're back at that version of the answer).
+  // Not one you pinned or moved yourself.
+  function goHome(note) {
+    if (!note.stood || drag || (live.get(note.id) || {}).stand) return;
+    if (note.mode !== "pin") return void delete note.stood;
+    const el = findAnchor(note);
+    const r = el && boxOf(el, note.part);
+    if (!r || r.bottom <= chatView.top || r.top >= chatView.bottom) return;
+    const { state } = note;
+    dock(note);
+    if (state === "min") (note.state = state), renderNote(note); // (you hid it meanwhile: it stays hidden)
+  }
   function stand(note) {
     if (note.mode === "pin" || !live.has(note.id)) return;
     note.mode = "pin";
+    note.stood = true; // (Margin pinned it, not you: see goHome)
     note.scr = standAt(note.w);
     renderNote(note);
     saveSoon();
@@ -3310,10 +3326,11 @@ ${followRule(note, turn.q)}`;
   function tidy() {
     if (!store.notes.length) return;
     const key = convKey;
-    const before = store.notes.map((n) => ({ id: n.id, mode: n.mode, off: n.off, scr: n.scr, w: n.w, h: n.h, expanded: n.expanded, state: n.state }));
+    const before = store.notes.map((n) => ({ id: n.id, mode: n.mode, off: n.off, scr: n.scr, stood: n.stood, w: n.w, h: n.h, expanded: n.expanded, state: n.state }));
     const newest = store.notes.reduce((a, b) => ((b.createdAt || 0) >= (a.createdAt || 0) ? b : a));
     for (const n of store.notes) {
       n.mode = "dock";
+      delete n.stood;
       n.w = n.h = null;
       n.expanded = false;
       if (n.state !== "min") n.state = n === newest ? "open" : "folded";
@@ -3967,6 +3984,7 @@ ${followRule(note, turn.q)}`;
       const key = color + JSON.stringify(part || "");
       marked.get(el).set(key, { part, color, strong: strong || !!(marked.get(el).get(key) || {}).strong });
     };
+    store.notes.forEach(goHome);
     store.notes.forEach((note, i) => {
       let rec = live.get(note.id);
       if (!rec) return;

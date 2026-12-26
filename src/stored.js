@@ -77,7 +77,7 @@ window.MarginStored = {
       const rec = await read(k);
       return { sideConvId: null, ...rec, ...fromStore(rec) };
     }
-    const LOOKS = ["state", "mode", "off", "scr", "w", "h", "expanded"]; // how a note looks is up to each tab
+    const LOOKS = ["state", "mode", "off", "scr", "stood", "w", "h", "expanded"]; // how a note looks is up to each tab
     const PASSING = ["busy", "error", "firstPrompt"]; // (never stored)
     const said = (n) => stable(Object.fromEntries(Object.entries(n).filter(([k]) => !LOOKS.includes(k) && !PASSING.includes(k))));
     // JSON with sorted keys: chrome.storage hands objects back with their keys sorted
