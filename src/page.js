@@ -900,6 +900,28 @@ ${globalThis.MarginMd.css}
     while (j < list.length - 1 && runsOn(list[j], list[j + 1])) j++;
     return i === j ? null : [list[i].from, list[j].to];
   }
+  // You dragged over part of a text file: is that sentences (wrapped by hand), or code?
+  function sentencesIn(range, el) {
+    const block = blockAt(el);
+    const bits = ownText(block);
+    const flat = bits.map((x) => x.s).join("");
+    const [a, b] = [[range.startContainer, range.startOffset], [range.endContainer, range.endOffset]].map(([n, i]) => {
+      const bit = bits.find((x) => x.n === n);
+      return bit ? bit.at + i : -1;
+    });
+    if (a < 0 || b < 0) return false;
+    const { whiteSpaceCollapse, whiteSpace } = getComputedStyle(block);
+    const kept = /^(pre|break)/.test(whiteSpaceCollapse || whiteSpace);
+    let [all, run] = [0, 0];
+    for (let from = flat.lastIndexOf("\n", a - 1) + 1, to; from < b; from = to + 1) {
+      to = flat.indexOf("\n", from);
+      if (to < 0) to = flat.length;
+      if (!/\S/.test(flat.slice(Math.max(a, from), Math.min(b, to)))) continue;
+      all++;
+      if (wrapped(flat, from, to, kept)) run++;
+    }
+    return run > all / 2; // (a heading between them is a line of its own)
+  }
   // A block's own text, piece by piece: { n: a text node or a formula, s: its characters, at }, with
   // a "\n" wherever a line has to end (a <br>, a line of code, a block inside it).
   function ownText(block) {
@@ -3401,7 +3423,7 @@ ${globalThis.MarginMd.css}
     if (f1) range.setStartBefore(f1);
     if (f2) range.setEndAfter(f2);
     if (f1 || f2 || el.querySelector(FORMULA)) quote = read(range) || quote;
-    else if (isCode(el)) quote = asCode(linesIn(sel.toString()).slice(0, 1400));
+    else if (isCode(el) && !sentencesIn(range, el)) quote = asCode(linesIn(sel.toString()).slice(0, 1400));
     return { range, quote };
   }
   function showPill(info) {

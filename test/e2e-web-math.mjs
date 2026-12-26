@@ -319,6 +319,39 @@ try {
     ["calm", "The sea is calm tonight and slow", "...so does a line of a poem"],
     ["2.41", "North pier 2.41 06:12", "...and a row of numbers"],
   ]);
+  // ...and dragging over some of it: sentences are sentences, code is code
+  for (const [from, to, want, code, name] of [
+    ["The numbers", "has spoiled.", "The numbers are sent ashore by radio, where somebody (usually a machine) throws out the ones that a passing boat has spoiled.", false, "dragging over wrapped lines of a .txt page: a sentence, not code"],
+    ["A gauge", "weighs the water", /^A gauge on the pier .* o A sensor on the sea floor weighs the water$/, false, "...over a paragraph and a list, too"],
+    ["for h", '"metres above the datum")', /^for h in heights: .*datum"\)$/s, true, "...code stays code, line by line"],
+    ["The sea is calm", "upon the straits", /^The sea is calm tonight and slow\n\s*The moon lies fair upon the straits$/, true, "...and a poem keeps its lines"],
+  ]) {
+    const [p, q] = await page.evaluate(([from, to]) => {
+      const t = document.querySelector("pre").firstChild;
+      const spot = (i, right) => {
+        const r = document.createRange();
+        r.setStart(t, i), r.setEnd(t, i + 1);
+        const b = r.getBoundingClientRect();
+        return [right ? b.right : b.left, b.top + b.height / 2];
+      };
+      const i = t.data.indexOf(from);
+      return [spot(i), spot(t.data.indexOf(to, i) + to.length - 1, true)];
+    }, [from, to]);
+    await page.mouse.move(...p);
+    await page.mouse.down();
+    await page.mouse.move(...q, { steps: 5 });
+    await page.mouse.up();
+    await page.locator("margin-page").locator(".pill .ask").click({ timeout: 2000 });
+    await until(box, 1500);
+    const got = await page.evaluate(() => {
+      const el = document.querySelector("margin-page").shadowRoot.querySelector(".card.asking .quote");
+      return { text: el.textContent, code: !!el.querySelector("pre, code") || el.matches(".code") };
+    });
+    ok((want.test ? want.test(got.text) : got.text === want) && got.code === code, name, got);
+    await page.keyboard.press("Escape");
+    await page.mouse.click(900, 700);
+    await pause(150);
+  }
   const asks = asked.length;
   const word1 = await page.evaluate(() => {
     const t = document.querySelector("pre").firstChild;
