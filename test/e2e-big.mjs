@@ -63,7 +63,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     res.write(event("message_start", { message: { uuid: `a-${Date.now()}`, model: "claude-haiku-5-5" } }));
     for (const t of `${/LONG/.test(prompt) ? LONG : "Because the wall holds the beam there."}\n\nSubject: Beams\nNote title: The minus sign`.match(/[\s\S]{1,80}/g)) {
       res.write(event("content_block_delta", { index: 0, delta: { type: "text_delta", text: t } }));
-      await new Promise((r) => setTimeout(r, /SLOW/.test(prompt) ? 90 : 8)); // (SLOW: about three seconds)
+      await new Promise((r) => setTimeout(r, /SLOW/.test(prompt) ? 180 : 8)); // (SLOW: about six seconds, so a busy computer still finds it going)
     }
     res.end(event("message_stop", {}));
   });
