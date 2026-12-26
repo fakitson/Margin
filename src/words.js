@@ -5,6 +5,15 @@ globalThis.MarginWords = (() => {
   const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
   const JUST_ENTER = "Explain this."; // Enter without a question…
   const MEANS_Q = "What does this mean here?"; // …about a word or two
+  // A question with more than one line (code, a list) goes to the AI just as you typed or pasted it. As a
+  // name for the note, and in lists, it's one line: turn.q, with turn.typed beside it.
+  const asTyped = (s) => {
+    const text = String(s || "").replace(/\r\n?/g, "\n").replace(/^(?:[^\S\n]*\n)+|\s+$/g, "");
+    return text.includes("\n") ? text.replace(/[^\S\n]+$/gm, "").replace(/\n{4,}/g, "\n\n\n") : norm(text);
+  };
+  const newTurn = (q, extra) => ({ q: norm(q), a: "", ...(q.includes("\n") ? { typed: q } : {}), ...extra });
+  const joined = (a, b) => [a, b].filter(Boolean).join(/\n/.test(a + b) ? "\n" : " ");
+  const typedOf = (t) => (typeof t.typed === "string" && t.typed) || t.q;
   const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
   // ---------- follow-ups ----------
@@ -105,5 +114,5 @@ globalThis.MarginWords = (() => {
     return { body: cut ? lines.join("\n") : String(text || ""), title, subject, importance, topic };
   }
 
-  return { JUST_ENTER, MEANS_Q, today, FOLLOW_BY_LEN, MORE_BY_LEN, wantsMore, followRule, splitTitle };
+  return { JUST_ENTER, MEANS_Q, asTyped, newTurn, joined, typedOf, today, FOLLOW_BY_LEN, MORE_BY_LEN, wantsMore, followRule, splitTitle };
 })();

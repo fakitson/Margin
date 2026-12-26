@@ -509,7 +509,7 @@ ${globalThis.MarginMd.css}
         for (const n of notes) if (FORMULAS.test(n.quote || "") || n.turns.some((t) => FORMULAS.test(t.a || ""))) render(n);
       });
   }
-  const { JUST_ENTER, MEANS_Q, today, wantsMore } = globalThis.MarginWords;
+  const { JUST_ENTER, MEANS_Q, asTyped, newTurn, joined, typedOf, today, wantsMore } = globalThis.MarginWords;
   const splitTitle = (text, streaming) => globalThis.MarginWords.splitTitle(text, streaming, false);
 
   // ---------- what the question is about ----------
@@ -1285,7 +1285,7 @@ ${globalThis.MarginMd.css}
       ...(about.length ? [`<the_${is}>\n${about.join("\n")}\n</the_${is}>`] : []),
       picLines(note)[note.noPicture ? 1 : 0],
       ...askedBefore(note),
-      `My question about the ${is}: ${note.turns[0].q}`,
+      `My question about the ${is}: ${typedOf(note.turns[0])}`,
       `${pdfFit()} ${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
@@ -1310,7 +1310,7 @@ ${globalThis.MarginMd.css}
       `<the_picture>\n${about.join("\n") || "(no description or caption)"}\n</the_picture>`,
       ...(note.context ? [`<text_around_the_picture>\n${note.context}\n</text_around_the_picture>`] : []),
       note.noPicture ? NO_PIC_LINE : PIC_LINE,
-      `My question about the picture: ${note.turns[0].q}`,
+      `My question about the picture: ${typedOf(note.turns[0])}`,
       `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
@@ -1341,7 +1341,7 @@ ${globalThis.MarginMd.css}
         ...(note.shot ? [LINE_PICS[note.shot]] : []),
         `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
         ...askedBefore(note),
-        `My question about that part: ${note.turns[0].q}`,
+        `My question about that part: ${typedOf(note.turns[0])}`,
         `${pdfFit()} ${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
       ].join("\n\n");
     return [
@@ -1357,7 +1357,7 @@ ${globalThis.MarginMd.css}
       ...(note.where ? [`It's under the heading: ${note.where}`] : []),
       `<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`,
       `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
-      `My question about that part: ${note.turns[0].q}`,
+      `My question about that part: ${typedOf(note.turns[0])}`,
       `${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
@@ -1505,7 +1505,7 @@ ${globalThis.MarginMd.css}
     running.set(note.id, note);
     const first = note.turns.length === 0;
     if (first && !note.session && !PDF) joinSession(note); // (on a PDF: when you Keep it)
-    note.turns.push({ q, a: "", ...(extra || {}) });
+    note.turns.push(newTurn(q, extra));
     const turn = note.turns[note.turns.length - 1];
     note.busy = true;
     note.error = null;
@@ -1535,7 +1535,7 @@ ${globalThis.MarginMd.css}
       ? firstPrompt(asked)
       : `${firstPrompt({ ...asked, turns: note.turns.slice(0, 1) })}\n\n${note.turns
           .slice(0, -1)
-          .map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`)
+          .map((t) => `Earlier I asked: ${typedOf(t)}\nYou said: ${t.a}`)
           .join("\n\n")}\n\nNow: ${turn.ask || `${q}\n\n${followRule(note, q)}`}`;
     try {
       if (offline()) throw new Error("You were offline.");
@@ -1631,7 +1631,7 @@ ${globalThis.MarginMd.css}
   function askAgain(note, had) {
     const t = note.turns.pop();
     note.error = null;
-    return run(note, t ? t.q : JUST_ENTER, t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined, had || (t && t.a) || "");
+    return run(note, t ? typedOf(t) : JUST_ENTER, t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined, had || (t && t.a) || "");
   }
   // You left this page while an answer was on its way (or reloaded it, or Margin was updated): as
   // in the chats, it still comes when you're back. A note being answered holds a lock with its
@@ -1751,7 +1751,7 @@ ${globalThis.MarginMd.css}
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `<div class="q"${dir(t.q)}>${esc(t.q)}</div><div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? meanwhile.html(t) : "")}</div>`;
+            return `<div class="q"${dir(t.q)}>${esc(typedOf(t))}</div><div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? meanwhile.html(t) : "")}</div>`;
           })
           .join("")}</div>
         ${note.error ? errorHtml(note) : ""}
@@ -1834,7 +1834,7 @@ ${globalThis.MarginMd.css}
     const field = () => card.querySelector(".field textarea");
     // asked now, or once the answer that's on its way is here (queue)
     const ask = (q) => {
-      q = norm(q);
+      q = asTyped(q);
       const first = !note.turns.length;
       if (!q && !first) return;
       if (first) keepSize(field()), (field().value = "");
@@ -1873,7 +1873,7 @@ ${globalThis.MarginMd.css}
       if (act === "unqueue") {
         // one that waits, back in the field, before what's there
         keepSize(field());
-        field().value = [queue.take(note, Number(b.dataset.i)), norm(field().value)].filter(Boolean).join(" ");
+        field().value = joined(queue.take(note, Number(b.dataset.i)), asTyped(field().value));
         showQueue(note);
         return field().focus({ preventScroll: true });
       }

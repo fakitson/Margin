@@ -66,7 +66,7 @@ var __marginMain = () => {
   const { site, HERE } = window.MarginSite.create({ gen: () => domGen, again: () => (domGen++, schedule()), here: () => convKey === HERE, BLOCK_SEL, CODE_SEL, LINE_SEL, PROSE_SEL });
   const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer
   const QUICK = ["Why?", "Explain simply", "Where's this from?"]; // quick questions in the question box: one short row (in a slim box the first two)
-  const { JUST_ENTER, MEANS_Q, today, wantsMore, splitTitle } = globalThis.MarginWords;
+  const { JUST_ENTER, MEANS_Q, asTyped, newTurn, joined, typedOf, today, wantsMore, splitTitle } = globalThis.MarginWords;
   // Typing in Margin's own boxes stays there: the site must not see these events
   // (a paste reaches the page as a paste on <margin-notes>, which it may take for its own chat box).
   const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
@@ -1029,7 +1029,7 @@ var __marginMain = () => {
     });
     // (typing: the cursor goes along into the note, for your next question)
     const go = (q, typing) => {
-      q = norm(q) || (isTerm(quote) ? MEANS_Q : JUST_ENTER);
+      q = asTyped(q) || (isTerm(quote) ? MEANS_Q : JUST_ENTER);
       if (boxLine(composer)) readLine(composer); // (it may be another element by now, and its answer all there)
       const { lineEl, msg, lineText, near, msgIndex, where } = composer;
       const at = { lineEl, msg, lineText, near, msgIndex, where, quote, part, more, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
@@ -1425,7 +1425,7 @@ var __marginMain = () => {
       ...(about.length ? [`<where_it_is>\n${about.join("\n")}\n</where_it_is>`] : []),
       ...(earlier.length ? [`<my_earlier_notes>\nNotes I already made on this conversation (build on them, don't repeat them):\n${earlier.join("\n")}\n</my_earlier_notes>`] : []),
       ...(hard.lines.length ? [`<what_i_have_found_hard>\nFrom my notes in other chats${hard.subject ? ` on ${hard.subject}` : ""}, things I've found hard:\n${hard.lines.join("\n")}\nIf my question connects to one of these, go carefully at that point and make the link; otherwise ignore this list and don't mention it.\n</what_i_have_found_hard>`] : []),
-      `My question about that part: ${note.turns[0].q}`,
+      `My question about that part: ${typedOf(note.turns[0])}`,
       RULES_MARK,
     ];
     // the pictures and PDFs you uploaded up to that answer (claude.ai: they go along with the note)
@@ -1519,7 +1519,7 @@ var __marginMain = () => {
       ...(at.part ? { part: at.part } : {}),
       ...(at.more ? { more: at.more } : {}),
       color: accent,
-      turns: [{ q: question, a: "" }],
+      turns: [newTurn(question)],
       unfinished: Date.now(),
       lastUuid: null,
       state: "open",
@@ -1644,7 +1644,7 @@ var __marginMain = () => {
   // What's in a note's field is asked: now, or once the answer that's on its way is here (queue)
   function sendTyped(note) {
     const input = live.get(note.id).card.querySelector(".foot textarea");
-    const q = norm(input.value);
+    const q = asTyped(input.value);
     if (!q || (note.busy && lastTurn(note).kind === "quiz")) return; // (a test question is on its way: this is your answer to it)
     fill(input, "");
     typeIn(note);
@@ -1660,7 +1660,7 @@ var __marginMain = () => {
     const rec = live.get(note.id);
     if (rec) rec.follow = atEnd(rec.card, growing(rec));
     const [q, extra] = asksFor(note, queue.take(note));
-    note.turns.push({ q, a: "", ...extra });
+    note.turns.push(newTurn(q, extra));
     countUse(null, "");
     return true;
   }
@@ -1668,7 +1668,7 @@ var __marginMain = () => {
   async function followUp(note, question, extra) {
     countUse(null, "");
     note.reqId = null; // (a new question: not the answer to one that was cut off here before)
-    note.turns.push({ q: question, a: "", ...(extra || {}) });
+    note.turns.push(newTurn(question, extra));
     const rec = live.get(note.id);
     if (rec) rec.follow = true;
     if (note.state !== "open") note.state = "open";
@@ -1734,7 +1734,7 @@ var __marginMain = () => {
     const ctx = await contextOf(note);
     goesOn(signal);
     // If the helper tab no longer holds this note's chat, it starts over with everything.
-    const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
+    const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${typedOf(t)}\nYou said: ${t.a}`).join("\n\n");
     const turn = note.turns[note.turns.length - 1];
     const onStep = (what) => meanwhile.now(turn, what);
     for (;;) {
@@ -1797,7 +1797,7 @@ var __marginMain = () => {
       note.convId = null;
     }
     const ctx = await contextOf(note);
-    const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${t.q}\nYou said: ${t.a}`).join("\n\n");
+    const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${typedOf(t)}\nYou said: ${t.a}`).join("\n\n");
     const tail = follow == null ? "" : `\n\n${past}\n\nNow: ${follow}`;
     let inline = false; // the conversation in the message itself, not as a file
     let dropped = 0;
@@ -1904,7 +1904,7 @@ var __marginMain = () => {
       const testing = turn.maybeQuiz
         ? `(We were just doing test questions on this part${tapped.length ? "" : prev.kind === "check" && prev.ok != null ? `; I got the last one ${prev.ok ? "right" : "wrong"}` : ""}. Read my message in that light. If I'm asking for another test question, reply with ONLY a new one, different from before: ${QUIZ_FORMAT} No "Note title:" line then.)\n\n`
         : "";
-      const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${testing}${turn.q}
+      const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${testing}${typedOf(turn)}
 
 ${followRule(note, turn.q)}`;
       if (viaHelper(note)) {
@@ -2231,7 +2231,7 @@ ${followRule(note, turn.q)}`;
         const shown = asShown(t, last && note.busy);
         const a = (shown && renderMd(shown, last && note.busy)) || (last && note.busy ? meanwhile.html(t) : "");
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-        return `<div class="q${tag}"${dir(t.q)}>${esc(t.q)}</div><div class="a${tag}">${a}</div>`;
+        return `<div class="q${tag}"${dir(t.q)}>${esc(typedOf(t))}</div><div class="a${tag}">${a}</div>`;
       })
       .join("");
   }
@@ -2638,7 +2638,7 @@ ${followRule(note, turn.q)}`;
       case "unqueue": {
         // one that waits, back in the field, before what's there
         const input = rec.card.querySelector(".foot textarea");
-        fill(input, [queue.take(note, Number(actEl.dataset.i)), norm(input.value)].filter(Boolean).join(" "));
+        fill(input, joined(queue.take(note, Number(actEl.dataset.i)), asTyped(input.value)));
         showQueue(note);
         return typeIn(note);
       }

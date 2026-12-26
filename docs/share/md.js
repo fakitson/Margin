@@ -2324,6 +2324,8 @@ del .katex .base { background: linear-gradient(currentColor, currentColor) 0 55%
 .a > :first-child { margin-top: 0; }
 .a > :last-child, .a :is(li, blockquote) > :last-child { margin-bottom: 0; }
 .tex-src:not([data-tex]) { font: .89em ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); }
+/* (a question of more lines: as you typed it) */
+.turns > .q { white-space: pre-wrap; tab-size: 2; }
 /* (a line of code you asked about) */
 :is(.quote, .q) > code { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; font-size: .93em; font-style: normal; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 /* On a page Margin's notes are beside its text, not in it: "select all" and printing leave them out.

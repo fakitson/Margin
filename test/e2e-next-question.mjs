@@ -552,6 +552,35 @@ for (const h of ["margin-notes", "margin-page"]) {
   if (b) b.say("Yes."), b.done("");
   await until2((l) => !l.busy);
 }
+// Code or a list in your question: its lines reach the AI as they are, now and when it's asked again with
+// everything; the note's title stays one line.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  const CODE = "for x in beam:\n    if x > 0:\n        print(x)";
+  const paste = (text) => page.evaluate((t) => document.execCommand("insertText", false, t), text);
+  const at = await page.evaluate((sel) => {
+    const b = [...document.querySelectorAll(sel)].map((p) => p.getBoundingClientRect()).find((b) => b.width > 200 && b.top > 60);
+    return { x: b.left + 60, y: b.top + 12 };
+  }, where[h].lines);
+  await page.mouse.dblclick(at.x, at.y);
+  await wait(300);
+  await paste(`Is this the same?\n\n${CODE}  \n\n`);
+  await page.keyboard.press("Enter");
+  const a = await next();
+  const title = await S(".card:has(.turns) .title").first().evaluate((e) => ({ text: e.textContent.trim(), high: e.offsetHeight }));
+  ok(has(a, `Is this the same?\n\n${CODE}\n`) && !title.text.includes("\n"), `${name}: code you paste into your question reaches the AI line by line`, { title, prompt: a && a.prompt.slice(-900) });
+  a.done("Yes, but only right of the wall.");
+  await until2((l) => !l.busy);
+  await S(".card:has(.turns) .foot :is(input, textarea)").first().click();
+  await paste(`And this?\n${CODE}`);
+  await page.keyboard.press("Enter");
+  const b = await next();
+  await wait(300);
+  const q = await S(".card .turns > .q").last().evaluate((e) => ({ lines: Math.round((e.offsetHeight - parseFloat(getComputedStyle(e).paddingTop)) / 18), text: e.innerText }));
+  ok(has(b, `And this?\n${CODE}\n`) && q.lines === 4 && q.text === `And this?\n${CODE}`, `${name}: ...in a follow-up too, and you see it as you pasted it`, { q, prompt: b && b.prompt.slice(-500) });
+  if (b) b.done("Yes.");
+  await until2((l) => !l.busy);
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

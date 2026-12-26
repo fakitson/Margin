@@ -8,7 +8,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 - **Split screen: the whole answer in sight, next to your line.** The page scrolls along with it, until you scroll yourself. Margin's button makes way while you type.
 - **Scroll with the mouse on a note.** The chat moves along. Before, nothing did. Keys and touch too.
-- **Long follow-up? See all of it.** The field grows as you type. Shift+Enter: a new line.
+- **Long follow-up? See all of it.** The field grows as you type. Shift+Enter: a new line. Pasted code keeps its lines.
 - **Pinned notes stay whole.** No more half a note behind the message box.
 - **Double-click works on more websites.** Also where every word sits in a box of its own, where the site blocks selecting text, or in plain text files.
 - **Very long websites stay fast.** Margin rests while you read, and the box opens at once.
