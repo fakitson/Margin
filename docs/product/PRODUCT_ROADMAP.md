@@ -1,6 +1,6 @@
 # Product roadmap
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-26_
 
 | Release / initiative | Status | What it is |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ _Last updated: 2026-12-25_
 | **v1.4.0: rock solid** (the core pass) | Completed (released 2026-12-25, [#71](https://github.com/fakitson/Margin/pull/71), [plan](plans/2026-12-24-core-pass.md)) | Reliability, answer quality, a tidier `content.js`, intuitive use, speed. No new features ([IDEAS](IDEAS.md#batch-5-simple-and-perfect-dec-22-before-anything-new) step 23). |
 | **v1.5.0: PDFs, and websites just as solid** | Completed (released 2026-12-25, [#72](https://github.com/fakitson/Margin/pull/72)) | Margin on PDFs. Nothing lost on websites, the AI reads their formulas too. Calmer notes, better formulas ([websites](reports/2026-12-25-websites.md), [pages and papers](reports/2026-12-25-real-pages-and-papers.md)). |
 | **v1.5.1: share as a link** | Completed (released 2026-12-25) | *Copy link*: your notes inside a link anyone can open ([#55](https://github.com/fakitson/margin/issues/55)). |
+| **v1.5.2: many notes, still quick** | Completed (released 2026-12-26) | A chat with 100+ notes scrolls and types like a new one ([report](reports/2026-12-25-many-notes.md)) |
 | Chrome Web Store and Edge Add-ons | Planned, last | Once Margin is fully ready ([IDEAS](IDEAS.md#final-step) step 9). |
 | Maybe, parked and dropped ideas | — | In [IDEAS.md](IDEAS.md) sections B, C and Dropped. |
 

@@ -2,7 +2,7 @@
 
 A chat with 150 notes stuttered. Measured on stand-ins of Claude and ChatGPT:
 
-| 150 notes | v1.5.1 | Now |
+| 150 notes | v1.5.1 | v1.5.2 |
 | --- | --- | --- |
 | Scrolling | about 10 frames a second | 60 |
 | Typing 19 letters | about 1 s | 0.1 s |
