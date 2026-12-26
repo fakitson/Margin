@@ -91,7 +91,7 @@
   });
   // Off: everything of Margin's leaves this page (your notes stay saved). On again: they come back.
   async function applyWeb() {
-    host.style.display = webOn ? "" : "none";
+    host.style.setProperty("display", webOn ? "block" : "none", "important");
     for (const [name, h] of [["margin-note", marks], ["margin-note-on", markOn]]) if (h && !PDF) webOn ? CSS.highlights.set(name, h) : CSS.highlights.delete(name);
     if (!webOn) {
       big.close({ quick: true });
@@ -109,7 +109,8 @@
   const host = document.createElement("margin-page");
   const TOP = 2147483646; // above everything of the page's (but see: the site's own things over its text)
   const HOME = PDF ? 10 : TOP; // (in a PDF: under the viewer's bar)
-  host.style.cssText = `all:initial;position:absolute;top:0;left:0;width:0;height:0;z-index:${HOME};${PDF ? "--bar:48px;" : ""}`;
+  // (!important: a site may hide what's empty, or what the browser doesn't know, and Margin's element is both)
+  host.style.cssText = `all:initial;display:block!important;visibility:visible!important;opacity:1!important;position:absolute!important;top:0;left:0;width:0!important;height:0!important;margin:0!important;padding:0!important;z-index:${HOME};${PDF ? "--bar:48px;" : ""}`;
   const shadow = host.attachShadow({ mode: "open" });
   const root = document.createElement("div");
   root.className = PDF ? "root inpdf" : "root";
@@ -2779,6 +2780,9 @@ ${globalThis.MarginMd.css}
     if (up && !globalThis.MarginLayer.heldUp(up)) settle();
     const zoom = host.parentElement.currentCSSZoom || 1; // (a page can be zoomed by its own code: Margin's places are the window's)
     setS(host, "zoom", zoom === 1 ? "" : String(1 / zoom));
+    // (nor does a page always begin in the window's corner: WordPress moves all of it down for its own bar)
+    const corner = host.getBoundingClientRect();
+    for (const [side, off] of [["left", corner.left + scrollX], ["top", corner.top + scrollY]]) if (Math.abs(off) > 0.5) setS(host, side, `${Math.round((parseFloat(host.style[side]) || 0) - off)}px`);
     leftBehind();
     if (PDF) PDF.tint(marks, markOn);
     follows = false;

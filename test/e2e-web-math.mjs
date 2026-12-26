@@ -67,10 +67,13 @@ water under the moon, and another one on the far side.<br>
 Harbour Office for the Northern Coast and Islands<br>
 Pier Road 14, second floor, ring twice please<br>
 </body>`;
+// styles of a site that could hide Margin, or move it
+const ODD = { "/hides": ":empty,:not(:defined){display:none!important;visibility:hidden!important;opacity:0!important}", "/moved": "html{position:relative;margin:32px 0 0 24px!important}" }; // (the second: WordPress's own bar)
+const odd = (css) => `<!doctype html><meta charset="utf-8"><title>Tides</title><style>body{font:18px/1.6 sans-serif;margin:40px;width:620px}${css}</style><h1>Tides</h1>${"<p>The moon pulls on the water, and the water follows it around.</p>".repeat(30)}`;
 const asked = [];
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const host = (req.headers.host || "").split(":")[0];
-  if (host === "maths.example") return res.writeHead(200, { "content-type": "text/html" }), res.end(req.url === "/wide" ? WIDE : req.url === "/columns" ? COLUMNS : req.url === "/txt" ? TXT : req.url === "/old" ? OLD : PAGE);
+  if (host === "maths.example") return res.writeHead(200, { "content-type": "text/html" }), res.end(req.url === "/wide" ? WIDE : req.url === "/columns" ? COLUMNS : req.url === "/txt" ? TXT : req.url === "/old" ? OLD : ODD[req.url] ? odd(ODD[req.url]) : PAGE);
   if (host !== "claude.ai") return res.writeHead(404), res.end();
   let body = "";
   req.on("data", (c) => (body += c));
@@ -343,6 +346,28 @@ try {
     ["bulge", "That is why there is a bulge of water under the moon, and another one on the far side.", "an old page with a break at the end of every line: the whole sentence"],
     ["Islands", "Harbour Office for the Northern Coast and Islands", "...a line of an address stays a line"],
   ]);
+  for (const [at, what] of [["/hides", "a site that hides empty or unknown elements: Margin still shows"], ["/moved", "a page that starts further down (WordPress's own bar): the box and its arrow are at the line"]]) {
+    await page.goto(`https://maths.example${at}`);
+    await page.mouse.wheel(0, 200);
+    await pause(500);
+    const line = await page.evaluate(() => {
+      const r = document.createRange();
+      r.selectNodeContents(document.querySelectorAll("p")[9]);
+      const b = r.getBoundingClientRect();
+      return { right: b.right, mid: b.top + b.height / 2, x: b.left + 60 };
+    });
+    await page.mouse.dblclick(line.x, line.mid);
+    await until(box, 1500);
+    await pause(400);
+    const is = await page.evaluate(() => {
+      const r = document.querySelector("margin-page").shadowRoot;
+      const at = (q) => { const b = r.querySelector(q)?.getBoundingClientRect(); return b && { left: b.left, top: b.top, width: b.width }; };
+      return { card: at(".card.asking"), arrow: at(".wires g.on path") };
+    });
+    ok(is.card && is.card.width > 250 && is.card.left > line.right && Math.abs(is.card.top - line.mid) < 60 && is.arrow && Math.abs(is.arrow.top - line.mid) < 3 && Math.abs(is.arrow.left - line.right) < 12, what, { line, is });
+    await page.keyboard.press("Escape");
+    await pause(150);
+  }
 } catch (e) {
   ok(false, "the test ran to its end", String(e && e.stack));
 } finally {
