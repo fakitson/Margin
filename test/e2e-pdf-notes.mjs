@@ -58,6 +58,12 @@ const UNNAMED = await (await mk.setContent(SLIDES_HTML.replace(/<title>[^<]*/, "
 await mk.setContent(PAPER_HTML);
 const PAPER = await mk.pdf({ format: "A4", printBackground: true });
 await mk.setContent(`<body style="margin:0"><canvas id="c" width="800" height="1100"></canvas><script>const g=c.getContext("2d");g.fillStyle="#eee";g.fillRect(0,0,800,1100);g.fillStyle="#333";g.font="28px serif";for(let i=0;i<20;i++)g.fillText("A page of a book, photographed",80,90+i*48)</script></body>`);
+const pointOf = (i) => `Point ${i}: this load grows with the length of beam ${i}.`; // (eight lines a slide: many notes close together)
+const LINES = await (async () => {
+  const m = await maker.newPage();
+  await m.setContent(`<title>Points</title><style>body{margin:0;font:24px/1.5 sans-serif}section{width:1280px;height:720px;padding:40px 60px;box-sizing:border-box;break-after:page}</style>${[0, 1, 2, 3].map((s) => `<section><h1>Slide ${s + 1}</h1>${[0, 1, 2, 3, 4, 5, 6, 7].map((k) => `<p>${pointOf(s * 8 + k)}</p>`).join("")}</section>`).join("")}`);
+  return m.pdf({ width: "1280px", height: "720px", printBackground: true });
+})();
 const SCAN = await mk.pdf({ width: "800px", height: "1100px", printBackground: true });
 
 // ---------- a course site, and a stand-in claude.ai ----------
@@ -71,7 +77,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -324,5 +330,37 @@ await open("Mean%20and%20median.pdf");
 ok((await called()) === "Mean and median", "a file name that says something stays", await called());
 
 await maker.close();
+// ---------- many open notes, close together ----------
+// Each one pushes the next further down. An arrow you never see both ends of isn't drawn: all of them
+// together were a thick orange bar down the page.
+{
+  const url = "https://school.example/files/points.pdf";
+  const many = Array.from({ length: 16 }, (_, j) => ({ id: `m${j}`, url, at: "", page: Math.floor(j / 4) + 1, pageTitle: "Points", quote: pointOf(j * 2 + 1), before: "", title: `Note ${j}`, created: 1e12 + j, turns: [{ q: "Why?", a: "It adds up along the beam, bit by bit. ".repeat(24) }] }));
+  await sw.evaluate((x) => chrome.storage.local.set(x), { [`margin-web:${url}`]: { title: "Points", url, updated: Date.now() - 5000, notes: many } });
+  await open("points.pdf");
+  await waitFor(async () => (await M(".card").count()) >= 16);
+  await pill().click();
+  await wait(300);
+  if (!(await M(".mb-bar.mb-more-open").count())) await M(".mb-more").click();
+  await wait(200);
+  await M('.mb-pop .mb-tool:not([hidden])[aria-label="Unfold all notes"]').click();
+  await wait(900);
+  const wires = () => page.evaluate(() => {
+    const r = document.querySelector("margin-page").shadowRoot;
+    return { open: r.querySelectorAll(".card:not(.folded)").length, tall: [...r.querySelectorAll(".wires g > path")].map((p) => Math.round(p.getBBox().height)), on: r.querySelectorAll(".wires g.on > path").length };
+  });
+  const w = await wires();
+  ok(w.open === 16 && w.tall.length > 0 && w.tall.every((h) => h <= 860), "many open notes: only arrows you can see both ends of, no thick bar down the page", w);
+  await goTo(4);
+  const at = await words(4, "Point 27:");
+  await page.mouse.click(at.x, at.y);
+  await wait(700);
+  const now = await page.evaluate(() => {
+    const c = document.querySelector("margin-page").shadowRoot.querySelector(".card.on");
+    return c && { title: c.querySelector(".title").innerText.trim(), top: Math.round(c.getBoundingClientRect().top) };
+  });
+  ok(now && now.title === "Note 13" && near(now.top, at.y, 60) && (await wires()).on === 1, "...press a line: its note comes beside it, arrow and all", { now, at, w: await wires() });
+  await shot("many-open");
+}
 await ctx.close();
 server.close();

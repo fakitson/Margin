@@ -2997,6 +2997,9 @@ ${globalThis.MarginMd.css}
       const top = it.y + glideOf(rec);
       const y2 = Math.max(top + HEAD_Y, Math.min(y1, top + it.h - HEAD_Y));
       if (rec.glide) moving = true;
+      // (many open notes: one that ended up far below its line. You'd never see both ends of its arrow, and
+      // all of those together are a thick bar down the page)
+      if (!strong && Math.abs(y2 - y1) > innerHeight) continue;
       const behind = it.cover ? [] : n.kind === "picture" && it.edge != null ? behindIt(it, y1) : rec.behind;
       if (it.side === "right") svg += curve(it.from, y1, it.x, y2, strong, it.edge, behind);
       else if (it.side === "left") svg += curve(it.from, y1, it.x + it.w, y2, strong, it.edge, behind);
