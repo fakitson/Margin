@@ -161,10 +161,11 @@ svg.wires .mk.on .u { opacity: .56; }
   .title[dir="rtl"] ~ .hbs { left: 9px; padding: 0 20px 0 0; background: linear-gradient(-90deg, transparent, var(--card-bg) 18px); }
 }
 /* a pinned note shows its lit pin at rest, and nothing else: its title always leaves room for the
-   pin (so nothing reflows on hover), and at rest there's no fade over the end of the title */
-.card.pinned .title { padding-inline-end: 24px; }
+   pin (so nothing reflows on hover), and at rest there's no fade over the end of the title. The pin
+   stays exactly where it is when the others come: else the ✕ would slip under your mouse */
+.card.pinned .title { padding-inline-end: 68px; }
 .card.pinned:not(:hover) .hbs:not(:focus-within) { opacity: 1; background: none; padding: 0; }
-.card.pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { display: none; }
+.card.pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { visibility: hidden; }
 .hb {
   flex: none; border: 0; background: none; color: var(--faint); width: 24px; height: 24px; border-radius: 7px; cursor: pointer;
   font: inherit; font-size: 12px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center;

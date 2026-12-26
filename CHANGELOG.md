@@ -10,7 +10,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Scroll with the mouse on a note.** The chat moves along. Before, nothing did. Keys and touch too.
 - **Long follow-up? See all of it.** The field grows as you type. Shift+Enter: a new line. Pasted code keeps its lines.
 - **Half a follow-up typed? Double-click another line anyway.** In chats that did nothing. Your words wait in their note.
-- **Pinned notes stay whole.** No more half a note behind the message box.
+- **Pinned notes stay whole.** No more half a note behind the message box. And unpinning can't hit the ✕ by accident any more.
 - **Double-click works on more websites.** Also where every word sits in a box of its own, where the site blocks selecting text, or in plain text files.
 - **Very long websites stay fast.** Margin rests while you read, and the box opens at once.
 - **Private windows stay private.** Notes on websites there aren't saved.

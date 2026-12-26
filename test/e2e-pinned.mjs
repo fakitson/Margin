@@ -234,6 +234,24 @@ async function check(name, url, host, line, foot) {
   await turn(3000);
   ok(top === 0 && on2 > 100 && (await turn(200)) === p1, `${name}: the mouse on a long answer: the wheel reads on in it, the page stays`, { top, on2, p1, now: await pos() });
   ok(tall.every(whole), `${name}: ...all the way`, { tall: tall.map((b) => Math.round(b.y + b.height)), end });
+  {
+    // Straight to the lit pin, and press: it's the pin you press. (The other buttons come as the mouse does; the
+    // pin made room for them, and the ✕ slipped under the mouse: the note was deleted.)
+    await page.mouse.move(300, 20);
+    await page.waitForTimeout(400);
+    const lit = note.locator('[data-act="pin"]');
+    const spot = await lit.boundingBox();
+    const notes = await S(".card:has(.turns)").count();
+    await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2);
+    await page.waitForTimeout(150);
+    const under = await lit.boundingBox();
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    const left = await S(".card:has(.turns)").count();
+    const unpinned = left && !(await note.evaluate((c) => c.classList.contains("pinned")));
+    ok(Math.abs(under.x - spot.x) < 1 && left === notes && unpinned, `${name}: straight to the lit pin and press: it stays where it is, and the note is unpinned, not deleted`, { spot, under, notes, left, unpinned });
+  }
   ok(!errors.length, `${name}: no errors`, errors);
   if (process.env.OUT) await page.screenshot({ path: path.join(process.env.OUT, `${name}.png`) });
   await page.close();

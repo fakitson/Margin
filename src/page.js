@@ -315,9 +315,10 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .card.slim .hbs { gap: 0; padding-inline: 20px 0; }
 .card.slim .title[dir="rtl"] ~ .hbs { padding-inline: 0 20px; }
 .card.slim:not(.big) .hbs .hb { width: 22px; }
-.pinned .head .title { padding-inline-end: 24px; }
+.pinned .head .title { padding-inline-end: 68px; }
 .pinned:not(:hover) .hbs:not(:focus-within) { opacity: 1; background: none; padding: 0; }
-.pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { display: none; }
+/* (the pin stays exactly where it is when the others come: else the ✕ would slip under your mouse) */
+.pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { visibility: hidden; }
 .hb { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); flex: none; pointer-events: auto; transition: background .15s ease, color .15s ease; }
 .hb:hover { color: var(--ink); background: var(--chip); }
 .hb.on { color: var(--focus); }
