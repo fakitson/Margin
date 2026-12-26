@@ -100,6 +100,7 @@ function trySend() {
   const q = text();
   if (!q || send.getAttribute('aria-disabled') === 'true' || /STUCKSEND/.test(q)) return;
   window.__lastQ = q;
+  window.__lastTyped = box.innerText;
   const c = turn([...box.children].map((p) => p.textContent).join('\n').trim() || q);
   box.innerHTML = tt.createHTML('<p><br></p>'); sync();
   // like Gemini: a new chat moves to its own address once it's sent

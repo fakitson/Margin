@@ -391,7 +391,7 @@ ${globalThis.MarginMd.css}
 .slim .keep { padding: 0 11px; }
 .slim .keep.on { padding: 0 10px 0 8px; }
 .slim:not(.asking) .field textarea:placeholder-shown + .go { display: none; }
-.go { transition: opacity .18s ease, visibility .18s, filter .15s ease; width: 24px; height: 24px; margin-bottom: 5px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; flex: none; }
+.go { transition: opacity .18s ease, visibility .18s, filter .15s ease; width: 24px; height: 24px; margin-bottom: 5px; border-radius: 50%; display: grid; place-items: center; background: #c96442; color: #fff; flex: none; } /* (the same orange on dark pages: the paler one there hides the white arrow) */
 .go:hover { filter: brightness(1.06); }
 /* (under an answer, the arrow comes once there's something to send) */
 .card:not(.asking) .field textarea:placeholder-shown + .go { opacity: 0; visibility: hidden; }

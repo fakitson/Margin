@@ -605,6 +605,25 @@ for (const h of ["margin-notes", "margin-page"]) {
   if (!back.field) await S(".card:has(.turns) .title").first().click(), await wait(600), (back = await now()); // (it was open: the press folded it)
   ok(back.text === typed && back.field === was.field && Math.abs(back.high - was.high) <= 1, `${name}: deleted by mistake while you write in it: Undo brings your words back too`, { was, back });
 }
+// On a dark page the white arrow of the send button stays easy to see.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await page.addStyleTag({ content: "html, body, body * { background-color: #1f1e1d !important; color: #eee !important }" });
+  await page.evaluate(() => (document.documentElement.dataset.mode = "dark"));
+  await askLine(0, "Why there?");
+  (await next()).done("Because the wall holds the beam there.");
+  await until2((l) => !l.busy);
+  await wait(1200);
+  await S(".card:has(.turns) .foot :is(input, textarea)").first().click();
+  await page.keyboard.type("and here?");
+  await wait(300);
+  const seen = await S(".card:has(.turns) .go").first().evaluate((b) => {
+    const light = (c) => c.match(/[\d.]+/g).slice(0, 3).map((v) => ((v /= 255), v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const s = getComputedStyle(b), [lo, hi] = [light(s.color), light(s.backgroundColor)].sort((x, y) => x - y);
+    return { dark: !!b.closest(".root.dark"), contrast: +((hi + 0.05) / (lo + 0.05)).toFixed(2), on: s.backgroundColor };
+  });
+  ok(seen.dark && seen.contrast >= 3, `${name}: on a dark page the send button's arrow is easy to see`, seen);
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

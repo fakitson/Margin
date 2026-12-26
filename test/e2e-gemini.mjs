@@ -112,6 +112,14 @@ await page.keyboard.press("Enter");
 await S('.card .a:has-text("Simply")').waitFor({ timeout: 30000 });
 ok(true, "follow-up answered in the same note");
 ok((await helper.evaluate(() => window.__lastQ || "")).startsWith("Explain more simply"), "follow-up continues the same Gemini chat (only the new question is typed)");
+// code pasted into a question keeps its lines and its indentation on the way into the AI's own box
+await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy)"));
+await S(".card .foot textarea").first().click();
+await page.evaluate(() => document.execCommand("insertText", false, "And this?\nfor x in beam:\n    if x > 0:\n        print(x)"));
+await page.keyboard.press("Enter");
+const typedIn = await helper.waitForFunction(() => /print\(x\)/.test(window.__lastTyped || "") && window.__lastTyped, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => "");
+ok(/And this\?\n+for x in beam:\n+ {4}if x > 0:\n+ {8}print\(x\)/.test(typedIn.replace(/\u00a0/g, " ")), "pasted code reaches Gemini line by line", typedIn.slice(0, 200));
+await page.waitForFunction(() => document.querySelector("margin-notes").shadowRoot.querySelector(".card").matches(":not(.busy)"), null, { timeout: 30000 });
 await page.mouse.move(1500, 900);
 await page.waitForTimeout(800);
 await page.screenshot({ path: path.join(out, "gemini.png") });
