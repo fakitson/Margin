@@ -145,9 +145,12 @@ try {
   const page = await open(true);
   ok(await ask(page), "you ask in a private window: the answer is beside the line");
   ok(/Private window/.test((await until(async () => ((await look(page)).toast ? look(page) : null), 2000) || {}).toast || ""), "...and Margin says that it isn't kept", await look(page));
+  // (half a follow-up isn't either)
+  await page.locator("margin-page").locator(".card .foot textarea").first().click();
+  await page.keyboard.type("Secret half");
   await pause(1500);
   all = await written();
-  ok(!traces().length, "nothing of it is written down, or synced", traces());
+  ok(!traces().length && !all.includes("typing:"), "nothing of it is written down, or synced", traces());
   // "not on this site" isn't either
   const at = await spot(page);
   await page.mouse.move(at[0], at[1] + 48);

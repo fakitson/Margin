@@ -883,6 +883,57 @@ for (const h of ["margin-notes", "margin-page"]) {
   const after = await at();
   ok(before.shows && after.shows, "website: you scrolled while waiting, and you still see what you type when the answer comes", { before, after });
 }
+// Half a follow-up typed, and the page loads again (the browser put the tab to sleep): your words are still there.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await wait(300);
+  await sw.evaluate(() => chrome.storage.local.get(null).then((all) => chrome.storage.local.remove(Object.keys(all).filter((k) => k.startsWith("typing:"))))); // (the checks before this one)
+  const stored = () => sw.evaluate(() => chrome.storage.local.get(null).then((all) => Object.entries(all).filter(([k]) => k.startsWith("typing:")).map(([, v]) => v.text)));
+  const field = () => S(".card:has(.foot textarea) .foot textarea").first();
+  const again = async () => {
+    await page.reload();
+    await page.waitForFunction((h) => document.querySelector(h)?.shadowRoot?.querySelector(".card .foot textarea"), h, { timeout: 8000 }).catch(() => {});
+    await wait(900);
+    return (await field().count()) ? field().inputValue() : null;
+  };
+  await askLine(0, "Why there?");
+  (await next()).done("Because the wall holds it.");
+  await wait(900);
+  await field().click();
+  await page.keyboard.type("And what if the wall");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("gives way");
+  await wait(600);
+  const half = "And what if the wall\ngives way";
+  const got = await again();
+  ok(got === half, `${name}: half a follow-up typed, the page loads again: your words are still there`, got);
+  const grown = await field().evaluate((t) => t.closest(".field").offsetHeight).catch(() => 0);
+  ok(grown > 45, `${name}: ...both lines in sight`, grown);
+  await field().click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("?");
+  const got2 = await again(); // (at once: nothing had time to be saved but at the last moment)
+  ok(got2 === `${half}?`, `${name}: ...also when it loads again right after a key`, got2);
+  await field().click();
+  await page.keyboard.press("Enter");
+  const a = await next();
+  ok(/gives way\?/.test(a.prompt), `${name}: ...Enter asks it`, a.prompt.slice(-160));
+  a.done("Then it falls.");
+  await wait(900);
+  const got3 = await again();
+  if (await S(".card.folded").count()) await S(".card.folded .title").first().click(), await wait(600); // (websites: notes come back folded)
+  ok(got3 === "" && !(await stored()).length, `${name}: ...and once asked it's gone from the field, and from storage`, { field: got3, stored: await stored() });
+  await field().click();
+  await page.keyboard.type("Never mind");
+  await wait(600);
+  const had = await stored();
+  await S(".card .title").first().hover();
+  await S('.card [data-act="del"]').first().click();
+  await wait(500);
+  const left = await stored();
+  ok(had.join() === "Never mind" && !left.length, `${name}: delete the note, and what you typed in it isn't kept either`, { had, left });
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

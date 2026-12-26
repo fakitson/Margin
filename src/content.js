@@ -9,7 +9,7 @@ var __marginMain = () => {
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-    stranded, sign, isOwn, wrote, firstTap,
+    stranded, sign, isOwn, wrote, firstTap, typing,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
@@ -2289,16 +2289,22 @@ ${followRule(note, turn.q)}`;
     card.addEventListener("input", (e) => e.target.closest && e.target.closest(".foot textarea") && showField(card));
     ownScroll(card, () => (rec.follow = false));
     INPUT_EVENTS.forEach((t) => card.addEventListener(t, (e) => e.target.closest && e.target.closest("input, textarea") && e.stopPropagation()));
+    typed.watch(card.dataset.id, card);
     return rec;
   }
 
   const halfTyped = new Map(); // note id -> what you were typing in it when it went (you looked at another chat, deleted it): there again when it's back
-  function destroyRec(id) {
+  const typed = typing({
+    may: (id) => convKey && convKey !== HERE && store.notes.some((n) => n.id === id),
+    put: (id, text) => (fill(live.get(id).card.querySelector(".foot textarea"), text), fitField(live.get(id).card)),
+  });
+  function destroyRec(id, gone) {
     const rec = live.get(id);
     if (!rec) return;
     if (id === big.id) big.close({ quick: true });
     const { value } = rec.card.querySelector(".foot textarea") || {};
     if (norm(value)) halfTyped.set(id, value);
+    typed.leave(id, gone);
     ro.unobserve(rec.card);
     rec.card.remove();
     rec.pin.remove();
@@ -2721,7 +2727,7 @@ ${followRule(note, turn.q)}`;
   function takeOff(note) {
     store.notes.splice(store.notes.indexOf(note), 1);
     easeRoom = true;
-    destroyRec(note.id);
+    destroyRec(note.id, true);
     contexts.delete(note.id);
     const running = inflight.get(note.id);
     if (running) running.abort(); // stop an answer that's still arriving
@@ -4935,6 +4941,7 @@ ${followRule(note, turn.q)}`;
     else if (saveTimer) save();
     putAway();
     waiting.delete(HERE); // (a chat without an address is gone once you leave it)
+    typed.save();
     convKey = k;
     closePalette();
     root.querySelectorAll(".toast").forEach((t) => t.remove()); // its Undo belongs to the chat you left

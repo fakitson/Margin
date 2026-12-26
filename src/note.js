@@ -88,6 +88,69 @@ globalThis.MarginNote = {
       return still;
     };
 
+    // ---------- a half-typed follow-up ----------
+    // The browser puts a tab you left to sleep, and loads the page again when you're back. What you
+    // were typing in a note is there again. (Gone once it's sent or its note is deleted; after a week
+    // in any case: background.js.) may(id): is that note kept at all? put(id, text): into its field.
+    const typing = ({ may, put }) => {
+      const keyOf = (id) => `typing:${id}`;
+      const cards = new Map();
+      const kept = new Map(); // note id -> what's stored
+      const looked = new Set();
+      const due = new Set();
+      let ask = [];
+      let timer = 0;
+      const quietly = (fn) => {
+        try {
+          return alive() ? fn().catch(() => null) : Promise.resolve(null);
+        } catch {
+          return Promise.resolve(null); // (Margin was just updated)
+        }
+      };
+      const field = (id) => cards.get(id)?.querySelector(".foot textarea");
+      function write() {
+        clearTimeout(timer);
+        timer = 0;
+        for (const id of due) {
+          const f = field(id);
+          const text = f && may(id) && norm(f.value) ? f.value : "";
+          if (!f || text === (kept.get(id) || "")) continue;
+          kept.set(id, text);
+          quietly(() => (text ? chrome.storage.local.set({ [keyOf(id)]: { text, at: Date.now() } }) : chrome.storage.local.remove(keyOf(id))));
+        }
+        due.clear();
+      }
+      const soon = (id) => (due.add(id), (timer = timer || setTimeout(write, 300)));
+      async function look() {
+        const ids = ask;
+        ask = [];
+        const all = await quietly(() => chrome.storage.local.get(ids.map(keyOf)));
+        for (const id of ids) {
+          const { text } = (all || {})[keyOf(id)] || {};
+          if (!text || kept.has(id) || !may(id)) continue;
+          kept.set(id, text);
+          if (field(id) && !norm(field(id).value)) put(id, text);
+        }
+      }
+      hear(window, "pagehide", write);
+      return {
+        save: write,
+        watch(id, card) {
+          cards.set(id, card);
+          for (const t of ["input", "click", "keyup"]) card.addEventListener(t, () => soon(id));
+          if (looked.has(id)) return void soon(id); // (it's back: Undo)
+          looked.add(id);
+          if (ask.push(id) === 1) setTimeout(look);
+        },
+        // its card goes: the note is still there, or it's deleted (gone)
+        leave(id, gone) {
+          if (due.has(id)) write();
+          cards.delete(id);
+          if (gone && kept.get(id)) kept.delete(id), quietly(() => chrome.storage.local.remove(keyOf(id)));
+        },
+      };
+    };
+
     // ---------- waiting for an answer ----------
     const CUT_OFF = "The answer was cut off part way. Try again for the rest.";
     // An answer that was on its way when the page went away still comes when you're back (resume),
@@ -140,7 +203,7 @@ globalThis.MarginNote = {
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
       calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-      stranded, sign, isOwn, wrote, firstTap,
+      stranded, sign, isOwn, wrote, firstTap, typing,
     };
   },
 };

@@ -11,7 +11,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Long follow-up? See all of it.** The field grows as you type. Shift+Enter: a new line. Pasted code keeps its lines. On a small screen it never hides behind the message box.
 - **The end of the answer stays in sight.** Press into a note while its answer is coming: it now grows upwards when there's no room below.
 - **Buttons don't run away.** Your mouse gets to a note's button or field just as its answer comes in: it holds still till you've pressed. And Margin's own button no longer lies on them: it waits beside your note.
-- **Half a follow-up typed? Double-click another line anyway.** In chats that did nothing. Your words wait in their note.
+- **Half a follow-up typed? It waits for you.** Even if the page reloads, or the browser put the tab to sleep. And you can double-click another line meanwhile.
 - **Pinned notes stay whole.** No more half a note behind the message box. And unpinning can't hit the ✕ by accident any more.
 - **Double-click works on more websites.** Also where every word sits in a box of its own, where the site blocks selecting text, or in plain text files.
 - **Very long websites stay fast.** Margin rests while you read, and the box opens at once.

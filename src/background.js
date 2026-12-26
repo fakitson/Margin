@@ -1280,7 +1280,14 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 // (also after an update or a reinstall: Margin restarts then too, and forgets the tabs it had open)
 chrome.runtime.onInstalled.addListener(() => closeLeftoverHelpers());
+// What you half typed in a note is kept for a week (typing in note.js).
+const dropOldTyping = async () => {
+  const all = await chrome.storage.local.get(null).catch(() => ({}));
+  const old = Object.keys(all).filter((k) => k.startsWith("typing:") && !(Date.now() - (all[k] || {}).at < 7 * 864e5));
+  if (old.length) await chrome.storage.local.remove(old).catch(() => {});
+};
 chrome.runtime.onStartup.addListener(() => {
+  dropOldTyping();
   closeLeftoverHelpers();
   makeMenu();
   syncEverywhere(false);

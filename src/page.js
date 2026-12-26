@@ -20,7 +20,7 @@
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, seen, offline, stranded, sign,
-    isOwn, wrote, firstTap,
+    isOwn, wrote, firstTap, typing,
   } = globalThis.MarginNote.create();
   let retired = false;
   // In Margin's own PDF viewer (src/pdf.js): what the PDF is. Notes are kept under its address,
@@ -1924,6 +1924,7 @@ ${globalThis.MarginMd.css}
     // you're writing, or resting on a quick question (not just passing over it): you're about to ask
     let rest = 0;
     card.addEventListener("input", () => (getReady(true), showField(card)));
+    typed.watch(note.id, card);
     card.addEventListener("pointerover", (e) => (clearTimeout(rest), (rest = e.target.closest("[data-q], [data-word]") ? setTimeout(getReady, 120, true) : 0)));
     card.addEventListener("pointerleave", () => clearTimeout(rest));
     card.addEventListener("keydown", (e) => {
@@ -2073,10 +2074,21 @@ ${globalThis.MarginMd.css}
   });
 
   const halfTyped = new Map(); // note id -> what you were typing in it when it went (you deleted it): there again when it's back
-  function takeOff(note) {
+  const typed = typing({
+    may: (id) => !PRIVATE && notes.some((n) => n.id === id && n.turns.length && (!PDF || n.keep)),
+    put(id, text) {
+      const { card } = cards.get(id);
+      card.querySelector(".field textarea").value = text;
+      const note = notes.find((n) => n.id === id);
+      if (note.folded) (note.folded = false), render(note), layoutSoon(); // (notes come back folded: this one you're in the middle of)
+      fitField(card);
+    },
+  });
+  function takeOff(note, gone) {
     if (note.id === big.id) big.close({ quick: true });
     const { value } = cards.get(note.id)?.card?.querySelector(".field textarea") || {};
     if (note.turns.length && norm(value)) halfTyped.set(note.id, value);
+    typed.leave(note.id, gone);
     notes.splice(notes.indexOf(note), 1);
     const rec = cards.get(note.id);
     if (rec) {
@@ -2104,7 +2116,7 @@ ${globalThis.MarginMd.css}
   function takeAway(note) {
     const i = notes.indexOf(note);
     if (i < 0) return;
-    takeOff(note);
+    takeOff(note, true);
     if (!note.turns.length) return; // a question box you closed: nothing to undo
     dropped.add(note);
     if (filed && note.url === shownFor) filed.delete(note.id), save();

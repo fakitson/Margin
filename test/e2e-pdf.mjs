@@ -398,8 +398,14 @@ ok(!(asked.files || []).length, "a line of words goes without a picture");
 const KEY = "margin-web:https://school.example/files/lecture.pdf";
 await page.waitForTimeout(500);
 ok((await stored(KEY)) === undefined, "a note you don't keep isn't saved anywhere");
+const halfTyped = () => sw.evaluate(() => chrome.storage.local.get(null).then((all) => Object.entries(all).filter(([k]) => k.startsWith("typing:")).map(([, v]) => v.text)));
+await M(".card .foot textarea").fill("And half");
+await page.waitForTimeout(600);
+ok(!(await halfTyped()).length, "...nor what you half typed in it", await halfTyped());
 await M(".card .keep").click();
 await page.waitForTimeout(500);
+ok((await halfTyped()).join() === "And half", "...only once you keep it", await halfTyped());
+await M(".card .foot textarea").fill("");
 const kept = await stored(KEY);
 ok(kept && kept.pdf === true && kept.notes.length === 1 && kept.notes[0].keep === true && kept.notes[0].page === 1 && kept.title === "ME 201 Lecture Notes", "Keep saves it with the PDF, and its page", kept && { title: kept.title, n: kept.notes.length, page: (kept.notes[0] || {}).page });
 ok((await M(".card .keep").textContent()).includes("Kept"), "and the button says Kept");
@@ -805,6 +811,7 @@ await menu.locator("#openPdf").evaluate((b) => b.click());
 const local = await viewerOpens;
 await local.waitForLoadState();
 ok(local.url() === `chrome-extension://${extId}/src/pdf.html`, "Settings → Open a PDF opens Margin's viewer");
+await local.locator("#empty").waitFor({ timeout: 3000 }).catch(() => {}); // (its script runs just after the page has loaded)
 ok((await local.locator("#empty").isVisible()) && (await local.locator("#choose").textContent()) === "Choose a PDF…", "which asks for a PDF (or a drop)");
 {
   const c = await local.locator("#empty .card").boundingBox();
