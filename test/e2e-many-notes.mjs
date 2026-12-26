@@ -119,7 +119,9 @@ const wordsAt = () =>
   page.evaluate(() => {
     const p = document.querySelector("margin-notes").shadowRoot.querySelector('.card[data-id="n20"] .a:last-child p'); // (the answer in sight)
     const r = p.getBoundingClientRect();
-    return [r.x + 10, r.y + 8, r.x + 90];
+    const b = p.closest(".body").getBoundingClientRect(); // (how far it's scrolled differs with a computer's fonts)
+    const y = (Math.max(r.top, b.top) + Math.min(r.bottom, b.bottom)) / 2;
+    return [r.x + 10, y, r.x + 90];
   });
 let inNote = await wordsAt();
 await page.mouse.click(inNote[0], inNote[1]);
