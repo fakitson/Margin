@@ -314,7 +314,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 /* (in a slim note they stand closer together, so more of the question stays readable beside them) */
 .card.slim .hbs { gap: 0; padding-inline: 20px 0; }
 .card.slim .title[dir="rtl"] ~ .hbs { padding-inline: 0 20px; }
-.card.slim .hbs .hb { width: 22px; }
+.card.slim:not(.big) .hbs .hb { width: 22px; }
 .pinned .head .title { padding-inline-end: 24px; }
 .pinned:not(:hover) .hbs:not(:focus-within) { opacity: 1; background: none; padding: 0; }
 .pinned:not(:hover) .hbs:not(:focus-within) .hb:not(.on) { display: none; }
@@ -1772,7 +1772,8 @@ ${globalThis.MarginMd.css}
       card.classList.toggle("asking", asking);
       card.classList.toggle("busy", !!note.busy);
       card.classList.toggle("on", asking || note.id === focusedId);
-      redraw(card, html);
+      const field = redraw(card, html);
+      if (halfTyped.has(note.id)) (field.value = halfTyped.get(note.id)), halfTyped.delete(note.id), fitField(card);
       hintFor(card);
     });
     if (pic) paintThumb(note, card);
@@ -2069,8 +2070,11 @@ ${globalThis.MarginMd.css}
     },
   });
 
+  const halfTyped = new Map(); // note id -> what you were typing in it when it went (you deleted it): there again when it's back
   function takeOff(note) {
     if (note.id === big.id) big.close({ quick: true });
+    const { value } = cards.get(note.id)?.card?.querySelector(".field textarea") || {};
+    if (note.turns.length && norm(value)) halfTyped.set(note.id, value);
     notes.splice(notes.indexOf(note), 1);
     const rec = cards.get(note.id);
     if (rec) {

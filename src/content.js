@@ -2492,7 +2492,7 @@ ${followRule(note, turn.q)}`;
       <div class="grip" title="Drag to resize"></div>`);
     card.querySelector(".head").setAttribute("aria-label", title);
     if (input !== oldInput) {
-      if (halfTyped.has(note.id)) (input.value = halfTyped.get(note.id)), halfTyped.delete(note.id);
+      if (halfTyped.has(note.id)) (input.value = halfTyped.get(note.id)), halfTyped.delete(note.id), fitField(card);
       liveField(input);
     }
     // (the button you were on, or if that's gone, the field for your next question)

@@ -674,6 +674,8 @@ for (const [n, q] of [[0, "LONG"], [1, "why?"]]) { // prettier-ignore
     if (way === "its button") {
       ok(inTheMiddle(l, [1440, 900]) && l.shade === 1 && l.big.type >= 16 && l.big.type > l.type + 2 && l.big.inside, "website: a note opens in the middle of the screen, in bigger type", { big: l.big, small: l.type });
       ok(l.big.buttons.sort().join() === "copy,expand", "website: ...with two buttons: copy it, and back to small", l.big.buttons);
+      const round = await S(".card.big").evaluate((c) => [c.matches(".slim"), ...[...c.querySelectorAll(".hbs .hb")].filter((b) => b.offsetWidth).map((b) => `${b.offsetWidth}x${b.offsetHeight}`)]);
+      ok(round.join() === "true,32x32,32x32", "website: ...as round as in chats, also when the note beside its line is narrow", round);
       ok(/tide pool/i.test(l.big.quote) && same(l.places, was.places) && l.scrolled === was.scrolled, "website: ...with its line on top; its place stays free and nothing behind it moves", { quote: l.big.quote, was: was.places, now: l.places });
       await page.mouse.move(720, 450);
       await page.mouse.wheel(0, 2000);

@@ -581,6 +581,30 @@ for (const h of ["margin-notes", "margin-page"]) {
   if (b) b.done("Yes.");
   await until2((l) => !l.busy);
 }
+// You delete a note while you're writing in it, and Undo: it's back as it was, with what you had typed.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  const a = await next();
+  a.done("- **Hogging:** the beam bends like a frown, and it does so over its whole length.\n- **Sagging:** it bends like a smile.\n\n".repeat(5));
+  await until2((l) => !l.busy);
+  await wait(500);
+  const typed = "and with no load at all, is the moment still there, or does it go away, and what about the slope?";
+  await S(".card:has(.turns) .foot :is(input, textarea)").first().click();
+  await page.keyboard.type(typed);
+  await wait(300);
+  const now = () => S(".card:has(.turns)").first().evaluate((c) => ({ text: c.querySelector(".foot :is(input, textarea)").value, high: c.offsetHeight, field: c.querySelector(".field").offsetHeight }));
+  const was = await now();
+  await S('.card:has(.turns) [data-act="del"]').first().click();
+  await S(".toast button", { hasText: "Undo" }).click();
+  await S(".card:has(.turns)").first().waitFor();
+  await page.mouse.move(700, 880);
+  await S(".card:has(.turns) .title").first().click();
+  await wait(600);
+  let back = await now();
+  if (!back.field) await S(".card:has(.turns) .title").first().click(), await wait(600), (back = await now()); // (it was open: the press folded it)
+  ok(back.text === typed && back.field === was.field && Math.abs(back.high - was.high) <= 1, `${name}: deleted by mistake while you write in it: Undo brings your words back too`, { was, back });
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();
