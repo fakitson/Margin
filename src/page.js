@@ -1378,13 +1378,20 @@ ${globalThis.MarginMd.css}
           .catch(() => {})
           .finally(() => (w.checking = false));
       }, 2000);
-      const ask = () => chrome.runtime.sendMessage({ type: "page-ask", reqId, ...payload });
+      const ask = (w.ask = () => chrome.runtime.sendMessage({ type: "page-ask", reqId, ...payload }));
       ask().catch(() => {
         waiting.delete(reqId);
         reject(new Error("Margin was just updated. Reload this page and ask again."));
       });
     });
   }
+
+  // You went to another page and came Back: nothing reached this one meanwhile. An answer that's
+  // finished by now is waiting in the background part, one on its way goes on (neither is asked twice).
+  hear(window, "pageshow", (e) => {
+    if (!e.persisted || !alive()) return;
+    for (const w of waiting.values()) (w.heard = Date.now()), w.ask().catch(() => {});
+  });
 
   // The question box is open, or (sure) you're writing in it: the AI gets ready meanwhile (pageWarm in background.js)
   const readied = {};
