@@ -816,6 +816,32 @@ for (const h of ["margin-notes", "margin-page"]) for (const what of ["button", "
   long.done("");
   await wait(300);
 }
+// You go for the field to type your next question, and the answer above it grows: the field holds still.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await wait(300);
+  await askLine(0, "Why there?");
+  const long = await next();
+  await page.mouse.move(420, 20);
+  const text = "It bends down. The moment falls to zero at the tip, and so on, all the way. ";
+  long.say(text);
+  await wait(700);
+  const field = S(".card:has(.foot textarea) .foot textarea").first();
+  const b = await field.boundingBox();
+  await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 4 });
+  long.say(text.repeat(2));
+  await wait(400);
+  const held = await field.boundingBox();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.type("And");
+  await wait(900);
+  const later = await field.boundingBox();
+  ok(Math.abs(held.y - b.y) < 1 && (await field.inputValue()) === "And" && later.y > held.y + 20, `${name}: you go for the field while the answer grows: it holds still, you click and type, and the note grows on`, { was: Math.round(b.y), held: Math.round(held.y), later: Math.round(later.y), typed: await field.inputValue() });
+  long.done("");
+  await wait(300);
+}
 // ...and when you scrolled a bit while waiting: only as far as what you type needs it.
 {
   const h = "margin-page";
