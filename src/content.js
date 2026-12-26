@@ -3214,7 +3214,14 @@ ${followRule(note, turn.q)}`;
       });
   }
   // Its line is there, but in a part of the answer that's closed: its note goes with it
-  const shut = (note, el) => LAYER.shutAway(el, boxOf(el, note.part), el.getBoundingClientRect());
+  const shut = (note, el, line = boxOf(el, note.part)) => LAYER.shutAway(el, line, el.getBoundingClientRect());
+  // (while you scroll it's asked in every frame, for every note: one that's far away can wait a second)
+  function shutThen(note, rec, el, line) {
+    const now = performance.now();
+    const far = line.bottom < -innerHeight || line.top > innerHeight * 2;
+    if (!far || !rec.shut || rec.shut.el !== el || now - rec.shut.at > 1000) rec.shut = { el, at: now, is: shut(note, el, line) };
+    return rec.shut.is;
+  }
   // Its line isn't there (the answer changed since), or can't be told from others: the note is
   // pinned on screen, so it never just vanishes. Put notes back returns it to its line.
   const GONE_LINE = "Its line is gone. The note is pinned here.";
@@ -3999,7 +4006,8 @@ ${followRule(note, turn.q)}`;
       let el = findAnchor(note);
       if (el) sought.delete(note.id);
       setLost(note, el || note.busy ? "" : whyLost(note));
-      if (el && shut(note, el)) el = null;
+      const line = el && boxOf(el, note.part);
+      if (el && shutThen(note, live.get(note.id), el, line)) el = null;
       if (!el && note.mode !== "pin") {
         show(rec.card, false);
         show(rec.pin, false);
@@ -4007,7 +4015,7 @@ ${followRule(note, turn.q)}`;
       }
       const it = { note, rec, el };
       if (el) {
-        it.r = boxOf(el, note.part);
+        it.r = line;
         it.mr = colRect(el);
         it.onScreen = it.r.bottom > chatView.top && it.r.top < chatView.bottom;
         rec.lineSeen = it.r.top >= chatView.top && it.r.top < Math.min(foot, chatView.bottom - 12);

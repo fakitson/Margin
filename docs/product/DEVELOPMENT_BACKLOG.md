@@ -15,3 +15,4 @@ Approved, actionable work. Ideas that aren't approved yet are in [IDEAS.md](IDEA
 | B9 | Pictures: try claude.ai's per-chat upload first; consider bringing the helper tab forward if a background paste fails | Proposed | From the [pictures research](reports/2026-12-pictures-research.md). Decide after B1 and B2. |
 | B10 | Real-site checks by the Product Owner | Planned | Ten minutes: [plans/real-site-checklist.md](plans/real-site-checklist.md). |
 | B11 | Double-click text inside embedded frames and closed-off page parts ("shadow DOM") | Proposed | Nothing happens there today. Rare on pages people read. Checked Dec 25: copies of five real sites, full and half screen, all fine. |
+| B12 | Chats in private windows: keep the notes, or not? | Proposed | Today they're kept, like in any window. Websites: not kept (found and fixed Dec 26). For the Product Owner: the chat itself stays in your account, so notes that vanish could surprise. |

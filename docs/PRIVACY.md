@@ -25,6 +25,8 @@ ChatGPT and Gemini answer in a background tab next to yours.
 
 They're saved in your browser. With sync on, they follow your browser login (Chrome or Edge) to your other computers, newest first: browsers give extensions only 100 KB for that. Settings can also keep a copy in a folder, as plain text files.
 
+**Private windows:** Margin is off there unless you allow it. If you do, notes on websites live in the open page only. Nothing is saved.
+
 ## What the browser asks
 
 - **"Read and change data on websites":** to see which line you double-click. Only if you switch on *Any website*.

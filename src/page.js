@@ -36,6 +36,7 @@
   // ---------- settings ----------
   let defaultLen = 0; // how long answers are: Brief unless you say otherwise (Settings → Answer length)
   let offHere = false; // you said "not on this site"
+  let offNow = false; // ...in a private window: that isn't written down either
   let auto = false; // "Ask Margin on every website" is on
   let chipOn = true; // the "Summarise" button beside an article's headline
   let askOn = true; // the small "Ask" in the corner of a picture you point at
@@ -49,6 +50,16 @@
   let shownFor = address();
   let shownAt = placeNow();
   const keyOf = (note) => `margin-web:${note.url}`;
+  // In a private window nothing is written down: its notes live in this page, and go with it.
+  const PRIVATE = !PDF && !!chrome.extension && chrome.extension.inIncognitoContext === true;
+  const inHand = new Map();
+  const disk = !PRIVATE
+    ? chrome.storage.local
+    : {
+        get: async (key) => (inHand.has(key) ? { [key]: JSON.parse(inHand.get(key)) } : {}),
+        set: async (o) => Object.entries(o).forEach(([key, v]) => inHand.set(key, JSON.stringify(v))),
+        remove: async (key) => void inHand.delete(key),
+      };
   const sameTitle = (n) => norm(n.pageTitle).replace(/^\(\d+\) /, "") === pageTitle().replace(/^\(\d+\) /, "");
   const ownPage = (n) => n.url === shownFor && (n.at === undefined ? !shownAt || sameTitle(n) : n.at === shownAt); // (undefined: made before Margin kept it)
   const readSettings = () =>
@@ -56,7 +67,7 @@
       .get(["length", "pageOff", "everywhereActive", "summaryChip", "pictureAsk", "web"])
       .then((r) => {
         if (Number.isInteger(r.length)) defaultLen = r.length;
-        offHere = !!(r.pageOff || {})[location.hostname];
+        offHere = offNow || !!(r.pageOff || {})[location.hostname];
         auto = !!r.everywhereActive;
         chipOn = r.summaryChip !== false;
         askOn = r.pictureAsk !== false;
@@ -85,7 +96,7 @@
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local" || !alive()) return;
     const here = ch[`margin-web:${shownFor}`];
-    if (here && !isOwn(here.newValue)) filed && webOn ? take(here.newValue) : (missed = true); // (not this tab's own save)
+    if (here && !PRIVATE && !isOwn(here.newValue)) filed && webOn ? take(here.newValue) : (missed = true); // (not this tab's own save)
     if (ch.length || ch.pageOff || ch.everywhereActive || ch.summaryChip || ch.pictureAsk) readSettings().then(() => placeChip());
     if (ch.web) readSettings().then(applyWeb);
   });
@@ -1633,7 +1644,7 @@ ${globalThis.MarginMd.css}
     // Just asked in another tab: its question is saved a moment before the lock is there
     await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(0, (note.unfinished || 0) + 1000 - Date.now()))));
     if (navigator.locks) await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
-    const r = still() && (await chrome.storage.local.get(key).catch(() => ({})));
+    const r = still() && (await disk.get(key).catch(() => ({})));
     elsewhere.delete(note.id);
     if (!still()) return;
     const now = ((r[key] || {}).notes || []).find((n) => n.id === note.id);
@@ -2221,6 +2232,7 @@ ${globalThis.MarginMd.css}
   let missed = false; // (it changed meanwhile)
   const IS_PDF = PDF ? { pdf: true } : {}; // (Your notes says so, and opens it in the viewer)
   let saveTimer = 0;
+  let toldPrivate = false; // (once is enough)
   let fails = 0; // how often in a row a save didn't work
   function save() {
     clearTimeout(saveTimer);
@@ -2247,13 +2259,14 @@ ${globalThis.MarginMd.css}
       const updated = Date.now();
       const title = address() === shownFor || !filed.size ? pageTitle() : list.at(-1).pageTitle;
       const key = `margin-web:${shownFor}`;
-      const done = await (list.length ? chrome.storage.local.set({ [key]: { title, url: shownFor, ...IS_PDF, updated, by: sign(), notes: list } }) : chrome.storage.local.remove(key)).then(() => true, () => false);
+      const done = await (list.length ? disk.set({ [key]: { title, url: shownFor, ...IS_PDF, updated, by: sign(), notes: list } }) : disk.remove(key)).then(() => true, () => false);
       fails = done ? 0 : fails + 1;
       if (!done && !saveTimer && key === `margin-web:${shownFor}`) {
         saveTimer = setTimeout(write, Math.min(fails, 10) * 1000); // (once more in a moment)
         if (fails === 3) toast("Couldn't save your notes yet. Trying again.", 5000);
       }
     }
+    if (PRIVATE && !toldPrivate && all.some((n) => !n.busy && n.turns[0].a)) (toldPrivate = true), toast("Private window: notes here aren't kept.", 5000);
     if (shut && webOn) await loadNotes(3); // (they come first, then they're saved with this: take)
     for (const n of all) if (!here.includes(n) && !(filed && n.url === shownFor)) await saveApart(n, "back");
   }
@@ -2266,11 +2279,11 @@ ${globalThis.MarginMd.css}
     (apart = apart.then(async () => {
       if (!alive()) return;
       const key = keyOf(note);
-      const page = (await chrome.storage.local.get(key))[key] || { title: note.pageTitle, url: note.url, ...IS_PDF, notes: [] };
+      const page = (await disk.get(key))[key] || { title: note.pageTitle, url: note.url, ...IS_PDF, notes: [] };
       const i = page.notes.findIndex((n) => n && n.id === note.id);
       if (i < 0 && how !== "back") return; // deleted meanwhile
       page.notes.splice(i < 0 ? page.notes.length : i, i < 0 ? 0 : 1, ...(how === "gone" || !worth(note) ? [] : [kept(note)]));
-      await (page.notes.length ? chrome.storage.local.set({ [key]: { ...page, updated: Date.now() } }) : chrome.storage.local.remove(key));
+      await (page.notes.length ? disk.set({ [key]: { ...page, updated: Date.now() } }) : disk.remove(key));
     }).catch(() => {}));
   hear(window, "pagehide", () => (saveTimer || notes.some((n) => n.busy)) && write());
   hear(window, "pageshow", (e) => e.persisted && webOn && loadNotes()); // (Back brought the page as you left it: its notes may have changed since)
@@ -2279,7 +2292,7 @@ ${globalThis.MarginMd.css}
     const url = shownFor;
     const key = `margin-web:${url}`;
     missed = false;
-    const r = await chrome.storage.local.get(key).catch(() => null);
+    const r = await disk.get(key).catch(() => null);
     if (url !== shownFor || retired) return;
     if (missed) return loadNotes();
     // They couldn't be read. That's not "no notes": a new one is only added to them until they can (see write).
@@ -3479,7 +3492,8 @@ ${globalThis.MarginMd.css}
   }
   function notHere() {
     hidePill();
-    chrome.storage.local
+    if (PRIVATE) offHere = offNow = true;
+    else chrome.storage.local
       .get("pageOff")
       .then(({ pageOff }) => chrome.storage.local.set({ pageOff: { ...(pageOff || {}), [location.hostname]: true } }))
       .catch(() => {});
