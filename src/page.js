@@ -1354,20 +1354,25 @@ ${globalThis.MarginMd.css}
   // name, which the browser lets go of when that page is gone: while another tab with this page
   // is at it, this one waits and takes the answer from there. Else it's asked for again (one the
   // background still has isn't asked twice: it goes by the same reqId).
-  const elsewhere = new Set(); // ids of the notes another tab may still be answering
+  const elsewhere = new Map(); // ids of the notes another tab may still be answering → the latest try
   async function resume(note) {
     const key = keyOf(note);
     const turn = note.turns.at(-1);
     const had = turn.a;
     turn.a = ""; // (the three dots turn until it's here)
     note.busy = true;
-    elsewhere.add(note.id);
-    const still = () => !retired && notes.includes(note) && note.busy;
+    const me = { had };
+    elsewhere.set(note.id, me);
+    const mine = () => elsewhere.get(note.id) === me; // (you deleted it and took that back: a later try sees to it)
+    const still = () => !retired && notes.includes(note) && note.busy && mine();
     await seen();
+    // Just asked in another tab: its question is saved a moment before the lock is there (as in the chats)
+    await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(0, note.unfinished + 1000 - Date.now()))));
     if (navigator.locks) await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
     const r = still() && (await chrome.storage.local.get(key).catch(() => ({})));
-    elsewhere.delete(note.id);
-    if (!still()) return;
+    const goes = still();
+    if (mine()) elsewhere.delete(note.id);
+    if (!goes) return;
     const now = ((r[key] || {}).notes || []).find((n) => n.id === note.id);
     note.busy = false;
     if (now && !now.unfinished) {
@@ -1377,7 +1382,9 @@ ${globalThis.MarginMd.css}
       render(note);
       return void goOn(note);
     }
-    if (!inTime(note)) return render(Object.assign(note, { turns: now ? now.turns : note.turns, error: cutOff(now || note) }));
+    // (as it's stored: when it failed in the other tab, that's said here too, and not asked again)
+    const { turns, unfinished, reqId } = now || note;
+    if (!inTime({ unfinished })) return render(Object.assign(note, { turns, unfinished, reqId, error: cutOff(now || note) }));
     await askAgain(note, had);
   }
   // No connection: a question waits, and goes out by itself once you're back (as in the chats)
@@ -1794,6 +1801,7 @@ ${globalThis.MarginMd.css}
   function takeAway(note) {
     const i = notes.indexOf(note);
     if (i < 0) return;
+    const { had } = elsewhere.get(note.id) || {}; // (what had arrived of an answer that's fetched again)
     takeOff(note);
     if (!note.turns.length) return; // a question box you closed: nothing to undo
     dropped.add(note);
@@ -1803,6 +1811,8 @@ ${globalThis.MarginMd.css}
     if (note.session) chrome.runtime.sendMessage({ type: "session-unnote", key, id: note.id }).catch(() => {}); // (out of its session too)
     return () => {
       dropped.delete(note);
+      elsewhere.delete(note.id);
+      if (had && !note.turns.at(-1).a) note.turns.at(-1).a = had;
       note.busy = running.has(note.id);
       if (!ownPage(note)) saveApart(note, "back"); // (you've gone on to another page)
       else {
@@ -1810,7 +1820,9 @@ ${globalThis.MarginMd.css}
         anchor(note);
         render(note);
         save();
-        goOn(note);
+        // (its answer was still to come: saved first, then it's fetched)
+        if (note.unfinished && !note.busy && inTime(note)) write().then(() => notes.includes(note) && !note.busy && (resume(note), render(note)));
+        else goOn(note);
       }
       if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
     };
