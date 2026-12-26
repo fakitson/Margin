@@ -92,3 +92,4 @@
 - **Delete and Undo while an answer is coming:** right every time, on websites and in all three chats (on our copies).
 - **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
 - **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. Fixed, not released yet.
+- **Press into a note while its answer is coming:** its end ran out of the window, in chats and on websites. Now the note grows upwards. Found by clicking and typing at random. Fixed, not released yet.

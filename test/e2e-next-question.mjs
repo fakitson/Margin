@@ -722,6 +722,89 @@ for (const h of ["margin-notes", "margin-page"]) {
   ok(!gone.shows && back.shows && back.note >= 0, `${name}: you scrolled on, and type: the note is back, all of it`, { gone, back });
 }
 
+// You press into a note while its answer is still coming: the note stays under your mouse, but its end
+// grew out of the window (behind the message box). Once there's no room below, it grows upwards.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await wait(300);
+  const spot = await page.evaluate((sel) => {
+    for (const p of document.querySelectorAll(sel)) {
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      const b = r.getClientRects()[0];
+      if (p.innerText.length > 30 && b.top > 420 && b.top < 720) return { x: b.left + 60, y: b.top + b.height / 2 };
+    }
+  }, where[h].lines);
+  await page.mouse.dblclick(spot.x, spot.y);
+  await wait(300);
+  await page.keyboard.type("Why there?\n");
+  (await next()).done("Short.");
+  await until2((l) => !l.busy);
+  await wait(700);
+  await page.keyboard.type("More\n");
+  const long = await next();
+  await wait(400);
+  const f = S(".card:has(.foot textarea)").first().locator(".foot textarea");
+  const box = await f.boundingBox();
+  await page.mouse.click(box.x + 30, box.y + 10);
+  const at = () => page.evaluate((h) => {
+    const b = document.querySelector(h).shadowRoot.activeElement.getBoundingClientRect();
+    const foot = document.querySelector(h === "margin-notes" ? ".scroll" : "nothing")?.getBoundingClientRect().bottom ?? innerHeight;
+    return { shows: b.top > 0 && b.bottom <= foot, bottom: Math.round(b.bottom), foot: Math.round(foot), scrolled: Math.round(scrollY + (document.querySelector(".scroll")?.scrollTop || 0)) };
+  }, h);
+  const before = await at();
+  const text = "It bends down. The moment falls to zero at the tip, and so on, all the way. ".repeat(20);
+  long.say(text.slice(0, 700));
+  await wait(900);
+  const coming = await at();
+  long.done(text.slice(700));
+  await until2((l) => !l.busy);
+  await wait(1200);
+  const after = await at();
+  ok(before.shows && coming.shows && after.shows && after.scrolled === before.scrolled, `${name}: you press into a note while its answer comes: all of it stays in sight, and the page stands still`, { before, coming, after });
+}
+// ...and when you scrolled a bit while waiting: only as far as what you type needs it.
+{
+  const h = "margin-page";
+  await page.setViewportSize({ width: 720, height: 560 });
+  await open(h);
+  await wait(300);
+  const line = await page.evaluate((sel) => {
+    for (const p of document.querySelectorAll(sel)) {
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      const b = r.getClientRects()[0];
+      if (p.innerText.length > 60 && b.top > 400) return { x: b.left + 60, y: b.top + b.height / 2 + scrollY };
+    }
+  }, where[h].lines);
+  await page.evaluate((y) => scrollTo(0, y - 151), line.y);
+  await wait(300);
+  await page.mouse.dblclick(line.x, line.y - (await page.evaluate(() => scrollY)));
+  await wait(300);
+  await page.keyboard.type("Why there?\n");
+  (await next()).done("Short.");
+  await until2((l) => !l.busy);
+  await wait(700);
+  await page.keyboard.type("More\n");
+  const long = await next();
+  await wait(300);
+  await page.mouse.move(240, 40);
+  await page.mouse.wheel(0, -110);
+  await wait(500);
+  const at = () => page.evaluate((h) => {
+    const b = document.querySelector(h).shadowRoot.activeElement.getBoundingClientRect();
+    return { shows: b.top > 0 && b.bottom <= innerHeight, bottom: Math.round(b.bottom), scrolled: Math.round(scrollY) };
+  }, h);
+  await page.keyboard.type("And the ne");
+  await wait(400);
+  const before = await at();
+  long.done("It bends down. The moment falls to zero at the tip, and so on, all the way. ".repeat(9) + "\n\n- one\n- two\n- three");
+  await until2((l) => !l.busy);
+  await wait(1200);
+  const after = await at();
+  ok(before.shows && after.shows, "website: you scrolled while waiting, and you still see what you type when the answer comes", { before, after });
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

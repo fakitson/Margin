@@ -2558,22 +2558,30 @@ ${globalThis.MarginMd.css}
   }
   // A note under (or above) its line may have no room there: the page scrolls along with it, also while its
   // answer grows, and your line stays in sight. Until you scroll yourself.
-  let along = null; // { id, till, goal }
+  let along = null; // { id, till, goal, field: only the field you type in (you had scrolled) }
   const goAlong = (id) => (along = { id, till: performance.now() + 900, goal: NaN });
   const stopAlong = () => (along = null);
   for (const t of ["wheel", "touchmove"]) hear(window, t, stopAlong, { capture: true, passive: true });
   hear(window, "pointerdown", (e) => e.target.clientWidth && e.offsetX >= e.target.clientWidth && stopAlong(), true); // (the scrollbar)
   hear(window, "keydown", (e) => /^(Page|Arrow|Home|End| )/.test(e.key) && !e.composedPath().includes(host) && stopAlong(), true);
+  // the note you're typing the next question in: how much of it lies below that field (or null)
+  function belowTyped(card) {
+    const field = card.querySelector(".foot textarea");
+    if (!field || field !== shadow.activeElement || !field.value) return null;
+    return card.getBoundingClientRect().bottom - field.getBoundingClientRect().bottom;
+  }
   function scrollAlong(it) {
     const now = performance.now();
     if (it.n.busy) along.till = now + 900;
     if (now > along.till) return stopAlong();
     const { top, bottom } = seenFor(it);
     const y = it.y - scrollY;
-    // (you're typing the next question in it: that stays in sight, and your line only if there's room)
-    const field = it.rec.card.querySelector(".foot textarea");
-    const writing = !!field && field === shadow.activeElement && !!field.value;
-    const d = it.up ? Math.min(0, y - top - EDGE) : Math.max(0, Math.min(y + it.open + EDGE - bottom, writing ? Infinity : it.top - scrollY - top - 2 * EDGE));
+    const under = it.side === "under";
+    const end = y + (under ? it.open : it.h); // (one beside its line makes its own room upwards as it grows)
+    const all = under && !along.field; // all of the note, or only the field you type in
+    const below = belowTyped(it.card); // (that one stays in sight, also when your line can't)
+    const need = Math.max(all ? it.top - scrollY - top - 2 * EDGE : 0, below == null ? 0 : end - below + 12 - bottom);
+    const d = it.up ? (all ? Math.min(0, y - top - EDGE) : 0) : Math.max(0, Math.min(end + EDGE - bottom, need));
     const box = it.rec.home.box || document.scrollingElement;
     const goal = Math.round(box.scrollTop + d);
     if (Math.abs(d) < 2 || Math.abs(goal - along.goal) < 2) return;
@@ -2590,10 +2598,10 @@ ${globalThis.MarginMd.css}
     const { top, bottom } = textSeen();
     const low = f.bottom + 12 - bottom;
     const d = f.top < top + 8 ? Math.max(low, card.getBoundingClientRect().top - top - 12) : Math.max(low, 0); // (above: all of the note, its answer comes there)
+    if (card.matches(".busy") && (!along || along.id !== id)) goAlong(id), (along.field = true); // (its answer is still coming: along with that)
     if (Math.abs(d) < 2) return;
     const box = rec.home.box || document.scrollingElement;
-    if (card.matches(".busy")) goAlong(id); // (its answer is still coming: along with that)
-    else stopAlong();
+    if (!card.matches(".busy")) stopAlong();
     box.scrollTo({ top: box.scrollTop + d, behavior: calm.matches ? "auto" : "smooth" });
   }
   // the part of the window its text shows in
@@ -2870,7 +2878,7 @@ ${globalThis.MarginMd.css}
   const pressing = stillness(layoutSoon); // (nothing moves while the mouse button is down on a note)
   // And it stays there while the mouse is still on it, so a second click never lands on something
   // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
-  let stay = null; // { id, dy: how far below the top of its line it is }
+  let stay = null; // { id, dy: how far below the top of its line it is, room: around that line, while its answer comes }
   function layout() {
     if (pressing.held) return;
     mount();
@@ -3015,8 +3023,13 @@ ${globalThis.MarginMd.css}
       // the note under your mouse stays where it is: the ones above it and below it keep clear
       const s = stay && stay.id === focusedId ? list.findIndex((it) => it.n.id === stay.id) : -1;
       if (s >= 0) {
-        list[s].behind = false;
-        list[s].y = list[s].top + stay.dy;
+        const it = list[s];
+        it.behind = false;
+        // (its answer is still coming: it stays only as long as there's room below, then it grows upwards)
+        const { top, bottom } = textSeen();
+        if (it.n.busy && !stay.room && it.side !== "under" && it.bottom - scrollY > top && it.top - scrollY < bottom) stay.room = { above: it.top - scrollY - top, below: bottom - it.top + scrollY };
+        const lowest = stay.room ? Math.max(EDGE - stay.room.above, stay.room.below - highOf(it) - 12) : Infinity;
+        it.y = it.top + Math.min(stay.dy, lowest);
         for (let i = s - 1; i >= 0; i--) list[i].y = Math.min(list[i].y, list[i + 1].y - step(list[i]) + (thin(list[i]) ? 0 : list[i].more));
         for (let i = s + 1; i < list.length; i++) list[i].y = Math.max(list[i].y, list[i - 1].y + step(list[i - 1]));
       }
@@ -3128,7 +3141,7 @@ ${globalThis.MarginMd.css}
     if (wires.kept !== svg) wires.innerHTML = wires.kept = svg;
     if (moving) layoutSoon();
     const on = along && items.find((it) => it.n.id === along.id);
-    if (on && on.side === "under" && on.n.id === focusedId && !on.away) scrollAlong(on);
+    if (on && on.side && on.n.id === focusedId && !on.away) scrollAlong(on);
     // (something may lie over a note that's new, or that's somewhere else now)
     const places = `${innerWidth},${innerHeight};${items.map((it) => [it.n.id, Math.round(it.x - sx), Math.round(it.y - sy), Math.round(it.h)]).join(";")}`;
     if (places !== placesSeen) (placesSeen = places), lookout.moved();
@@ -3343,11 +3356,14 @@ ${globalThis.MarginMd.css}
     const room = it.n.id === anchorId || it.over ? it.rec.room : null;
     if (it.side === "under") return it.up ? it.top - it.h - 10 : it.bottom + 10;
     if (!room) return it.top + level;
+    // (over a picture that fills the window: below the button that closes it)
+    return it.top + Math.max((it.over ? 56 : EDGE) - room.above, Math.min(level, room.below - highOf(it) - 12));
+  }
+  // how high a note beside its line is, with its suggestions (there or not)
+  function highOf(it) {
     const row = it.n.turns.length ? it.rec.more || (it.w < 300 ? 78 : 42) : 0;
     const { top, bottom } = textSeen();
-    const high = Math.min(Math.max(it.h - it.more + row, SHORT), bottom - top - 2 * EDGE - 8);
-    // (over a picture that fills the window: below the button that closes it)
-    return it.top + Math.max((it.over ? 56 : EDGE) - room.above, Math.min(level, room.below - high - 12));
+    return Math.min(Math.max(it.h - it.more + row, SHORT), bottom - top - 2 * EDGE - 8);
   }
   // How much of a note's height is its suggestions (or was: they may still be closing). They push
   // what's below it down, never the note itself up.

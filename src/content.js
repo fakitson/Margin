@@ -3513,7 +3513,7 @@ ${followRule(note, turn.q)}`;
   const pressing = stillness(schedule); // (nothing moves while the mouse button is down on a note)
   // And it stays there while the mouse is still on it, so a second click never lands on something
   // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
-  let stay = null; // { id, dy: how far below the top of its line it is }
+  let stay = null; // { id, dy: how far below the top of its line it is, room: around that line, while its answer comes }
   // Inline mode makes room for notes with an empty block under the line. When you open or close one,
   // the text moves aside or closes up in one smooth move, and the line you pressed stays where it is:
   // it may be the first half of a double-click, and the second press has to land on it too.
@@ -3597,14 +3597,20 @@ ${followRule(note, turn.q)}`;
     const left = parseFloat(rec.card.style.left) || 0;
     const foot = footOf(left, left + (parseFloat(rec.card.style.width) || 0), vpTop, vpBottom);
     const line = Math.max(r.top - vpTop, top - r.bottom > 20 ? top - vpTop : 0) - 64; // (other notes in between, and no room for all: the note comes first)
-    const d = Math.min(end - foot, writing(rec.card) ? Infinity : line); // (you're typing the next question in it: that stays in sight)
+    const below = belowTyped(rec.card); // (what you type stays in sight, also when your line can't)
+    const d = Math.min(end - foot, Math.max(along.field ? 0 : line, below == null ? 0 : end - below - rowHigh(rec) + 12 - foot));
     const box = scroller || document.scrollingElement;
     const goal = Math.round(box.scrollTop + d);
     if (d < 2 || Math.abs(goal - along.goal) < 2) return;
     along.goal = goal;
     box.scrollTo({ top: goal, behavior: calm.matches ? "auto" : "smooth" });
   }
-  const writing = (card) => ((field) => !!field && field === shadow.activeElement && !!field.value)(card.querySelector(".foot textarea"));
+  // the note you're typing the next question in: how much of it lies below that field (or null)
+  function belowTyped(card) {
+    const field = card.querySelector(".foot textarea");
+    if (!field || field !== shadow.activeElement || !field.value) return null;
+    return card.getBoundingClientRect().bottom - field.getBoundingClientRect().bottom;
+  }
   // You type in a note whose field is out of sight (behind the message box in a small window, or you
   // scrolled on): the chat moves just enough to show what you type.
   function showField(card) {
@@ -3614,9 +3620,10 @@ ${followRule(note, turn.q)}`;
     const { top, bottom } = pinView;
     const low = f.bottom + 12 - footOf(f.left, f.right, top, bottom);
     const d = f.top < top + 8 ? Math.max(low, card.getBoundingClientRect().top - top - 12) : Math.max(low, 0); // (above: all of the note, its answer comes there)
+    if (note.busy && (!along || along.id !== note.id)) along = { id: note.id, till: performance.now() + SETTLE, busy: true, field: true }; // (its answer is still coming: along with that)
     if (Math.abs(d) < 2) return;
     const box = scrollerOf(site.assistantMessages()[0]) || document.scrollingElement;
-    along = note.busy ? { id: note.id, till: performance.now() + SETTLE, busy: true } : null; // (its answer is still coming: along with that)
+    if (!note.busy) along = null;
     box.scrollTo({ top: box.scrollTop + d, behavior: calm.matches ? "auto" : "smooth" });
   }
   let lastAnchor = null;
@@ -4231,7 +4238,11 @@ ${followRule(note, turn.q)}`;
       const s = stay && stay.id === focusedId && stay.dy != null ? docked.findIndex((it) => !it.composer && it.note.id === stay.id) : -1;
       if (s >= 0) {
         behind.delete(docked[s].rec);
-        tops[s] = Math.min(docked[s].r.top + stay.dy, foot + rest - bare(docked[s]) - row(docked[s])); // (one that opens at the end of the chat grows upwards)
+        const { r, note } = docked[s];
+        // (its answer is still coming: it stays only as long as there's room below, then it grows upwards)
+        if (note.busy && !stay.room && r.bottom > vpTop && r.top < foot) stay.room = { above: r.top - vpTop, below: foot - r.top };
+        const lowest = stay.room ? Math.max(8 - stay.room.above, stay.room.below - Math.max(bare(docked[s]) + row(docked[s]), SHORT)) : Infinity;
+        tops[s] = Math.min(r.top + Math.min(stay.dy, lowest), foot + rest - bare(docked[s]) - row(docked[s])); // (one that opens at the end of the chat grows upwards)
         for (let i = s - 1; i >= 0; i--) tops[i] = Math.min(tops[i], tops[i + 1] - step(docked[i], i) + high(docked[i].rec) - bare(docked[i]));
         for (let i = s + 1; i < docked.length; i++) tops[i] = Math.max(tops[i], tops[i - 1] + step(docked[i - 1], i - 1));
       }
