@@ -878,7 +878,7 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
     const relayed = [];
     const back = vm.createContext({
       ...clock, relay: (_, m) => relayed.push(m), toClaudeTab: async (_, m) => (dead || inTab(m, {}, () => {}), { ok: true }),
-      chrome: { runtime: { onMessage: { addListener: (f) => heard.add(f), removeListener: (f) => heard.delete(f) } }, tabs: { onRemoved: event() } },
+      chrome: { runtime: { onMessage: { addListener: (f) => heard.add(f), removeListener: (f) => heard.delete(f) } }, tabs: { onRemoved: event(), onUpdated: event() } },
     });
     const bg = read("src/background.js"); // (with the two lines it leans on)
     vm.runInContext(`${bg.match(/^const passOn = .*$/m)[0]}\n${bg.match(/^const viaProxy = .*$/m)[0]}\n${cut("askViaProxy", bg)}`, back);

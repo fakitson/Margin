@@ -2597,7 +2597,8 @@ ${globalThis.MarginMd.css}
       const seen = !it.behind && (c ? it.y < c.bottom && it.y + it.h > c.top : !(it.side && it.out));
       setS(card, "visibility", seen ? "" : "hidden");
       setS(card, "zIndex", String(it.z || "")); // (in a stack: each over the one above it)
-      setS(card, "clipPath", c && seen && (it.y < c.top || it.y + it.h > c.bottom) ? `inset(${Math.max(it.y < c.top ? 0 : -60, c.top - it.y)}px -60px ${Math.max(it.y + it.h > c.bottom ? 0 : -60, it.y + it.h - c.bottom)}px)` : "");
+      rec.cut = c && seen && (it.y < c.top || it.y + it.h > c.bottom) ? c : null;
+      setS(card, "clipPath", rec.cut ? `inset(${Math.max(it.y < c.top ? 0 : -60, c.top - it.y)}px -60px ${Math.max(it.y + it.h > c.bottom ? 0 : -60, it.y + it.h - c.bottom)}px)` : "");
       if (!it.first || it.out || it.behind || it.over || rec.under || n.kind === "summary") continue;
       // it meets the note level with the text, so it's straight whenever the note reaches that far
       // (and it stays with the note while that glides)
@@ -2684,6 +2685,12 @@ ${globalThis.MarginMd.css}
     }
     return null;
   };
+  // From where to where a note shows: one beside a box that scrolls is cut off where that box ends
+  function shownPart(rec) {
+    const b = rec.card.getBoundingClientRect();
+    const cut = rec.cut || { top: -Infinity, bottom: Infinity };
+    return { left: b.left, right: b.right, top: Math.max(0, b.top, cut.top - scrollY), bottom: Math.min(innerHeight, b.bottom, cut.bottom - scrollY) };
+  }
   // Where the notes are that show now: the middle of each, its top and its foot
   function noteSpots() {
     const spots = [];
@@ -2691,9 +2698,8 @@ ${globalThis.MarginMd.css}
       const rec = cards.get(n.id);
       const card = rec && rec.card;
       if (!card || n.id === big.id || card.style.visibility === "hidden" || card.classList.contains("away")) continue;
-      const b = card.getBoundingClientRect();
-      const [from, to] = [Math.max(0, b.top), Math.min(innerHeight, b.bottom)];
-      if (to - from > 12 && b.width) for (const y of to - from > 90 && !lookout.slow() ? [(from + to) / 2, from + 6, to - 6] : [(from + to) / 2]) spots.push([(b.left + b.right) / 2, y, rec]);
+      const { left, right, top: from, bottom: to } = shownPart(rec);
+      if (to - from > 12 && right > left) for (const y of to - from > 90 && !lookout.slow() ? [(from + to) / 2, from + 6, to - 6] : [(from + to) / 2]) spots.push([(left + right) / 2, y, rec]);
     }
     return spots;
   }
@@ -2742,9 +2748,11 @@ ${globalThis.MarginMd.css}
     goTo(Math.min(z ?? TOP, under.length ? low : TOP), under);
     // 4. and every note must still be there to see and to press
     if (under.length && !over.size)
-      for (const [sx, sy] of spots) {
+      for (const [sx, sy, rec] of spots) {
         const hit = document.elementFromPoint(sx, sy);
-        if (hit && hit !== host && !ofBar(hit)) {
+        const b = rec.card && shownPart(rec); // (you may have scrolled since: then it's no longer there)
+        const still = b && sx > b.left && sx < b.right && sy > b.top + 2 && sy < b.bottom - 2;
+        if (still && hit && hit !== host && !ofBar(hit)) {
           stubborn = true;
           return goTo(TOP, []);
         }
