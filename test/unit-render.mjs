@@ -683,11 +683,12 @@ for (const [name, md] of Object.entries(WIDE)) {
 // A formula too wide for a narrow note, also in a point: its own line scrolls, never the note.
 // Words written as a formula are words: they go on in the next line.
 {
-  const r = await page.evaluate(() => {
+  const r = await page.evaluate(async () => {
     const root = "\\sqrt{(x_1 - x_2)^2 + (y_1 - y_2)^2 + (z_1 - z_2)^2 + \\epsilon}";
     const card = window.BODY.closest(".card");
     card.style.width = "248px";
-    window.A.innerHTML = window.M.renderMd(`The distance is $${root}$, so.\n\n- First $${root}$, then more.\n- Second, short.\n  1. Under it: $${root}$.\n- Short: $x$.`);
+    window.MarginMd.show(window.A, window.M.renderMd(`The distance is $${root}$, so.\n\n- First $${root}$, then more.\n- Second, short.\n  1. Under it: $${root}$.\n- Short: $x$.`));
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); // (what doesn't fit is marked in the next frame)
     const lines = [...window.A.querySelectorAll(".katex")].filter((k) => k.dataset.tex === root).map((k) => k.closest("p"));
     const own = lines.map((p) => !!p && p.scrollWidth > p.clientWidth && getComputedStyle(p).overflowX === "auto" && getComputedStyle(p).maskImage !== "none");
     const note = window.BODY.scrollWidth - window.BODY.clientWidth;
@@ -841,6 +842,81 @@ for (const [name, md] of Object.entries(WIDE)) {
     return seen;
   }, T);
   ok(!r.length, `answers with formulas arrive without a flash or a jump (${r.length}: ${JSON.stringify(r.slice(0, 6))})`);
+}
+// Where a note goes on, it fades: exactly there, always. (Margin marks what doesn't fit.)
+{
+  const css = fs.readFileSync(path.join(ext, "vendor/katex/katex.min.css"), "utf8");
+  const faces = (css.match(/@font-face\{[^}]*\}/g) || []).join("\n").replace(/url\([^)]*fonts\/([^)]+)\)/g, (_, f) => `url(data:font/woff2;base64,${fs.readFileSync(path.join(ext, "vendor/katex/fonts", f)).toString("base64")})`);
+  const r = await page.evaluate(async (faces) => {
+    const root = window.BODY.closest(".root");
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const draw = (a, s, live) => window.MarginMd.show(a, window.M.renderMd(s, live));
+    const note = () => {
+      const c = document.createElement("div");
+      c.className = "card";
+      c.style.cssText = "width:340px;position:relative;animation:none";
+      c.innerHTML = `<div class="head"><div class="title">T</div></div><div class="body"><div class="turns"><div class="a"></div></div></div><div class="foot"><div class="queue"></div><div class="field"><input></div></div>`;
+      root.append(c);
+      return c;
+    };
+    const fades = (el) => getComputedStyle(el).maskImage !== "none";
+    const over = (el) => el.scrollWidth > el.clientWidth + 1;
+    const out = {};
+    // a wide formula you've scrolled, while the answer goes on under it
+    let c = note();
+    const a = c.querySelector(".a");
+    const wide = "$$\\sqrt{(x_1 - x_2)^2 + (y_1 - y_2)^2 + (z_1 - z_2)^2 + (w_1 - w_2)^2 + (v_1 - v_2)^2}$$";
+    draw(a, `Hi.\n\n${wide}\n\nmore`, true);
+    await wait(80);
+    const k = a.querySelector(".katex-display");
+    k.scrollLeft = 30;
+    draw(a, `Hi.\n\n${wide}\n\nmore and more`, true);
+    const now = a.querySelector(".katex-display");
+    out.arriving = { over: over(now), same: now === k, left: now.scrollLeft, fades: fades(now) };
+    c.remove();
+    // a table from right to left that fits
+    c = note();
+    draw(c.querySelector(".a"), "| اسم | قيمة |\n|---|---|\n| حمل | قوة |");
+    await wait(80);
+    const t = c.querySelector("table");
+    out.rtl = { over: over(t), rtl: getComputedStyle(t).direction === "rtl", fades: fades(t) };
+    c.remove();
+    // a note you made as high as its text, then a question waits under it: less room for the text
+    c = note();
+    draw(c.querySelector(".a"), "A line of words that says something here. ".repeat(8));
+    await wait(80);
+    c.classList.add("sized");
+    c.style.height = `${c.offsetHeight + 4}px`;
+    await wait(80);
+    const b = c.querySelector(".body");
+    const before = fades(b);
+    c.querySelector(".queue").innerHTML = "<button>Next question</button>";
+    await wait(80);
+    out.sized = { before, over: b.scrollHeight > b.clientHeight + 1, fades: fades(b) };
+    c.remove();
+    // the formulas' own letters load after the note is drawn: wider ones
+    const cards = Array.from({ length: 34 }, (_, i) => {
+      const n = note();
+      draw(n.querySelector(".a"), `Text.\n\n$$\\sqrt{${"xyabMgh".repeat(9).slice(0, i + 26)}}$$\n\nMore.`);
+      return n.querySelector(".katex-display");
+    });
+    await wait(120);
+    const was = cards.map(over);
+    const st = document.createElement("style");
+    st.textContent = faces;
+    document.head.append(st);
+    await wait(150);
+    await document.fonts.ready;
+    await wait(150);
+    out.fonts = { grew: cards.filter((k, i) => over(k) && !was[i]).length, wrong: cards.filter((k) => over(k) !== fades(k)).length };
+    st.remove();
+    for (const k of cards) k.closest(".card").remove();
+    return out;
+  }, faces);
+  ok(r.arriving.over && r.arriving.same && r.arriving.left === 30 && r.arriving.fades, `a wide formula you've scrolled stays as it is while the answer goes on (${JSON.stringify(r.arriving)})`);
+  ok(r.rtl.rtl && !r.rtl.over && !r.rtl.fades, `a right-to-left table that fits doesn't fade (${JSON.stringify(r.rtl)})`);
+  ok(!r.sized.before && r.sized.over && r.sized.fades, `less room for the text in a note you sized: it fades where it goes on (${JSON.stringify(r.sized)})`);
+  ok(r.fonts.grew > 0 && !r.fonts.wrong, `formulas that get wider once their letters load fade too (${JSON.stringify(r.fonts)})`);
 }
 ok(!errors.length, `no page errors${errors.length ? `: ${errors[0]}` : ""}`);
 await browser.close();

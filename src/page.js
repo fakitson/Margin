@@ -2385,6 +2385,7 @@ ${globalThis.MarginMd.css}
   let follows = false; // a note that has to be moved as the page scrolls (pinned, or its line stays on screen)
   const layoutSoon = () => layoutRaf || (layoutRaf = requestAnimationFrame(() => ((layoutRaf = 0), layout())));
   const rectsOf = (range) => (PDF ? PDF.rects(range) : everyRect(range).filter((q) => q.width > 0.5 && q.height > 0.5));
+  const dropCaret = globalThis.MarginMd.caretIn(shadow, hear);
   const pressing = stillness(layoutSoon); // (nothing moves while the mouse button is down on a note)
   // And it stays there while the mouse is still on it, so a second click never lands on something
   // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
@@ -2598,6 +2599,7 @@ ${globalThis.MarginMd.css}
       else if (it.side === "under") svg += it.up ? elbow(it.first.left + 1, it.first.top - 3, it.x, it.y + it.h - HEAD_Y, strong) : elbow(it.last.left + 1, it.last.bottom + 3, it.x, it.y + HEAD_Y, strong);
       else svg += freeWire(it, y1, y2, strong);
     }
+    dropCaret();
     if (wires.kept !== svg) wires.innerHTML = wires.kept = svg;
     if (moving) layoutSoon();
     // (something may lie over a note that's new, or that's somewhere else now)

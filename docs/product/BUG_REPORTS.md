@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **A chat with many notes stuttered** (found Dec 25, on v1.5.1): with 150, scrolling fell to 10 frames a second, typing lagged | Fixed in v1.5.2 | Every formula had its own fade effect, even one that fits. And the cursor stayed behind in the closed question box: the browser searched for it in every frame. | Only what doesn't fit fades. The cursor is put away. 60 frames a second again. Checks in `e2e-many-notes`. |
 | **On a website, a new question could get an old answer** (found Dec 25, on v1.4.0) | Fixed in v1.5.0 | You left while the answer came, came back much later and asked something else in that note. | Each question has its own name. Checks in `e2e-web-kept`. |
 | **On a website, an answer could stay on its dots** (found Dec 25, on v1.4.0) | Fixed in v1.5.0 | The browser had stopped Margin's background part. Claude's answer reached nobody. | It gets through. If not, Margin asks again by itself. Checks in `e2e-web-kept`. |
 | **Leave a website, come back: the question was asked again** (found Dec 25, on v1.4.0) | Fixed in v1.5.0 | Margin forgot the answer it already had. | It keeps it for you. Checks in `e2e-web-kept`. |
