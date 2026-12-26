@@ -697,6 +697,20 @@ for (const h of ["margin-notes", "margin-page"]) {
     await wait(600);
     const typing = await field();
     ok(!rest.shows && typing.shows, `${name}: a small window: you type a follow-up, and you see what you type`, { rest, typing });
+    await page.keyboard.press("Enter"); // (and the one after that, while a long answer comes in and pushes the field down)
+    const more = await next();
+    await open(h);
+    await askLine(1, "Why two?");
+    const long = await next();
+    await wait(300);
+    await page.keyboard.type("And the ne");
+    long.done("It bends down. The moment falls to zero at the tip, and so on, all the way. ".repeat(9) + "\n\n$$M = PL$$\n\n- one\n- two\n- three");
+    await until2((l) => !l.busy);
+    await wait(1200);
+    const pushed = await field();
+    ok(pushed.shows, `${name}: ...also when an answer comes in above it while you type`, pushed);
+    if (more) more.done("Short.");
+    await wait(300);
   }
   await page.mouse.move(h === "margin-page" ? 300 : 240, 200);
   await page.mouse.wheel(0, 800);

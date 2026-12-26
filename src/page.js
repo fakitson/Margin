@@ -2570,7 +2570,10 @@ ${globalThis.MarginMd.css}
     if (now > along.till) return stopAlong();
     const { top, bottom } = seenFor(it);
     const y = it.y - scrollY;
-    const d = it.up ? Math.min(0, y - top - EDGE) : Math.max(0, Math.min(y + it.open + EDGE - bottom, it.top - scrollY - top - 2 * EDGE));
+    // (you're typing the next question in it: that stays in sight, and your line only if there's room)
+    const field = it.rec.card.querySelector(".foot textarea");
+    const writing = !!field && field === shadow.activeElement && !!field.value;
+    const d = it.up ? Math.min(0, y - top - EDGE) : Math.max(0, Math.min(y + it.open + EDGE - bottom, writing ? Infinity : it.top - scrollY - top - 2 * EDGE));
     const box = it.rec.home.box || document.scrollingElement;
     const goal = Math.round(box.scrollTop + d);
     if (Math.abs(d) < 2 || Math.abs(goal - along.goal) < 2) return;
@@ -2581,7 +2584,7 @@ ${globalThis.MarginMd.css}
   // what you type. (The browser does that too, but leaves half of it cut off, or behind a header.)
   function showField(card) {
     const field = card.querySelector(".foot textarea");
-    const rec = [...cards.values()].find((r) => r.card === card);
+    const [id, rec] = [...cards].find(([, r]) => r.card === card) || [];
     if (!field || !rec || card.matches(".pinned, .big, .asking")) return;
     const f = field.getBoundingClientRect();
     const { top, bottom } = textSeen();
@@ -2589,7 +2592,8 @@ ${globalThis.MarginMd.css}
     const d = f.top < top + 8 ? Math.max(low, card.getBoundingClientRect().top - top - 12) : Math.max(low, 0); // (above: all of the note, its answer comes there)
     if (Math.abs(d) < 2) return;
     const box = rec.home.box || document.scrollingElement;
-    stopAlong();
+    if (card.matches(".busy")) goAlong(id); // (its answer is still coming: along with that)
+    else stopAlong();
     box.scrollTo({ top: box.scrollTop + d, behavior: calm.matches ? "auto" : "smooth" });
   }
   // the part of the window its text shows in

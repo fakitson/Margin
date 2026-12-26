@@ -3596,13 +3596,15 @@ ${followRule(note, turn.q)}`;
     if (end < vpBottom - 360) return; // (nowhere near it)
     const left = parseFloat(rec.card.style.left) || 0;
     const foot = footOf(left, left + (parseFloat(rec.card.style.width) || 0), vpTop, vpBottom);
-    const d = Math.min(end - foot, Math.max(r.top - vpTop, top - r.bottom > 20 ? top - vpTop : 0) - 64); // (other notes in between, and no room for all: the note comes first)
+    const line = Math.max(r.top - vpTop, top - r.bottom > 20 ? top - vpTop : 0) - 64; // (other notes in between, and no room for all: the note comes first)
+    const d = Math.min(end - foot, writing(rec.card) ? Infinity : line); // (you're typing the next question in it: that stays in sight)
     const box = scroller || document.scrollingElement;
     const goal = Math.round(box.scrollTop + d);
     if (d < 2 || Math.abs(goal - along.goal) < 2) return;
     along.goal = goal;
     box.scrollTo({ top: goal, behavior: calm.matches ? "auto" : "smooth" });
   }
+  const writing = (card) => ((field) => !!field && field === shadow.activeElement && !!field.value)(card.querySelector(".foot textarea"));
   // You type in a note whose field is out of sight (behind the message box in a small window, or you
   // scrolled on): the chat moves just enough to show what you type.
   function showField(card) {
@@ -3614,7 +3616,7 @@ ${followRule(note, turn.q)}`;
     const d = f.top < top + 8 ? Math.max(low, card.getBoundingClientRect().top - top - 12) : Math.max(low, 0); // (above: all of the note, its answer comes there)
     if (Math.abs(d) < 2) return;
     const box = scrollerOf(site.assistantMessages()[0]) || document.scrollingElement;
-    along = null;
+    along = note.busy ? { id: note.id, till: performance.now() + SETTLE, busy: true } : null; // (its answer is still coming: along with that)
     box.scrollTo({ top: box.scrollTop + d, behavior: calm.matches ? "auto" : "smooth" });
   }
   let lastAnchor = null;
