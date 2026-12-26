@@ -2842,7 +2842,7 @@ ${globalThis.MarginMd.css}
           }
         }
       } else if (!n.off && !n.pin) {
-        it.gone = !rec.told && rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed || Date.now() < rec.soon; // its text is hidden for now (a closed section, another tab), or not there yet
+        it.gone = !rec.told && ((rec.range && rec.range.startContainer.isConnected && !rec.range.collapsed) || Date.now() < rec.soon); // its text is hidden for now (a closed section, another tab), or not there yet
         // (a page that draws itself anew is without it for a blink: the note stays where it is)
         if (!it.gone && rec.was && Date.now() - (rec.went = rec.went || Date.now()) < 1500) (it.stays = rec.was), (it.w = rec.was.w);
       }
@@ -3549,7 +3549,7 @@ ${globalThis.MarginMd.css}
       const line = there && rec.range.getClientRects()[0];
       const gone = !line || shutAway(rec.range, line);
       if (yours || retired) return;
-      if (gone && Date.now() - t0 < 6000) return void setTimeout(go, 200);
+      if (gone && Date.now() - t0 < (there && !PDF ? 1500 : 6000)) return void setTimeout(go, 200);
       if (!note) return;
       if (!gone) {
         const { top, bottom } = boxAt(rec.range) || rec.range.getBoundingClientRect();

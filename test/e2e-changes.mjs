@@ -36,7 +36,8 @@ const LATER = "This line comes after the section and is always here to read.";
 const SITE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Rent</title><style>body{font:18px/1.6 system-ui;margin:40px 0 0 100px;width:640px}</style><h1>Rent control</h1><p>First some words about flats that are always here.</p><details open><summary>The story</summary><div id="in"><div id="x">${LINES.map((l) => `<p>${l}</p>`).join("")}</div></div></details><p>${LATER}</p>${Array.from({ length: 40 }, (_, i) => `<p>Some more text, number ${i}, about flats and their rents in the city.</p>`).join("")}</html>`;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-changes-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=margin-test"], { stdio: "ignore" });
-const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => (res.writeHead(200, { "content-type": "text/html; charset=utf-8" }), res.end(SITE)));
+let served = (html) => html; // (the page as the site sends it)
+const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => (res.writeHead(200, { "content-type": "text/html; charset=utf-8" }), res.end(served(SITE))));
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-changes-")), {
   channel: "chromium",
@@ -148,6 +149,24 @@ try {
   await page.evaluate("x.innerHTML = html");
   s = await until(async () => ((s = await see()), beside(s.INSIDE) && s), 1500);
   ok(s, "...and beside its line again as soon as that is back, however long it took", s || (await see()));
+
+  // ---------- "Show in page", and its line is in a closed section ----------
+  const show = async (how) => {
+    served = how;
+    await sw.evaluate(([key]) => chrome.storage.local.set({ jumpOnOpen: { key, id: "INSIDE", at: Date.now() } }), [`margin-web:${url}`]);
+    await page.reload();
+    const t0 = Date.now();
+    s = await until(async () => ((s = await see()), s.INSIDE && s.INSIDE.seen && s), 5000);
+    return { ...(s || (await see())).INSIDE, ms: Date.now() - t0 };
+  };
+  s = await show((html) => html.replace("<details open>", "<details>"));
+  ok(beside(s) && s.ms < 1500, "Show in page: the closed section opens, the note is beside its line", s);
+  s = await show((html) => html.replace('<div id="x">', '<div id="x" style="overflow:hidden;height:0">'));
+  ok(s.seen && s.x > 1000 && s.y > 0 && s.y < 300 && s.ms < 3500, "...one only the site can open: the note shows at the top right", s);
+  ok(/closed part/.test(await page.evaluate(() => document.querySelector("margin-page").shadowRoot.textContent)), "...and says why");
+  await page.evaluate("document.getElementById('x').style.cssText = ''");
+  s = await until(async () => ((s = await see()), beside(s.INSIDE) && s), 3000);
+  ok(s, "...it opens: the note goes beside its line", s || (await see()));
   ok(!errors.length, "no errors on the page", errors);
 } catch (e) {
   ok(false, "the test ran to its end", String((e && e.stack) || e));
