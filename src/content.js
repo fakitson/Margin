@@ -113,8 +113,10 @@ var __marginMain = () => {
   // other computer, may change it too: this tab follows, note by note (take), so its saves undo nothing.
   let filed = new Map(); // id → the note
   let filedTrash = new Set(); // ids
+  const cutAt = new Map(); // id → when this tab saved that you deleted it
   function nowFiled(notes, trash, savedAt) {
     const had = filed;
+    if (savedAt) for (const n of trash || []) if (!filedTrash.has(n.id)) cutAt.set(n.id, savedAt);
     filed = new Map(notes.map((n) => [n.id, said(n)]));
     filedTrash = new Set((trash || []).map((n) => n.id));
     if (savedAt) for (const [id, n] of filed) if (had.get(id) !== n) wrote.set(id, savedAt);
@@ -5067,7 +5069,9 @@ ${followRule(note, turn.q)}`;
     const had = filed;
     const { notes, trash, odd } = fromStore(rec);
     store.odd = odd;
-    const cut = (store.trash || []).filter((n) => !filedTrash.has(n.id)); // deleted here just now, not saved yet
+    // deleted here just now: not saved yet, or the other tab saved in the same moment and still has it
+    const at = (rec && rec.updated) || Date.now();
+    const cut = (store.trash || []).filter((n) => !filedTrash.has(n.id) || (at - (cutAt.get(n.id) || 0) < 1500 && notes.some((x) => x.id === n.id)));
     nowFiled(notes, trash);
     let again = cut.length > 0;
     for (const n of [...store.notes]) {

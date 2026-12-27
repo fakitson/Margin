@@ -7,7 +7,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **On a small laptop, Margin's button no longer covers Send.** It waits above the message box.
 - **Websites: answers come sooner.** If Claude isn't open yet, your question no longer waits for its whole page.
 - **Websites: fewer stuck notes.** Reload Claude while it answers, or press Delete and Undo: the answer still comes.
-- **Two computers or two tabs: no follow-up gets lost.** In rare moments, one could vanish.
+- **Two tabs or two computers: no follow-up gets lost.** And what you delete stays deleted.
 - **The welcome page: your first double-click always counts,** also when you're quicker than the page.
 - **Private windows: nothing is saved,** also with a study session on.
 

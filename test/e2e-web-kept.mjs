@@ -375,6 +375,20 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await p.close();
 }
 {
+  // two windows: you ask in one and delete that note in the other right away
+  await put(18, [note(18, "z", 2)]);
+  const p = await open(18);
+  const o = await open(18);
+  await p.bringToFront();
+  await ask(p, 0, "WORD2 why?");
+  await until(o, (l) => l.notes === 2);
+  await o.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].find((c) => c.textContent.includes("WORD2")).querySelector('[data-act="del"]').click());
+  await pause(4000);
+  const [a, b, v] = [await look(p), await look(o), await stored(18, () => true)];
+  ok(a.notes === 1 && b.notes === 1 && v.notes.length === 1, "two windows: a note you delete in one while the other gets its answer stays deleted, in both", { a, b, v: v.notes.length });
+  await p.close(), await o.close();
+}
+{
   // two windows: you ask in one, delete that note in the other, whose copy comes back by the first one's save, and press Undo
   await put(17, [note(17, "z", 2)]);
   const p = await open(17);

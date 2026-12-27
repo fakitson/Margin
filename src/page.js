@@ -2126,12 +2126,13 @@ ${globalThis.MarginMd.css}
     takeOff(note, true);
     if (!note.turns.length) return; // a question box you closed: nothing to undo
     dropped.add(note);
-    if (filed && note.url === shownFor) filed.delete(note.id), save();
+    if (filed && note.url === shownFor) filed.delete(note.id), cutAt.set(note.id, Date.now()), save();
     else saveApart(note, "gone");
     const key = keyOf(note);
     if (note.session) chrome.runtime.sendMessage({ type: "session-unnote", key, id: note.id }).catch(() => {}); // (out of its session too)
     return () => {
       dropped.delete(note);
+      cutAt.delete(note.id);
       if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
       // (another window with this page may have put it back already: the one with the most answers stays, never both)
       const twin = notes.find((n) => n.id === note.id);
@@ -2285,6 +2286,10 @@ ${globalThis.MarginMd.css}
   // page with this address has them, see at). Another tab with this page, your notes page or your
   // other computer may change them too: then this tab follows (take), so its saves undo nothing.
   let filed = null; // Map id → note (null: not read yet)
+  // Deleted in this tab just now (id → when). It's saved along for a few seconds (gone), so another
+  // tab that saves in the same moment knows it's deleted, and doesn't put it in again.
+  const cutAt = new Map();
+  const justCut = () => [...cutAt].filter(([id, t]) => Date.now() - t < 10e3 && !filed.has(id));
   let shut = false; // (it couldn't be read)
   let odd = []; // (what this version can't read of them: it stays as it is)
   const readable = (n) => !!n && !!n.id && Array.isArray(n.turns) && n.turns.length > 0;
@@ -2318,7 +2323,7 @@ ${globalThis.MarginMd.css}
       const updated = Date.now();
       const title = address() === shownFor || !filed.size ? pageTitle() : list.at(-1).pageTitle;
       const key = `margin-web:${shownFor}`;
-      const done = await (list.length ? disk.set({ [key]: { title, url: shownFor, ...IS_PDF, updated, by: sign(), notes: list } }) : disk.remove(key)).then(() => true, () => false);
+      const done = await (list.length ? disk.set({ [key]: { title, url: shownFor, ...IS_PDF, updated, by: sign(), ...(justCut().length ? { gone: Object.fromEntries(justCut()) } : {}), notes: list } }) : disk.remove(key)).then(() => true, () => false);
       fails = done ? 0 : fails + 1;
       if (!done && !saveTimer && key === `margin-web:${shownFor}`) {
         saveTimer = setTimeout(write, Math.min(fails, 10) * 1000); // (once more in a moment)
@@ -2373,11 +2378,14 @@ ${globalThis.MarginMd.css}
     const all = (rec || {}).notes || [];
     odd = all.filter((n) => !readable(n));
     filed = new Map(all.filter(readable).map((n) => [n.id, queue.tidy(n)]));
+    const at = (rec || {}).updated || Date.now();
+    for (const [id, t] of cutAt) if (at - t < 1500 && filed.delete(id)) again = true; // (you just deleted it here)
+    const gone = (rec || {}).gone || {};
     for (const n of notes.filter((x) => x.url === shownFor && x.turns.length)) {
       const t = filed.get(n.id);
       if (!t && had && had.has(n.id)) {
         // deleted elsewhere, or two tabs saved at the same moment: then this one's goes in again
-        if (rec && Math.abs((rec.updated || 0) - (wrote.get(n.id) || 0)) < 1000) again = true;
+        if (rec && !(at - gone[n.id] < 10e3) && Math.abs((rec.updated || 0) - (wrote.get(n.id) || 0)) < 1000) again = true;
         else takeOff(n);
       } else if (!t && !had && worth(n)) again = true; // (made before they could be read)
       const on = n.busy && elsewhere.has(n.id) && t && t.turns.length > n.turns.length; // (the other tab is at its next question)

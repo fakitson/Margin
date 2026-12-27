@@ -189,6 +189,28 @@ const two = await open(CHAT);
   ok(has(gone, "Q3", "Q4") && has(back, "Q2", "Q3", "Q4") && kept(await saved(), "Q2", "Q3", "Q4"), "deleted in one tab, it goes in the other; Undo brings it back in both", { gone, back });
 }
 {
+  // both tabs save in the same moment: the other one's copy still has the note you just deleted
+  await sw.evaluate((key) => {
+    const late = (ch, area) => {
+      const c = area === "local" && ch[key];
+      if (!c || !c.newValue || !c.oldValue || c.newValue.notes.length >= c.oldValue.notes.length) return;
+      chrome.storage.onChanged.removeListener(late);
+      const { by, ...old } = c.oldValue;
+      chrome.storage.local.set({ [key]: { ...old, updated: c.newValue.updated + 1 } });
+      self.wroteOver = true;
+    };
+    chrome.storage.onChanged.addListener(late);
+  }, KEY);
+  await card(two, "Q2").hover();
+  await card(two, "Q2").locator('[data-act="del"]').click();
+  await pause(1500);
+  const [here, there, s] = [await look(one), await look(two), await saved()];
+  ok((await sw.evaluate(() => self.wroteOver)) && has(here, "Q3", "Q4") && has(there, "Q3", "Q4") && kept(s, "Q3", "Q4"), "you delete a note just as the other tab saves: it stays deleted, in both", { here, there, s });
+  await two.locator("margin-notes").getByRole("button", { name: "Undo" }).click();
+  const back = await until(one, (l) => has(l, "Q2", "Q3", "Q4"), 3000);
+  ok(has(back, "Q2", "Q3", "Q4") && has(await look(two), "Q2", "Q3", "Q4"), "...and Undo brings it back in both", back);
+}
+{
   // a follow-up in one tab, a new question in the other, at the same time
   await card(two, "Q4").locator(".foot textarea").fill("and Q5?");
   await dbl(one, 11);
