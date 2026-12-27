@@ -529,6 +529,8 @@ if (only !== "chat") {
     await page.evaluate(() => scrollTo(0, document.getElementById("scroller").getBoundingClientRect().top + scrollY - 330));
     await wait(300);
     for (const [sel, q] of [["#m2", "Written how?"], ["#in1", "Half empty?"], ["#scroller p:nth-child(3)", "Salty below?"], ["#tail", "Why shoes?"]]) await askAt(sel, q);
+    // (the box scrolls along with an answer, further on a slow computer: a line it took out of sight takes its note with it)
+    await page.evaluate(() => (document.getElementById("scroller").scrollTop = 0));
     await wait(800);
     const cols = await over();
     ok(!cols.on.length && cols.seen.length === 5, "website: ...also where one of them reaches into two columns of notes", cols);
