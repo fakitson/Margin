@@ -20,7 +20,7 @@
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, seen, offline, stranded, sign,
-    isOwn, wrote, firstTap, typing,
+    isOwn, wrote, putBack, firstTap, typing,
   } = globalThis.MarginNote.create();
   let retired = false;
   // In Margin's own PDF viewer (src/pdf.js): what the PDF is. Notes are kept under its address,
@@ -2383,11 +2383,13 @@ ${globalThis.MarginMd.css}
       if (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length) again = true; // (this tab has the answer)
       else {
         const same = words(t) === words(n);
+        const turns = !same && putBack(n, t, (rec || {}).updated);
         const waits = queue.of(n);
         for (const k of Object.keys(n)) if (!(k in t) && !OWN.includes(k)) delete n[k];
         for (const k of Object.keys(t)) if (!OWN.includes(k) && !(same && k === "turns")) n[k] = t[k];
         queue.keep(n, waits);
         if (same) continue;
+        if (turns) (n.turns = turns), (again = true);
         n.error = null;
         if (inTime(n) && !on) resume(n);
         render(n);

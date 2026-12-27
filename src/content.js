@@ -9,7 +9,7 @@ var __marginMain = () => {
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-    stranded, sign, isOwn, wrote, firstTap, typing,
+    stranded, sign, isOwn, wrote, putBack, firstTap, typing,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
@@ -5092,7 +5092,9 @@ ${followRule(note, turn.q)}`;
       if (said(n) === filed.get(n.id)) return;
       // changed here just now, or finished here before the other tab knew: this tab's stays
       if (!n.busy && ((had.has(n.id) && said(n) !== had.get(n.id)) || (t.unfinished && !n.unfinished && t.turns.length <= n.turns.length))) return void (again = true);
+      const turns = putBack(n, t, rec && rec.updated);
       follow(n, t);
+      if (turns) (n.turns = turns), (again = true);
       fresh.push(n);
     });
     store.trash = keepTrash([...cut, ...trash.filter((n) => !byId(n.id) && !cut.some((x) => x.id === n.id))]);

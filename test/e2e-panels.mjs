@@ -510,7 +510,8 @@ if (only !== "chat") {
         const l = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => ({ t: c.querySelector(".title").textContent, b: c.getBoundingClientRect() }));
         const on = [];
         l.forEach((x, i) => l.slice(i + 1).forEach((y) => { const [w, h] = [Math.min(x.b.right, y.b.right) - Math.max(x.b.left, y.b.left), Math.min(x.b.bottom, y.b.bottom) - Math.max(x.b.top, y.b.top)]; if (w > 1 && h > 1) on.push(`${x.t} / ${y.t}: ${Math.round(h)}`); })); // prettier-ignore
-        return { on, seen: l.map((x) => x.t) };
+        const away = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card, .dot")].filter((c) => getComputedStyle(c).visibility === "hidden" || !c.matches(".card")).map((c) => [c.className, c.innerText.slice(0, 40), c.style.visibility, Math.round(c.getBoundingClientRect().top)]);
+        return { on, seen: l.map((x) => x.t), away, asked: l.map((x) => Math.round(x.b.top)), page: scrollY, box: [document.getElementById("scroller").scrollTop, Math.round(document.getElementById("scroller").getBoundingClientRect().top)] };
       });
     const rest = await over();
     ok(!rest.on.length && rest.seen.length === 5, "website: notes on lines in a small scrolling box and on the lines around it never lie on each other", rest);

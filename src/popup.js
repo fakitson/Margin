@@ -12,6 +12,10 @@ const KEYS = ["Control", "Alt", "Shift", "Meta", "off"];
 if (window.innerWidth > 500) document.body.classList.add("page");
 // opened right after installing: say what Margin does and where to start
 if (location.hash === "#welcome") document.body.classList.add("welcome");
+// (a double-click on its lines before welcome.js is ready: it opens the question box then)
+let early = null;
+const tooEarly = (e) => (early = (e.target.closest && e.target.closest(".ln")) || early);
+document.addEventListener("dblclick", tooEarly);
 document.body.classList.add("nocolors", "noquiz"); // until the setting is read: no flash of Study mode
 
 // A segmented control (same look as quick settings on the page). set(value) moves the thumb.
@@ -509,6 +513,7 @@ if ($("tidyCheck")) {
 
 // ---------- The first page (right after installing, or "How to use"): Margin itself, to try (src/welcome.js) ----------
 if (document.body.classList.contains("welcome")) {
+  globalThis.MarginEarly = () => (document.removeEventListener("dblclick", tooEarly), early);
   document.body.append(Object.assign(document.createElement("script"), { src: "welcome.js" }));
   $("showSettings").onclick = (e) => {
     e.preventDefault();

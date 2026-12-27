@@ -183,6 +183,15 @@ globalThis.MarginNote = {
     const sign = (s = Math.random().toString(36).slice(2, 10)) => (ownSaves.add(s), s);
     const isOwn = (rec) => ownSaves.delete((rec || {}).by);
     const wrote = new Map(); // when this tab last changed a note (id → time)
+    // A copy of a note comes in (t, saved at that time) that was made before this tab's last save: the
+    // questions answered here (n) that it doesn't have yet go back in. Null: it has them all.
+    function putBack(n, t, at) {
+      if (Math.abs((at || Date.now()) - (wrote.get(n.id) || 0)) > 1500) return null;
+      const more = n.turns.filter((x) => x.a && !t.turns.some((y) => y.q === x.q));
+      if (!more.length) return null;
+      const waits = t.turns.length && !t.turns.at(-1).a ? 1 : 0; // (one that waits for its answer stays the last)
+      return [...t.turns.slice(0, t.turns.length - waits), ...more, ...t.turns.slice(t.turns.length - waits)];
+    }
 
     // With a finger there's no pointing at a note first: a tap where its small buttons will be only
     // brings them up. (It used to press the one you couldn't see yet, often the ✕.) A pinned note
@@ -203,7 +212,7 @@ globalThis.MarginNote = {
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
       calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-      stranded, sign, isOwn, wrote, firstTap, typing,
+      stranded, sign, isOwn, wrote, putBack, firstTap, typing,
     };
   },
 };
