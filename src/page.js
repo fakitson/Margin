@@ -2133,6 +2133,7 @@ ${globalThis.MarginMd.css}
     return () => {
       dropped.delete(note);
       cutAt.delete(note.id);
+      backAt.set(note.id, Date.now());
       if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
       // (another window with this page may have put it back already: the one with the most answers stays, never both)
       const twin = notes.find((n) => n.id === note.id);
@@ -2289,6 +2290,7 @@ ${globalThis.MarginMd.css}
   // Deleted in this tab just now (id → when). It's saved along for a few seconds (gone), so another
   // tab that saves in the same moment knows it's deleted, and doesn't put it in again.
   const cutAt = new Map();
+  const backAt = new Map(); // (and when you took it back with Undo: a mark from before that doesn't count)
   const justCut = () => [...cutAt].filter(([id, t]) => Date.now() - t < 10e3 && !filed.has(id));
   let shut = false; // (it couldn't be read)
   let odd = []; // (what this version can't read of them: it stays as it is)
@@ -2378,14 +2380,14 @@ ${globalThis.MarginMd.css}
     const all = (rec || {}).notes || [];
     odd = all.filter((n) => !readable(n));
     filed = new Map(all.filter(readable).map((n) => [n.id, queue.tidy(n)]));
-    const at = (rec || {}).updated || Date.now();
+    const at = Date.now();
     for (const [id, t] of cutAt) if (at - t < 1500 && filed.delete(id)) again = true; // (you just deleted it here)
     const gone = (rec || {}).gone || {};
     for (const n of notes.filter((x) => x.url === shownFor && x.turns.length)) {
       const t = filed.get(n.id);
       if (!t && had && had.has(n.id)) {
         // deleted elsewhere, or two tabs saved at the same moment: then this one's goes in again
-        if (rec && !(at - gone[n.id] < 10e3) && Math.abs((rec.updated || 0) - (wrote.get(n.id) || 0)) < 1000) again = true;
+        if (rec && !(at - gone[n.id] < 10e3 && gone[n.id] > (backAt.get(n.id) || 0)) && Math.abs((rec.updated || 0) - (wrote.get(n.id) || 0)) < 1000) again = true;
         else takeOff(n);
       } else if (!t && !had && worth(n)) again = true; // (made before they could be read)
       const on = n.busy && elsewhere.has(n.id) && t && t.turns.length > n.turns.length; // (the other tab is at its next question)

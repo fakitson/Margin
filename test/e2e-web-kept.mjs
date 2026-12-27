@@ -375,6 +375,30 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await p.close();
 }
 {
+  // Undo, and a copy from just before it is saved right after it
+  await put(19, [note(19, "a", 0), note(19, "b", 1)]);
+  const p = await open(19);
+  await until(p, (l) => l.notes === 2);
+  await p.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].find((c) => c.textContent.includes("About a")).querySelector('[data-act="del"]').click());
+  await pause(1000);
+  await sw.evaluate((k) => {
+    const late = (ch, area) => {
+      const c = area === "local" && ch[k];
+      if (!c || !c.newValue || !c.oldValue || c.newValue.notes.length <= c.oldValue.notes.length) return;
+      chrome.storage.onChanged.removeListener(late);
+      const { by, ...old } = c.oldValue;
+      chrome.storage.local.set({ [k]: { ...old, updated: Date.now() } });
+      self.wasLate = true;
+    };
+    chrome.storage.onChanged.addListener(late);
+  }, `margin-web:${url(19)}`);
+  await p.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector(".toast button").click());
+  await pause(2500);
+  const v = await stored(19, () => true);
+  ok((await sw.evaluate(() => self.wasLate)) && v.notes.length === 2 && (await look(p)).notes === 2, "Undo, just as a copy without the note is saved: it stays", { v: v.notes.map((n) => n.id), p: await look(p) });
+  await p.close();
+}
+{
   // two windows: you ask in one and delete that note in the other right away
   await put(18, [note(18, "z", 2)]);
   const p = await open(18);

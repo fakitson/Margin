@@ -114,9 +114,11 @@ var __marginMain = () => {
   let filed = new Map(); // id → the note
   let filedTrash = new Set(); // ids
   const cutAt = new Map(); // id → when this tab saved that you deleted it
+  const backAt = new Map(); // ...and that you restored it (saved along for a few seconds, so the other tabs know: back)
   function nowFiled(notes, trash, savedAt) {
     const had = filed;
     if (savedAt) for (const n of trash || []) if (!filedTrash.has(n.id)) cutAt.set(n.id, savedAt);
+    if (savedAt) for (const n of notes) if (filedTrash.has(n.id)) backAt.set(n.id, savedAt);
     filed = new Map(notes.map((n) => [n.id, said(n)]));
     filedTrash = new Set((trash || []).map((n) => n.id));
     if (savedAt) for (const [id, n] of filed) if (had.get(id) !== n) wrote.set(id, savedAt);
@@ -146,6 +148,8 @@ var __marginMain = () => {
       if (shown) {
         data.by = sign();
         nowFiled(s.notes, s.trash, s.updated);
+        const back = [...backAt].filter(([, t]) => s.updated - t < 5000);
+        if (back.length) data.back = Object.fromEntries(back);
       }
       const now = [filed, filedTrash];
       const before = sure;
@@ -5070,8 +5074,10 @@ ${followRule(note, turn.q)}`;
     const { notes, trash, odd } = fromStore(rec);
     store.odd = odd;
     // deleted here just now: not saved yet, or the other tab saved in the same moment and still has it
-    const at = (rec && rec.updated) || Date.now();
-    const cut = (store.trash || []).filter((n) => !filedTrash.has(n.id) || (at - (cutAt.get(n.id) || 0) < 1500 && notes.some((x) => x.id === n.id)));
+    // (by this computer's clock: the other one's may be off)
+    const back = (rec && rec.back) || {};
+    const late = (n) => Date.now() - (cutAt.get(n.id) || 0) < 1500 && !(back[n.id] >= cutAt.get(n.id)) && notes.some((x) => x.id === n.id);
+    const cut = (store.trash || []).filter((n) => !filedTrash.has(n.id) || late(n));
     nowFiled(notes, trash);
     let again = cut.length > 0;
     for (const n of [...store.notes]) {

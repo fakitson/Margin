@@ -211,6 +211,33 @@ const two = await open(CHAT);
   ok(has(back, "Q2", "Q3", "Q4") && has(await look(two), "Q2", "Q3", "Q4"), "...and Undo brings it back in both", back);
 }
 {
+  // ...but one you restore is wanted: right away in the other tab, or later on a computer whose clock is behind
+  const id = await sw.evaluate((key) => chrome.storage.local.get(key).then((r) => r[key].notes.find((n) => /Q2/.test(n.turns[0].q)).id), KEY);
+  const bin = async (there) => { for (const t0 = Date.now(); Date.now() - t0 < 4000; await pause(20)) if ((await sw.evaluate(([key, id]) => chrome.storage.local.get(key).then((r) => (r[key].trash || []).some((n) => n.id === id)), [KEY, id])) === there) return true; return false; }; // prettier-ignore
+  await two.bringToFront();
+  await card(two, "Q2").hover();
+  await card(two, "Q2").locator('[data-act="del"]').click();
+  await bin(true);
+  await pause(300);
+  await one.evaluate(() => { const r = document.querySelector("margin-notes").shadowRoot; (r.querySelector(".mb-trow button") || r.querySelector(".mb-trash-t")).click(); }); // prettier-ignore
+  if (!(await look(one)).notes.some((n) => /Q2/.test(n.q))) await one.evaluate(() => document.querySelector("margin-notes").shadowRoot.querySelector(".mb-trow button")?.click());
+  await pause(1500);
+  let [here, there] = [await look(one), await look(two)];
+  ok(has(here, "Q2", "Q3", "Q4") && has(there, "Q2", "Q3", "Q4") && kept(await saved(), "Q2", "Q3", "Q4"), "you delete a note and restore it in the other tab right away: it stays, in both", { here, there });
+  await card(two, "Q2").hover();
+  await card(two, "Q2").locator('[data-act="del"]').click();
+  await bin(true);
+  await pause(2500);
+  await sw.evaluate(async ([key, id]) => {
+    const { by, ...rec } = (await chrome.storage.local.get(key))[key];
+    const { deletedAt, at, ...note } = rec.trash.find((n) => n.id === id);
+    await chrome.storage.local.set({ [key]: { ...rec, updated: Date.now() - 180e3, notes: [...rec.notes, note], trash: rec.trash.filter((n) => n.id !== id) } });
+  }, [KEY, id]);
+  await pause(1500);
+  [here, there] = [await look(one), await look(two)];
+  ok(has(here, "Q2", "Q3", "Q4") && has(there, "Q2", "Q3", "Q4") && kept(await saved(), "Q2", "Q3", "Q4"), "...restored on a computer whose clock is behind: it stays, in both", { here, there });
+}
+{
   // a follow-up in one tab, a new question in the other, at the same time
   await card(two, "Q4").locator(".foot textarea").fill("and Q5?");
   await dbl(one, 11);
