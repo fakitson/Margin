@@ -376,7 +376,8 @@ for (const web of [false, true]) {
     const t0 = Date.now();
     while (!(deep(await look(a)) && deep(await look(b)) && (await look(a)) === (await look(b))) && Date.now() - t0 < 16000) await pause(80);
     const [x, y] = [await look(a), await look(b)];
-    ok(deep(x) && x === y, `${what}: a follow-up on the same note on each: both are in it, on both`, [x, y]);
+    const now = async (c, page) => ({ field: await card(page, "Q1").locator(foot).inputValue().catch(() => null), shown: (await card(page, "Q1").innerText()).replace(/\s+/g, " ").slice(0, 400), kept: await c.run(async (id) => Object.entries(await chrome.storage.local.get(null)).filter(([k]) => k.includes(id)).map(([, r]) => (r.notes || []).map((n) => [n.turns.map((t) => [t.q, (t.a || "").slice(0, 25)]), n.unfinished || 0])), url.split("/").pop()) });
+    ok(deep(x) && x === y, `${what}: a follow-up on the same note on each: both are in it, on both`, deep(x) && x === y ? 0 : [x, y, await now(A, a), await now(B, b)]);
     // deleted on one
     await b.bringToFront();
     await card(b, "Q2").hover();

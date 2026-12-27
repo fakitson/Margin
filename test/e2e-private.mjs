@@ -196,7 +196,8 @@ try {
   for (const [type, file, name] of [["open-sheet", "sheet.html", "the study sheet"], ["open-share", "share.html", "the page for a link to your notes"]]) {
     await says(chat, { type, key });
     const there = await until(() => own.evaluate(async (file) => (await chrome.tabs.query({})).find((t) => (t.url || "").includes(file)), file), 3000);
-    ok(there && !there.incognito, `${name} opens, in a normal window`, there);
+    const open = there ? 0 : await own.evaluate(async () => ({ tabs: (await chrome.tabs.query({})).map((t) => [t.windowId, t.incognito, t.status, t.url || t.pendingUrl]), windows: (await chrome.windows.getAll()).map((w) => [w.id, w.incognito, w.type, w.state]) }));
+    ok(there && !there.incognito, `${name} opens, in a normal window`, there || open);
   }
   const pdf = await tabOf("https://wiki.example/paper.pdf");
   await says(pdf, { type: "pdf-open" });
