@@ -195,9 +195,9 @@ try {
   const chat = await tabOf(`https://claude.ai/chat/${CHAT}`);
   for (const [type, file, name] of [["open-sheet", "sheet.html", "the study sheet"], ["open-share", "share.html", "the page for a link to your notes"]]) {
     await says(chat, { type, key });
-    const there = await until(() => own.evaluate(async (file) => (await chrome.tabs.query({})).find((t) => (t.url || "").includes(file)), file), 3000);
-    const open = there ? 0 : await own.evaluate(async () => ({ tabs: (await chrome.tabs.query({})).map((t) => [t.windowId, t.incognito, t.status, t.url || t.pendingUrl]), windows: (await chrome.windows.getAll()).map((w) => [w.id, w.incognito, w.type, w.state]) }));
-    ok(there && !there.incognito, `${name} opens, in a normal window`, there || open);
+    // (by what Margin knows of its own pages: a browser may hide their address in the list of tabs)
+    const there = await until(() => own.evaluate(async (file) => (await chrome.runtime.getContexts({ contextTypes: ["TAB"] })).find((c) => (c.documentUrl || "").includes(file)), file), 3000);
+    ok(there && !there.incognito, `${name} opens, in a normal window`, there || (await own.evaluate(async () => (await chrome.runtime.getContexts({})).map((c) => [c.contextType, c.incognito, c.windowId, c.documentUrl]))));
   }
   const pdf = await tabOf("https://wiki.example/paper.pdf");
   await says(pdf, { type: "pdf-open" });

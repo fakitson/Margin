@@ -133,7 +133,8 @@ async function check(name, url, host, line, foot) {
     for (const k of ["PageUp", "ArrowDown", "ArrowDown", "Home", "End"]) {
       const p0 = await pos();
       await page.keyboard.press(k);
-      await pause(450);
+      await until(async () => (await pos()) !== p0, 2000); // (a slow computer starts late)
+      for (let was = null; was !== (was = await pos()); ) await pause(250);
       went[k] = (await pos()) - p0;
     }
     ok(went.PageUp < -200 && went.ArrowDown === 40 && went.Home < 0 && went.End > 200, `${name}: you press a note's ${what}: the keys scroll the page as before`, went);

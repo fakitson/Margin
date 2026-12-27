@@ -4,6 +4,8 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 ## Next release
 
+- **Two computers or two tabs: no follow-up gets lost.** In rare moments, one could vanish.
+
 ## v1.5.3
 
 **Smoother everywhere. Sixty small things fixed.**
