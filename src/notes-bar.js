@@ -1319,7 +1319,7 @@
       bar.classList.toggle("mb-left", s.left === "12px");
       bar.classList.toggle("mb-right", s.right === "12px");
     }
-    // In its own corner, ✎ mustn't sit on the site's message box (its model menu and Send
+    // In its own corner, ✎ (and how many notes there are, beside it) mustn't sit on the site's message box (its model menu and Send
     // live there, and in a half-width window the box reaches the corner): it waits just above it.
     // And with a panel of the site's open beside the chat, its corner is the chat's (`beside`: how wide that is).
     let beside = 0;
@@ -1332,10 +1332,12 @@
       const s = bar.style;
       const gap = innerWidth <= 480 ? 12 : 16; // the corner's margin (smaller on narrow windows)
       const w = power.offsetWidth || 32;
+      // (with the dot it gets while an answer comes, or it would hop up and down with every question)
+      const all = Math.max(w, row.offsetWidth + (bar.classList.contains("mb-busy") ? 0 : 12));
       const right = innerWidth - beside - gap;
       const from = beside ? `${beside + gap}px` : "";
       if (s.right !== from) s.right = from;
-      const want = b && b.width && right - w < b.right && right > b.left && b.bottom > innerHeight - gap - w && b.top < innerHeight - gap ? `${Math.round(Math.max(gap, innerHeight - b.top + 10))}px` : "";
+      const want = b && b.width && right - all < b.right && right > b.left && b.bottom > innerHeight - gap - w && b.top < innerHeight - gap ? `${Math.round(Math.max(gap, innerHeight - b.top + 10))}px` : "";
       if (s.bottom !== want) s.bottom = want;
     }
     const boxTimer = setInterval(() => offTheBox(), 1000); // the box grows as you type, and moves when the page changes
@@ -1568,6 +1570,7 @@
       }
       caret.style.display = n ? "" : "none";
       bar.classList.toggle("mb-busy", notes.some((x) => x.busy));
+      offTheBox(); // (it may be wider now)
     }
 
     function render(force) {

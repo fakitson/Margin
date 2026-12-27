@@ -117,8 +117,9 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 });
 
 // Load a fresh chat in the helper tab (creating the tab if needed). force: always load
-// the address (it carries a question).
-async function freshChat(st, url, originTab, force) {
+// the address (it carries a question). soon: a new tab that's ready once this says so (tab id →
+// promise of yes), also before its chat box is there.
+async function freshChat(st, url, originTab, force, soon) {
   const alive = await tabAlive(st.workerTabId);
   // Already on a fresh, empty chat at that address (loaded ahead, or nothing was sent)? Keep it.
   if (alive && !force && (await askTab(st.workerTabId, { type: "gpt-fresh", url }, 1000))?.fresh) {
@@ -130,6 +131,7 @@ async function freshChat(st, url, originTab, force) {
   ready.delete(st.workerTabId);
   let r = null;
   let stuck = null; // a tab that can't be used any more
+  let up = null; // (soon)
   if (alive) {
     r = readyFor(st.workerTabId);
     const load = () => chrome.tabs.update(st.workerTabId, { url }).catch(() => null);
@@ -150,6 +152,7 @@ async function freshChat(st, url, originTab, force) {
     }).catch(() => chrome.tabs.create({ url, active: false })); // (the window you asked from was closed)
     st.workerTabId = tab.id;
     r = readyFor(tab.id);
+    if (soon) up = soon(tab.id).then((yes) => (yes && yes.ok ? { ok: true } : new Promise(() => {})));
     tuck(tab.id).then(() => stuck != null && putDown(stuck));
   }
   // Never let the browser unload a helper tab to save memory while Margin may ask in it.
@@ -157,7 +160,7 @@ async function freshChat(st, url, originTab, force) {
   st.heldKey = null;
   st.url = url;
   saveState();
-  const ok = await Promise.race([r.promise, new Promise((res) => setTimeout(() => res({ ok: false, timeout: true }), 40000))]);
+  const ok = await Promise.race([r.promise, ...(up ? [up] : []), new Promise((res) => setTimeout(() => res({ ok: false, timeout: true }), 40000))]);
   const name = NAMES[siteOfUrl(url)];
   if (ok && ok.ok) return;
   if (ok && ok.closed) throw new Error(CLOSED(name));
@@ -1417,13 +1420,17 @@ async function toClaudeTab(tabId, msg) {
   const ok = await chrome.scripting.executeScript({ target: { tabId }, files: ["src/models.js", "src/claude-api.js", "src/claude-proxy.js"] }).then(() => true, () => false);
   return ok ? chrome.tabs.sendMessage(tabId, msg).catch(() => null) : null;
 }
+let opening = null; // (two questions at once: one tab)
 async function claudeTab(originTab, skip) {
   await loadState;
   const st = (state.claude = state.claude || { workerTabId: null, heldKey: null, url: null });
+  if (opening) await opening.catch(() => {}); // (claude.ai may still be checking your browser)
   if (st.workerTabId !== skip && (await tabAlive(st.workerTabId))) return st.workerTabId;
   const yours = (await chrome.tabs.query({ url: "https://claude.ai/*" }).catch(() => [])).find((t) => t.id !== skip && !t.discarded && t.status === "complete");
   if (yours) return yours.id;
-  await freshChat(st, URLS.claude, originTab);
+  // (Claude answers through its web API: a question needn't wait for the chat box)
+  opening = opening || freshChat(st, URLS.claude, originTab, false, (tabId) => toClaudeTab(tabId, { type: "proxy-warm" })).finally(() => (opening = null));
+  await opening;
   return st.workerTabId;
 }
 
@@ -1448,6 +1455,7 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
       done = true;
       chrome.runtime.onMessage.removeListener(listener);
       chrome.tabs.onRemoved.removeListener(gone);
+      chrome.tabs.onUpdated.removeListener(anew);
       clearTimeout(timer);
       viaProxy.delete(msg.reqId);
       fn(v);
@@ -1463,13 +1471,22 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
       if (m.done) end(resolve);
     };
     const gone = (id) => id === tabId && end(reject, Object.assign(new Error("tab closed"), { status: 0 }));
+    // That tab was loaded anew (you reloaded it, say): the question went with the old page. (Not
+    // when you only went to another chat there. A moment's wait: its answer may just be coming in.)
+    const anew = async (id, info) => {
+      if (id !== tabId || info.status !== "complete" || !sent) return;
+      const r = await chrome.tabs.sendMessage(tabId, { type: "proxy-has", reqId: msg.reqId }).catch(() => null);
+      if (!r || !r.has) setTimeout(() => end(reject, Object.assign(new Error("tab reloaded"), { status: 0 })), 1000);
+    };
+    let sent = false;
     let timer = 0;
     const wait = () => (clearTimeout(timer), (timer = setTimeout(() => end(reject, Object.assign(new Error("timeout"), { status: 0 })), ms)));
     wait();
     chrome.runtime.onMessage.addListener(listener);
     chrome.tabs.onRemoved.addListener(gone);
+    chrome.tabs.onUpdated.addListener(anew);
     toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, to: originTab.id, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
-      (r) => r || end(reject, Object.assign(new Error("no Margin in that claude.ai tab"), { status: 0, noProxy: true, tabId }))
+      (r) => (r ? (sent = true) : end(reject, Object.assign(new Error("no Margin in that claude.ai tab"), { status: 0, noProxy: true, tabId })))
     );
   });
 }

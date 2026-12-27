@@ -226,6 +226,9 @@ for (const { name, web, width, lower, upper, other } of [
   await done();
   await dbl(upper);
   ok(await S(".chips button, .asking .more button").evaluateAll((bs) => bs.length > 1 && bs[0].offsetWidth > 0 && bs.filter((b) => b.offsetTop - bs[0].offsetTop < 10).every((b) => b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right + 1)), `${name}: no quick question is cut in half`);
+  // (the box has come in and all is at rest: a slow computer takes longer)
+  const lie = () => S(".card").evaluateAll((cs) => cs.map((c) => c.getBoundingClientRect().top).join());
+  for (let was = null, n = 0; n < 20 && was !== (was = await lie()); n++) await page.waitForTimeout(150);
   const typing = await film(() => page.keyboard.type("Where is that from?", { delay: 30 }), 300);
   let box = typing[0].cards.find((c) => c.asking);
   const below = typing[0].cards.find((c) => !c.asking);

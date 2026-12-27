@@ -124,6 +124,17 @@ async function check(name, url, host, line, foot) {
 
   // ---------- the keys, once you've pressed a note; and a finger ----------
   const middle = async () => (await at.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" })), await pause(400));
+  if (name === "website in a box") {
+    // (at any moment: Margin looks anew where a note belongs now and then, and the wheel did nothing until it had)
+    await middle();
+    const lost = await note.locator(".a").first().evaluate(async (e) => {
+      let [all, lost] = [0, 0];
+      for (const t0 = performance.now(); performance.now() - t0 < 4000; await new Promise((r) => setTimeout(r, 2)))
+        if (e.dispatchEvent(new WheelEvent("wheel", { deltaY: all++ % 2 ? 2 : -2, bubbles: true, composed: true, cancelable: true }))) lost++;
+      return { all, lost };
+    });
+    ok(lost.all > 100 && !lost.lost, `${name}: the wheel on a note works at any moment`, lost);
+  }
   for (const [what, sel] of [["answer", ".a"], ["title", ".title"]]) {
     await middle();
     const b = await note.locator(sel).first().boundingBox();
@@ -133,7 +144,8 @@ async function check(name, url, host, line, foot) {
     for (const k of ["PageUp", "ArrowDown", "ArrowDown", "Home", "End"]) {
       const p0 = await pos();
       await page.keyboard.press(k);
-      await pause(450);
+      await until(async () => (await pos()) !== p0, 2000); // (a slow computer starts late)
+      for (let was = null, rests = 0; rests < 4; await pause(200)) rests = was === (was = await pos()) ? rests + 1 : 0; // (it can halt on its way there)
       went[k] = (await pos()) - p0;
     }
     ok(went.PageUp < -200 && went.ArrowDown === 40 && went.Home < 0 && went.End > 200, `${name}: you press a note's ${what}: the keys scroll the page as before`, went);
@@ -153,6 +165,7 @@ async function check(name, url, host, line, foot) {
     return { moved: p1 - p0, after: (await pos()) - p1 };
   };
   const cdp = await ctx.newCDPSession(page);
+  await note.locator(".a").first().waitFor({ timeout: 5000 });
   const a0 = await note.locator(".a").first().boundingBox();
   const swiped = await swipe(a0.x + 30, a0.y + 10, 100);
   ok(swiped.moved < -60 && swiped.moved >= -101 && Math.abs(swiped.after) < 15, `${name}: a finger on a note's answer scrolls the page behind it`, swiped);

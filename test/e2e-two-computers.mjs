@@ -376,12 +376,37 @@ for (const web of [false, true]) {
     const t0 = Date.now();
     while (!(deep(await look(a)) && deep(await look(b)) && (await look(a)) === (await look(b))) && Date.now() - t0 < 16000) await pause(80);
     const [x, y] = [await look(a), await look(b)];
-    ok(deep(x) && x === y, `${what}: a follow-up on the same note on each: both are in it, on both`, [x, y]);
+    const now = async (c, page) => ({ field: await card(page, "Q1").locator(foot).inputValue().catch(() => null), shown: (await card(page, "Q1").innerText()).replace(/\s+/g, " ").slice(0, 400), kept: await c.run(async (id) => Object.entries(await chrome.storage.local.get(null)).filter(([k]) => k.includes(id)).map(([, r]) => (r.notes || []).map((n) => [n.turns.map((t) => [t.q, (t.a || "").slice(0, 25)]), n.unfinished || 0])), url.split("/").pop()) });
+    ok(deep(x) && x === y, `${what}: a follow-up on the same note on each: both are in it, on both`, deep(x) && x === y ? 0 : [x, y, await now(A, a), await now(B, b)]);
+    // the other computer's copy is written in the very moment your follow-up is saved, and doesn't have it yet
+    await A.run(async (id) => {
+      const late = (ch, area) => {
+        const [key, c] = Object.entries(area === "local" ? ch : {}).find(([k]) => k.includes(id)) || [];
+        const rec = c && c.newValue;
+        const n = rec && rec.notes.find((n) => n.turns.some((t) => /Q8/.test(t.q) && /moon/.test(t.a)) && !n.unfinished);
+        if (!n) return;
+        chrome.storage.onChanged.removeListener(late);
+        const { by, ...old } = rec;
+        chrome.storage.local.set({ [key]: { ...old, updated: rec.updated + 1, notes: rec.notes.map((x) => (x === n ? { ...n, turns: n.turns.filter((t) => !/Q8/.test(t.q)) } : x)) } });
+        self.wroteOver = true;
+      };
+      chrome.storage.onChanged.addListener(late);
+    }, url.split("/").pop());
+    await a.bringToFront();
+    if (!(await card(a, "Q1").locator(foot).isVisible())) await card(a, "Q1").locator(".title").first().click();
+    await card(a, "Q1").locator(foot).fill("and Q8?");
+    await card(a, "Q1").locator(foot).press("Enter");
+    await until(a, x.replace(/Q1[^,]*/, "$&+Q8"), 4000);
+    await pause(1200);
+    const kept8 = await A.run(async (id) => Object.entries(await chrome.storage.local.get(null)).some(([k, r]) => k.includes(id) && (r.notes || []).some((n) => n.turns.some((t) => /Q8/.test(t.q) && /moon/.test(t.a)))), url.split("/").pop());
+    const seen8 = [await look(a), await until(b, x.replace(/Q1[^,]*/, "$&+Q8"))];
+    ok((await A.run(() => self.wroteOver)) && kept8 && seen8.every((l) => l === x.replace(/Q1[^,]*/, "$&+Q8")), `${what}: a follow-up saved in the same moment as the other computer's copy comes in stays`, [kept8, seen8]);
+    await A.run(() => (self.wroteOver = false));
     // deleted on one
     await b.bringToFront();
     await card(b, "Q2").hover();
     await card(b, "Q2").locator('[data-act="del"]').click();
-    const less = x.replace("Q2,", "");
+    const less = x.replace(/Q1[^,]*/, "$&+Q8").replace("Q2,", "");
     const gone = [await until(b, less), await until(a, less)];
     ok(gone.every((l) => l === less), `${what}: a note you delete on one goes from the page on the other`, gone);
     await pause(6500); // (a round of sync more)

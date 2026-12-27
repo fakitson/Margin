@@ -122,6 +122,13 @@ try {
 
     const one = await ask(0, "Why?");
     await until(async () => (await says()).includes(`answer ${one}.`));
+    // (you leave in the very moment an answer lands: Chrome may load the page anew then, and the note is there all the same.
+    // Not for the chat: its lines here are put in by this test, so a page loaded anew doesn't have them)
+    if (where === "website") {
+      const how = await away(300);
+      ok(await until(async () => (await says().catch(() => "")).includes(`answer ${one}.`), 4000), `${where}: you leave the moment an answer lands: its note is there when you're back`, { how });
+    }
+    await pause(1200);
     const kept = await away(300);
     ok(kept && (await says()).includes(`answer ${one}.`), `${where}: Back brings the page from memory, with its note`, { kept });
     const two = await ask(4, "Why?");

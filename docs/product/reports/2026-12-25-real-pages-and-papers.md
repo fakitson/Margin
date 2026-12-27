@@ -96,3 +96,10 @@
 - **Half-typed follow-ups** survive a reload, or a tab that went to sleep. In v1.5.3.
 - **Margin's own button lay on *Keep*** and the field, in PDFs in a small window. Now it waits beside the note. In v1.5.3.
 - **Buttons that ran away:** an answer came in just as you went for a note's button, and you pressed something else. Now they hold still. In v1.5.3.
+
+## After v1.5.3
+
+- **Tests on the release:** ours 72 of 72. GitHub's had reds; it went out before they ended, on the Product Owner's word.
+- **One led to a real bug:** a follow-up could vanish with two computers. Fixed, not released yet.
+- **The others were the tests' own fault.** Fixed.
+- **The welcome page** missed a very quick first double-click. Fixed, not released yet.

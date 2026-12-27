@@ -109,7 +109,7 @@
   const wholes = (v, web) => cleanNotes(v).map((n) => whole(n, web)).filter(Boolean).sort(byAge);
   const tidy = (v) => Object.fromEntries(Object.entries(v).filter(([, x]) => x != null));
   // What goes to sync: the chat's notes (not the Recently deleted bin; that stays on each computer)
-  const syncable = ({ trash, by, updated, gone, when, ...rest }, web) => ({ ...tidy(rest), notes: wholes(rest, web) });
+  const syncable = ({ trash, by, updated, gone, back, when, ...rest }, web) => ({ ...tidy(rest), notes: wholes(rest, web) });
 
   const byTime = (g) => {
     const all = {};

@@ -19,6 +19,7 @@ _Last updated: 2026-12-26_
 | **v1.5.0: PDFs, and websites just as solid** | Completed (released 2026-12-25, [#72](https://github.com/fakitson/Margin/pull/72)) | Margin on PDFs. Nothing lost on websites, the AI reads their formulas too. Calmer notes, better formulas ([websites](reports/2026-12-25-websites.md), [pages and papers](reports/2026-12-25-real-pages-and-papers.md)). |
 | **v1.5.1: share as a link** | Completed (released 2026-12-25) | *Copy link*: your notes inside a link anyone can open ([#55](https://github.com/fakitson/margin/issues/55)). |
 | **v1.5.2: many notes, still quick** | Completed (released 2026-12-26) | A chat with 100+ notes scrolls and types like a new one ([report](reports/2026-12-25-many-notes.md)) |
+| **v1.5.4: nothing gets stuck** | Completed (released 2026-12-27) | Margin's button stays off Send, and notes on websites get their answer ([laptop](reports/2026-12-26-small-laptop.md), [websites](reports/2026-12-26-two-windows.md)) |
 | **v1.5.3: smoother everywhere** | Completed (released 2026-12-26) | Sixty fixes to the basics: split screen, notes that hold still, nothing you type gets lost, more websites ([report](reports/2026-12-25-real-pages-and-papers.md#after-v150)) |
 | Chrome Web Store and Edge Add-ons | Planned, last | Once Margin is fully ready ([IDEAS](IDEAS.md#final-step) step 9). |
 | Maybe, parked and dropped ideas | — | In [IDEAS.md](IDEAS.md) sections B, C and Dropped. |
