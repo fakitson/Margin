@@ -5,6 +5,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 ## Next release
 
 - **Two computers or two tabs: no follow-up gets lost.** In rare moments, one could vanish.
+- **The welcome page: your first double-click always counts,** also when you're quicker than the page.
 
 ## v1.5.3
 

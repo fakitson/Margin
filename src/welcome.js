@@ -235,4 +235,6 @@
     ln.addEventListener("keydown", (e) => e.key === "Enter" && (e.preventDefault(), ask(ln)));
   }
   lines[1].classList.add("invite");
+  const early = globalThis.MarginEarly && globalThis.MarginEarly(); // (you were quicker than this page: popup.js)
+  if (early) ask(early);
 })();

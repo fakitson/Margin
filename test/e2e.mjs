@@ -159,7 +159,15 @@ if (welcomeTab) {
   await w.bringToFront();
   await w.setViewportSize({ width: 1280, height: 800 });
   ok((await w.locator("#firstTitle").innerText()) === "Double-click a line." && (await w.locator(".ln").count()) === 3 && !(await w.locator("main").isVisible()), "...one thing to do on it: double-click a line (no choices, no settings)");
+  // (the very first double-click, before the page is ready for it)
+  const quick = await ctx.newPage();
+  await quick.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.querySelectorAll(".ln")[1].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))));
+  await quick.goto(w.url());
+  ok(await quick.locator("margin-try textarea").waitFor({ timeout: 4000 }).then(() => true, () => false), "...a double-click before it's ready isn't lost: the question box opens then");
+  await quick.close();
+  await w.bringToFront();
   await w.locator(".ln").nth(1).dblclick({ position: { x: 60, y: 8 } });
+  await T("textarea").waitFor().catch(() => {}); // (a slow computer: it opens once the page is ready)
   ok((await T("textarea").isVisible()) && (await T("textarea").evaluate((e) => e.getRootNode().activeElement === e)), "...a double-click opens the question box, ready to type in");
   const demo = () =>
     w.evaluate(() => {

@@ -102,3 +102,4 @@
 - **Tests on the release:** ours 72 of 72. GitHub's had reds; it went out before they ended, on the Product Owner's word.
 - **One led to a real bug:** a follow-up could vanish with two computers. Fixed, not released yet.
 - **The others were the tests' own fault.** Fixed.
+- **The welcome page** missed a very quick first double-click. Fixed, not released yet.
