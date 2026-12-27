@@ -134,7 +134,7 @@ async function check(name, url, host, line, foot) {
       const p0 = await pos();
       await page.keyboard.press(k);
       await until(async () => (await pos()) !== p0, 2000); // (a slow computer starts late)
-      for (let was = null; was !== (was = await pos()); ) await pause(250);
+      for (let was = null, rests = 0; rests < 4; await pause(200)) rests = was === (was = await pos()) ? rests + 1 : 0; // (it can halt on its way there)
       went[k] = (await pos()) - p0;
     }
     ok(went.PageUp < -200 && went.ArrowDown === 40 && went.Home < 0 && went.End > 200, `${name}: you press a note's ${what}: the keys scroll the page as before`, went);
@@ -154,6 +154,7 @@ async function check(name, url, host, line, foot) {
     return { moved: p1 - p0, after: (await pos()) - p1 };
   };
   const cdp = await ctx.newCDPSession(page);
+  await note.locator(".a").first().waitFor({ timeout: 5000 });
   const a0 = await note.locator(".a").first().boundingBox();
   const swiped = await swipe(a0.x + 30, a0.y + 10, 100);
   ok(swiped.moved < -60 && swiped.moved >= -101 && Math.abs(swiped.after) < 15, `${name}: a finger on a note's answer scrolls the page behind it`, swiped);
