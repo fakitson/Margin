@@ -384,19 +384,17 @@ if (only !== "web") {
     await chat([0, 1].map((i) => noteOf(i)));
     const b = await S('.card[data-id="p1"]').boundingBox();
     await put(`<div class="menu" style="left: ${b.x + 20}px; top: ${b.y - 20}px"></div>`);
-    await wait(300);
-    ok((await seen()) === "margin, menu, margin", "chat: a menu opens over a note: that one is under it, the others can still be pressed", await seen());
+    // (soon: half a second at most on a computer 20 times slower; how quick it is, the dialog above checks)
+    ok((await soon("margin, menu, margin", 4000)) === "margin, menu, margin", "chat: a menu opens over a note: that one is under it, the others can still be pressed", await seen());
     await take();
     await wait(300);
     await put('<div class="drawer"></div>');
     await wait(100);
     await page.evaluate(() => document.addEventListener("keydown", (e) => e.key === "F9" && document.querySelector(".drawer").classList.toggle("open")));
     await page.keyboard.press("F9");
-    await wait(700);
-    ok((await seen()) === all("drawer open", 3), "chat: a drawer slides in over the notes: they're under it", await seen());
+    ok((await soon(all("drawer open", 3), 4000)) === all("drawer open", 3), "chat: a drawer slides in over the notes: they're under it", await seen());
     await page.keyboard.press("F9");
-    await wait(700);
-    ok((await seen()) === all("margin", 3), "chat: ...and back when it's gone", await seen());
+    ok((await soon(all("margin", 3), 4000)) === all("margin", 3), "chat: ...and back when it's gone", await seen());
     await take();
   }
 

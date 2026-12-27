@@ -203,6 +203,7 @@ await S(`.card[data-id="${silent}"] .title`).click({ position: { x: 40, y: 10 } 
 
 // 4) What it says is what's happening, each long enough to be read
 await S(`.card[data-id="${first}"] .a:has-text("wall holds")`).waitFor({ timeout: 12000 });
+await page.waitForFunction((id) => window.__said[id].at(-1)[1] === "(the answer)", first); // (the list above is a blink behind)
 const l1 = await said(first);
 ok(words(l1) === "On it → Thinking → Searching the web → (the answer)", `it says what Claude is really doing: ${words(l1)}`);
 const stays = l1.slice(1).map((x, i) => x[0] - l1[i][0]);
