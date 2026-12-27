@@ -383,6 +383,15 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   ok((await update({ ...session, studyMode: false })) === "off" && (await update({ studyTools: true })) === "on+colors+cards", "Study mode: ...the switch still decides, and the old Study tools switch still counts");
 }
 
+{
+  // two computers save at once: a question the other copy doesn't have yet goes back in, each time you asked it
+  const putBack = vm.runInNewContext(`const wrote = new Map([["n", 1000]]);\n${cut("putBack", read("src/note.js"))}\nputBack`);
+  const T = (l) => l.split(" ").filter(Boolean).map((x) => ({ q: x.split("=")[0], a: x.split("=")[1] || "" }));
+  const both = (mine, theirs) => { const r = putBack({ id: "n", turns: T(mine) }, { turns: T(theirs) }, 1001); return r && r.map((t) => `${t.q}=${t.a}`).join(" "); }; // prettier-ignore
+  ok(both("Why=a Simpler=b Simpler=c", "Why=a Simpler=b") === "Why=a Simpler=b Simpler=c", "two computers: Simpler pressed twice: both answers stay", both("Why=a Simpler=b Simpler=c", "Why=a Simpler=b"));
+  ok(both("Why=a How=half", "Why=a How") === null && both("Why=a How=b", "Why=a When") === "Why=a How=b When=", "...a question that's asked again isn't there twice, and one that waits stays the last");
+}
+
 // The sentence you double-click in a long paragraph on a website (src/page.js): each list is a
 // paragraph, one string per sentence, and it has to be split exactly there.
 {
