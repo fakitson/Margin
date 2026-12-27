@@ -124,6 +124,17 @@ async function check(name, url, host, line, foot) {
 
   // ---------- the keys, once you've pressed a note; and a finger ----------
   const middle = async () => (await at.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" })), await pause(400));
+  if (name === "website in a box") {
+    // (at any moment: Margin looks anew where a note belongs now and then, and the wheel did nothing until it had)
+    await middle();
+    const lost = await note.locator(".a").first().evaluate(async (e) => {
+      let [all, lost] = [0, 0];
+      for (const t0 = performance.now(); performance.now() - t0 < 4000; await new Promise((r) => setTimeout(r, 2)))
+        if (e.dispatchEvent(new WheelEvent("wheel", { deltaY: all++ % 2 ? 2 : -2, bubbles: true, composed: true, cancelable: true }))) lost++;
+      return { all, lost };
+    });
+    ok(lost.all > 100 && !lost.lost, `${name}: the wheel on a note works at any moment`, lost);
+  }
   for (const [what, sel] of [["answer", ".a"], ["title", ".title"]]) {
     await middle();
     const b = await note.locator(sel).first().boundingBox();

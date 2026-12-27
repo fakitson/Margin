@@ -185,7 +185,7 @@
   // (its line is in a box that scrolls: the wheel on the note scrolls that box)
   globalThis.MarginMd.wheels(shadow, (card) => {
     const rec = [...cards.values()].find((r) => r.card === card);
-    return rec && rec.home ? rec.home.box : null;
+    return rec && rec.range ? homeFor(rec).box : null;
   });
 
   // Dark or light: what's really behind the line (the first solid background from there up).
@@ -2908,6 +2908,11 @@ ${globalThis.MarginMd.css}
     }
     return home;
   }
+  // (where its line is now: looked up anew now and then, see keepUp)
+  function homeFor(rec) {
+    const at = rec.range.commonAncestorContainer;
+    return (rec.home = rec.home || homeOf(at.nodeType === 1 ? at : at.parentElement));
+  }
   const shutAway = (range, line) => {
     const at = range.commonAncestorContainer;
     return !PDF && globalThis.MarginLayer.shutAway(at.nodeType === 1 ? at : at.parentElement, line, range.getClientRects()[0]);
@@ -2966,9 +2971,7 @@ ${globalThis.MarginMd.css}
         it.top = Math.min(...here.map((q) => q.top)) + sy;
         it.bottom = Math.max(...here.map((q) => q.bottom)) + sy;
         it.mid = it.first.top + Math.min(it.first.bottom - it.first.top, n.kind === "picture" ? 36 : 60) / 2;
-        const at = rec.range.commonAncestorContainer;
-        if (!rec.home) rec.home = homeOf(at.nodeType === 1 ? at : at.parentElement);
-        if (rec.home.stays) follows = true;
+        if (homeFor(rec).stays) follows = true;
         if (rec.home.box) {
           const b = rec.home.box.getBoundingClientRect();
           it.clip = { top: b.top + sy, bottom: b.bottom + sy, small: b.height < innerHeight * 0.6 };

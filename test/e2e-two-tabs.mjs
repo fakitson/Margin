@@ -236,6 +236,27 @@ const two = await open(CHAT);
   await pause(1500);
   [here, there] = [await look(one), await look(two)];
   ok(has(here, "Q2", "Q3", "Q4") && has(there, "Q2", "Q3", "Q4") && kept(await saved(), "Q2", "Q3", "Q4"), "...restored on a computer whose clock is behind: it stays, in both", { here, there });
+  // ...and Undo just as the other tab saves, with its copy from before
+  await card(two, "Q2").hover();
+  await card(two, "Q2").locator('[data-act="del"]').click();
+  await bin(true);
+  await pause(1700);
+  await sw.evaluate((key) => {
+    self.wroteOver = false;
+    const late = (ch, area) => {
+      const c = area === "local" && ch[key];
+      if (!c || !c.newValue || !c.oldValue || c.newValue.notes.length <= c.oldValue.notes.length) return;
+      chrome.storage.onChanged.removeListener(late);
+      const { by, ...old } = c.oldValue;
+      chrome.storage.local.set({ [key]: { ...old, updated: c.newValue.updated + 1 } });
+      self.wroteOver = true;
+    };
+    chrome.storage.onChanged.addListener(late);
+  }, KEY);
+  await two.locator("margin-notes").getByRole("button", { name: "Undo" }).click();
+  await pause(2000);
+  [here, there] = [await look(one), await look(two)];
+  ok((await sw.evaluate(() => self.wroteOver)) && has(here, "Q2", "Q3", "Q4") && has(there, "Q2", "Q3", "Q4") && kept(await saved(), "Q2", "Q3", "Q4"), "...Undo just as the other tab saves its older copy: it stays, in both", { here, there });
 }
 {
   // a follow-up in one tab, a new question in the other, at the same time

@@ -5078,12 +5078,14 @@ ${followRule(note, turn.q)}`;
     const back = (rec && rec.back) || {};
     const late = (n) => Date.now() - (cutAt.get(n.id) || 0) < 1500 && !(back[n.id] >= cutAt.get(n.id)) && notes.some((x) => x.id === n.id);
     const cut = (store.trash || []).filter((n) => !filedTrash.has(n.id) || late(n));
+    // (restored here just now, and the other tab saved its older copy in the same moment: it stays)
+    const kept = (id) => Date.now() - (backAt.get(id) || 0) < 1500 && trash.some((x) => x.id === id && (x.deletedAt || 0) < backAt.get(id));
     nowFiled(notes, trash);
     let again = cut.length > 0;
     for (const n of [...store.notes]) {
       if (filed.has(n.id)) continue;
       // deleted there; or both tabs saved at the same moment: then this one's goes in again
-      if (had.has(n.id) && (filedTrash.has(n.id) || (wrote.get(n.id) || 0) < ((rec && rec.updated) || Date.now()) - 1500)) takeOff(n);
+      if (!kept(n.id) && had.has(n.id) && (filedTrash.has(n.id) || (wrote.get(n.id) || 0) < ((rec && rec.updated) || Date.now()) - 1500)) takeOff(n);
       else again = true;
     }
     const fresh = [];
