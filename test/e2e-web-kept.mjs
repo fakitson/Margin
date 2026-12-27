@@ -375,6 +375,29 @@ const answered = (v, q) => (v.notes || []).some((n) => n.turns.some((t) => t.q.s
   await p.close();
 }
 {
+  // two windows: you ask in one, delete that note in the other, whose copy comes back by the first one's save, and press Undo
+  await put(17, [note(17, "z", 2)]);
+  const p = await open(17);
+  const o = await open(17);
+  const its = (what) => o.evaluate((what) => { const c = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].find((c) => c.textContent.includes("WORD2")); return what === "del" ? c.querySelector('[data-act="del"]').click() : c.querySelector(".foot textarea").focus(); }, what); // prettier-ignore
+  await p.bringToFront();
+  await ask(p, 0, "WORD2 why?");
+  await until(o, (l) => l.notes === 2);
+  await its("del");
+  await pause(1200);
+  await o.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector(".toast button").click());
+  await o.bringToFront();
+  await stored(17, (v) => answered(v, "WORD2"), 8000);
+  await until(o, (l) => l.text.includes("Because of WORD2"), 8000);
+  await p.close();
+  await its("ask");
+  await o.keyboard.type("WORD3 and then?");
+  await o.keyboard.press("Enter");
+  const v = await stored(17, (v) => answered(v, "WORD3"), 8000);
+  ok(answered(v, "WORD2") && answered(v, "WORD3") && (await look(o)).notes === 2, "two windows, Delete and Undo: the note is there once, its answer stays, and you can go on", { v: v.notes });
+  await o.close();
+}
+{
   // you delete a note the moment its answer comes in
   const p = await open(16);
   soon = () => p.evaluate(() => document.querySelector("margin-page").shadowRoot.querySelector('.card [data-act="del"]').click());

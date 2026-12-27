@@ -1490,6 +1490,7 @@ ${globalThis.MarginMd.css}
   // A study session is on (src/sessions.js, kept by the background): a new note on a website goes
   // into it too, when you ask its first question.
   function joinSession(note) {
+    if (PRIVATE) return; // (nothing of a private window is written down)
     chrome.runtime
       .sendMessage({ type: "session-note", sid: "active", id: note.id, key: keyOf(note), site: "web" })
       .then((r) => {
@@ -2131,6 +2132,12 @@ ${globalThis.MarginMd.css}
     if (note.session) chrome.runtime.sendMessage({ type: "session-unnote", key, id: note.id }).catch(() => {}); // (out of its session too)
     return () => {
       dropped.delete(note);
+      if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
+      // (another window with this page may have put it back already: the one with the most answers stays, never both)
+      const twin = notes.find((n) => n.id === note.id);
+      const answers = (n) => n.turns.filter((t) => t.a).length;
+      if (twin && answers(twin) >= answers(note)) return;
+      if (twin) takeOff(twin);
       elsewhere.delete(note.id);
       if (had && !note.turns.at(-1).a) note.turns.at(-1).a = had;
       note.busy = running.has(note.id);
@@ -2144,7 +2151,6 @@ ${globalThis.MarginMd.css}
         if (note.unfinished && !note.busy && inTime(note)) write().then(() => notes.includes(note) && !note.busy && (resume(note), render(note)));
         else goOn(note);
       }
-      if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
     };
   }
 

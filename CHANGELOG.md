@@ -9,6 +9,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Websites: fewer stuck notes.** Reload Claude while it answers, or press Delete and Undo: the answer still comes.
 - **Two computers or two tabs: no follow-up gets lost.** In rare moments, one could vanish.
 - **The welcome page: your first double-click always counts,** also when you're quicker than the page.
+- **Private windows: nothing is saved,** also with a study session on.
 
 ## v1.5.3
 

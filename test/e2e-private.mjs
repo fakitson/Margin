@@ -142,6 +142,7 @@ try {
   let all = "";
   const traces = () => ["Secret", "wiki.example", "Pools near the top", ANSWER].filter((t) => all.includes(t));
 
+  await own.evaluate(() => chrome.runtime.sendMessage({ type: "session-start", name: "Exam" })); // (a study session is on)
   const page = await open(true);
   ok(await ask(page), "you ask in a private window: the answer is beside the line");
   ok(/Private window/.test((await until(async () => ((await look(page)).toast ? look(page) : null), 2000) || {}).toast || ""), "...and Margin says that it isn't kept", await look(page));
