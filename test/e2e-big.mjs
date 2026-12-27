@@ -136,7 +136,8 @@ async function chat(notes, [width, height] = [1440, 900]) {
   await page.goto("about:blank");
   await sw.evaluate(([k, notes]) => chrome.storage.local.set({ [k]: { sideConvId: null, chatTitle: "Beam", notes, updated: Date.now() } }), [KEY, notes]);
   await page.goto(`https://claude.ai/chat/${CHAT}`);
-  await page.waitForFunction((n) => document.querySelector("margin-notes")?.shadowRoot.querySelectorAll(".card[data-id]").length === n, notes.length);
+  // (there, and in their place: on a slow computer that's a moment later, and until then you can't see them)
+  await page.waitForFunction((n) => [...(document.querySelector("margin-notes")?.shadowRoot.querySelectorAll(".card[data-id]") || [])].filter((c) => c.offsetWidth).length === n, notes.length);
   await wait(700);
 }
 const card = (i) => S(`.card[data-id="big${i}"]`);
