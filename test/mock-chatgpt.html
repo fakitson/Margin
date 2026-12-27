@@ -139,7 +139,7 @@ document.addEventListener('paste', (e) => {
 // (a question containing STUCKSEND is never sent from the chat box, like a composer that ignores us)
 function doSend(q) {
   window.__lastQ = q;
-  const box = composer(); box.textContent = ''; refreshSend();
+  const box = composer(); window.__lastTyped = box.innerText; box.textContent = ''; refreshSend();
   addUser(q.slice(0, 80));
   // like ChatGPT: a new saved chat (home page or a project's page) moves to its own address
   // (window.noAddress: not without a login, or only a little later)

@@ -46,13 +46,13 @@
   // can't cut into another. A $…$ follows Pandoc's rule, so prices stay prices: no space just inside
   // either $, and no digit right after the closing one ("$5 and $10"). It may wrap onto the next line
   // but not across a blank line. An unclosed one (an answer still coming in) is left as text until it
-  // closes.
+  // closes. Words in a formula can have one of their own: $y = 2 \text{ when $a = 1$}$.
   const MATH_RE = new RegExp(
     [
       /(?<!\\)\$\$([\s\S]+?)\$\$/.source,
       /(?<!\\)\\\[([\s\S]+?)\\\]/.source,
-      /(?<!\\)\\\(([\s\S]+?)\\\)/.source,
-      /(?<!\\)\$(?=[^\s$])((?:\\[\s\S]|[^$\\\n]|\n(?![ \t]*\n))+?)(?<=[^\s\\])\$(?!\d)/.source,
+      /(?<!\\)\\\(((?:\\(?:text\w*|mbox)\{[^{}\n\\]*\\\((?:[^{}\n\\]|\\[a-zA-Z])*\\\)[^{}\n\\]*\}|[\s\S])+?)\\\)/.source,
+      /(?<!\\)\$(?=[^\s$])((?:\\(?:text\w*|mbox)\{[^{}$\n]*(?:\$[^{}$\n]+\$[^{}$\n]*)+\}|\\[\s\S]|[^$\\\n]|\n(?![ \t]*\n))+?)(?<=[^\s\\])\$(?!\d)/.source,
     ].join("|"),
     "g"
   );
@@ -61,7 +61,14 @@
   function eachMath(s, fn, live) {
     const parts = []; // what's between two formulas, and the formulas
     let from = 0;
+    let half = false;
     for (const m of s.matchAll(MATH_RE)) {
+      // (its words aren't at their end yet: what closed was the formula in them)
+      if (live && (m[3] || m[4]) && /\\(?:text\w*|mbox)\{[^{}]*$/.test(m[3] || m[4]) && /^[^{}\n]{0,200}(?:\}(?:(?!\\\)|\$)[^\n]){0,200})?$/.test(s.slice(m.index + m[0].length))) {
+        s = s.slice(0, m.index);
+        half = true;
+        break;
+      }
       if (m[3] && /(?<!\\)\$/.test(m[3].replace(/\\(?:text\w*|mbox)\{[^{}]*\}/g, ""))) continue; // (\(a$ and $b\): two, mixed up)
       parts.push(s.slice(from, m.index), m);
       from = m.index + m[0].length;
@@ -73,9 +80,9 @@
     return parts
       .map((t, i) => {
         if (i % 2) return fn(t[1] ?? t[2] ?? t[3] ?? t[4], t[1] != null || t[2] != null, t[0]);
-        return maybe ? loose(t, fn, { lost, before: i ? "$" : "", live: live && i === parts.length - 1 }) : t;
+        return maybe ? loose(t, fn, { lost, before: i ? "$" : "", live: live && !half && i === parts.length - 1 }) : t;
       })
-      .join("");
+      .join("") + (half ? fn(null, false) : "");
   }
 
   // ---------- formulas whose signs got lost ----------
@@ -614,8 +621,26 @@
   const number = (x) => x.replace(/\s+/g, "").replace(/(\d)[eE]([-+]?\d+)/, "$1\\times 10^{$2}").replace(/\+-|\\pm/, "\\pm ");
   const double = (a) => `\\math${/^\d+$/.test(a) ? "bf" : "bb"}{${a}}`; // (KaTeX has no outlined digits)
   const space = (u) => (/^\\mathrm\{(?:\^|\\%)/.test(u) ? "" : "\\,");
+  const list = (x, f = (a) => a) => x.split(";").map((a) => f(number(a))).join(",\\ ");
+  const measured = (u) => (a) => a + space(u) + u;
+  // the AI's own shorthand, \newcommand{\R}{…}: that's what \R is from here on, also where we know another
+  const define = (r) => {
+    const name = r.raw().trim().slice(1);
+    r.theirs(name);
+    const n = +r.opt() || 0;
+    return `\\def\\${name}${"#1#2#3#4".slice(0, 2 * n)}{${r.arg()}}`;
+  };
   const OURS = {
     __proto__: null,
+    newcommand: define, renewcommand: define, providecommand: define,
+    laplace: "\\mathcal{L}", Laplace: "\\mathcal{L}", ilaplace: "\\mathcal{L}^{-1}", invlaplace: "\\mathcal{L}^{-1}", laplaceinv: "\\mathcal{L}^{-1}", fourier: "\\mathcal{F}", Fourier: "\\mathcal{F}", ifourier: "\\mathcal{F}^{-1}", invfourier: "\\mathcal{F}^{-1}",
+    fdv: (r) => slope("\\delta ", r), functionalderivative: (r) => slope("\\delta ", r), pb: (r) => `\\left\\{${r.arg()},${r.arg()}\\right\\}`, poissonbracket: (r) => `\\left\\{${r.arg()},${r.arg()}\\right\\}`, phasor: (r) => `\\mathbf{${r.arg()}}`,
+    numrange: (r) => `${number(r.raw())}\\text{ to }${number(r.raw())}`, numlist: (r) => list(r.raw()), SIlist: (r) => ((a) => list(a, measured(unit(r.raw()))))(r.raw()), qtylist: (r) => OURS.SIlist(r),
+    qtyproduct: (r) => ((a) => measured(unit(r.raw()))(a.split(/\s*x\s*/).map(number).join("\\times ")))(r.raw()), perthousand: "\\text{‰}", textperthousand: "\\text{‰}",
+    uuline: (r) => `\\underline{\\underline{${r.arg()}}}`, overbracket: (r) => (r.opt(), r.opt(), `\\overbrace{${r.arg()}}`), underbracket: (r) => (r.opt(), r.opt(), `\\underbrace{${r.arg()}}`), smashoperator: (r) => (r.opt(), `{${r.arg()}}`),
+    underaccent: (r) => ((a) => (a === "\\bar" ? `\\underline{${r.arg()}}` : /tilde/.test(a) ? `\\utilde{${r.arg()}}` : `\\underset{${/^\\[a-zA-Z]+$/.test(a) ? `${a}{}` : a}}{${r.arg()}}`))(r.raw().trim()),
+    adots: "⋰", longdiv: (r) => `\\overline{)${r.arg()}}`, varoiint: "\\oiint ", varointclockwise: "\\oint ", ointctrclockwise: "\\oint ", dashint: "⨍", strokedint: "⨍", boldmath: "", unboldmath: "", Rule: (r) => (r.raw(), r.raw(), r.raw(), ""), chemfig: (r) => (r.opt(), `\\mathrm{${r.raw()}}`),
+    unicode: (r) => ((x) => (x > 31 && x < 0x110000 ? String.fromCodePoint(x) : ""))(+r.raw().trim().replace(/^x/i, "0x")),
     dx: "\\,dx", dy: "\\,dy", dz: "\\,dz", dt: "\\,dt", dr: "\\,dr", ds: "\\,ds", du: "\\,du", ii: "\\mathrm{i}", ee: "\\mathrm{e}", euler: "\\mathrm{e}", DeclareMathOperator: (r) => ((name) => `\\newcommand{${name}}{\\operatorname{${r.raw()}}}`)(r.raw()),
     dv: (r) => slope("d", r), derivative: (r) => slope("d", r), pdv: (r) => slope("\\partial ", r), partialderivative: (r) => slope("\\partial ", r),
     dd: (r) => `\\,${pow("\\mathrm{d}", r.opt())}${/[{a-zA-Z\\]/.test(r.next()) ? r.arg() : ""}`, differential: (r) => `\\mathrm{d}${r.arg()}`,
@@ -668,6 +693,7 @@
     const r = {
       next,
       raw,
+      theirs: (name) => (words = { __proto__: null, ...words, [name]: undefined }),
       before: () => out,
       arg: () => (deep > 12 ? raw() : expand(raw(), words, deep + 1)),
       opt() {
@@ -941,6 +967,73 @@
       if (drawn.size > 600) drawn.delete(drawn.keys().next().value);
     }
     return html;
+  }
+
+  // ---------- an AI's own shorthand ----------
+  // \newcommand{\R}{\mathbb{R}}, once, and then \R all through its answer. Each formula is drawn by
+  // itself, so it's written out wherever it's used, and what it means isn't shown.
+  const NAMES = /\\(?:(?:re)?newcommand|providecommand|DeclareMathOperator|def)(?![A-Za-z])/;
+  const NAMING = /\\(?:((?:re)?newcommand|providecommand|DeclareMathOperator)\*?\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))\s*(?:\[(\d)\]\s*)?(?:\[([^\]\n]*)\]\s*)?|def\s*\\([A-Za-z]+)((?:#\d)*)\s*)(?=\{|$)/g;
+  // where the { at i closes, or -1
+  const closing = (s, i) => {
+    for (let deep = 0; i < s.length; i++) {
+      if (s[i] === "\\") i++;
+      else if (s[i] === "{") deep++;
+      else if (s[i] === "}" && !--deep) return i;
+    }
+    return -1;
+  };
+  function spelledOut(s, live) {
+    if (!NAMES.test(s)) return s;
+    const own = { __proto__: null };
+    let out = "";
+    let at = 0;
+    NAMING.lastIndex = 0;
+    for (let m; (m = NAMING.exec(s)); ) {
+      const end = closing(s, NAMING.lastIndex);
+      if (end < 0) {
+        if (live) s = s.slice(0, m.index); // (still being written)
+        break;
+      }
+      const body = s.slice(NAMING.lastIndex + 1, end);
+      own[m[2] || m[3] || m[6]] = { n: +m[4] || (m[7] || "").length / 2, first: m[5], body: m[1] === "DeclareMathOperator" ? `\\operatorname{${body}}` : body };
+      out += `${s.slice(at, m.index)}\u0003`;
+      at = NAMING.lastIndex = end + 1;
+    }
+    out += s.slice(at);
+    if (!at) return out;
+    // (a formula that only said what they mean goes, with its signs)
+    out = out.replace(/(\$\$?|\\\(|\\\[)[\s;]*\u0003[\s;\u0003]*(\$\$?|\\\)|\\\])/g, "").replace(/\u0003[^\S\n]*/g, "");
+    const used = new RegExp(`\\\\(${Object.keys(own).join("|")})(?![A-Za-z])`);
+    // (one may use another. Never without end)
+    for (let i = 0, from = 0; i < 2000 && out.length < 60000; i++) {
+      const m = used.exec(out.slice(from));
+      if (!m) break;
+      const { n, first, body } = own[m[1]];
+      let end = from + m.index + m[0].length;
+      const args = [];
+      if (first != null && n) {
+        const own1 = /^\s*\[([^\]\n]*)\]/.exec(out.slice(end, end + 200));
+        args.push(own1 ? own1[1] : first);
+        if (own1) end += own1[0].length;
+      }
+      while (args.length < n) {
+        const a = /^\s*(?:(\{)|(\\[A-Za-z]+|\\?[^\s\\{}$]))/.exec(out.slice(end, end + 200));
+        const shut = a && a[1] ? closing(out, end + a[0].length - 1) : -1;
+        if (!a || (a[1] && shut < 0)) break;
+        args.push(a[1] ? out.slice(end + a[0].length, shut) : a[2]);
+        end = a[1] ? shut + 1 : end + a[0].length;
+      }
+      let said = body.replace(/#(\d)/g, (_, k) => args[k - 1] ?? "");
+      // x^\R, \frac\a\b: there it's one thing
+      const lead = /[\^_]\s*$|\\([A-Za-z]+)(\s*\{[^{}]*\})?\s*$/.exec(out.slice(Math.max(0, from + m.index - 200), from + m.index));
+      if (lead && (!lead[1] || TAKES[lead[1]] > (lead[2] ? 1 : 0))) said = `{${said}}`;
+      const next = out.slice(end);
+      const start = from + m.index;
+      out = out.slice(0, start) + said + (/\\[A-Za-z]+$/.test(said) && /^[A-Za-z]/.test(next) ? " " : "") + next;
+      from = new RegExp(`\\\\${m[1]}(?![A-Za-z])`).test(body) ? start + said.length : start; // (one that means itself: once)
+    }
+    return out;
   }
 
   // ---------- a formula as you'd type it: δ = PL³/(3EI) ----------
@@ -1483,6 +1576,7 @@
     s = s.replace(/(?<![`\\])(`+)(?!`)([^\n]*?[^`\n])\1(?!`)/g, (_, t, c) => code(c));
     if (live) lastLine((l) => l.replace(/(?<!\\)`+([^`]*)$/, (_, c) => (c.trim() ? code(c) : ""))); // `code being typed
 
+    s = spelledOut(s, live);
     const draw = typeof o.tex === "function" ? o.tex : o.tex ? (t, display) => esc(display ? `$$${t}$$` : `$${t}$`) : (t, display, as) => tex(t, display, as, !o.note);
     const wait = (display) => keep(`<span class="tex-wait${display ? "" : " inline"}"></span>`);
     if (live) {
@@ -1787,6 +1881,108 @@
       for (const el of card.querySelectorAll(TOO_WIDE)) found.push([el, el.scrollWidth > el.clientWidth + 1]);
     }
     for (const [el, on] of found) el.toggleAttribute("data-on", on);
+  }
+
+  // The mouse rests on a note and you turn the wheel: an answer longer than its note scrolls, any other note
+  // lets what's behind it scroll. The browser does that only when the whole page scrolls; a chat scrolls in a
+  // box of its own, and the notes aren't in it. The same with a finger, and with the keys once you've pressed
+  // a note. boxOf(note): that box (null: leave it to the browser).
+  function wheels(root, boxOf) {
+    let box = null;
+    let left = 0; // how far still to go
+    let at = 0;
+    let pace = 45;
+    const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const step = (now) => {
+      if (!left) return;
+      const go = calm() ? left : left * (1 - Math.exp(-Math.min(50, now - at) / pace));
+      const by = Math.abs(left) < 1.5 ? left : Math.sign(left) * Math.max(1, Math.round(Math.abs(go)));
+      const was = box.scrollTop;
+      at = now;
+      box.scrollBy({ top: by, behavior: "instant" });
+      left = box.scrollTop === was ? 0 : left - by; // (its end)
+      if (left) requestAnimationFrame(step);
+    };
+    function roll(to, dy, slow = 45) {
+      if (to !== box || left * dy < 0) left = 0; // (the other way: at once)
+      box = to;
+      pace = slow;
+      if (!left) (at = performance.now() - 16), requestAnimationFrame(step);
+      left += dy;
+    }
+    const noteOf = (el) => {
+      const card = el && el.closest && el.closest(".card, .pin");
+      return card && !card.matches(".big") ? card : null;
+    };
+    // the box that scrolls for `el`, `way` up or down; none if something in the note does, or it's at its end
+    // (then it's the page around it, as the browser does)
+    function boxAt(el, way, card = noteOf(el)) {
+      if (!card) return null;
+      for (let p = el; p && p !== card.parentNode; p = p.parentElement)
+        if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) return null;
+      const to = boxOf(card);
+      if (!to) return null;
+      const top = to.scrollTop;
+      to.scrollBy({ top: way, behavior: "instant" });
+      if (to.scrollTop === top) return null;
+      to.scrollTo({ top, behavior: "instant" });
+      return to;
+    }
+    root.addEventListener("wheel", (e) => {
+      if (e.ctrlKey || e.shiftKey || e.defaultPrevented || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const to = boxAt(e.target, Math.sign(e.deltaY));
+      if (!to) return;
+      e.preventDefault();
+      roll(to, e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? to.clientHeight * 0.9 : 1));
+    }, { passive: false });
+
+    // the keys: they go where you pressed last
+    let pressed = null;
+    const page = (to) => Math.max(to.clientHeight * 0.875, to.clientHeight - 80);
+    const KEYS = { ArrowUp: () => -40, ArrowDown: () => 40, PageUp: (to) => -page(to), PageDown: page, " ": (to, e) => (e.shiftKey ? -1 : 1) * page(to), Home: (to) => -to.scrollHeight, End: (to) => to.scrollHeight };
+    addEventListener("pointerdown", (e) => {
+      const el = root.isConnected && e.composedPath().includes(root) ? e.composedPath()[0] : null;
+      pressed = noteOf(el) && { el, card: noteOf(el) };
+    }, true);
+    addEventListener("keydown", (e) => {
+      if (!pressed || !root.isConnected || e.defaultPrevented || !Object.hasOwn(KEYS, e.key) || e.ctrlKey || e.metaKey || e.altKey || (e.shiftKey && e.key !== " ")) return;
+      const on = root.getRootNode().activeElement;
+      if (on) {
+        if (!noteOf(on) || e.key === " " || on.matches("input, textarea, select")) return;
+      } else if (document.activeElement && !/^(BODY|HTML)$/.test(document.activeElement.tagName)) return;
+      const way = /Up|Home/.test(e.key) || e.shiftKey ? -1 : 1;
+      const el = on || (pressed.el.isConnected ? pressed.el : pressed.card); // (a press can draw a part of it anew)
+      const to = boxAt(el, way, on ? noteOf(on) : pressed.card);
+      if (!to) return;
+      e.preventDefault();
+      roll(to, KEYS[e.key](to, e));
+    });
+
+    // a finger (not on its title: that moves the note)
+    let finger = null;
+    root.addEventListener("touchstart", (e) => {
+      left = 0;
+      finger = e.touches.length === 1 && noteOf(e.target) && !e.target.closest(".head, input, textarea") ? { y: e.touches[0].clientY, x: e.touches[0].clientX, at: e.timeStamp, v: 0, to: undefined } : null;
+    }, { passive: true });
+    root.addEventListener("touchmove", (e) => {
+      if (!finger || e.touches.length !== 1) return void (finger = null);
+      const { clientX: x, clientY: y } = e.touches[0];
+      const dy = finger.y - y;
+      if (finger.to === undefined) {
+        if (!dy && x === finger.x) return;
+        finger.to = Math.abs(dy) > Math.abs(finger.x - x) ? boxAt(e.target, Math.sign(dy)) : null;
+      }
+      if (!finger.to || !e.cancelable) return void (finger = null);
+      e.preventDefault();
+      finger.to.scrollBy({ top: dy, behavior: "instant" });
+      const ms = Math.max(1, e.timeStamp - finger.at);
+      finger = { ...finger, x, y, at: e.timeStamp, v: finger.v * 0.4 + (dy / ms) * 0.6 };
+    }, { passive: false });
+    root.addEventListener("touchend", (e) => {
+      // (let go in full swing: it rolls on)
+      if (finger && finger.to && e.timeStamp - finger.at < 60 && Math.abs(finger.v) > 0.15 && !calm()) roll(finger.to, finger.v * 325, 325);
+      finger = null;
+    }, { passive: true });
   }
 
   // ---------- copying ----------
@@ -2128,6 +2324,8 @@ del .katex .base { background: linear-gradient(currentColor, currentColor) 0 55%
 .a > :first-child { margin-top: 0; }
 .a > :last-child, .a :is(li, blockquote) > :last-child { margin-bottom: 0; }
 .tex-src:not([data-tex]) { font: .89em ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); }
+/* (a question of more lines: as you typed it) */
+.turns > .q { white-space: pre-wrap; tab-size: 2; }
 /* (a line of code you asked about) */
 :is(.quote, .q) > code { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; font-size: .93em; font-style: normal; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 /* On a page Margin's notes are beside its text, not in it: "select all" and printing leave them out.
@@ -2203,6 +2401,10 @@ ${swirlPath()}
 /* Your next questions, until it's their turn: faint, just above the field (see queue) */
 .queue { max-height: 100px; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 4px; padding: 0 14px 9px; }
 .queue:empty { display: none; }
+/* your next question: the field grows with it, up to five lines
+   (the room above and below is a border: scrolled, the text ends there, not at the field's own edge) */
+.foot textarea { box-sizing: border-box; field-sizing: content; max-height: 106px; resize: none; overflow-wrap: anywhere; scrollbar-width: none; }
+.foot textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .queue > button {
   flex: none; border: 0; padding: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 20px; text-align: start; cursor: pointer;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .5; transition: opacity .15s ease;
@@ -2233,7 +2435,7 @@ ${swirlPath()}
 .card.big .q { margin: 22px 0 10px; padding-top: 22px; font-size: 15.5px; line-height: 22px; }
 .card.big .q:first-child { margin-top: 0; padding-top: 0; }
 .card.big .foot { padding: 0 var(--pad) 20px; }
-.card.big .foot input { font-size: 14.5px; }
+.card.big .foot :is(input, textarea) { font-size: 14.5px; }
 .card.big > .more:not(:has(.more-row)), .card.big .more-row { padding: 0 var(--pad) 24px; }
 .card.big .hbs { opacity: 1; top: 18px; right: 18px; padding: 0; background: none; }
 .card.big .title[dir="rtl"] ~ .hbs { left: 18px; right: auto; padding: 0; background: none; }
@@ -2280,8 +2482,8 @@ ${swirlPath()}
         const c = into.appendChild(el.cloneNode(true));
         const pics = el.querySelectorAll("canvas"); // (a copy of a picture is empty, and so is one of a field)
         c.querySelectorAll("canvas").forEach((cv, i) => pics[i].width && cv.getContext("2d").drawImage(pics[i], 0, 0));
-        const typed = el.querySelector("input");
-        if (typed) c.querySelector("input").value = typed.value;
+        const typed = el.querySelector("input, textarea");
+        if (typed) c.querySelector("input, textarea").value = typed.value;
         return c;
       };
       const placed = [];
@@ -2349,7 +2551,7 @@ ${swirlPath()}
       const at = e.composedPath()[0];
       if (e.type !== "keydown" || !body) return;
       if (e.key === "Tab") {
-        const stops = [...now.card.querySelectorAll("button, input, a[href]")].filter((el) => !el.disabled && el.checkVisibility({ visibilityProperty: true }));
+        const stops = [...now.card.querySelectorAll("button, input, textarea, a[href]")].filter((el) => !el.disabled && el.checkVisibility({ visibilityProperty: true }));
         if (at === stops[e.shiftKey ? 0 : stops.length - 1]) stops[e.shiftKey ? stops.length - 1 : 0].focus(), e.preventDefault(); // (round and round in it)
         return;
       }
@@ -2547,6 +2749,20 @@ ${swirlPath()}
     });
     for (const o of was.slice(to.length)) o.remove();
   }
+  // The field for your next question grows as you type. In a note that's as tall as it gets, the answer
+  // gives it that room (--typed): the note itself stays put, then and when you send it.
+  function fitField(card) {
+    const field = card.querySelector(".foot textarea");
+    if (!field) return;
+    field.style.height = "";
+    const more = `${Math.max(0, field.offsetHeight - 34)}px`;
+    if ((card.style.getPropertyValue("--typed") || "0px") === more) return;
+    const end = atEnd(card);
+    card.style.setProperty("--typed", more);
+    if (end && card.querySelector(".body")) card.querySelector(".body").scrollTop = 1e6;
+  }
+  // Emptied, or filled, by Margin: it keeps its height until the note is drawn anew, to glide on from there
+  const keepSize = (field) => void (field.style.height = `${field.offsetHeight}px`);
   // Draws a note anew around its field: what you're typing there goes on as if nothing had happened
   // (your words, the cursor, a character you're still choosing). Gives back the field.
   function redraw(card, html) {
@@ -2557,7 +2773,7 @@ ${swirlPath()}
     const next = t.content.querySelector(".foot");
     if (!foot) card.replaceChildren(t.content);
     else {
-      const [was, now] = [foot, next].map((f) => f.querySelector("input"));
+      const [was, now] = [foot, next].map((f) => f.querySelector("input, textarea"));
       for (const { name } of [...was.attributes]) if (!now.hasAttribute(name)) was.removeAttribute(name);
       for (const { name, value } of now.attributes) if (was.getAttribute(name) !== value) was.setAttribute(name, value);
       const [field, newField] = [foot, next].map((f) => f.querySelector(":scope > .field"));
@@ -2579,7 +2795,10 @@ ${swirlPath()}
       } else foot.before(...parts.slice(0, at));
       foot.after(...parts.slice(at + 1));
     }
-    return card.querySelector(".foot input");
+    const field = card.querySelector(".foot :is(input, textarea)");
+    if (!foot && field) field.addEventListener("input", () => fitField(card));
+    fitField(card);
+    return field;
   }
   // The keys that scroll do that from an empty field too: the cursor being there never keeps you from reading on
   const READ_ON = [" ", "PageDown", "PageUp", "ArrowDown", "ArrowUp"];
@@ -2601,7 +2820,7 @@ ${swirlPath()}
   function ownScroll(card, fn) {
     for (const t of ["wheel", "touchmove"]) card.addEventListener(t, fn, { passive: true });
     card.addEventListener("pointerdown", (e) => e.target.matches(".body") && e.offsetX >= e.target.clientWidth && fn()); // (its scrollbar)
-    card.addEventListener("keydown", (e) => !e.target.matches("input") && /^(Page|Arrow|Home|End| )/.test(e.key) && fn());
+    card.addEventListener("keydown", (e) => !e.target.matches("input, textarea") && /^(Page|Arrow|Home|End| )/.test(e.key) && fn());
   }
 
   // Margin's own pages (your notes, the study sheet, sharing): the same looks, and the page's own rules
@@ -2619,5 +2838,5 @@ ${swirlPath()}
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, readsOn, keepPlace, atEnd, ownScroll, ends, caretIn };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll, ends, wheels, caretIn };
 })();

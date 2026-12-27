@@ -148,8 +148,8 @@ async function dbl(page, sel, word) {
 }
 const HOST = "margin-notes, margin-page";
 const inMargin = (page, fn, arg) => page.evaluate(`(${fn})(document.querySelector(${JSON.stringify(HOST)}).shadowRoot, ${JSON.stringify(arg === undefined ? null : arg)})`);
-const boxOpen = (page) => inMargin(page, (s) => !!s.querySelector(".card.composer textarea, .card.asking .field input"));
-const boxText = (page) => inMargin(page, (s) => (s.querySelector(".card.composer textarea, .card.asking .field input") || {}).value);
+const boxOpen = (page) => inMargin(page, (s) => !!s.querySelector(".card.composer textarea, .card.asking .field textarea"));
+const boxText = (page) => inMargin(page, (s) => (s.querySelector(".card.composer textarea, .card.asking .field textarea") || {}).value);
 const answered = (page, n = 1) => until(() => inMargin(page, (s, n) => [...s.querySelectorAll(".card:not(.busy) .turns .a")].filter((e) => e.textContent.length > 12).length >= n && !s.querySelector(".card.busy"), n));
 const quote = (page) => inMargin(page, (s) => (s.querySelector(".card.asking .quote, .card.composer .quote") || {}).textContent);
 const buttons = (page) => inMargin(page, (s) => [...s.querySelectorAll(".card.asking .more button")].map((b) => b.textContent.trim()));
@@ -194,8 +194,8 @@ try {
   await answered(chat);
   ok(asked.length === 1 && asked[0].includes("为什么") && !/weishenme/.test(asked[0]), "...and the next Enter sends the whole question", asked.length);
   // the follow-up
-  await chat.locator("margin-notes .card .foot input").click();
-  r = await composingWith(chat, "liru", "Enter", async () => ({ sent: asked.length, typed: await inMargin(chat, (s) => s.querySelector(".card .foot input").value) }));
+  await chat.locator("margin-notes .card .foot textarea").click();
+  r = await composingWith(chat, "liru", "Enter", async () => ({ sent: asked.length, typed: await inMargin(chat, (s) => s.querySelector(".card .foot textarea").value) }));
   ok(r.out.sent === 1 && r.out.typed === "liru", "the same in a note's follow-up field", r.out);
   await commit(chat, "例如？");
   await chat.keyboard.press("Enter");

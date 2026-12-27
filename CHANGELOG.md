@@ -2,11 +2,24 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
-## Next release
+## v1.5.4
 
 - **On a small laptop, Margin's button no longer covers Send.** It waits above the message box.
-- **Websites: answers come sooner.** When Margin has to open Claude first, your question no longer waits for the whole page. And two windows no longer hold each other up.
-- **Websites: notes stay under the site's header.** They sometimes slid over it.
+- **Websites: answers come sooner.** If Claude isn't open yet, your question no longer waits for its whole page.
+- **Websites: fewer stuck notes.** Reload Claude while it answers, or press Delete and Undo: the answer still comes.
+
+## v1.5.3
+
+**Smoother everywhere. Sixty small things fixed.**
+
+- **Split screen: the whole answer in sight, next to your line.** The page scrolls along, until you scroll yourself.
+- **Buttons don't run away.** Go for a button just as an answer comes in: it holds still. And Margin's own button no longer lies on your note.
+- **Type more, lose nothing.** The follow-up field grows as you type (Shift+Enter: a new line). Half a follow-up is still there after a reload.
+- **Scroll with the mouse on a note.** The page moves along.
+- **Double-click works on more websites.** And very long ones stay fast.
+- **Notes on websites behave.** What you delete stays deleted. In private windows nothing is saved.
+- **Formulas, better everywhere.** On maths websites a double-click takes the whole line, formulas and all.
+- **ChatGPT: fewer "stopped answering" errors** for an answer that was there all along.
 
 ## v1.5.2
 

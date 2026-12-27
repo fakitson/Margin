@@ -255,7 +255,7 @@ const spot = await page.locator("#lead").evaluate((el) => {
 await page.mouse.move(spot.x, spot.y, { steps: 26 });
 await wait(400);
 await page.mouse.dblclick(spot.x, spot.y);
-await P(".card .field input").waitFor();
+await P(".card .field textarea").waitFor();
 await wait(550);
 await page.keyboard.press("Enter");
 await P('.card .a:has-text("far too big")').waitFor({ timeout: 20000 });

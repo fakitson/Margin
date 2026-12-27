@@ -74,6 +74,13 @@ jobs:
           - e2e-pdf-pictures.mjs
           - e2e-pdf-notes.mjs
           - e2e-web-kept.mjs
+          - e2e-web-math.mjs
+          - e2e-back.mjs
+          - e2e-versions.mjs
+          - e2e-changes.mjs
+          - e2e-long-page.mjs
+          - e2e-private.mjs
+          - e2e-pinned.mjs
           - e2e-smooth.mjs
           - e2e-open-tabs.mjs
           - e2e-no-address.mjs

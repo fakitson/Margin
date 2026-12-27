@@ -218,6 +218,152 @@ if (only !== "web") {
     ok(Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1, "chat: a pinned note stays where you put it", [a, b]);
   }
 
+  {
+    // (a small window, half a screen, or a page made bigger: Margin's own button lies on the note)
+    await chat([0, 1, 2].map((i) => noteOf(i)), { size: [720, 450], as: "over" });
+    const at = (sel) =>
+      page.evaluate((sel) => {
+        const r = document.querySelector("margin-notes").shadowRoot;
+        const e = sel === ".mb-pill" ? r.querySelector(sel) : r.querySelector(`.card[data-id="p1"] ${sel}`);
+        const b = e.getBoundingClientRect();
+        const hit = r.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        return { free: !!hit && e.contains(hit), seen: +getComputedStyle(r.querySelector(".mb-row")).opacity };
+      }, sel);
+    await page.evaluate(() => {
+      const r = document.querySelector("margin-notes").shadowRoot;
+      const [f, row] = [r.querySelector('.card[data-id="p1"] .field'), r.querySelector(".mb-row")].map((e) => e.getBoundingClientRect());
+      document.querySelector(".scroll").scrollTop += (f.top + f.bottom) / 2 - (row.top + row.bottom) / 2;
+    });
+    await wait(500);
+    const there = await at(".mb-pill");
+    const f = await S('.card[data-id="p1"] .field').boundingBox();
+    await page.mouse.click(f.x + 30, f.y + f.height / 2);
+    await page.keyboard.type("why not the other way?");
+    await wait(400);
+    const go = await at(".go");
+    ok(there.free && go.free && go.seen === 0, "small window: you write in a note Margin's button lies on, and it makes way: the arrow that sends is free", { there, go });
+    await page.evaluate(() => document.querySelector("margin-notes").shadowRoot.activeElement.blur());
+    await wait(1200);
+    const back = await at(".mb-pill");
+    ok(back.free && back.seen > 0.3, "...and it's back when you're done", back);
+  }
+
+  {
+    // (a note you pinned lies where the next answer comes: what you just asked is in front)
+    await chat([noteOf(0, { mode: "pin", scr: { x: 1240, y: 60 }, w: 340, turns: [{ q: "Question 1?", a: SHORT.repeat(5) }] })]);
+    const l = await page.evaluate((s) => { const b = [...document.querySelectorAll(".font-claude-response > *")].find((e) => e.innerText.startsWith(s)).getBoundingClientRect(); return { x: b.left + 40, y: b.top + 10 }; }, LINES[0]); // prettier-ignore
+    await page.mouse.dblclick(l.x, l.y);
+    await S(".composer textarea").waitFor();
+    await page.keyboard.type("Which support?");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => { const c = document.querySelector("margin-notes").shadowRoot.querySelector('.card[data-id]:not([data-id="p0"])'); return c && !c.matches(".busy") && c.querySelector(".a"); }); // prettier-ignore
+    await wait(700);
+    const over = await page.evaluate(() => {
+      const r = document.querySelector("margin-notes").shadowRoot;
+      const [pin, mine] = [r.querySelector('.card[data-id="p0"]'), r.querySelector('.card[data-id]:not([data-id="p0"])')];
+      const [a, b] = [pin, mine].map((c) => c.getBoundingClientRect());
+      const [x, y] = [(Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2, (Math.max(a.top, b.top) + Math.min(a.bottom, b.bottom)) / 2];
+      return { meet: Math.min(a.right, b.right) - Math.max(a.left, b.left) > 40 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 40, front: mine.contains(r.elementFromPoint(x, y)) };
+    });
+    ok(over.meet && over.front, "the answer to what you just asked is in front of a note you pinned there", over);
+  }
+
+  {
+    // (you pinned it at the right, then put the window on half the screen)
+    await chat([noteOf(0, { mode: "pin", scr: { x: 1240, y: 200 }, w: 340 }), noteOf(1)]);
+    const pinned = () => S('.card[data-id="p0"]').evaluate((c) => { const b = c.getBoundingClientRect(); return [Math.round(b.left), innerWidth - Math.round(b.right)]; });
+    const wide = await pinned();
+    await page.setViewportSize({ width: 720, height: 900 });
+    await wait(400);
+    const half = await pinned();
+    await page.setViewportSize({ width: 1640, height: 900 });
+    await wait(400);
+    const again = await pinned();
+    ok(half[0] >= 0 && half[1] >= 0 && wide[0] === 1240 && again[0] === 1240, "a pinned note stays whole when the window gets narrow, and is where you put it when it's wide again", { wide, half, again });
+  }
+
+  {
+    // (in a narrow window notes stand between the lines, and the chat makes room for them)
+    await chat([noteOf(0), noteOf(1)], { size: [720, 900] });
+    const room = () => page.evaluate(() => [...document.querySelectorAll("[data-margin-spacer]")].map((e) => Math.round(e.getBoundingClientRect().height)));
+    let screen = [];
+    for (let i = 0; i < 40 && !(screen.length === 2 && screen.every((h) => h > 30)); i++) await wait(100), (screen = await room());
+    await wait(400); // (all of its room)
+    screen = await room();
+    await page.emulateMedia({ media: "print" });
+    const paper = await room();
+    const notes = await S(".root").evaluate((e) => getComputedStyle(e).display);
+    await page.emulateMedia({ media: "screen" });
+    await wait(300);
+    const after = await room();
+    ok(screen.length === 2 && screen.every((h) => h > 30) && paper.every((h) => h === 0) && notes === "none" && String(after) === String(screen), "printing a chat: no notes on paper, and no empty gaps where they stood", { screen, paper, notes, after });
+  }
+
+  for (const [size, dir] of [[[820, 700], "header"], [[820, 700], "message box"], [[1440, 760], "header"]]) {
+    // You were writing a question, scrolled on, and double-click another line: your words are kept, and you see them
+    await chat([], { size, as: "over" });
+    const at = (n) => page.evaluate((s) => { const b = [...document.querySelectorAll(".font-claude-response > *")].find((e) => e.innerText.startsWith(s)).getBoundingClientRect(); return { x: b.left + 40, y: b.top + 10 }; }, LINES[n]); // prettier-ignore
+    const scroll = (d) => page.evaluate((d) => (document.querySelector(".scroll").scrollTop += d), d);
+    await scroll((await at(1)).y - 330);
+    await wait(400);
+    const l = await at(1);
+    await page.mouse.dblclick(l.x, l.y);
+    await S(".composer textarea").waitFor();
+    await page.keyboard.type("Why is");
+    await wait(500);
+    const field = () => page.evaluate(() => { const host = document.querySelector("margin-notes"); const f = host.shadowRoot.querySelector(".composer .field").getBoundingClientRect(); const x = (f.left + f.right) / 2; return { top: Math.round(f.top), bottom: Math.round(f.bottom), seen: [f.top + 3, f.bottom - 3].every((y) => document.elementFromPoint(x, y) === host) }; }); // prettier-ignore
+    const f = await field();
+    const foot = await page.evaluate(() => document.querySelector(".scroll .composer").getBoundingClientRect().top);
+    await page.mouse.move(400, 300);
+    await page.mouse.wheel(0, dir === "header" ? f.top - 8 : f.top - foot - 8);
+    await wait(500);
+    const gone = await field();
+    const others = await page.evaluate(() => [...document.querySelectorAll(".font-claude-response > *")].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left + 40, y: b.top + 10 }; }).filter((b) => b.y > 90 && b.y < 560)); // prettier-ignore
+    const other = others.at(dir === "header" ? -1 : 0);
+    await page.mouse.dblclick(other.x, other.y);
+    await wait(900);
+    await page.keyboard.type(" that?");
+    const back = await field();
+    const words = await S(".composer textarea").inputValue();
+    ok(!gone.seen && back.seen && words === "Why is that?", `a question you were writing is hidden by the site's ${dir} (${size[0]} px wide): double-click another line, and you see it again`, { gone, back, words });
+  }
+  {
+    // Half a screen: the notes are under their line. It has three already, and you ask one more thing about it
+    const LONG = "The wall holds the beam there, so **nothing turns** and the slope is zero. ".repeat(4);
+    await chat([0, 1, 2].map((k) => noteOf(1, { id: `u${k}`, turns: [{ q: `Question ${k + 1}?`, a: LONG }], createdAt: k + 1 })), { size: [820, 700], as: "over" });
+    const lineAt = () => page.evaluate((s) => { const e = [...document.querySelectorAll(".font-claude-response > *")].find((e) => e.innerText.startsWith(s)); const b = e.getBoundingClientRect(); return { x: b.left + 40, y: b.top + 10 }; }, LINES[1]); // prettier-ignore
+    await page.evaluate((s) => { const e = [...document.querySelectorAll(".font-claude-response > *")].find((e) => e.innerText.startsWith(s)); document.querySelector(".scroll").scrollTop += e.getBoundingClientRect().top - 160; }, LINES[1]); // prettier-ignore
+    await wait(500);
+    const l = await lineAt();
+    await page.mouse.dblclick(l.x, l.y);
+    await S(".composer textarea").waitFor();
+    await wait(700);
+    // (can it be read, all of it, and is its line there too?)
+    const seenAll = (sel) => page.evaluate((sel) => {
+      const host = document.querySelector("margin-notes");
+      const c = [...host.shadowRoot.querySelectorAll(sel)].pop();
+      const b = c.getBoundingClientRect();
+      const free = [b.top + 12, b.bottom - 12].every((y) => { const x = b.left + 30; const i = document.elementFromPoint(x, y) === host && host.shadowRoot.elementFromPoint(x, y); return !!i && c.contains(i); }); // prettier-ignore
+      return { free, top: Math.round(b.top), bottom: Math.round(b.bottom), high: [...host.shadowRoot.querySelectorAll(".card[data-id]")].map((e) => e.offsetHeight) };
+    }, sel);
+    const box = await seenAll(".composer");
+    ok(box.free, "small window: one more question about a line with three notes: its box is in sight", box);
+    await page.keyboard.type("And why not?");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => { const c = [...document.querySelector("margin-notes").shadowRoot.querySelectorAll(".card[data-id]")]; return c.length === 4 && !c[3].matches(".busy") && c[3].querySelector(".a"); }).catch(() => {}); // prettier-ignore
+    await wait(1200);
+    const answer = await seenAll(".card[data-id]");
+    const line = await lineAt();
+    ok(answer.free && line.y > 48 && line.y < 700, "...and so is the answer, with its line", { answer, line });
+    if (answer.high[1] < 60) {
+      const t = await S('.card[data-id="u1"] .title').boundingBox();
+      await page.mouse.click(t.x + 20, t.y + 8);
+      await wait(900);
+      const again = await seenAll('.card[data-id="u1"]');
+      ok(again.free && again.high[1] > 100, "...an earlier one that shows only its title opens when you press it", again);
+    } else ok(false, "...the earlier ones make room", answer);
+  }
+
   for (const [as, into] of [["", "body"], ["one", ".app"]]) {
     const where = as ? "chat, all in one layer" : "chat";
     await chat([0, 1].map((i) => noteOf(i)), { as });
@@ -332,7 +478,7 @@ if (only !== "chat") {
     for (const [text, q] of quotes) {
       const b = await page.evaluate((t) => { const p = [...document.querySelectorAll("main p")].find((e) => e.innerText.startsWith(t.slice(0, 18))); const r = p.getBoundingClientRect(); return { x: r.left + 90, y: r.top + 12 }; }, text); // prettier-ignore
       await page.mouse.dblclick(b.x, b.y);
-      await S(".card.asking input").waitFor();
+      await S(".card.asking textarea").waitFor();
       await page.keyboard.type(q);
       await page.keyboard.press("Enter");
       await page.waitForFunction((q) => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card:not(.busy, .asking) .a")].length === q, quotes.indexOf(quotes.find((x) => x[1] === q)) + 1);
@@ -341,6 +487,52 @@ if (only !== "chat") {
     await page.mouse.click(8, size[1] - 8);
     await page.evaluate(() => document.addEventListener("keydown", (e) => e.key === "F9" && document.querySelector(".drawer").classList.toggle("open")));
     await wait(900);
+  }
+  {
+    // Lines in a small box that scrolls, and right after it: their notes share one margin
+    await web();
+    await page.evaluate(() => scrollTo(0, document.getElementById("scroller").getBoundingClientRect().top + scrollY - 200));
+    await wait(300);
+    const askAt = async (sel, q, dx = 90) => {
+      const b = await page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left, y: r.top + 12 }; }, sel);
+      await page.mouse.dblclick(b.x + dx, b.y);
+      await S(".card.asking textarea").waitFor();
+      await page.keyboard.type(q);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction((q) => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card:not(.busy, .asking)")].some((c) => c.textContent.includes(q) && c.querySelector(".a")), q);
+    };
+    await askAt("#in1", "Half empty?");
+    await askAt("#tail", "Why shoes?");
+    await askAt("#scroller p:nth-child(3)", "Salty below?");
+    await wait(800);
+    const over = () =>
+      page.evaluate(() => {
+        const l = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => ({ t: c.querySelector(".title").textContent, b: c.getBoundingClientRect() }));
+        const on = [];
+        l.forEach((x, i) => l.slice(i + 1).forEach((y) => { const [w, h] = [Math.min(x.b.right, y.b.right) - Math.max(x.b.left, y.b.left), Math.min(x.b.bottom, y.b.bottom) - Math.max(x.b.top, y.b.top)]; if (w > 1 && h > 1) on.push(`${x.t} / ${y.t}: ${Math.round(h)}`); })); // prettier-ignore
+        return { on, seen: l.map((x) => x.t) };
+      });
+    const rest = await over();
+    ok(!rest.on.length && rest.seen.length === 5, "website: notes on lines in a small scrolling box and on the lines around it never lie on each other", rest);
+    await page.evaluate(() => (document.getElementById("scroller").scrollTop = 130));
+    await wait(700);
+    const moved = await over();
+    ok(!moved.on.length && moved.seen.length === 4, "...nor when you scroll in the box: a note goes with its line", moved);
+    // First a note left of the panel at the side, then some beside the text, and one that reaches under both
+    await page.setViewportSize({ width: 1640, height: 900 });
+    await page.goto("about:blank");
+    await sw.evaluate(async () => chrome.storage.local.remove(Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith("margin-web:"))));
+    await page.goto(URL_);
+    await page.waitForFunction(() => document.querySelector("margin-page"));
+    await wait(500);
+    await askAt(".side.panel li", "Standard?", 30);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => scrollTo(0, document.getElementById("scroller").getBoundingClientRect().top + scrollY - 330));
+    await wait(300);
+    for (const [sel, q] of [["#m2", "Written how?"], ["#in1", "Half empty?"], ["#scroller p:nth-child(3)", "Salty below?"], ["#tail", "Why shoes?"]]) await askAt(sel, q);
+    await wait(800);
+    const cols = await over();
+    ok(!cols.on.length && cols.seen.length === 5, "website: ...also where one of them reaches into two columns of notes", cols);
   }
   for (const as of ["", "one"]) {
     const where = as ? "website, all in one layer" : "website";
@@ -379,6 +571,19 @@ if (only !== "chat") {
     let foot = await look();
     for (const t0 = Date.now(); foot[0] !== "cookies" && Date.now() - t0 < 2000; foot = await look()) await wait(50);
     ok(foot[0] === "cookies" && foot[1] < 720 && foot[2] > 760, "website: a bar at the foot of the window: the notes go under that too", foot);
+    // (Margin looks around in small steps. Scrolling between two of them once made it stay above the bars for good)
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+    for (let i = 0; i < 24; i++) {
+      await page.evaluate((y) => scrollTo(0, y), i % 2 ? 0 : 260);
+      await wait(150 + 23 * (i % 7));
+      await page.evaluate((y) => scrollTo(0, y), i % 2 ? 330 : 40);
+      await wait(20 + 11 * (i % 5));
+    }
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    await page.evaluate(() => scrollTo(0, 0));
+    for (const t0 = Date.now(); (foot = await look())[0] !== "cookies" && Date.now() - t0 < 2500; ) await wait(50);
+    ok(foot[0] === "cookies", "website: ...also after a lot of scrolling on a slow computer", foot);
   }
   {
     // on a slow computer you scroll while Margin is still looking what lies over its notes

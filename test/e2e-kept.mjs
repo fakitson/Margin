@@ -391,7 +391,7 @@ const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" &&
   await put(32, { ...two(), notes: [note("a", 1, { heard: { q: "something else", a: "something else", size: 9 } })] }); // (what's new in the chat since: that's looked up first)
   asked = [];
   const p = await open(url(32));
-  const field = p.locator("margin-notes").locator('.card[data-id="a"] .foot input');
+  const field = p.locator("margin-notes").locator('.card[data-id="a"] .foot textarea');
   await field.fill("And Q12?");
   await field.press("Enter");
   await pause(200);

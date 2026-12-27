@@ -226,11 +226,18 @@ for (const { name, web, width, lower, upper, other } of [
   await done();
   await dbl(upper);
   ok(await S(".chips button, .asking .more button").evaluateAll((bs) => bs.length > 1 && bs[0].offsetWidth > 0 && bs.filter((b) => b.offsetTop - bs[0].offsetTop < 10).every((b) => b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right + 1)), `${name}: no quick question is cut in half`);
-  const typing = await film(() => page.keyboard.type("Where does that come from?", { delay: 30 }), 300);
-  const box = typing[0].cards.find((c) => c.asking);
+  const typing = await film(() => page.keyboard.type("Where is that from?", { delay: 30 }), 300);
+  let box = typing[0].cards.find((c) => c.asking);
   const below = typing[0].cards.find((c) => !c.asking);
   ok(!!box && !!below && below.top > box.bottom && below.top - box.bottom < 60, `${name}: the question box is above another note`, typing[0].cards);
   ok(steps(typing, topOf(below.id)).any <= 1 && steps(typing, (f) => f.cards.find((c) => c.asking).bottom).any <= 1, `${name}: nothing moves while you type your question`, steps(typing, topOf(below.id)));
+  // a longer one takes another line: you see all of it, and what's below makes room by just that
+  const longer = await film(() => page.keyboard.type(" And who found it out?", { delay: 15 }), 300);
+  const asks = longer.map((f) => f.cards.find((c) => c.asking));
+  const room = steps(longer, topOf(below.id));
+  box = asks[asks.length - 1];
+  const more = box.bottom - asks[0].bottom;
+  ok(more >= 19 && more <= 21 && asks.every((c) => c.top === box.top) && room.any <= 21 && !room.up && overlap(longer) <= 0, `${name}: a longer question gets the line it needs`, { more, room, overlap: overlap(longer) });
 
   const enter = await film(() => page.keyboard.press("Enter"), 450); // (the answer isn't on its way yet)
   const first = enter.find((f) => f.cards.some((c) => c.busy)).cards.find((c) => c.busy);
@@ -270,7 +277,7 @@ for (const { name, web, width, lower, upper, other } of [
 
   // a long one scrolls inside its note: you read it from its start, or stay where you scroll to
   how = "long";
-  const field = S(".card.focus .foot input, .card.on .foot input").first();
+  const field = S(".card.focus .foot textarea, .card.on .foot textarea").first();
   await field.click();
   await page.keyboard.type("All of it, please");
   const long = await film(async () => {

@@ -1,6 +1,6 @@
 # Dec 25: tried on real pages and papers
 
-**Done, on the branch. Not released.**
+**Done, released in v1.5.0.**
 
 - **Offline while asking:** Margin waits for the internet, then asks by itself. ChatGPT and Gemini too.
 - **The right line:** a heading's "#" is left out. "Z1, . . . , Zn" doesn't cut a sentence any more. Nor do hidden words for screen readers. Japanese reading aids stay out.
@@ -46,3 +46,53 @@
 **Checked:** the website and PDF suites, the main chat suites, and copies of real websites, papers and slides.
 
 **Not checked:** the smaller chat suites after the last fixes, and the real claude.ai, chatgpt.com and gemini.google.com ([#35](https://github.com/fakitson/margin/issues/35)).
+
+## After v1.5.0
+
+- **A script that uses Margin like an impatient student:** hundreds of random double-clicks, questions, folds, scrolls, window sizes. No question lost. It found notes lying on each other (websites) and a pinned note out of the window (chats). Both fixed.
+- **The same script then checked that every answer can be read, with its line.** Two misses, both fixed: several questions about one line in split screen, and an answer behind a pinned note.
+- **A test that failed now and then was a real bug:** "ChatGPT stopped answering" for an answer that was there. Fixed.
+- **A half-typed question could be hidden under the site's header** while you went on typing. Now it comes back into sight.
+- **The same script in the PDF viewer** (a paper, slides, lots of zooming): 118 questions, nothing to fix. Not checked: answers cut off by a reload; whether you can read the answer was checked for some of them only.
+- **And on our copies of ChatGPT's and Gemini's pages:** nothing to fix.
+- **Websites that put every word in a box of its own:** a double-click gave you one word. Now the line. Left as it is: an ad in the middle of a sentence cuts it in two, and a line that is itself a button (some transcripts) stays a button.
+- **Websites that block selecting text:** a double-click did nothing. Now it works. And a "Copy" button beside a line is no longer part of it.
+- **Another test that failed now and then was a real bug:** with a website open in two windows, an answer could come 10 seconds late. Fixed.
+- **Chats:** 24 ways to build an answer, on our copies of all three sites. Every normal line works. Text outside a paragraph doesn't light up; we don't expect it there.
+- **A PDF zoom test that failed now and then:** the test's fault, not Margin's. It jumped in the middle of a zoom. Now it waits.
+- **Websites in split screen:** a longer answer ran off the screen when the text fills the window. Now the page scrolls along and you see all of it, with your line.
+- **PDFs:** a click on “Open with Margin” could get lost, very rarely. Now it asks again by itself.
+- **Websites:** a note deleted right as its answer came in was back a moment later. Not any more.
+- **Split screen, looked at once more:** PDFs in three small windows are fine. On websites that scroll in a box of their own, the end of a long answer could hide. Fixed.
+- **Copies of 8 real web pages** (wikis, docs, package pages, a company site; their scripts left out): some 4,000 double-clicks on random words, half of them in a small window. Always the right line, whole. Then three questions on each, and a look at the notes. Two things fixed: an old note could hide the line you ask about (now it waits as a dot), and a note beside a tip box stood a little out of line.
+- **253 unusual formulas** (maths, physics, chemistry, units): some 25 showed a command's name as a word, like "laplace" for ℒ. Fixed. Also a shorthand the AI makes up in one formula and uses in the next.
+- **Maths websites:** lines were cut off at the formula on sites with MathJax 3, and the AI never saw it. Fixed, and tried with the real MathJax 2, 3 and 4. 463 formulas read back and compared: the meaning is kept. The tint on a formula is now one calm box. Left as it is: with MathJax 4 as SVG, a double-click on the formula itself goes to MathJax (the words beside it work), and where a site turned MathJax's hidden MathML off, the line is whole but without its formula.
+- **Reload those 8 pages:** the notes are back within 0.2 seconds, on the right lines. Also after resizing the window.
+- **Wide tables, long formulas, long code:** the tint stuck out of the chat, and on websites the arrow began in empty space. Fixed everywhere.
+- **Printing a chat or website:** no notes on the paper, and all back after. In a narrow window a chat printed with big empty gaps. Fixed.
+- **Text in columns** (like a long list of references): when a sentence ran on into the next column, other notes were pushed far away. Fixed.
+- **Plain text pages** (`.txt`, RFCs, old pages): a double-click took half a sentence. Now the whole one.
+- **Pages of short lines, as wide as the window:** notes came back as dots beside an empty half page. Now they stay open beside their lines.
+- **Leave a website and press Back:** an answer that ended while you were away now shows at once. It hung for up to 12 seconds.
+- **Chrome's page translation** (imitated): nothing to fix. Notes stay with their lines, on websites and in Claude.
+- **v1.5.2 merged in** (many notes, still quick, from another session). All tests together: 67 of 67.
+- **120 notes on a website or a PDF, folded:** smooth, and the question box is there at once. 40 long ones all open in a PDF: the same. 120 all open: the box takes 0.3 seconds, *Unfold all* about 1.5. Rare, so left as it is.
+- **Many open notes on a PDF:** their arrows made a thick orange bar. Gone. (Found after that full run.)
+- **28 odd website styles** (zoomed, shifted, flipped, hidden …): two broke Margin. Both fixed. All tests after these: 67 of 67.
+- **Two versions of an answer in a chat (‹ 2/2 ›):** notes leave and come back with their version, also mid-answer. One thing was off: a note Margin had pinned itself stayed over the text. Now it goes home.
+- **Websites that change under your notes** (closed sections, accordions, tabs, feeds, redraws): 15 ways tried, 11 went wrong. A note stood at hidden text, or never came back. All fixed. All tests after that: 69 of 69. Then the same in chats, and for "Show in page". Fixed too. All tests with that, long websites and private windows: 71 of 71.
+- **Chats at 67 to 200 % browser zoom, printing a web page, copying a whole page:** fine.
+- **Private windows:** notes on websites were saved with your normal ones. No more: they go with the page. *Study sheet*, *Copy a link* and PDFs broke there; fixed too.
+- **Websites at 50 to 300 % browser zoom, busy pages (tickers, growing feeds), a chat at rest:** fine. Scrolling a chat with many notes takes Margin a fifth less work.
+- **A fresh look at every main screen** (light, dark): calm and clean. Two things wrong. A note pinned low hid behind the message box. And with the mouse on a note, the wheel did nothing; nor did the keys after a press on it, or a finger. All fixed, in chats and on websites. All tests, before the keys and the finger: 72 of 72.
+- **Long follow-ups:** you saw only the last few words of what you typed. Now the field grows, up to five lines, without a jump. And code you paste keeps its lines on the way to the AI; it was squeezed into one. On websites, Undo now brings back what you were writing too, and the send button is easy to see on dark pages. The hint in an empty field ("Follow up...") can be read now. A script that clicks around at random found one more: in chats, a half-written follow-up blocked the next double-click. Fixed. That changes an early rule ("while you write, a double-click only closes the note"); no one's wish on record, and websites never had it. And another: going for the pin of a pinned note could hit its ✕. The pin stays put now. On a touch screen, one tap on the empty corner did it too; now that only shows the buttons. On a small laptop screen you typed a follow-up without seeing it: the field hid behind the chat's message box. It slides clear at the first key.
+- **Very long websites:** Margin worked every 1.2 seconds while you just read. Now it rests. A double-click at the end of a page with 13,000 headings: 75 ms, was 1 second.
+- **Triple-click to copy a paragraph:** fine.
+- **Plain text files:** dragging over sentences no longer sends them as code. Before that, a full run caught that this fix made a page with a huge block of code slow (2.5 seconds to open the question box). Repaired: 0.4, as before. An earlier full run caught that the page for shared notes still had the old formula code; updated.
+- **Delete and Undo while an answer is coming:** right every time, on websites and in all three chats (on our copies).
+- **Small windows:** Margin's button no longer covers the arrow that sends. It makes way while you type.
+- **Notes under a site's bars, always.** Scroll at the wrong moment, and they lay on top until you reloaded. Found because a test failed now and then. In v1.5.3.
+- **Press into a note while its answer is coming:** its end ran out of the window, in chats and on websites. Now the note grows upwards. Found by clicking and typing at random. In v1.5.3.
+- **Half-typed follow-ups** survive a reload, or a tab that went to sleep. In v1.5.3.
+- **Margin's own button lay on *Keep*** and the field, in PDFs in a small window. Now it waits beside the note. In v1.5.3.
+- **Buttons that ran away:** an answer came in just as you went for a note's button, and you pressed something else. Now they hold still. In v1.5.3.

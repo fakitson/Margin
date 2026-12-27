@@ -348,7 +348,7 @@ const dbl = async (pg, n, words) => {
       card: box(card),
       line: (q.querySelector("img") || {}).alt || q.textContent,
       picture: !!q.querySelector("img"),
-      typing: root.activeElement === card.querySelector("input"),
+      typing: root.activeElement === card.querySelector("textarea"),
       bands: [...document.querySelectorAll(".band.on")].map(box),
       wire: wire ? box(wire) : null,
     };
@@ -398,8 +398,14 @@ ok(!(asked.files || []).length, "a line of words goes without a picture");
 const KEY = "margin-web:https://school.example/files/lecture.pdf";
 await page.waitForTimeout(500);
 ok((await stored(KEY)) === undefined, "a note you don't keep isn't saved anywhere");
+const halfTyped = () => sw.evaluate(() => chrome.storage.local.get(null).then((all) => Object.entries(all).filter(([k]) => k.startsWith("typing:")).map(([, v]) => v.text)));
+await M(".card .foot textarea").fill("And half");
+await page.waitForTimeout(600);
+ok(!(await halfTyped()).length, "...nor what you half typed in it", await halfTyped());
 await M(".card .keep").click();
 await page.waitForTimeout(500);
+ok((await halfTyped()).join() === "And half", "...only once you keep it", await halfTyped());
+await M(".card .foot textarea").fill("");
 const kept = await stored(KEY);
 ok(kept && kept.pdf === true && kept.notes.length === 1 && kept.notes[0].keep === true && kept.notes[0].page === 1 && kept.title === "ME 201 Lecture Notes", "Keep saves it with the PDF, and its page", kept && { title: kept.title, n: kept.notes.length, page: (kept.notes[0] || {}).page });
 ok((await M(".card .keep").textContent()).includes("Kept"), "and the button says Kept");
@@ -414,7 +420,7 @@ ok((await M(".card .keep").textContent()).includes("Kept"), "and the button says
   ok(norm(await page.evaluate(() => getSelection().toString())) === "A control volume exchanges" && (await M(".pill .no").count()) === 0, "you can also drag over exactly the words you mean: Ask Margin shows by the mouse");
   await M(".pill .ask").click();
 }
-await M(".card.asking .field input").waitFor();
+await M(".card.asking .field textarea").waitFor();
 await enter(page, "Why is that?");
 await M('.card .a:has-text("nothing piles up")').waitFor({ timeout: 30000 });
 ok(/<my_earlier_notes>[^<]*- p\. 1, "In steady flow the stored energy does not change\."\. I asked: What does this mean\? You said: It's the first law for a steady flow[^<]*<\/my_earlier_notes>/.test(bodies.at(-1).prompt), "the next question goes with what you asked before, and what you were told", (bodies.at(-1).prompt.match(/<my_earlier_notes>[^<]*/) || [])[0]);
@@ -489,8 +495,8 @@ ok(maths.bands.length === 1, "...with one band over all of it", maths.bands);
   const early = await dbl(page, 3, "ΔS");
   await page.keyboard.type("What");
   const came = await waitFor(async () => (await M(".card.asking img").count()) > 0, 4000);
-  ok(!early.picture && came && (await M(".card.asking input").inputValue()) === "What", "its page isn't drawn yet? The picture comes a moment later, and what you're typing stays", [early.picture, came, await M(".card.asking input").inputValue()]);
-  await M(".card.asking input").fill("");
+  ok(!early.picture && came && (await M(".card.asking textarea").inputValue()) === "What", "its page isn't drawn yet? The picture comes a moment later, and what you're typing stays", [early.picture, came, await M(".card.asking textarea").inputValue()]);
+  await M(".card.asking textarea").fill("");
 }
 await enter(page, "What does this formula say?");
 await M('.card .a:has-text("never goes down")').waitFor({ timeout: 30000 });
@@ -662,7 +668,7 @@ await sw.evaluate(async (u) => {
   chrome.contextMenus.onClicked.dispatch({ menuItemId: "ask-margin", frameId: 999999, selectionText: "The Rankine cycle turns heat into work" }, t);
 }, LECTURE_URL);
 await waitFor(async () => inViewer(page));
-await M(".card .field input").first().waitFor({ timeout: 15000 }).catch(() => {});
+await M(".card .field textarea").first().waitFor({ timeout: 15000 }).catch(() => {});
 await page.waitForTimeout(400);
 {
   const rk = await page.locator('.page[data-page="30"] .textLayer span', { hasText: "Rankine" }).first().boundingBox();
@@ -672,7 +678,7 @@ await page.waitForTimeout(400);
 await esc(page);
 // a one-page PDF: its words are read before Margin's notes have started
 await page.goto(viewer({ file: "https://school.example/files/onepage.pdf", from: "viewer", ask: "Bring your notes" }));
-await M(".card.asking .field input").waitFor({ timeout: 6000 }).catch(() => {});
+await M(".card.asking .field textarea").waitFor({ timeout: 6000 }).catch(() => {});
 ok((await M(".card.asking .quote").textContent().catch(() => "")) === "Bring your notes", "...on a one-page PDF too", await M(".card").count());
 await esc(page);
 // one made with older LaTeX: "fi" is just a number in it
@@ -805,6 +811,7 @@ await menu.locator("#openPdf").evaluate((b) => b.click());
 const local = await viewerOpens;
 await local.waitForLoadState();
 ok(local.url() === `chrome-extension://${extId}/src/pdf.html`, "Settings → Open a PDF opens Margin's viewer");
+await local.locator("#empty").waitFor({ timeout: 3000 }).catch(() => {}); // (its script runs just after the page has loaded)
 ok((await local.locator("#empty").isVisible()) && (await local.locator("#choose").textContent()) === "Choose a PDF…", "which asks for a PDF (or a drop)");
 {
   const c = await local.locator("#empty .card").boundingBox();
@@ -904,7 +911,7 @@ ok(await waitFor(async () => inViewer(page) && page.url().includes(encodeURIComp
 await page.goto(DISK_URL);
 await inEdge({ menuItemId: "ask-margin", selectionText: "It is not a wall" }, DISK_URL);
 await waitFor(async () => inViewer(page));
-await M(".card .field input").first().waitFor({ timeout: 15000 }).catch(() => {});
+await M(".card .field textarea").first().waitFor({ timeout: 15000 }).catch(() => {});
 ok(inViewer(page) && (await M(".card.asking").count()) === 1, "...and Ask Margin on some text there opens the question box at that text", page.url());
 await page.goto("https://school.example/course");
 {
@@ -975,9 +982,27 @@ ok(/may be damaged/.test(await page.locator("#failWhy").textContent()), "a damag
 await sw.evaluate(() => chrome.storage.local.set({ web: true }));
 await registered();
 
+// ---------- 18a. a click that gets lost (Margin's background falls asleep right then) ----------
+await page.goto("https://school.example/files/slides.pdf");
+await sw.evaluate(() => {
+  const real = chrome.tabs.update;
+  chrome.tabs.update = () => ((chrome.tabs.update = real), new Promise(() => {}));
+});
+await btn(page).locator(".go").click();
+await page.waitForURL(/pdf\.html/, { timeout: 5000 }).catch(() => {});
+ok(inViewer(page), "a click that got lost on its way: the PDF still opens, no second click", page.url());
+
 // ---------- 18b. a PDF that can't be opened ----------
+// (the worst case: the site says no before pdf.js's worker asks. A second copy of the error went astray.)
+const late = await page.context().newCDPSession(page);
+await late.send("Page.enable");
+const { identifier } = await late.send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `{ const on = Worker.prototype.addEventListener; Worker.prototype.addEventListener = function (t, f, o) { return on.call(this, t, t !== "message" ? f : (e) => (e.data && (e.data.stream || e.data.action === "ReaderHeadersReady") ? (window.__late = true, setTimeout(() => f(e), 700)) : f(e)), o); }; }`,
+});
 await page.goto(viewer({ file: "https://school.example/files/private.pdf", from: "viewer" }));
 await page.locator("#failed").waitFor({ timeout: 10000 });
+ok(await page.evaluate(() => window.__late === true), "(the site's no came first)");
+await late.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
 ok(/couldn't open/.test(await page.locator("#failTitle").textContent()) && /sign in/i.test(await page.locator("#failWhy").textContent()), "a PDF behind a sign-in: Margin says so plainly");
 ok(await page.locator("#failUsual").isVisible(), "with a way to the browser's viewer");
 await shot(page, "9-failed");

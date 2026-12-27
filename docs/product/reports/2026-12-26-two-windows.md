@@ -2,7 +2,7 @@
 
 One check failed about one time in six, also on v1.5.2. Not bad luck: a real fault.
 
-- **The other window took the answer over**, and closing it held the answer up for 10 seconds. Fixed.
+- **The other window took the answer over**, and closing it held the answer up for 10 seconds. Fixed (the other session found it too: v1.5.3).
 - **Margin opened Claude, then waited for its chat box**, which it doesn't need on websites. Now it asks right away.
 - **A question that failed was asked twice.** Fixed.
 - **You reload claude.ai while it answers:** the note hung for 3 minutes. Now it's asked again by itself.

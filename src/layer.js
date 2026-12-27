@@ -241,5 +241,43 @@
     return z - 1 >= mine.z ? z - 1 : null; // (as high as the text's is enough: Margin's element comes last in the page)
   }
 
-  globalThis.MarginLayer = { heldUp, surfaceOf, layerOf, laidOver, go, lookout, opens, covers, bars, between, under, forget: () => (painted = new WeakMap()) };
+  // ---------- text that's put away ----------
+  // Is this line shut away: in a closed section, however the site closes it? (The browser still gives it a
+  // place then.) Asked for every note in every layout, so styles are only read where a box leaves it out.
+  // line: where it is; across: the same before anything is cut off at the sides
+  function shutAway(el, line, across = line) {
+    for (let p = el; p && p.checkVisibility; p = p.parentElement) {
+      if (p.checkVisibility({ visibilityProperty: true })) break;
+      if (getComputedStyle(p).display !== "contents") return true;
+    }
+    // (what's placed on its own isn't cut off by a box it isn't placed in)
+    const heldBy = (box) => {
+      let loose = false;
+      for (let p = el; p !== box; p = p.parentElement) {
+        const { position } = getComputedStyle(p);
+        if (position === "fixed") return false;
+        if (position !== "static") loose = position === "absolute";
+      }
+      return !loose || getComputedStyle(box).position !== "static";
+    };
+    for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const b = p.getBoundingClientRect();
+      const over = line.top >= b.bottom - 1 || line.bottom <= b.top + 1;
+      const beside = across.left >= b.right - 1 || across.right <= b.left + 1; // (a slide that moved out)
+      if (!over && !beside) continue;
+      const { overflowX, overflowY, display } = getComputedStyle(p);
+      if (display === "contents" || display === "inline") continue;
+      if (((over && /hidden|clip/.test(overflowY)) || (beside && /hidden|clip/.test(overflowX))) && heldBy(p)) return true;
+      // (you can scroll to it, so it isn't closed: from here on that box is what has to be seen)
+      if (over && /auto|scroll/.test(overflowY)) line = b;
+      if (beside && /auto|scroll/.test(overflowX)) across = b;
+    }
+    return false;
+  }
+  // You want to see it: the closed sections it's in open (those the browser itself knows how to)
+  function openUp(el) {
+    for (let p = el && el.closest("details:not([open])"); p; p = p.parentElement && p.parentElement.closest("details:not([open])")) p.open = true;
+  }
+
+  globalThis.MarginLayer = { heldUp, shutAway, openUp, surfaceOf, layerOf, laidOver, go, lookout, opens, covers, bars, between, under, forget: () => (painted = new WeakMap()) };
 })();

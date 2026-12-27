@@ -849,6 +849,43 @@
       return null;
     }
 
+    // A long answer that came at once has pushed your question out of the page before it was seen, and
+    // on a page with names Margin doesn't know nothing else says where the answer starts: look()
+    // goes up to it, a bit at a time, and back() to the end again, where it's written.
+    const goUp = (head, old) => {
+      let box = null; // the one the chat scrolls in
+      let steps = 0;
+      let at = Date.now();
+      const to = (top) => {
+        box.scrollTop = top;
+        box.dispatchEvent(new Event("scroll")); // (a background tab isn't told about scrolling)
+      };
+      return {
+        look() {
+          const now = Date.now();
+          if (steps >= 30 || now - at < (steps ? 150 : 600) || (!document.hidden && stopBtn())) return;
+          at = now;
+          if (questionShown(head, old).some((e) => !offLimits(e))) return;
+          if (!box || !box.isConnected) {
+            box = null;
+            // (from the end: the line under the chat box is new too, but it's in no such box)
+            for (const e of [...document.querySelectorAll(WRITTEN)].reverse()) {
+              if (old.has(e) || offLimits(e) || e.closest(EDITABLE)) continue;
+              box = scrollers(e).find((b) => b.clientHeight > innerHeight * 0.4 && b.scrollHeight > b.clientHeight + 40);
+              if (box) break;
+            }
+          }
+          if (!box) return;
+          steps++;
+          to(box.scrollTop - box.clientHeight * 0.8);
+        },
+        back() {
+          if (steps && box) to(box.scrollHeight);
+          steps = 0;
+        },
+      };
+    };
+
     // wantUrl: report the address of the chat we answered in, so you can open it later.
     // image: a picture to put in with the question ({ data, type, name, swap: [line, line if it can't] }).
     async function ask(id, prompt, wantUrl, image) {
@@ -942,6 +979,7 @@
         () => (pressEnter(now()), "enter"),
         async () => (await clearBlockers()) && enabledSend() && (enabledSend().click(), "button after closing a pop-up"),
       ];
+      const up = goUp(head, old);
       const tries = [];
       let sent = false;
       let retyped = false;
@@ -970,7 +1008,7 @@
         }
         if (r === "gone") {
           // the box emptied: a sent question shows up at once, so wait a little for it
-          if (await waitFor(shown, 4000)) {
+          if (await waitFor(() => shown() || (up.look(), null), 4000)) {
             sent = true;
             break;
           }
@@ -1000,7 +1038,7 @@
       askedHere = true;
       post({ id, sent: true });
       if (document.activeElement === box) box.blur();
-      return readReply(id, wantUrl, head, old);
+      return readReply(id, wantUrl, head, old, up);
     }
 
     const chatUrlNow = () => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null);
@@ -1023,7 +1061,7 @@
     // TeX that the page hasn't typeset (yet), the first of it: in a fresh tab the part that does it
     // comes late. "" if there is none.
     const rawTex = (t) => (t.replace(/```[^]*?```|`[^`\n]*`|\$\$[^]*?\$\$|\$[^$\n]*\$/g, (m) => " ".repeat(m.length)).match(/^[^]*?\\[A-Za-z]{2}/) || [""])[0];
-    async function readReply(id, wantUrl, head, old) {
+    async function readReply(id, wantUrl, head, old, up = goUp(head, old)) {
       // your question in the chat: the one message of yours that's new (if you asked the same
       // before, the last one with its words)
       const question = () => {
@@ -1078,6 +1116,7 @@
       const started = await waitFor(() => {
         if (targets().length) return "ok";
         if (saysTooLong()) return "problem";
+        up.look();
         const now = Date.now();
         const p = pageProblem();
         if (p) {
@@ -1094,6 +1133,7 @@
       }, READ_MS);
       if (started === "login") return post({ id, error: LOGIN_MSG, step: "login" });
       if (started !== "ok") return fail(id);
+      up.back();
 
       // 2) read it as it's written; it's done when the site says so and nothing moves
       let last = "";

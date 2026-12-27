@@ -109,7 +109,7 @@ const look = (n = 0, on = page) =>
       const r = document.querySelector(host).shadowRoot;
       const c = [...r.querySelectorAll(".card:has(.turns)")].filter((c) => !c.matches(".stand"))[n];
       if (!c) return null;
-      const field = c.querySelector(".foot input");
+      const field = c.querySelector(".foot textarea");
       const seen = (e) => !!e && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
       const site = document.querySelector("[contenteditable]");
       return {
@@ -142,6 +142,7 @@ async function askLine(n, q, on = page) {
   await wait(120);
   await on.mouse.dblclick(at.x, at.y);
   await wait(250);
+  if (q === null) return; // (only the question box)
   await on.keyboard.type(q);
   await on.keyboard.press("Enter");
   await on.mouse.move(700, 880); // (out of the way: what a note shows by itself)
@@ -251,7 +252,7 @@ for (const h of ["margin-notes", "margin-page"]) {
 
   // 7) You reload the page: both still come
   await wait(400); // (the note is done growing: Playwright scrolls the page to reach a field that moves)
-  await S(".foot input").first().click();
+  await S(".foot textarea").first().click();
   await page.keyboard.type("before the reload?");
   await page.keyboard.press("Enter");
   let a8 = await next();
@@ -275,7 +276,7 @@ for (const h of ["margin-notes", "margin-page"]) {
   const b1 = await next();
   const far = () => page.evaluate(() => Math.round([...document.querySelectorAll("*")].reduce((n, e) => n + e.scrollTop, 0)));
   const was = await far();
-  const cursor = await page.evaluate((h) => ((a) => !!a && a.matches(".card.busy .foot input"))(document.querySelector(h).shadowRoot.activeElement), h);
+  const cursor = await page.evaluate((h) => ((a) => !!a && a.matches(".card.busy .foot textarea"))(document.querySelector(h).shadowRoot.activeElement), h);
   await page.keyboard.press("PageDown");
   await wait(600);
   const down = await far();
@@ -309,7 +310,7 @@ await open("margin-notes");
   const now = await top();
   ok(was > 20 && was < 300 && Math.abs(now - was) < 3, `chat: you're reading the start of a long answer: it ends, and you stay where you are (${was} → ${now})`);
   // ...and so do you when the question behind it goes out
-  await S(".foot input").first().click();
+  await S(".foot textarea").first().click();
   await page.keyboard.type("one more?");
   await page.keyboard.press("Enter");
   const c = await next();
@@ -503,7 +504,7 @@ for (const h of ["margin-notes", "margin-page"]) {
       return Math.round(c.querySelector(".turns .a").getBoundingClientRect().top - c.getBoundingClientRect().top + c.querySelector(".body").scrollTop);
     }, h);
   const before = await first();
-  await page.locator(h).locator(".card:has(.turns) .foot input").click();
+  await page.locator(h).locator(".card:has(.turns) .foot textarea").click();
   await page.keyboard.type("And at the tip?");
   await page.keyboard.press("Enter");
   const b = await next();
@@ -514,6 +515,424 @@ for (const h of ["margin-notes", "margin-page"]) {
   await wait(700);
   const shown = await page.evaluate((h) => [...document.querySelector(h).shadowRoot.querySelectorAll(".card .turns > .q")].filter((q) => q.offsetHeight).map((q) => q.textContent), h);
   ok(Math.abs(asked - before) <= 1 && Math.abs((await first()) - before) <= 1 && shown.join() === "And at the tip?", `${name}: a follow-up doesn't push down the answer above it`, { before, asked, shown });
+}
+// A longer question: the field grows with it, so you see all you typed; sent, it's one line again.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  const a = await next();
+  a.say("Because the wall holds the beam there.");
+  a.done("");
+  await until2((l) => !l.busy);
+  await wait(500);
+  const field = S(".card:has(.turns) .foot :is(input, textarea)").first();
+  const size = () =>
+    field.evaluate((e) => {
+      const [f, c] = [e.closest(".field"), e.closest(".card")].map((x) => x.getBoundingClientRect());
+      return { high: Math.round(f.height), all: e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight, inside: f.bottom < c.bottom && c.bottom <= innerHeight, text: e.value };
+    });
+  await field.click();
+  const empty = await size();
+  await page.keyboard.type("Why?");
+  const short = await size();
+  await page.keyboard.type(" And what happens to it once the beam is twice as long, say?");
+  const long = await size();
+  ok(empty.high === 34 && short.high === 34 && long.high > 60 && long.all && long.inside, `${name}: you see all of a longer question as you type it, and a short one takes no more room`, { empty, short, long });
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Thanks");
+  await wait(200);
+  ok(asked.length === seen && (await size()).text.endsWith("say?\nThanks"), `${name}: Shift+Enter starts a new line, as everywhere`, await size());
+  await field.fill("one line after another ".repeat(30));
+  const most = await size();
+  ok(most.high === 106 && most.inside, `${name}: a very long one scrolls in its field`, most);
+  await field.fill("And if the beam is twice as long, does it still hold there, or not?");
+  await page.keyboard.press("Enter");
+  const b = await next();
+  const after = await size();
+  ok(has(b, "twice as long") && after.high === 34 && !after.text, `${name}: Enter sends it, and the field is one line again`, after);
+  if (b) b.say("Yes."), b.done("");
+  await until2((l) => !l.busy);
+}
+// Code or a list in your question: its lines reach the AI as they are, now and when it's asked again with
+// everything; the note's title stays one line.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  const CODE = "for x in beam:\n    if x > 0:\n        print(x)";
+  const paste = (text) => page.evaluate((t) => document.execCommand("insertText", false, t), text);
+  const at = await page.evaluate((sel) => {
+    const b = [...document.querySelectorAll(sel)].map((p) => p.getBoundingClientRect()).find((b) => b.width > 200 && b.top > 60);
+    return { x: b.left + 60, y: b.top + 12 };
+  }, where[h].lines);
+  await page.mouse.dblclick(at.x, at.y);
+  await wait(300);
+  await paste(`Is this the same?\n\n${CODE}  \n\n`);
+  await page.keyboard.press("Enter");
+  const a = await next();
+  const title = await S(".card:has(.turns) .title").first().evaluate((e) => ({ text: e.textContent.trim(), high: e.offsetHeight }));
+  ok(has(a, `Is this the same?\n\n${CODE}\n`) && !title.text.includes("\n"), `${name}: code you paste into your question reaches the AI line by line`, { title, prompt: a && a.prompt.slice(-900) });
+  a.done("Yes, but only right of the wall.");
+  await until2((l) => !l.busy);
+  await S(".card:has(.turns) .foot :is(input, textarea)").first().click();
+  await paste(`And this?\n${CODE}`);
+  await page.keyboard.press("Enter");
+  const b = await next();
+  await wait(300);
+  const q = await S(".card .turns > .q").last().evaluate((e) => ({ lines: Math.round((e.offsetHeight - parseFloat(getComputedStyle(e).paddingTop)) / 18), text: e.innerText }));
+  ok(has(b, `And this?\n${CODE}\n`) && q.lines === 4 && q.text === `And this?\n${CODE}`, `${name}: ...in a follow-up too, and you see it as you pasted it`, { q, prompt: b && b.prompt.slice(-500) });
+  if (b) b.done("Yes.");
+  await until2((l) => !l.busy);
+}
+// You delete a note while you're writing in it, and Undo: it's back as it was, with what you had typed.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  const a = await next();
+  a.done("- **Hogging:** the beam bends like a frown, and it does so over its whole length.\n- **Sagging:** it bends like a smile.\n\n".repeat(5));
+  await until2((l) => !l.busy);
+  await wait(500);
+  const typed = "and with no load at all, is the moment still there, or does it go away, and what about the slope?";
+  await S(".card:has(.turns) .foot :is(input, textarea)").first().click();
+  await page.keyboard.type(typed);
+  await wait(300);
+  const now = () => S(".card:has(.turns)").first().evaluate((c) => ({ text: c.querySelector(".foot :is(input, textarea)").value, high: c.offsetHeight, field: c.querySelector(".field").offsetHeight }));
+  const was = await now();
+  await S('.card:has(.turns) [data-act="del"]').first().click();
+  await S(".toast button", { hasText: "Undo" }).click();
+  await S(".card:has(.turns)").first().waitFor();
+  await page.mouse.move(700, 880);
+  await S(".card:has(.turns) .title").first().click();
+  await wait(600);
+  let back = await now();
+  if (!back.field) await S(".card:has(.turns) .title").first().click(), await wait(600), (back = await now()); // (it was open: the press folded it)
+  ok(back.text === typed && back.field === was.field && Math.abs(back.high - was.high) <= 1, `${name}: deleted by mistake while you write in it: Undo brings your words back too`, { was, back });
+}
+// On a dark page the white arrow of the send button stays easy to see.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await page.addStyleTag({ content: "html, body, body * { background-color: #1f1e1d !important; color: #eee !important }" });
+  await page.evaluate(() => (document.documentElement.dataset.mode = "dark"));
+  await askLine(0, "Why there?");
+  (await next()).done("Because the wall holds the beam there.");
+  await until2((l) => !l.busy);
+  await wait(1200);
+  await S(".card:has(.turns) .foot :is(input, textarea)").first().click();
+  await page.keyboard.type("and here?");
+  await wait(300);
+  const seen = await S(".card:has(.turns) .go").first().evaluate((b) => {
+    const light = (c) => c.match(/[\d.]+/g).slice(0, 3).map((v) => ((v /= 255), v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const s = getComputedStyle(b), [lo, hi] = [light(s.color), light(s.backgroundColor)].sort((x, y) => x - y);
+    return { dark: !!b.closest(".root.dark"), contrast: +((hi + 0.05) / (lo + 0.05)).toFixed(2), on: s.backgroundColor };
+  });
+  ok(seen.dark && seen.contrast >= 3, `${name}: on a dark page the send button's arrow is easy to see`, seen);
+}
+// The quiet words in an empty field ("Follow up...") can be read: in the question box and in a note, light and dark, with the cursor in it or not.
+for (const h of ["margin-notes", "margin-page"]) for (const dark of [false, true]) {
+  const name = await open(h);
+  if (dark) {
+    await page.addStyleTag({ content: "html, body, body * { background-color: #1f1e1d !important; color: #eee !important }" });
+    await page.evaluate(() => (document.documentElement.dataset.mode = "dark"));
+    await wait(800);
+  }
+  const hint = (sel) => S(sel).first().evaluate((f) => {
+    const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const rgb = (...layers) => { cv.clearRect(0, 0, 1, 1); for (const c of layers) (cv.fillStyle = c), cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+    const light = (c) => c.map((v) => ((v /= 255), v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const under = [];
+    for (let e = f; e; e = e.parentElement) under.unshift(getComputedStyle(e).backgroundColor);
+    const [lo, hi] = [light(rgb(...under)), light(rgb(...under, getComputedStyle(f, "::placeholder").color))].sort((x, y) => x - y);
+    return +((hi + 0.05) / (lo + 0.05)).toFixed(2);
+  });
+  await askLine(0, null);
+  await wait(400);
+  const seen = { box: await hint(h === "margin-notes" ? ".composer textarea" : ".asking textarea") };
+  await page.keyboard.type("Why there?");
+  await page.keyboard.press("Enter");
+  (await next()).done("Because the wall holds the beam there.");
+  await until2((x) => !x.busy);
+  await wait(500);
+  await S(".card:has(.turns) .foot textarea").first().click();
+  await wait(300);
+  seen.on = await hint(".card:has(.turns) .foot textarea");
+  await S(".card:has(.turns) .foot textarea").first().evaluate((f) => f.blur());
+  await wait(300);
+  seen.off = await hint(".card:has(.turns) .foot textarea");
+  ok(Object.values(seen).every((c) => c >= 3), `${name}, ${dark ? "dark" : "light"}: the hint in an empty field can be read`, seen);
+}
+// You've begun a follow-up, and double-click another line: its question box opens at once; your words wait in their note.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  (await next()).done("Because the wall holds the beam there.");
+  await until2((l) => !l.busy);
+  await wait(500);
+  await S(".card:has(.turns) .foot textarea").first().click();
+  await page.keyboard.type("and with no");
+  await askLine(1, "Why here?");
+  const it = await next(3000);
+  ok(has(it, "Why here?"), `${name}: with a half-written follow-up in a note, a double-click on another line asks about that line`, it && it.prompt.slice(-200));
+  if (it) it.done("Because of the load.");
+  await wait(900);
+  const left = await S(".card:has(.turns) .foot textarea").evaluateAll((f) => f.map((e) => e.value));
+  ok(left.filter((v) => v === "and with no").length === 1 && left.length === 2, `${name}: ...and what you had begun waits in its note`, left);
+}
+// What you type is always in sight: in a small window (a 1366 × 768 laptop at 125 %) the field was behind the
+// chat's own message box, and past the end of the window once you scrolled on
+page = await tab();
+await page.setViewportSize({ width: 1093, height: 496 });
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  const field = () => page.evaluate((h) => {
+    const t = document.querySelector(h).shadowRoot.activeElement;
+    const b = t.getBoundingClientRect();
+    return { shows: [b.top + 2, b.bottom - 2].every((y) => y > 0 && !!document.elementFromPoint(b.x + 30, y)?.matches(h)), note: Math.round(t.closest(".card").getBoundingClientRect().top) };
+  }, h); // prettier-ignore
+  seen = asked.length;
+  await askLine(0, "Why one?");
+  (await next()).done("It bends down. The moment falls to zero at the tip, and so on, all the way. ".repeat(9) + "\n\n$$M = PL$$\n\n- one\n- two\n- three");
+  await until2((l) => !l.busy);
+  await wait(900);
+  if (h === "margin-notes") {
+    const rest = await field();
+    await page.keyboard.type("And");
+    await wait(600);
+    const typing = await field();
+    ok(!rest.shows && typing.shows, `${name}: a small window: you type a follow-up, and you see what you type`, { rest, typing });
+    await page.keyboard.press("Enter"); // (and the one after that, while a long answer comes in and pushes the field down)
+    const more = await next();
+    await open(h);
+    await askLine(1, "Why two?");
+    const long = await next();
+    await wait(300);
+    await page.keyboard.type("And the ne");
+    long.done("It bends down. The moment falls to zero at the tip, and so on, all the way. ".repeat(9) + "\n\n$$M = PL$$\n\n- one\n- two\n- three");
+    await until2((l) => !l.busy);
+    await wait(1200);
+    const pushed = await field();
+    ok(pushed.shows, `${name}: ...also when an answer comes in above it while you type`, pushed);
+    if (more) more.done("Short.");
+    await wait(300);
+  }
+  await page.mouse.move(h === "margin-page" ? 300 : 240, 200);
+  await page.mouse.wheel(0, 800);
+  await wait(600);
+  const gone = await field();
+  await page.keyboard.type("then");
+  await wait(700);
+  const back = await field();
+  ok(!gone.shows && back.shows && back.note >= 0, `${name}: you scrolled on, and type: the note is back, all of it`, { gone, back });
+}
+
+// You press into a note while its answer is still coming: the note stays under your mouse, but its end
+// grew out of the window (behind the message box). Once there's no room below, it grows upwards.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await wait(300);
+  const spot = await page.evaluate((sel) => {
+    for (const p of document.querySelectorAll(sel)) {
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      const b = r.getClientRects()[0];
+      if (p.innerText.length > 30 && b.top > 420 && b.top < 720) return { x: b.left + 60, y: b.top + b.height / 2 };
+    }
+  }, where[h].lines);
+  await page.mouse.dblclick(spot.x, spot.y);
+  await wait(300);
+  await page.keyboard.type("Why there?\n");
+  (await next()).done("Short.");
+  await until2((l) => !l.busy);
+  await wait(700);
+  await page.keyboard.type("More\n");
+  const long = await next();
+  await wait(400);
+  const f = S(".card:has(.foot textarea)").first().locator(".foot textarea");
+  const box = await f.boundingBox();
+  await page.mouse.click(box.x + 30, box.y + 10);
+  const at = () => page.evaluate((h) => {
+    const b = document.querySelector(h).shadowRoot.activeElement.getBoundingClientRect();
+    const foot = document.querySelector(h === "margin-notes" ? ".scroll" : "nothing")?.getBoundingClientRect().bottom ?? innerHeight;
+    return { shows: b.top > 0 && b.bottom <= foot, bottom: Math.round(b.bottom), foot: Math.round(foot), scrolled: Math.round(scrollY + (document.querySelector(".scroll")?.scrollTop || 0)) };
+  }, h);
+  const before = await at();
+  const text = "It bends down. The moment falls to zero at the tip, and so on, all the way. ".repeat(20);
+  long.say(text.slice(0, 700));
+  await wait(900);
+  const coming = await at();
+  long.done(text.slice(700));
+  await until2((l) => !l.busy);
+  await wait(1200);
+  const after = await at();
+  ok(before.shows && coming.shows && after.shows && after.scrolled === before.scrolled, `${name}: you press into a note while its answer comes: all of it stays in sight, and the page stands still`, { before, coming, after });
+}
+// You go for a button of a note and its answer comes in: the note grew upwards, and you pressed another
+// button, or another note. It holds still till you've pressed, then makes room.
+for (const h of ["margin-notes", "margin-page"]) for (const what of ["button", "title"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await wait(300);
+  const spot = await page.evaluate((sel) => {
+    for (const p of document.querySelectorAll(sel)) {
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      const b = r.getClientRects()[0];
+      if (p.innerText.length > 30 && b.top > 420 && b.top < 720) return { x: b.left + 60, y: b.top + b.height / 2 };
+    }
+  }, where[h].lines);
+  const text = "It bends down. The moment falls to zero at the tip, and so on, all the way. ";
+  await page.mouse.dblclick(spot.x, spot.y);
+  await wait(300);
+  await page.keyboard.type("Why there?\n");
+  (await next()).done(text.repeat(2));
+  await until2((l) => !l.busy);
+  await wait(700);
+  await page.keyboard.type("More\n");
+  const long = await next();
+  await page.mouse.move(420, 20);
+  await wait(700);
+  const button = S(`.card:has(.foot textarea) ${what === "title" ? ".title" : '.hbs [data-act="pin"]'}`).first();
+  const top = async () => Math.round((await button.boundingBox()).y);
+  const b = await button.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 });
+  long.say(text.repeat(10));
+  await wait(500);
+  const held = await top();
+  await wait(1200);
+  const later = await top();
+  ok(held === Math.round(b.y) && later < held - 20, `${name}: your mouse gets to a note's ${what} as its answer comes: it holds still, and the note makes room a moment later`, { was: Math.round(b.y), held, later });
+  await page.mouse.move(420, 20);
+  if (what === "title") {
+    long.done("");
+    await wait(300);
+    continue;
+  }
+  await wait(500);
+  const c = await button.boundingBox();
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2, { steps: 4 });
+  const t0 = Date.now();
+  await page.mouse.down();
+  await page.mouse.up();
+  const pinned = await until(() => S(".card.pinned").count(), 1000);
+  ok(!!pinned && Date.now() - t0 < 700, `${name}: ...and a press pins it at once`, Date.now() - t0);
+  long.done("");
+  await wait(300);
+}
+// You go for the field to type your next question, and the answer above it grows: the field holds still.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await wait(300);
+  await askLine(0, "Why there?");
+  const long = await next();
+  await page.mouse.move(420, 20);
+  const text = "It bends down. The moment falls to zero at the tip, and so on, all the way. ";
+  long.say(text);
+  await wait(700);
+  const field = S(".card:has(.foot textarea) .foot textarea").first();
+  const b = await field.boundingBox();
+  await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 4 });
+  long.say(text.repeat(2));
+  await wait(400);
+  const held = await field.boundingBox();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.type("And");
+  await wait(900);
+  const later = await field.boundingBox();
+  ok(Math.abs(held.y - b.y) < 1 && (await field.inputValue()) === "And" && later.y > held.y + 20, `${name}: you go for the field while the answer grows: it holds still, you click and type, and the note grows on`, { was: Math.round(b.y), held: Math.round(held.y), later: Math.round(later.y), typed: await field.inputValue() });
+  long.done("");
+  await wait(300);
+}
+// ...and when you scrolled a bit while waiting: only as far as what you type needs it.
+{
+  const h = "margin-page";
+  await page.setViewportSize({ width: 720, height: 560 });
+  await open(h);
+  await wait(300);
+  const line = await page.evaluate((sel) => {
+    for (const p of document.querySelectorAll(sel)) {
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      const b = r.getClientRects()[0];
+      if (p.innerText.length > 60 && b.top > 400) return { x: b.left + 60, y: b.top + b.height / 2 + scrollY };
+    }
+  }, where[h].lines);
+  await page.evaluate((y) => scrollTo(0, y - 151), line.y);
+  await wait(300);
+  await page.mouse.dblclick(line.x, line.y - (await page.evaluate(() => scrollY)));
+  await wait(300);
+  await page.keyboard.type("Why there?\n");
+  (await next()).done("Short.");
+  await until2((l) => !l.busy);
+  await wait(700);
+  await page.keyboard.type("More\n");
+  const long = await next();
+  await wait(300);
+  await page.mouse.move(240, 40);
+  await page.mouse.wheel(0, -110);
+  await wait(500);
+  const at = () => page.evaluate((h) => {
+    const b = document.querySelector(h).shadowRoot.activeElement.getBoundingClientRect();
+    return { shows: b.top > 0 && b.bottom <= innerHeight, bottom: Math.round(b.bottom), scrolled: Math.round(scrollY) };
+  }, h);
+  await page.keyboard.type("And the ne");
+  await wait(400);
+  const before = await at();
+  long.done("It bends down. The moment falls to zero at the tip, and so on, all the way. ".repeat(9) + "\n\n- one\n- two\n- three");
+  await until2((l) => !l.busy);
+  await wait(1200);
+  const after = await at();
+  ok(before.shows && after.shows, "website: you scrolled while waiting, and you still see what you type when the answer comes", { before, after });
+}
+// Half a follow-up typed, and the page loads again (the browser put the tab to sleep): your words are still there.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await wait(300);
+  await sw.evaluate(() => chrome.storage.local.get(null).then((all) => chrome.storage.local.remove(Object.keys(all).filter((k) => k.startsWith("typing:"))))); // (the checks before this one)
+  const stored = () => sw.evaluate(() => chrome.storage.local.get(null).then((all) => Object.entries(all).filter(([k]) => k.startsWith("typing:")).map(([, v]) => v.text)));
+  const field = () => S(".card:has(.foot textarea) .foot textarea").first();
+  const again = async () => {
+    await page.reload();
+    await page.waitForFunction((h) => document.querySelector(h)?.shadowRoot?.querySelector(".card .foot textarea"), h, { timeout: 8000 }).catch(() => {});
+    await wait(900);
+    return (await field().count()) ? field().inputValue() : null;
+  };
+  await askLine(0, "Why there?");
+  (await next()).done("Because the wall holds it.");
+  await wait(900);
+  await field().click();
+  await page.keyboard.type("And what if the wall");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("gives way");
+  await wait(600);
+  const half = "And what if the wall\ngives way";
+  const got = await again();
+  ok(got === half, `${name}: half a follow-up typed, the page loads again: your words are still there`, got);
+  const grown = await field().evaluate((t) => t.closest(".field").offsetHeight).catch(() => 0);
+  ok(grown > 45, `${name}: ...both lines in sight`, grown);
+  await field().click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("?");
+  const got2 = await again(); // (at once: nothing had time to be saved but at the last moment)
+  ok(got2 === `${half}?`, `${name}: ...also when it loads again right after a key`, got2);
+  await field().click();
+  await page.keyboard.press("Enter");
+  const a = await next();
+  ok(/gives way\?/.test(a.prompt), `${name}: ...Enter asks it`, a.prompt.slice(-160));
+  a.done("Then it falls.");
+  await wait(900);
+  const got3 = await again();
+  if (await S(".card.folded").count()) await S(".card.folded .title").first().click(), await wait(600); // (websites: notes come back folded)
+  ok(got3 === "" && !(await stored()).length, `${name}: ...and once asked it's gone from the field, and from storage`, { field: got3, stored: await stored() });
+  await field().click();
+  await page.keyboard.type("Never mind");
+  await wait(600);
+  const had = await stored();
+  await S(".card .title").first().hover();
+  await S('.card [data-act="del"]').first().click();
+  await wait(500);
+  const left = await stored();
+  ok(had.join() === "Never mind" && !left.length, `${name}: delete the note, and what you typed in it isn't kept either`, { had, left });
 }
 ok(!errors.length, "no errors on any page", errors);
 

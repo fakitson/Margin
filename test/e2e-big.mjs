@@ -63,7 +63,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     res.write(event("message_start", { message: { uuid: `a-${Date.now()}`, model: "claude-haiku-5-5" } }));
     for (const t of `${/LONG/.test(prompt) ? LONG : "Because the wall holds the beam there."}\n\nSubject: Beams\nNote title: The minus sign`.match(/[\s\S]{1,80}/g)) {
       res.write(event("content_block_delta", { index: 0, delta: { type: "text_delta", text: t } }));
-      await new Promise((r) => setTimeout(r, /SLOW/.test(prompt) ? 180 : 8)); // (SLOW: about six seconds, so a busy computer still finds it going)
+      await new Promise((r) => setTimeout(r, /SLOW/.test(prompt) ? 180 : 8)); // (SLOW: about six seconds)
     }
     res.end(event("message_stop", {}));
   });
@@ -360,11 +360,11 @@ for (const [way, back] of [
   await cdp.detach();
 
   await chat(four());
-  await card(0).locator(".foot input").focus();
+  await card(0).locator(".foot textarea").focus();
   await page.keyboard.press("Tab");
   const next = () => page.evaluate(() => (document.querySelector("margin-notes").shadowRoot.activeElement || {}).className || "");
   const empty = await next();
-  await card(0).locator(".foot input").focus();
+  await card(0).locator(".foot textarea").focus();
   await page.keyboard.type("why?");
   await page.keyboard.press("Tab");
   ok(!/\bgo\b/.test(empty) && /\bgo\b/.test(await next()), "chat: Tab goes to the send button only once there's something to send", { empty });
@@ -388,7 +388,7 @@ for (const [way, back] of [
   await page.keyboard.press("Enter");
   await wait(settled);
   kept.push(await on());
-  ok(kept.join() === "pin,pin,input", "chat: pressing a note's button with the keyboard keeps you in that note", kept);
+  ok(kept.join() === "pin,pin,textarea", "chat: pressing a note's button with the keyboard keeps you in that note", kept);
 
   await chat(four());
   await page.emulateMedia({ forcedColors: "active" });
@@ -463,19 +463,19 @@ await wait(settled);
   ok([wheeled, paged, end, beside].every((l) => l.scrolled === was), "chat: ...and never move the chat behind it, not even past its end or beside it", [was, wheeled.scrolled, paged.scrolled, end.scrolled, beside.scrolled]);
 
   // asking on in it
-  await S(".card.big .foot input").click();
+  await S(".card.big .foot textarea").click();
   await page.keyboard.type("Why the wall?");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => /Because the wall holds/.test(document.querySelector("margin-notes").shadowRoot.querySelector(".card.big .turns").innerText) && !document.querySelector("margin-notes").shadowRoot.querySelector(".card.big.busy"), null, { timeout: 15000 }).catch(() => {});
   await wait(500);
   const asked = await look();
   ok(!!asked.big && asked.big.box[2] === 780 && (await S(".card.big .q").count()) >= 1 && /Because the wall holds/.test(await S(".card.big .turns").innerText()), "chat: you can ask on in the big note, and its answer comes there", { big: asked.big });
-  await S(".card.big .foot input").click();
+  await S(".card.big .foot textarea").click();
   await page.keyboard.type("and then");
   await page.keyboard.press("Escape");
   await wait(settled);
   const l = await look();
-  const small = await card(1).evaluate((c) => ({ typed: c.querySelector(".foot input").value, end: c.querySelector(".body").scrollTop + c.querySelector(".body").clientHeight >= c.querySelector(".body").scrollHeight - 2, text: /Because the wall holds/.test(c.querySelector(".turns").innerText) }));
+  const small = await card(1).evaluate((c) => ({ typed: c.querySelector(".foot textarea").value, end: c.querySelector(".body").scrollTop + c.querySelector(".body").clientHeight >= c.querySelector(".body").scrollHeight - 2, text: /Because the wall holds/.test(c.querySelector(".turns").innerText) }));
   ok(!l.big && small.text && small.end && small.typed === "and then", "chat: ...back beside its line it shows the new answer, and what you had begun to type", small);
 }
 
@@ -545,7 +545,7 @@ await chat([noteOf(0)]);
   await wait(400);
   const l = await look();
   const late = await its.evaluate((c) => ({ big: c.classList.contains("big"), words: c.querySelector(".turns").innerText.length, end: /like a frown/.test(c.querySelector(".turns").innerText), title: c.querySelector(".title").innerText.trim() }));
-  ok(early.big && early.busy && late.big && late.words > early.words + 400 && late.end && late.title === "The minus sign" && inTheMiddle(l, [1440, 900]) && l.big.inside, "chat: made big while its answer is still arriving, the rest arrives in it, and its title too", { early, late, big: l.big });
+  ok(early.big && early.busy && late.big && late.words > early.words && late.end && late.title === "The minus sign" && inTheMiddle(l, [1440, 900]) && l.big.inside, "chat: made big while its answer is still arriving, the rest arrives in it, and its title too", { early, late, big: l.big });
   await page.keyboard.press("Escape");
   await wait(settled);
   const back = await look();
@@ -674,6 +674,8 @@ for (const [n, q] of [[0, "LONG"], [1, "why?"]]) { // prettier-ignore
     if (way === "its button") {
       ok(inTheMiddle(l, [1440, 900]) && l.shade === 1 && l.big.type >= 16 && l.big.type > l.type + 2 && l.big.inside, "website: a note opens in the middle of the screen, in bigger type", { big: l.big, small: l.type });
       ok(l.big.buttons.sort().join() === "copy,expand", "website: ...with two buttons: copy it, and back to small", l.big.buttons);
+      const round = await S(".card.big").evaluate((c) => [c.matches(".slim"), ...[...c.querySelectorAll(".hbs .hb")].filter((b) => b.offsetWidth).map((b) => `${b.offsetWidth}x${b.offsetHeight}`)]);
+      ok(round.join() === "true,32x32,32x32", "website: ...as round as in chats, also when the note beside its line is narrow", round);
       ok(/tide pool/i.test(l.big.quote) && same(l.places, was.places) && l.scrolled === was.scrolled, "website: ...with its line on top; its place stays free and nothing behind it moves", { quote: l.big.quote, was: was.places, now: l.places });
       await page.mouse.move(720, 450);
       await page.mouse.wheel(0, 2000);

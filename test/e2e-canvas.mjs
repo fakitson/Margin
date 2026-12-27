@@ -331,13 +331,15 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
     return { textEnd: Math.round(textEnd), pinLeft: Math.round(pin.getBoundingClientRect().left), fade };
   });
   ok(clash.textEnd <= clash.pinLeft && clash.fade === "none", "3. a pinned note's pin doesn't cover the end of its title", JSON.stringify(clash));
-  // drag a pinned note: stays pinned at the new spot
+  // drag a pinned note: stays pinned at the new spot (up: it's as low as it can be seen whole, see e2e-pinned)
+  const inView = await page.evaluate((h) => h <= document.querySelector('[contenteditable="true"], textarea').getBoundingClientRect().top, p0.y + p0.height);
+  ok(inView, "3. a pinned note is seen whole, above the message box", JSON.stringify(p0));
   const t = await box(card(id.B).locator(".title"));
-  await dragFrom(t.x + 20, t.y + t.height / 2, -900, 200);
+  await dragFrom(t.x + 20, t.y + t.height / 2, -900, -200);
   const p3 = await box(card(id.B));
   await scrollBy(150);
   const p4 = await box(card(id.B));
-  ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")) && Math.abs(p3.y - p4.y) <= 1 && Math.abs(p3.y - p0.y - 200) <= 2 && Math.abs(p3.x - p0.x + 900) <= 2, "3. dragging a pinned note moves it and keeps it pinned", `${p0.x},${p0.y} -> ${p3.x},${p3.y} -> after scroll ${p4.x},${p4.y}`);
+  ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")) && Math.abs(p3.y - p4.y) <= 1 && Math.abs(p3.y - p0.y + 200) <= 2 && Math.abs(p3.x - p0.x + 900) <= 2, "3. dragging a pinned note moves it and keeps it pinned", `${p0.x},${p0.y} -> ${p3.x},${p3.y} -> after scroll ${p4.x},${p4.y}`);
   await L.bc.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await wait(250);
   const p5 = await box(card(id.B));
@@ -346,6 +348,9 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   const p6 = await box(card(id.B));
   ok(await card(id.B).evaluate((c) => !c.classList.contains("pinned") && c.classList.contains("free")), "3. unpinning leaves it free (scrolling with its line)");
   ok(Math.abs(p6.y - p5.y) <= 2 && Math.abs(p6.x - p5.x) <= 2, "3. unpinning doesn't make it jump");
+  // (out of the way of what comes next)
+  const h = await box(card(id.B).locator(".title"));
+  await dragFrom(h.x + 20, h.y + h.height / 2, 0, 400);
 }
 
 // ---------------------------------------------------------------- 4. colour
@@ -431,7 +436,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   const g2 = await box(card(id.B).locator(".grip"));
   await dragFrom(g2.x + 5, g2.y + 5, 0, -(r2.height - 130));
   const r3 = await box(card(id.B));
-  const fb = await box(card(id.B).locator(".foot input"));
+  const fb = await box(card(id.B).locator(".foot textarea"));
   ok(r3.height < 150 && fb.y + fb.height <= r3.y + r3.height + 1, "5. shrinking a card keeps its follow-up box visible", `card ${r3.y}+${r3.height}, input bottom ${fb.y + fb.height}`);
   ok(await card(id.B).locator(".body").evaluate((b) => b.scrollHeight > b.clientHeight && getComputedStyle(b).overflowY === "auto"), "5. ...and its body scrolls");
 }
@@ -630,7 +635,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await wait(800);
   await page.keyboard.press("Escape");
   await page.evaluate(() => (window.__keys = 0)); // (that Esc may reach the page if the tray already got out of the way)
-  const input = card(id.C).locator(".foot input");
+  const input = card(id.C).locator(".foot textarea");
   await input.click();
   await page.keyboard.type("abc /?k");
   await page.evaluate(() => navigator.clipboard.writeText("pasted"));
@@ -672,7 +677,7 @@ ok(await card(id.B).evaluate((c) => c.classList.contains("pinned")), "3. 📌 pi
   await wait(150);
   await page.keyboard.press("Escape");
   await page.evaluate(() => (document.querySelector(".composer").style.display = ""));
-  await wait(400); // (the note steps up, off the box that's back)
+  await wait(700); // (the note makes way for the chat box first)
   await card(id.L).locator(".title").hover(); // (a pinned note shows its buttons under the mouse)
   await card(id.L).locator('[data-act="dock"]').click();
   await wait(300);

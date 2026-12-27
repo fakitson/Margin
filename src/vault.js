@@ -95,7 +95,7 @@
 
   // A note as it goes out: without the questions that have no answer (they stay on their own computer),
   // and on websites without how it looks (there every note starts folded beside its line).
-  const LOOKS = ["state", "mode", "off", "scr", "w", "h", "expanded", "folded", "pin"];
+  const LOOKS = ["state", "mode", "off", "scr", "stood", "w", "h", "expanded", "folded", "pin"];
   const onItsWay = (n) => Date.now() - (n.unfinished || 0) < 10 * 60e3; // (its answer)
   function whole({ busy, error, firstPrompt, reqId, queue, took, ...n }, web) {
     const turns = onItsWay(n) ? n.turns.slice(0, -1) : [...n.turns];

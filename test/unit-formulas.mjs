@@ -69,6 +69,9 @@ const SLOPPY = [
   [R`Since (n-1)\sigma^2 is known, [\hat x, \hat p] = i\hbar holds.`, R`Since ⟨(n-1)\sigma^2⟩ is known, ⟨[\hat x, \hat p] = i\hbar⟩ holds.`],
   [R`Dabei ist \theta der Winkel und \omega = 2\pi f die Kreisfrequenz.`, R`Dabei ist ⟨\theta⟩ der Winkel und ⟨\omega = 2\pi f⟩ die Kreisfrequenz.`],
   [R`其中(\alpha)是角度，\beta 是速度。`, R`其中⟨\alpha⟩是角度，⟨\beta⟩ 是速度。`],
+  // words in a formula, with a formula of their own in them
+  [R`So $y = 2 \text{ when $a=1$}$ here, and $5 there.`, R`So ⟨y = 2 \text{ when $a=1$}⟩ here, and $5 there.`],
+  [R`So \(y = 2 \text{ when \(a=1\)}\) here.`, R`So ⟨y = 2 \text{ when \(a=1\)}⟩ here.`],
   [R`Water is \ce{H2O}. It weighs \SI{5}{kg}.`, R`Water is ⟨\ce{H2O}⟩. It weighs ⟨\SI{5}{kg}⟩.`],
   // beside small words, lists and labels: those stay words
   [R`Per month it's (\alpha=\frac{r}{12}). It’s \alpha that matters, don't use \beta.`, R`Per month it's ⟨\alpha=\frac{r}{12}⟩. It’s ⟨\alpha⟩ that matters, don't use ⟨\beta⟩.`],
@@ -153,7 +156,7 @@ const STAYS = [
   const off = COMMANDS.filter((t) => [false, true].some((d) => !/^<span class="katex/.test(M.tex(t, d, t)) || /cc0000/.test(M.tex(t, d, t))));
   ok(!off.length, `${COMMANDS.length} commands an AI writes are drawn, none as code or in red${off.length ? `, ${off.length} aren't:` : ""}`, off);
   const LOOKS = [
-    [R`\dv{x}{t}`, "dtdx"], [R`\pdv[2]{u}{x}`, "∂x2∂2u"], [R`\SI{9.81}{\meter\per\second\squared}`, "9.81m/s2"], [R`\qty{5}{\kilo\gram}`, "5kg"], [R`\abs{x-1}`, "∣x−1∣"], [R`\norm{v}`, "∥v∥"], [R`\braket{a}{b}`, "⟨a∣b⟩"],
+    [R`\dv{x}{t}`, "dtdx"], [R`\laplace\{f\}=F(s)`, "L{f}=F(s)"], [R`\ilaplace\{F\}`, "L−1{F}"], [R`\fdv{F}{g}`, "δgδF"], [R`\numrange{1}{5}`, "1to5"], [R`\qtyproduct{2 x 3}{\metre}`, "2×3m"], [R`\newcommand{\R}{\mathbf{R}} x\in\R`, "x∈R"], [R`\newcommand{\f}[2]{\frac{#1}{#2}} \f{a}{b}`, "ba"], [R`\pdv[2]{u}{x}`, "∂x2∂2u"], [R`\SI{9.81}{\meter\per\second\squared}`, "9.81m/s2"], [R`\qty{5}{\kilo\gram}`, "5kg"], [R`\abs{x-1}`, "∣x−1∣"], [R`\norm{v}`, "∥v∥"], [R`\braket{a}{b}`, "⟨a∣b⟩"],
     [R`\curl \vb{B}`, "∇×B"], [R`\div \vb{E}`, "∇⋅E"], [R`6 \div 2`, "6÷2"], [R`\Tr A`, "TrA"], [R`\nicefrac{1}{2}`, "1/2"], [R`\num{1.5e3}`, "1.5×103"], [R`20\celsius`, "20∘C"], [R`\cdotx`, "⋅x"], [R`\foo x`, "foox"],
     ["x^10", "x10"], ["40%", "40%"], ["F_max", "Fmax"], ["a -> b", "a→b"], ["f′(x) + f″(x)", "f′(x)+f′′(x)"], [R`\href{https://a.example}{here}`, "here"], [R`\text{a_b}`, "a_b"], [R`\begin{eqnarray} a &=& b \end{eqnarray}`, "a=b"], [R`x \defeq y`, "x:=y"],
   ];
@@ -198,10 +201,35 @@ const STAYS = [
   ok(bare === "It is δ = PL³/(3EI).", `where KaTeX couldn't load it's still readable (${bare})`);
 }
 
+// ---- an AI's own shorthand, made up in one formula and used in the next ----
+{
+  const texs = (s, o) => [...M.md(s, { ...o, tex: (t) => `⟪${t}⟫` }).replace(/<[^>]+>/g, "").matchAll(/⟪([^⟫]*)⟫/g)].map((m) => m[1].replace(/&gt;/g, ">")).join(" | ");
+  const SHORT = [
+    [R`Let $\newcommand{\R}{\mathbb{R}}$ x be real: $x \in \R$ and $\R^2$.`, R`x \in \mathbb{R} | \mathbb{R}^2`],
+    [R`$$\newcommand{\norm}[1]{\lVert #1 \rVert} \norm{x} = 1$$ so $\norm{x+y} \le \norm x$.`, R`\lVert x \rVert = 1 | \lVert x+y \rVert \le \lVert x \rVert`],
+    [R`\(\def\eps{\varepsilon}\) then \(\eps > 0\)`, R`\varepsilon > 0`],
+    ["\\newcommand{\\E}{\\mathbb{E}}\n\\newcommand{\\Var}{\\operatorname{Var}}\n\nIt is $\\E[X]$ and $\\Var X$.", R`\mathbb{E}[X] | \operatorname{Var} X`],
+    [R`$\DeclareMathOperator{\tr}{tr} \tr A$ and $\tr B$`, R`\operatorname{tr} A | \operatorname{tr} B`],
+    [R`$\newcommand{\a}{x+1}\newcommand{\b}{\a^2}$ is $e^\a$, $\frac\a\b$`, R`e^{x+1} | \frac{x+1}{x+1^2}`],
+    [R`$\newcommand{\v}[2][n]{(#2_1, \dots, #2_#1)} \v{x} = \v[k]{y}$`, R`(x_1, \dots, x_n) = (y_1, \dots, y_k)`],
+  ];
+  const off = SHORT.map(([s, want]) => [s, texs(s), want]).filter(([, got, want]) => got.trim() !== want).map((x) => x.join("\n        "));
+  ok(!off.length, `${SHORT.length} answers with a shorthand of their own: it's written out in every formula`, off);
+  const flash = [];
+  for (const [s] of SHORT)
+    for (let i = 1; i <= s.length; i++) {
+      const seen = plainText(M.md(s.slice(0, i), { live: true }).replace(/<annotation[^]*?<\/annotation>/g, "")); // (what you see)
+      if (/\\|newcommand|mathbb|\u0003/.test(seen)) flash.push(`${s.slice(0, i)} → ${seen}`);
+    }
+  ok(!flash.length, "...and none of it flashes by while the answer arrives", flash);
+  ok(plainText(M.md("Write `\\newcommand{\\R}{x}` first.")) === R`Write \newcommand{\R}{x} first.`, "...one in code stays as it is");
+}
+
 // ---- hostile input ----
 {
   const many = (s, n) => s.repeat(n);
   const HOSTILE = [
+    R`$\def\x{\x\x}\x$ $\x$`, R`$\def\a{\b\b}\def\b{\a\a}\a$`, `$${"abcdefghijklmnopqrst".split("").map((c, i, all) => `\\def\\${c}{\\${all[i + 1] || "z"}\\${all[i + 1] || "z"}}`).join("")}\\a$`, many("\\def\\x{", 2000), many("\\newcommand{\\x}{1}", 1500) + many("\\x ", 3000),
     many("\\(", 2000), many("\\[", 2000), many("(", 4000), many("$", 4001), many("\\frac", 3000), many("\\frac{", 3000), many("\\frac{", 900) + "x" + many("}{y}", 900), many("\\hat{", 1400) + "x" + many("}", 1400), `$${many("\\hat{", 9000)}x${many("}", 9000)}$`, `$${many("\\foo{", 1400)}x${many("}", 1400)}$`,
     many("(\\alpha ", 1500), many("(\\alpha ", 300) + many(")", 300), many("x_{", 2000), many("\\left(", 1500), many("[ \\alpha = ", 1200), many("\\begin{a}", 1500), many("|\\alpha|", 3000), many("\\{\\alpha", 2000), many("(", 600) + "\\alpha" + many(")", 600), `$${many("\\ce{", 1500)}$`, many("\\alpha = \\beta\n", 3000), many("*a*{", 2500), many("\\text{", 2000),
   ];
