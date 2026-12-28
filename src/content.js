@@ -9,7 +9,7 @@ var __marginMain = () => {
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-    stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox,
+    stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
@@ -300,18 +300,7 @@ var __marginMain = () => {
       t.appendChild(b);
     }
     root.appendChild(t);
-    let timer = 0;
-    const leave = () => {
-      t.classList.add("out");
-      setTimeout(() => t.remove(), 220);
-    };
-    const arm = (wait) => {
-      clearTimeout(timer);
-      timer = setTimeout(leave, wait);
-    };
-    t.addEventListener("mouseenter", () => clearTimeout(timer));
-    t.addEventListener("mouseleave", () => arm(1200));
-    arm(ms);
+    linger(t, ms);
   }
   const onOffToast = (on) => toast(on ? "Margin is on" : "Margin is off · your notes stay", 1800);
 

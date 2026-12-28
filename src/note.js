@@ -100,6 +100,18 @@ globalThis.MarginNote = {
         return Promise.resolve(null); // (Margin was just updated)
       }
     };
+    // A short message goes by itself after a while, softly. Not from under your mouse: you may be about to press Undo.
+    function linger(el, ms) {
+      let timer = 0;
+      const arm = (wait) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => (el.classList.add("out"), (timer = setTimeout(() => el.remove(), 220))), wait);
+      };
+      el.addEventListener("mouseenter", () => (clearTimeout(timer), el.classList.remove("out")));
+      el.addEventListener("mouseleave", () => arm(1200));
+      arm(ms);
+    }
+
     // ---------- a half-typed follow-up ----------
     // The browser puts a tab you left to sleep, and loads the page again when you're back. What you
     // were typing in a note is there again. (Gone once it's sent or its note is deleted; after a week
@@ -277,7 +289,7 @@ globalThis.MarginNote = {
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
       calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox,
+      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger,
     };
   },
 };

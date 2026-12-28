@@ -20,7 +20,7 @@
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, seen, offline, stranded, sign,
-    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox,
+    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger,
   } = globalThis.MarginNote.create();
   let retired = false;
   // In Margin's own PDF viewer (src/pdf.js): what the PDF is. Notes are kept under its address,
@@ -421,8 +421,9 @@ ${globalThis.MarginMd.css}
 .bar-mount { position: fixed; inset: 0; z-index: 1000; pointer-events: none; --glass-strong: color-mix(in srgb, var(--paper) 94%, transparent); --shadow-lift: var(--lift); }
 .toast {
   position: fixed; z-index: 2147482995; left: 0; right: 0; bottom: 24px; margin: 0 auto; width: fit-content; max-width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px;
-  padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: toast-in .3s var(--spring) both;
+  padding: 9px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift); font-size: 13px; animation: toast-in .3s var(--spring) backwards; transition: opacity .2s ease, transform .2s ease;
 }
+.toast.out { opacity: 0; transform: translateY(6px); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 .toast button { color: var(--focus); font-weight: 650; }
 /* Windows' high contrast switches shadows and tints off, and Margin's shapes are made of those: lines instead */
@@ -2145,12 +2146,10 @@ ${globalThis.MarginMd.css}
     liveEls.delete(note.id);
     barSoon();
   }
-  let undoTimer = 0;
   const remove = (note) => removeAll([note]);
   function removeAll(list) {
     const back = list.map(takeAway).filter(Boolean);
     if (!back.length) return;
-    clearTimeout(undoTimer);
     toast(back.length > 1 ? `${back.length} notes deleted` : "Note deleted", 5000, "Undo", () => back.reverse().forEach((undo) => undo()));
   }
   // (→ what brings it back)
@@ -2207,7 +2206,7 @@ ${globalThis.MarginMd.css}
       t.append(b);
     }
     root.append(t);
-    undoTimer = setTimeout(() => t.remove(), ms);
+    linger(t, ms);
   }
 
   // "p. 7" in an answer: there it is, and one press brings you back

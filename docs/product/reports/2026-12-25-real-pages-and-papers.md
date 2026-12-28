@@ -106,3 +106,4 @@
 - **Nothing jumps when the answer comes in,** on a busy computer too. Fixed, not released yet.
 - **A half-typed first question survives a reload** a tab that went to sleep, or an update of Margin. Not released yet.
 - **GitHub stopped running our tests** on Dec 28: billing, says GitHub. Full runs happen here until that's sorted.
+- **Undo waits for your mouse** on websites and in PDFs too. Not released yet.

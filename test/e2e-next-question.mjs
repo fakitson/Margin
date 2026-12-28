@@ -1007,6 +1007,26 @@ for (const h of ["margin-notes", "margin-page"]) {
   await wait(2500);
   ok(!fresh && !(await box().count()), `${name}: words you left behind on an earlier visit don't come up when the page loads again`, { fresh });
 }
+// Deleted by mistake: Undo doesn't go away under your mouse, and leaves softly once you've moved on.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(1, "Why there?");
+  (await next()).done("Because the wall holds it.");
+  await wait(900);
+  await S(".card .title").first().hover();
+  await S('.card [data-act="del"]').first().click();
+  const toast = S(".toast");
+  await toast.waitFor({ timeout: 3000 });
+  await wait(400);
+  await toast.hover();
+  await wait(8500); // (longer than any of them stays by itself)
+  const held = await toast.count();
+  await page.mouse.move(5, 500);
+  const seen = [];
+  for (let i = 0; i < 120 && (await toast.count()); i++) seen.push(await toast.evaluate((t) => Number(getComputedStyle(t).opacity)).catch(() => 0)), await wait(16);
+  ok(held === 1 && !(await toast.count()), `${name}: Undo stays while your mouse is on it, and goes when you move on`, { held, left: await toast.count() });
+  ok(seen.some((o) => o > 0.05 && o < 0.95), `${name}: ...it fades, it doesn't just vanish`, seen.slice(-8));
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();
