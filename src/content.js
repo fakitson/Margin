@@ -906,7 +906,7 @@ var __marginMain = () => {
   // ---------- composer ----------
   // a word or two you picked out (then "what does it mean" says more than "explain")
   const isTerm = (quote) => wordsIn(quote) <= 4 && norm(quote).length <= 40;
-  // Escape with a question half typed: double-click that line again and your words are back
+  // You closed the box with a question half typed: double-click that line again and your words are back
   let leftWords = null; // { at, text }
   const boxAtLine = (el) => `${convKey} ${lineText(el)}`;
   function closeComposer() {
@@ -1065,7 +1065,11 @@ var __marginMain = () => {
     };
     card.querySelector(".go").onclick = () => go(ta.value);
     card.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => go(b.textContent, norm(ta.value) && ta.value)));
-    card.querySelector('[data-act="cancel"]').onclick = closeComposer;
+    const shutBox = () => {
+      if (norm(ta.value)) leftWords = { at: boxAtLine(lineEl), text: ta.value };
+      closeComposer();
+    };
+    card.querySelector('[data-act="cancel"]').onclick = shutBox;
     const mainBtn = card.querySelector('[data-act="main"]');
     if (mainBtn)
       mainBtn.onclick = () => {
@@ -1078,10 +1082,7 @@ var __marginMain = () => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         go(ta.value);
-      } else if (e.key === "Escape" || readsOn(e)) { // (an empty box never keeps you from reading on)
-        if (norm(ta.value)) leftWords = { at: boxAtLine(lineEl), text: ta.value };
-        closeComposer();
-      }
+      } else if (e.key === "Escape" || readsOn(e)) shutBox(); // (an empty box never keeps you from reading on)
     });
     INPUT_EVENTS.forEach((t) => ta.addEventListener(t, (e) => e.stopPropagation()));
     // Ctrl+C right after the double-click copies the word you double-clicked, as anywhere else

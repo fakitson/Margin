@@ -1180,6 +1180,12 @@ for (const h of ["margin-notes", "margin-page"]) {
   await until2((l) => !l.busy);
   await askLine(1, null);
   ok(has(q, "why does it bend there?") && !(await box()), `${name}: ...once asked, they don't come back`, await box());
+  await page.keyboard.type("and here");
+  await S(".card:is(.composer, .asking) [aria-label=Close]").click();
+  await wait(300);
+  const gone = (await box()) === null;
+  await askLine(1, null);
+  ok(gone && (await box()) === "and here", `${name}: ...and the same with its X`, { gone, box: await box() });
 }
 ok(!errors.length, "no errors on any page", errors);
 

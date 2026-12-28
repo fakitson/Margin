@@ -1946,10 +1946,7 @@ ${globalThis.MarginMd.css}
         askTyped();
       } else if (e.key !== "Escape" && !readsOn(e)) return;
       // (an empty question box never keeps you from reading on: these keys close it and scroll the page)
-      else if (!note.turns.length) {
-        if (norm(e.target.value)) leftWords = { at: boxAtLine(note), text: e.target.value };
-        remove(note);
-      }
+      else if (!note.turns.length) remove(note);
       else if (note.id !== big.id) {
         e.target.blur();
         if (e.key === "Escape") leave();
@@ -2087,7 +2084,7 @@ ${globalThis.MarginMd.css}
     },
   });
 
-  // Escape with a question half typed: double-click that line again and your words are back
+  // You closed the box with a question half typed: double-click that line again and your words are back
   let leftWords = null; // { at, text }
   const boxAtLine = (note) => `${note.url} ${note.quote}`;
   function pickUp(note) {
@@ -2172,6 +2169,8 @@ ${globalThis.MarginMd.css}
   function takeAway(note) {
     const i = notes.indexOf(note);
     if (i < 0) return;
+    const { value } = (!note.turns.length && cards.get(note.id)?.card?.querySelector(".field textarea")) || {};
+    if (norm(value)) leftWords = { at: boxAtLine(note), text: value };
     const { had } = elsewhere.get(note.id) || {}; // (what had arrived of an answer that's fetched again)
     takeOff(note, true);
     if (!note.turns.length) return; // a question box you closed: nothing to undo
