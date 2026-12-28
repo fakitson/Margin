@@ -1631,6 +1631,24 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- the same line again, with a question half-typed ----------
+{
+  await clearAll();
+  const boxes = () => page.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card.asking textarea")].map((t) => t.value));
+  await dbl("p", "pocket");
+  await page.keyboard.type("why is");
+  await page.mouse.click(5, 300);
+  await dbl("p", "pocket");
+  await page.keyboard.type(" that");
+  const same = await boxes();
+  ok(same.length === 1 && same[0] === "why is that", "double-click a line again: the question you were writing is back, ready to go on", same);
+  await dbl("p + p", "highest");
+  await page.keyboard.type("and here");
+  const other = await boxes();
+  ok(other.length === 2 && other.includes("why is that") && other.includes("and here"), "...and another line gets its own box, beside it", other);
+  await clearAll();
+}
+
 // ---------- a huge page, and thirty notes whose lines are gone from it ----------
 // Looking for lines that say nearly the same doesn't hold the page up. (Compared with short ones, which aren't looked for that way.)
 {

@@ -3897,6 +3897,22 @@ ${globalThis.MarginMd.css}
   const ACCENT = { "¨": "\u0308", "´": "\u0301", "ˆ": "\u0302", "˜": "\u0303", "¯": "\u0304", "˘": "\u0306", "˚": "\u030a", "ˇ": "\u030c" };
   const asPrinted = (q) => (PDF ? String(q).replace(/(\p{Ll})- (?=\p{Ll})/gu, "$1").replace(/([¨´ˆ˜¯˘˚ˇ]) ?(\p{L})/gu, (_, a, l) => ((l === "ı" ? "i" : l) + ACCENT[a]).normalize("NFC")) : q);
   const asInPdf = (note) => note.raw || note.quote; // (…and as the PDF has it, to find its place)
+  const sameSpot = (a, b) => {
+    try {
+      return !!a && a.compareBoundaryPoints(Range.START_TO_END, b) > 0 && a.compareBoundaryPoints(Range.END_TO_START, b) < 0;
+    } catch {
+      return false;
+    }
+  };
+  function backTo(note) {
+    getSelection().removeAllRanges();
+    focusOn(note, true);
+    layout();
+    const ta = cards.get(note.id).card?.querySelector(".field textarea");
+    if (!ta) return;
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
   function compose(info) {
     if (!info) return;
     moved();
@@ -3916,6 +3932,8 @@ ${globalThis.MarginMd.css}
       createdAt: Date.now(),
     };
     closeEmpty(); // (one you've typed in stays: your words are never thrown away)
+    const yours = notes.find((n) => !n.turns.length && n.quote === note.quote && sameSpot((cards.get(n.id) || {}).range, info.range));
+    if (yours) return backTo(yours); // (the same line again: it's the question you were writing)
     notes.push(note);
     stand(info.range.startContainer);
     anchor(note, info.range);
