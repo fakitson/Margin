@@ -1631,6 +1631,43 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- a huge page, and thirty notes whose lines are gone from it ----------
+// Looking for lines that say nearly the same doesn't hold the page up. (Compared with short ones, which aren't looked for that way.)
+{
+  await clearAll();
+  const words = "tide pool shore rock water wave salt crab limpet mussel weed storm sand moon pull high low zone spray band".split(" ");
+  let seed = 5;
+  const some = (n) => Array.from({ length: n }, () => words[(seed = (seed * 48271) % 2147483647) % words.length]).join(" ") + ".";
+  edited = `<!doctype html><title>Huge</title><main>${Array.from({ length: 4000 }, () => `<p>${some(14)} ${some(14)} ${some(14)}</p>`).join("")}</main>`;
+  await page.goto("https://wiki.example/wiki/Edited");
+  await pause(1500);
+  await dbl("p", "e");
+  await ask("why?");
+  await pause(600);
+  const busiest = async (length) => {
+    await sw.evaluate(async (quotes) => {
+      const all = await chrome.storage.local.get(null);
+      const k = Object.keys(all).find((k) => /^margin-web:/.test(k) && /Edited/.test(k));
+      const n = all[k].notes[0];
+      await chrome.storage.local.set({ [k]: { ...all[k], notes: quotes.map((quote, i) => ({ ...n, id: `x${i}`, quote, before: "" })) } });
+    }, Array.from({ length: 30 }, () => (length < 3 ? `${some(length).slice(0, 14)} qz` : some(length))));
+    await page.goto("https://wiki.example/wiki/Edited");
+    await page.waitForFunction(() => document.querySelector("margin-page")?.shadowRoot.querySelectorAll(".card").length >= 30, null, { timeout: 8000 });
+    return page.evaluate(
+      () =>
+        new Promise((done) => {
+          const long = [0];
+          new PerformanceObserver((l) => l.getEntries().forEach((e) => long.push(e.duration))).observe({ type: "longtask" });
+          setTimeout(() => done(Math.round(Math.max(...long))), 3200);
+        })
+    );
+  };
+  const easy = await busiest(2);
+  const lost = await busiest(14);
+  ok(lost < Math.max(easy, 60) * 2 + 60, `thirty lost notes on a huge page don't hold it up (${lost} ms at most, ${easy} with easy ones)`);
+  await clearAll();
+}
+
 // ---------- beside a fact box, in a small window ----------
 // The note lies over the fact box, there's nowhere else. It never lies over the words of its own paragraph.
 for (const width of [800, 1000]) {
