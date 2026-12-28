@@ -1596,6 +1596,29 @@ await clearAll();
   ok(msg && near(msg.x + msg.width / 2, 720, 1), "...in the middle of the window, at the bottom", msg);
 }
 
+// ---------- beside a fact box, in a small window ----------
+// The note lies over the fact box, there's nowhere else. It never lies over the words of its own paragraph.
+for (const width of [800, 1000]) {
+  await page.setViewportSize({ width, height: 800 });
+  await open();
+  await dbl("#lead ~ p", "highest");
+  const { over, w } = await page.evaluate(() => {
+    const c = document.querySelector("margin-page").shadowRoot.querySelector(".card.asking").getBoundingClientRect();
+    const r = document.createRange();
+    r.selectNodeContents([...document.querySelectorAll("#lead ~ p")][0]);
+    return { over: [...r.getClientRects()].filter((q) => q.right > c.left + 1 && q.left < c.right && q.bottom > c.top && q.top < c.bottom).length, w: c.width };
+  });
+  ok(!over && w >= 260, `${width} px wide, beside a fact box: the note leaves the words of its paragraph free`, { over, w });
+  await page.keyboard.press("Escape");
+}
+{
+  await dbl("#lead ~ p", "near");
+  const chips = await S(".card.asking .more button").allInnerTexts();
+  ok(chips.length > 1 && !chips.some((c) => /near/.test(c)), "an everyday word isn't offered as one to explain", chips);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
 await ctx.close();
 server.close();
 plain.close();

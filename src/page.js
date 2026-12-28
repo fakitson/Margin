@@ -997,7 +997,7 @@ ${globalThis.MarginMd.css}
   // is the mouse on this text, not on a blank spot beside or below it?
   const onText = (range, e) => (PDF ? everyRect(range) : rectsOf(range)).some((q) => q.right > q.left && e.clientX > q.left - 6 && e.clientX < q.right + 6 && e.clientY > q.top - (q.bottom - q.top) * 0.45 && e.clientY < q.bottom + (q.bottom - q.top) * 0.45);
   // A word worth a "What does it mean?" of its own (not "the" or "of").
-  const COMMON = new Set("the and for are but not you all any can had her was one our out has him his how its may new now old see two way who did get got let put say she too use that with have this will your from they know want been good much some time very when come here just like long make many more only over such take than them well were what also into then there these those their which while where would could should about after again being below between both does down during each further most once other same under until each every because before since still upon than though through".split(" "));
+  const COMMON = new Set("the and for are but not you all any can had her was one our out has him his how its may new now old see two way who did get got let put say she too use that with have this will your from they know want been good much some time very when come here just like long make many more only over such take than them well were what also into then there these those their which while where would could should about after again being below between both does down during each further most once other same under until each every because before since still upon than though through near above among around along across toward towards within without against behind beside besides beyond outside inside almost always never often sometimes again quite rather really maybe perhaps however therefore instead less least few several another others everything something nothing anything someone anyone everyone ever yet else".split(" "));
   const askable = (w) => (/^\p{L}[\p{L}\p{M}'’-]{2,29}$/u.test(w) && !COMMON.has(w.toLowerCase())) || /^[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]{2,12}$/.test(w);
   // On something you press, move or type in? (Also when it's inside a site's own component.)
   const pressable = (e) => e.composedPath().some((x) => x instanceof Element && x.matches(NOT_A_LINE));
@@ -2710,6 +2710,7 @@ ${globalThis.MarginMd.css}
   // that scrolls on its own.
   const W = 320; // how wide a note is…
   const W_MIN = 208; // …and how narrow it gets where that's what it takes to stay beside the text
+  const W_CLEAR = 260; // …to leave the words of its own paragraph free, where it lies over what's beside them
   const EDGE = 8;
   const BAR = PDF ? 48 : 0; // the viewer's bar, over the top of the window
   const EASE = "cubic-bezier(.22,.8,.24,1)";
@@ -2821,6 +2822,25 @@ ${globalThis.MarginMd.css}
     // (as wide as the window, like a .txt file or a plain page of short lines: up to where its text ends)
     const end = textEnd(range, rects[0]);
     return end + W_MIN + 20 <= vw - EDGE ? { ...c, right: Math.max(end, c.to) } : c;
+  }
+  // A note that lies over what's beside its line (a fact box) still leaves the words of its own paragraph
+  // free, where there's room for that: how far right those reach, next to the note. (Lines further
+  // down can run under the box, all the way: they're not beside it.)
+  const reaches = new WeakMap();
+  function ownWords(range, max) {
+    const [first] = rectsOf(range);
+    const key = `${innerWidth} ${Math.round(first.top + scrollY)} ${document.documentElement.scrollHeight}`;
+    const was = reaches.get(range);
+    if (was && was.key === key) return was.by + first.left;
+    let end = first.right;
+    const el = blockOf(range.commonAncestorContainer);
+    if (el && el.textContent.length < 6000) {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      for (const q of r.getClientRects()) if (q.width > 1 && q.bottom > first.top && q.top < first.top + 420 && q.left < first.right && q.right <= max) end = Math.max(end, q.right);
+    }
+    reaches.set(range, { key, by: end - first.left });
+    return end;
   }
   // How far right the text (or a picture) around a line reaches, as far down as a note does.
   const ends = new WeakMap();
@@ -3415,7 +3435,9 @@ ${globalThis.MarginMd.css}
   function place(it, c, min, max) {
     const right = max - c.right;
     const left = c.left - min;
-    const short = max - Math.max(it.right, c.to);
+    const beside = right < W_MIN + 20 && left < W_MIN + 20 && !PDF && it.n.kind !== "picture";
+    const clear = Math.max(it.right, c.to, beside ? ownWords(it.rec.range, max - scrollX - W_CLEAR - 20) + scrollX : 0);
+    const short = max - clear;
     const gap = (room) => (room >= W + 28 ? 28 : 20);
     const [from, to] = [c.from - 7, c.to + 7];
     it.end = to; // (where its line ends)
@@ -3423,7 +3445,7 @@ ${globalThis.MarginMd.css}
     else if (left >= W_MIN + 20) {
       it.w = Math.min(W, left - gap(left));
       Object.assign(it, { side: "left", from, edge: Math.min(from, c.left), x: c.left - gap(left) - it.w });
-    } else if (short >= W_MIN + 20) Object.assign(it, { side: "right", cover: true, from: to, edge: to, w: Math.min(W, short - gap(short)), x: Math.max(it.right, c.to) + gap(short) });
+    } else if (short >= W_MIN + 20) Object.assign(it, { side: "right", cover: true, from: to, edge: to, w: Math.min(W, short - gap(short)), x: clear + gap(short) });
     else if (it.rec.room && it.rec.room.over) {
       it.w = Math.min(W, max - min);
       Object.assign(it, { side: "right", cover: true, over: true, from: to, edge: to, x: max - it.w });

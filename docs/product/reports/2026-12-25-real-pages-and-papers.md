@@ -107,3 +107,4 @@
 - **A half-typed first question survives a reload** a tab that went to sleep, or an update of Margin. Not released yet.
 - **GitHub stopped running our tests** on Dec 28: billing, says GitHub. Full runs happen here until that's sorted.
 - **Undo waits for your mouse** on websites and in PDFs too. Not released yet.
+- **Websites, small window:** a note beside a fact box leaves its paragraph free. Not released yet.
