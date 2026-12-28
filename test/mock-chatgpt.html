@@ -182,6 +182,15 @@ function doSend(q) {
   // (Only in the question itself: the prompt also carries your other notes, which may say STALL.)
   const step = /SLOWLY/.test(asked(q)) ? 40 : 600;
   let pausedUntil = /SLOWLY/.test(asked(q)) ? Date.now() + 2500 : 0; // (SLOWLY: also slow to start)
+  // BREAKSOFF: half an answer, then "Network error", the first time only; BREAKSOFFEVER: every time
+  if (/BREAKSOFF/.test(asked(q)) && (/EVER/.test(asked(q)) || !localStorage.getItem('brokeOff'))) {
+    localStorage.setItem('brokeOff', '1');
+    body.innerHTML = '<p>Simply: a square wave is symmetric so that</p>';
+    return void setTimeout(() => {
+      stop.remove();
+      const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Network error. Please try again.'; document.body.appendChild(a);
+    }, 700);
+  }
   // NETSTREAM: its words come over the network, as the real ones do (Chrome slows a hidden tab's clock, not that)
   if (/NETSTREAM/.test(asked(q))) {
     (async () => {

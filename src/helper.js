@@ -313,6 +313,7 @@
     // Worth one more try in a fresh chat: a hiccup, not your limits or your login.
     const TRANSIENT = /went wrong|network|error|timed? ?out|connection|failed|unavailable|try again/i;
     const NOT_TRANSIENT = /limit|too many|unusual|upgrade|log ?in|sign ?in|quota|capacity|plan/i;
+    const isHiccup = (says) => !!says && TRANSIENT.test(says) && !NOT_TRANSIENT.test(says);
     // A login wall: no chat box, but "Log in" / "Sign in" on screen.
     const LOGIN = /^(log ?in|sign ?in|login|anmelden|se connecter|connexion|iniciar sesión|acceder|accedi|entrar|inloggen|zaloguj się|войти|ログイン|登录|登入|로그인)$/i;
     const loginWall = () =>
@@ -378,7 +379,7 @@
       const seen = pageProblem();
       const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice();
       if (limit) return post({ id, error: limitMsg(limit), step: "limit" });
-      const transient = !!seen && TRANSIENT.test(seen) && !NOT_TRANSIENT.test(seen);
+      const transient = isHiccup(seen);
       post({ id, error: seen ? `${NAME} says: ${quote(seen)}` : says, step: "failed", transient });
     };
 
@@ -1146,6 +1147,7 @@
       problemSince = 0;
       limitSince = 0;
       let cutOff = false; // stopped part way: you get what arrived, marked unfinished
+      let hiccup = false; // ...by an error of the site's that may be gone in a moment
       let raw = "";
       let rawSince = 0;
       let doneAt = 0;
@@ -1249,6 +1251,7 @@
           if (now - problemSince > 1500 && quiet > 1500) {
             if (last) {
               cutOff = true; // keep what arrived, said to be unfinished
+              hiccup = isHiccup(pageProblem());
               break;
             }
             return fail(id);
@@ -1281,7 +1284,7 @@
       if (!last) return fail(id);
       // The site moves a new saved chat to its own address (…/c/<id>, /chat/<id>, /app/<id>) once it starts.
       const chatUrl = wantUrl ? url || chatUrlNow() || (await waitFor(chatUrlNow, 1500)) : null;
-      post({ id, text: last, done: true, chatUrl, cutOff });
+      post({ id, text: last, done: true, chatUrl, cutOff, transient: hiccup });
     }
 
     // The question went out and the site moved the new chat to its own address (a fresh page):

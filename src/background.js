@@ -308,8 +308,9 @@ async function ask(msg, originTab, site, lane) {
 }
 
 // One question in a helper tab: pass it in, pass the answer back to the page that asked,
-// and keep an eye on the tab. A hiccup before any text arrived ("Something went wrong",
-// the tab reloaded) gets one more try in a fresh chat; anything else ends with a clear error.
+// and keep an eye on the tab. A hiccup before any text arrived ("Something went wrong"), or a
+// tab that's lost (it reloaded, crashed), also part way through an answer, gets one more try in a
+// fresh chat; anything else ends with a clear error.
 // pickedUp: picked up after this background part was restarted mid-answer.
 function runJob(d, pickedUp) {
   const st = (state[d.slot] = state[d.slot] || { workerTabId: null, heldKey: null, url: null });
@@ -365,8 +366,10 @@ function runJob(d, pickedUp) {
       d.picSwap = null;
       relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, noPicture: true });
     };
+    let shown = 0; // how much of the answer the note has
     const retry = async () => {
       d.retried = true;
+      d.had = shown; // (that stays, until the new answer is past it)
       pictureLost();
       saveJobs();
       if (await restart(d.url)) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.fullPrompt, wantUrl: !isTemporary(d.url), image: d.image || null });
@@ -388,6 +391,19 @@ function runJob(d, pickedUp) {
         if (m.text != null && !m.done && !d.gotText) {
           d.gotText = true;
           saveJobs();
+        }
+        // (it broke off: what there is of it stays in the note meanwhile)
+        if (m.done && m.cutOff && m.transient && !d.retried) {
+          if (m.text) relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, text: m.text }), (shown = m.text.length);
+          d.gotText = true;
+          return void retry();
+        }
+        if (m.text != null) {
+          if (m.text.length < (d.had || 0)) {
+            if (!m.done) return;
+            if (m.cutOff) return finish(`${name} stopped answering. Try again.`); // (less than before: you keep that)
+          }
+          shown = m.text.length;
         }
         relay(d.origin.id, m.done && isTemporary(d.url) ? { ...m, chatUrl: null } : m);
         if (m.done) finish();
@@ -433,13 +449,13 @@ function runJob(d, pickedUp) {
         lastHeard = Date.now();
         saveJobs();
         relay(tabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true });
-      } else if (quiet > (r || (t && t.discarded) ? LOST_MS : r === null ? GONE_MS : BUSY_MS)) {
+      } else if (quiet > (r || (t && (t.discarded || t.status === "unloaded")) ? LOST_MS : r === null ? GONE_MS : BUSY_MS)) {
         // It answers but doesn't have the question (it reloaded or went to another page), or the
-        // browser unloaded it: lost after a few seconds. Nobody there: longer (a page can take a
+        // browser unloaded it, or it crashed: lost after a few seconds. Nobody there: longer (a page can take a
         // while to load). Silent: longer still (a busy page used to be reloaded, losing a question
         // that was going out).
         // (put to sleep, too busy, reloaded or crashed: what you can do is the same)
-        if (!d.gotText && !d.retried) retry();
+        if (!d.retried) retry();
         else finish(`${name} stopped answering. Try again.`);
       }
     }, 250);

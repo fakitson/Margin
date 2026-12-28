@@ -352,7 +352,7 @@ if (timingOnly) {
 
 // ---------------- the answer read back ----------------
 {
-  const { page, ask, helperTab } = await open("chatgpt");
+  const { page, S, ask, helperTab } = await open("chatgpt");
   const r = await ask("RICH show me some code");
   ok(!r.error, `ChatGPT: rich answer arrives ${r.error}`);
   const html = await r.card.locator(".a").innerHTML();
@@ -370,19 +370,42 @@ if (timingOnly) {
   const f = await ask("FAILONCE why do only odd n survive?");
   ok(!f.error && /for even/.test(f.text), `a one-off "Something went wrong" is retried in a fresh chat (${f.done} ms) ${f.error}`);
 
-  // the helper tab reloads mid-answer: a clear error, quickly
-  {
-    let reloadedAt = 0;
-    const r2 = await ask("SLOWLY why do only odd n survive?", {
-      onFirst: async () => {
-        const h = await helperTab("SLOWLY why do only odd n survive?");
-        if (!h || !String(await h.evaluate(() => window.__lastQ || "").catch(() => "")).includes("SLOWLY")) console.log("      (the answering helper tab wasn't found)");
-        reloadedAt = Date.now();
-        await h.reload().catch(() => {});
+  // the helper tab is lost mid-answer (it reloads, or crashes): the question is asked once more by
+  // itself. What had arrived stays in the note until the new answer is past it. Lost again: a clear
+  // error, quickly, and you keep what had arrived.
+  for (const [what, times] of [["reloading", 1], ["reloading again and again", 9], ["crashing", 1]]) {
+    const Q = "SLOWLY why do only odd n survive?";
+    const was = await S(".card:not(.composer)").count();
+    const long = []; // how much of an answer the note shows, all along
+    let lost = 0;
+    let lostAt = 0;
+    const r2 = await ask(Q, {
+      during: async () => {
+        const n = await S(".card:not(.composer)").nth(was).evaluate((c) => ((a) => (a && !a.querySelector(".skel") ? a.innerText.trim().length : 0))(c.querySelector(".a"))).catch(() => 0);
+        if (n || long.length) long.push(n);
+        if (n < 20 || lost >= times || Date.now() - lostAt < 2500) return;
+        const h = await helperTab(Q);
+        if (!h || !(await h.evaluate(() => (document.querySelector("div[data-response-body]") || {}).innerText || "").catch(() => "")).trim()) return; // (not writing yet)
+        lost++;
+        lostAt = Date.now();
+        if (what === "crashing") {
+          const cdp = await ctx.newCDPSession(h);
+          cdp.send("Page.crash").catch(() => {}); // (never answered)
+        } else await h.reload().catch(() => {});
       },
     });
-    const after = Date.now() - reloadedAt;
-    ok(/stopped answering|reloaded/i.test(r2.error) && after < 9000, `the helper tab reloading mid-answer gives a clear error in ${after} ms: ${r2.error.split("\n")[0].slice(0, 100)}`);
+    const shrank = long.some((n, i) => i && n < long[i - 1] - 3);
+    const seen = JSON.stringify({ lost, ms: Date.now() - lostAt, error: r2.error.split("\n")[0].slice(0, 80), long: [long[0], long.at(-1)] });
+    if (times === 1) ok(lost === 1 && Date.now() - lostAt < 28000 && !r2.error && /for odd|giving|only the odd/i.test(r2.text) && !shrank, `Margin's tab ${what} mid-answer: asked again by itself, the whole answer arrives, nothing you see goes away ${seen}`);
+    else ok(lost === 2 && /stopped answering/.test(r2.error) && Date.now() - lostAt < 9000 && r2.text.trim().length >= 15 && !shrank, `...${what}: one short line, and you keep what had arrived ${seen}`);
+  }
+
+  // ChatGPT breaks off half-way ("Network error"): the same
+  {
+    const once = await ask("BREAKSOFF why do only odd n survive?");
+    ok(!once.error && /for odd|giving|line up/.test(once.text), `ChatGPT breaking off mid-answer: asked again by itself, the whole answer arrives (${once.done} ms) ${JSON.stringify([once.error, once.text.slice(-40)])}`);
+    const ever = await ask("BREAKSOFFEVER why do only odd n survive?");
+    ok(/part way|stopped/.test(ever.error) && /symmetric so that/.test(ever.text), `...twice: one short line, and you keep what had arrived ${JSON.stringify([ever.error.split("\n")[0], ever.text.slice(-40)])}`);
   }
 
   // Margin's background part is restarted mid-answer: the answer still arrives, whole

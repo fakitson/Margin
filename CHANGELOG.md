@@ -4,6 +4,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 ## Next release
 
+- **ChatGPT and Gemini: an answer that breaks off half-way is asked again by itself.** What you already have stays.
 - **Websites: type in a note that's out of sight, and the page always goes there.**
 
 ## v1.5.4
