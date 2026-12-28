@@ -2461,10 +2461,18 @@ ${swirlPath()}
     shade.className = "big-shade";
     const EASE = "cubic-bezier(.22,.8,.24,1)";
     const SOON = 400; // ms: so soon after it opened, a press belongs to the one that opened it
-    let now = null; // { id, card, stand, look: its own styles, y: how far it was scrolled, turns, keyed: opened with the keyboard, at: when }
+    let now = null; // { id, card, stand, look: its own styles, y: how far it was scrolled, turns, keyed: opened with the keyboard, wrote: the cursor was in its field, at: when }
     let gone = 0;
+    // (pressing its button takes the cursor out of the field: that's no reason to lose it)
+    let left = null;
+    layer.addEventListener("focusout", (e) => {
+      const to = e.relatedTarget;
+      const card = to && to.closest && to.closest('[data-act="expand"]') && to.closest(".card");
+      left = card && card.contains(e.target) && e.target.matches(".foot textarea") ? card : null;
+    });
 
     const bodyOf = (card) => card.querySelector(".body");
+    const fieldOf = (card) => [...card.querySelectorAll(".foot textarea")].find((el) => !el.disabled && el.checkVisibility({ visibilityProperty: true }));
     const empty = (card) => {
       const el = card.cloneNode(false);
       el.removeAttribute("data-id");
@@ -2555,6 +2563,12 @@ ${swirlPath()}
         if (at === stops[e.shiftKey ? 0 : stops.length - 1]) stops[e.shiftKey ? stops.length - 1 : 0].focus(), e.preventDefault(); // (round and round in it)
         return;
       }
+      // (you just start typing: that's your next question, wherever the cursor was)
+      if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !at.matches("input, textarea")) {
+        const field = fieldOf(now.card);
+        if (field) field.focus({ preventScroll: true });
+        return;
+      }
       if (readsOn(e)) body.focus({ preventScroll: true });
       else if (!(e.key in DOWN) || at.matches("input, textarea") || (e.key === " " && at.matches("button, a"))) return;
       if (DOWN[e.key] && !e.shiftKey ? body.scrollTop + body.clientHeight >= body.scrollHeight - 1 : body.scrollTop < 1) e.preventDefault();
@@ -2585,6 +2599,7 @@ ${swirlPath()}
       const moves = !still() && r.width > 0;
       const at = card.getRootNode().activeElement;
       const keyed = !!at && card.contains(at) && at.matches("button:focus-visible");
+      const wrote = left === card || (!!at && card.contains(at) && at.matches(".foot textarea"));
       const was = moves && trace(card, r);
       // Where you are in it: the passage at the top of what you see. (At the end of an answer that has
       // just come in, you'll want to read it from its start.)
@@ -2596,7 +2611,7 @@ ${swirlPath()}
       const stand = empty(card);
       stand.classList.add("stand");
       leave(id, stand);
-      now = { id, card, stand, look: card.style.cssText, y, turns: card.querySelectorAll(".turns > *").length, keyed, at: performance.now() };
+      now = { id, card, stand, look: card.style.cssText, y, turns: card.querySelectorAll(".turns > *").length, keyed, wrote, at: performance.now() };
       for (const a of card.getAnimations()) a.cancel();
       for (const k of ["left", "top", "width", "height", "z-index", "visibility", "clip-path", "display"]) card.style.removeProperty(k);
       card.replaceWith(stand);
@@ -2633,6 +2648,8 @@ ${swirlPath()}
     function close({ quick, pressed, then } = {}) {
       if (!now) return;
       const { id, card, stand, look, y, turns, keyed } = now;
+      const cursor = card.getRootNode().activeElement;
+      const wrote = now.wrote || (!!cursor && card.contains(cursor) && cursor.matches(".foot textarea"));
       const r = seat(card);
       const moves = !quick && !still() && r.width > 0;
       const was = moves && trace(card, r);
@@ -2656,7 +2673,8 @@ ${swirlPath()}
       if (then) then();
       if (quick) return;
       const button = keyed && card.querySelector('[data-act="expand"]');
-      if (button) button.focus({ preventScroll: true });
+      const field = !button && wrote && fieldOf(card);
+      if (button || field) (button || field).focus({ preventScroll: true }); // (the cursor is back where it was: you can type on)
       for (const a of card.getAnimations()) if (a.animationName !== "flash") a.cancel(); // (it was here all along: no second entrance)
       if (!moves) return;
       const to = seat(card);

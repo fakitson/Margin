@@ -1060,6 +1060,39 @@ for (const h of ["margin-notes", "margin-page"]) {
   const slow = [await flip(true, true), (await wait(400), await flip(false, true))];
   ok(Math.max(...slow) < 480, "...also on a page that fades to its new colour", slow);
 }
+// ---------- a note you made big ----------
+// Just start typing: that's your next question. And close it: the cursor is where it was.
+for (const h of ["margin-notes", "margin-page"]) {
+  await open(h);
+  const { name } = where[h];
+  await page.evaluate(() => ((window.keys = []), addEventListener("keydown", (e) => keys.push(e.key))));
+  await askLine(1, "Why?");
+  (await next()).done("Because the wall holds it.");
+  await until2((l) => !l.busy);
+  await wait(500);
+  const grow = () => S(".card:has(.turns):not(.big):not(.stand) [data-act=expand]").click().then(() => wait(600));
+  const shrink = () => S(".card.big [data-act=expand]").click().then(() => wait(600));
+  await grow();
+  await shrink();
+  ok((await look()).here, `${name}: a note made big and small again: the cursor is still in its field`);
+  await grow();
+  await page.keyboard.type("so what");
+  const typed = await S(".card.big .foot textarea").inputValue();
+  ok(typed === "so what" && !(await page.evaluate(() => keys.length)), `${name}: just start typing in a big note: it's your next question`, typed);
+  await page.keyboard.press("Escape");
+  await wait(600);
+  await page.keyboard.type(" now?");
+  ok((await look()).field === "so what now?", `${name}: ...and you type on once it's small again`, (await look()).field);
+  await page.keyboard.press("Enter");
+  const q = await next();
+  ok(!!q, `${name}: ...and Enter asks it`);
+  if (q) q.done("So it stays put."), await until2((l) => !l.busy);
+  // reading only: the cursor was nowhere near, so it isn't put there
+  await page.evaluate((h) => document.querySelector(h).shadowRoot.activeElement?.blur(), h);
+  await grow();
+  await shrink();
+  ok(!(await look()).here, `${name}: only reading: no cursor that wasn't there before`);
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

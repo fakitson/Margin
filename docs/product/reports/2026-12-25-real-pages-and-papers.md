@@ -109,3 +109,4 @@
 - **Undo waits for your mouse** on websites and in PDFs too. Not released yet.
 - **Websites, small window:** a note beside a fact box leaves its paragraph free. Not released yet.
 - **Dark mode:** a page turns dark, the notes turn with it, at once. Not released yet.
+- **Big notes:** just start typing, and the cursor comes back when you close it. Not released yet.

@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **What you type in a note you made big went nowhere** (found Dec 28, by looking at pictures) | Fixed. Next release | Making it big took the cursor out of its field, and closing it didn't bring it back. | Just type: it goes into the field. Closed again, the cursor is where it was. Checks in `e2e-next-question`. |
 | **A page turns dark while you're on it: Margin's notes stayed white for up to a second** (found Dec 28, by looking at pictures) | Fixed. Next release | Margin only looked now and then, and never on a website without a note. | It sees the page change and turns in the same moment (chats, websites). Checks in `e2e-next-question`. |
 | **Websites, small window: a note cut off the ends of the lines beside it** (found Dec 28, by looking at pictures) | Fixed. Next release | Next to a fact box, the note made room for its own sentence only, not for the rest of the paragraph. | It moves over as far as there's room. Also: everyday words ("near") aren't offered as ones to explain. Checks in `e2e-web-lines`. |
 | **Websites and PDFs: "Undo" disappeared from under your mouse** (found Dec 28) | Fixed. Next release | Short messages there went after five seconds, whatever you did, without a fade. In chats they waited. | One behaviour for both (`linger` in `note.js`). A check in `e2e-next-question`. |
