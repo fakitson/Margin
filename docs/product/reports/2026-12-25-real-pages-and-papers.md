@@ -110,3 +110,4 @@
 - **Websites, small window:** a note beside a fact box leaves its paragraph free. Not released yet.
 - **Dark mode:** a page turns dark, the notes turn with it, at once. Not released yet.
 - **Big notes:** just start typing, and the cursor comes back when you close it. Not released yet.
+- **Type on, always:** a button in a note no longer takes the cursor away. Not released yet.

@@ -3539,6 +3539,7 @@ ${followRule(note, turn.q)}`;
     if (!raf) raf = requestAnimationFrame(layout);
   }
   const dropCaret = window.MarginMd.caretIn(shadow, hear);
+  window.MarginMd.keepsCursor(shadow);
   const pressing = stillness(schedule); // (nothing moves while the mouse button is down on a note)
   // And it stays there while the mouse is still on it, so a second click never lands on something
   // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.

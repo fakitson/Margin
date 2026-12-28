@@ -1093,6 +1093,41 @@ for (const h of ["margin-notes", "margin-page"]) {
   await shrink();
   ok(!(await look()).here, `${name}: only reading: no cursor that wasn't there before`);
 }
+// ---------- a button never takes the cursor away ----------
+// Press Simpler, the pin or Copy, or Try again, and type on: your words are in the note, not lost on the page.
+for (const h of ["margin-notes", "margin-page"]) {
+  await open(h);
+  const { name } = where[h];
+  await page.evaluate(() => ((window.keys = []), addEventListener("keydown", (e) => keys.push(e.key))));
+  await askLine(1, "Why?");
+  (await next()).done("Because the wall holds it.");
+  await until2((l) => !l.busy);
+  await wait(500);
+  const card = S(".card:has(.turns)").first();
+  const typeOn = async (what) => {
+    await page.keyboard.type("so");
+    const { field } = await look();
+    const lost = await page.evaluate(() => keys.splice(0).join(""));
+    ok(field === "so" && !lost, `${name}: you press ${what} and type on`, { field, lost });
+    for (let i = 0; i < field.length; i++) await page.keyboard.press("Backspace");
+    await page.evaluate(() => keys.splice(0));
+  };
+  await card.hover();
+  await card.locator(".more button").first().click();
+  (await next()).limit();
+  await until2((l) => l.err);
+  await typeOn("a quick question");
+  await card.locator("[data-act=retry]").first().click();
+  (await next()).done("Simple: it can't turn.");
+  await until2((l) => !l.busy);
+  await typeOn("Try again");
+  await card.hover();
+  await card.locator("[data-act=copy]").first().click();
+  await typeOn("Copy");
+  await card.locator("[data-act=pin]").first().click();
+  await wait(300);
+  await typeOn("the pin");
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

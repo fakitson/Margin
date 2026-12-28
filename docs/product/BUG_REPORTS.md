@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Press "Simpler" and type on: your words were lost** (found Dec 28) | Fixed. Next release | Every button in a note took the cursor out of its field. Your keys went to the page. | Buttons leave the cursor where it is (chats, websites). Checks in `e2e-next-question`. |
 | **What you type in a note you made big went nowhere** (found Dec 28, by looking at pictures) | Fixed. Next release | Making it big took the cursor out of its field, and closing it didn't bring it back. | Just type: it goes into the field. Closed again, the cursor is where it was. Checks in `e2e-next-question`. |
 | **A page turns dark while you're on it: Margin's notes stayed white for up to a second** (found Dec 28, by looking at pictures) | Fixed. Next release | Margin only looked now and then, and never on a website without a note. | It sees the page change and turns in the same moment (chats, websites). Checks in `e2e-next-question`. |
 | **Websites, small window: a note cut off the ends of the lines beside it** (found Dec 28, by looking at pictures) | Fixed. Next release | Next to a fact box, the note made room for its own sentence only, not for the rest of the paragraph. | It moves over as far as there's room. Also: everyday words ("near") aren't offered as ones to explain. Checks in `e2e-web-lines`. |

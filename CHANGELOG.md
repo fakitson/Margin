@@ -9,7 +9,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Websites and PDFs: Undo waits for your mouse.** It no longer disappears as you reach for it.
 - **Websites, small window:** a note beside a fact box no longer covers the ends of your lines.
 - **Dark mode:** when a page turns dark, your notes turn with it. At once.
-- **Big notes:** just start typing, it's your next question. Close it, and you type on.
+- **Type on, always.** Press Simpler, Copy or the pin, or make a note big: the cursor stays in your note.
 
 ## v1.5.4
 

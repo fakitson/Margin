@@ -2448,6 +2448,17 @@ ${swirlPath()}
 .card.stand { opacity: 0; pointer-events: none; animation: none; transition: none; }
 `;
 
+  // A button in a note never takes the cursor out of its field: you press Simpler, Copy or the pin, and type on.
+  // (With a finger, the buttons in its corner only show while the cursor is on them: there it goes to them.)
+  function keepsCursor(root) {
+    root.addEventListener("mousedown", (e) => {
+      const at = root.activeElement;
+      const button = e.target.closest && e.target.closest("button");
+      const card = button && button.closest(".card");
+      const finger = !!e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents;
+      if (card && at && at.matches("textarea") && card.contains(at) && !(finger && button.closest(".hbs"))) e.preventDefault();
+    });
+  }
   // ---------- one note, big ----------
   // A note grows out of its place into the middle of the screen, over a soft shade, and goes back into
   // it: by the same button, Esc, or a press beside it. The same in chats and on websites. It's the
@@ -2463,13 +2474,6 @@ ${swirlPath()}
     const SOON = 400; // ms: so soon after it opened, a press belongs to the one that opened it
     let now = null; // { id, card, stand, look: its own styles, y: how far it was scrolled, turns, keyed: opened with the keyboard, wrote: the cursor was in its field, at: when }
     let gone = 0;
-    // (pressing its button takes the cursor out of the field: that's no reason to lose it)
-    let left = null;
-    layer.addEventListener("focusout", (e) => {
-      const to = e.relatedTarget;
-      const card = to && to.closest && to.closest('[data-act="expand"]') && to.closest(".card");
-      left = card && card.contains(e.target) && e.target.matches(".foot textarea") ? card : null;
-    });
 
     const bodyOf = (card) => card.querySelector(".body");
     const fieldOf = (card) => [...card.querySelectorAll(".foot textarea")].find((el) => !el.disabled && el.checkVisibility({ visibilityProperty: true }));
@@ -2599,7 +2603,7 @@ ${swirlPath()}
       const moves = !still() && r.width > 0;
       const at = card.getRootNode().activeElement;
       const keyed = !!at && card.contains(at) && at.matches("button:focus-visible");
-      const wrote = left === card || (!!at && card.contains(at) && at.matches(".foot textarea"));
+      const wrote = !!at && card.contains(at) && at.matches(".foot textarea");
       const was = moves && trace(card, r);
       // Where you are in it: the passage at the top of what you see. (At the end of an answer that has
       // just come in, you'll want to read it from its start.)
@@ -2856,5 +2860,5 @@ ${swirlPath()}
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll, ends, wheels, caretIn };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, keepsCursor, problem, swirl, waits, queue, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll, ends, wheels, caretIn };
 })();
