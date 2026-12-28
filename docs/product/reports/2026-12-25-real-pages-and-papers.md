@@ -123,3 +123,4 @@
 - **Checked, all fine:** copying, 200 % zoom, 24 shapes of text on websites, ten languages. Looking for a changed line no longer slows a huge page (0.27 s, never released; now as before). Not released yet.
 - **Chats:** a footnote's little number no longer ends up in your line ("down1"). 26 shapes of text in an answer checked. Not released yet.
 - **Websites:** double-click a line again and your half-typed question is back. Found by a script that uses Margin at random (16 short runs in a Claude and a Gemini chat, on a website and in the PDF viewer: no errors, no notes lost, no question without an answer). Not released yet.
+- **Websites:** several half-typed questions all survive a reload, not just the last. ChatGPT chats used at random too: nothing broken. Not released yet.

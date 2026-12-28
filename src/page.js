@@ -2109,34 +2109,39 @@ ${globalThis.MarginMd.css}
   // The question box, before you've asked
   const halfAsked = unasked(() => {
     if (PRIVATE || PDF) return null;
-    for (const n of notes.toReversed()) {
+    const all = notes.toReversed().flatMap((n) => {
       const { value } = (!n.turns.length && cards.get(n.id)?.card?.querySelector(".field textarea")) || {};
-      if (norm(value)) return sensitive() ? null : { key: boxKey(n.url), text: value, line: { ...n } };
-    }
-    return null;
+      return norm(value) ? { key: boxKey(n.url), text: value, line: { ...n } } : [];
+    });
+    if (!all.length || sensitive()) return null;
+    return { ...all[0], more: all.slice(1, 6).filter((b) => b.key === all[0].key).map(({ text, line }) => ({ text, line })) };
   });
   // The page loaded again while you were typing: the box is back, once its line is there
   async function bringTyped() {
     const url = shownFor;
     const was = !PRIVATE && !PDF && (await halfAsked.back(boxKey(url)));
     if (!was) return;
-    (function look(wait) {
-      if (retired || shownFor !== url || wait > 12e3 || notes.some((n) => !n.turns.length)) return;
-      const note = { ...was.line, turns: [] };
+    const back = new Set(); // (their notes' ids)
+    const look = (box, wait) => {
+      if (retired || shownFor !== url || wait > 12e3 || notes.some((n) => !n.turns.length && !back.has(n.id))) return;
+      const note = { ...box.line, turns: [] };
       anchor(note);
-      if (!ownPage(note) || !cards.get(note.id).range) return cards.delete(note.id), void setTimeout(look, wait, wait * 2);
+      if (!ownPage(note) || !cards.get(note.id).range) return cards.delete(note.id), void setTimeout(look, wait, box, wait * 2);
+      back.add(note.id);
       bringBox(() => {
         notes.push(note);
         render(note);
         const { card, range } = cards.get(note.id);
-        card.querySelector(".field textarea").value = was.text;
+        card.querySelector(".field textarea").value = box.text;
         fitField(card);
         halfAsked.save();
+        if (box !== was) return layout();
         const { top, bottom } = boxAt(range) || {};
         focusOn(note, bottom > 0 && top < innerHeight); // (out of sight: the page stays where it is)
         layout();
       });
-    })(300);
+    };
+    for (const box of [...(was.more || []).toReversed(), was]) look(box, 300); // (the last one you typed in has the cursor)
   }
   function takeOff(note, gone) {
     if (note.id === big.id) big.close({ quick: true });

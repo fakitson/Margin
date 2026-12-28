@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites: two questions half typed, the page loads again, and only the last one was back** (known gap, Dec 28) | Fixed. Next release | Margin kept one box per page. | All are kept and come back at their lines, the last one with the cursor. Check in `e2e-next-question`. |
 | **Websites: double-click a line again and you couldn't go on with your half-typed question** (found Dec 28, by the random script) | Fixed. Next release | It opened a second box for the same line, or none that took your typing. | Your question is back, cursor in it. Another line gets its own box. Check in `e2e-web-lines`. |
 | **Chats: a footnote's number ends up in your line: "slow the Earth down1"** (found Dec 28) | Fixed. Next release | Only the sites' own source buttons were left out of a line. | Footnote numbers and their ↩ are left out too. Check in `e2e-math`. |
 | **Websites: the author changes a word in your line, and the note loses its place** (found Dec 28) | Fixed. Next release | Only a long line with its start and end untouched was found again. | The one place that says nearly the same is found too. Never a line with other numbers, never a guess between two. Check in `e2e-web-lines`. |

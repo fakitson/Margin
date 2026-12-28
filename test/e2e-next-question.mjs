@@ -1007,6 +1007,31 @@ for (const h of ["margin-notes", "margin-page"]) {
   await wait(2500);
   ok(!fresh && !(await box().count()), `${name}: words you left behind on an earlier visit don't come up when the page loads again`, { fresh });
 }
+// Two questions half typed on a website, at two lines: both are back, the last one with the cursor.
+{
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open("margin-page");
+  await askLine(0, null);
+  await page.keyboard.type("What is the first");
+  await askLine(1, null);
+  await page.keyboard.type("And the second");
+  await wait(600);
+  const boxes = () => page.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card.asking")].map((c) => [c.querySelector("textarea").value, c.querySelector(".quote").textContent.trim().slice(0, 12), Math.round(c.getBoundingClientRect().top)]));
+  const was = await boxes();
+  await page.reload();
+  await S(".card.asking").nth(1).waitFor({ timeout: 6000 }).catch(() => {});
+  await wait(700);
+  const got = await boxes();
+  ok(got.length === 2 && JSON.stringify(got) === JSON.stringify(was), "website: two questions half typed, the page loads again: both are back in their places", { was, got });
+  await page.keyboard.type("!");
+  const now = await boxes();
+  ok(now.some(([t]) => t === "And the second!"), "...the last one with the cursor in it", now);
+  await page.reload(); // (at once, once more)
+  await S(".card.asking").nth(1).waitFor({ timeout: 6000 }).catch(() => {});
+  await wait(700);
+  const again = await boxes();
+  ok(again.map(([t]) => t).sort().join() === "And the second!,What is the first", "...and again, right after a key", again);
+}
 // Deleted by mistake: Undo doesn't go away under your mouse, and leaves softly once you've moved on.
 for (const h of ["margin-notes", "margin-page"]) {
   const name = await open(h);
