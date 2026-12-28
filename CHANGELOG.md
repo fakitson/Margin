@@ -10,7 +10,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Websites, small window:** a note beside a fact box no longer covers the ends of your lines. And the note you're in stays on the screen.
 - **Dark mode:** when a page turns dark, your notes turn with it. At once.
 - **Type on, always.** Press Simpler, Copy or the pin, or make a note big: the cursor stays in your note. Words you'd begun to type stay too. Closed the box? Double-click that line again, they're back.
-- **Formulas: a few more the AI writes wrong now look right.** And a plain x^2 is a real x².
+- **Formulas: a few more the AI writes wrong now look right.** And a plain x^2 or CO_2 is a real x² or CO₂.
 
 ## v1.5.4
 

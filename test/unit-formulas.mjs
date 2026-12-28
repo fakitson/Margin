@@ -151,6 +151,12 @@ const STAYS = [
   ok(!off.length, `${n} formulas whose signs ChatGPT's page ate look the way they were meant${off.length ? `, ${off.length} don't:` : ""}`, off);
 }
 
+// Typed without a $: raised in a note's title too, and as real small signs where there's only text
+{
+  const is = ["Why x^2 grows, H_2O and 10^-3", "snake_1, a_b and `x^2`"].map((q) => `${M.line(q)} | ${M.plain(q)}`);
+  const want = ["Why x<sup>2</sup> grows, H<sub>2</sub>O and 10<sup>-3</sup> | Why x² grows, H₂O and 10⁻³", "snake_1, a_b and `x^2` | snake_1, a_b and `x^2`"];
+  ok(is.join() === want.join(), "x^2 and H_2O look right in titles and lists as well, names stay", is);
+}
 // Rows that lost a backslash, signs written for a web page, and plain TeX's matrices: drawn as what was meant
 {
   const PAIRS = [

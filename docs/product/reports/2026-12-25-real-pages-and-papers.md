@@ -115,3 +115,4 @@
 - **Close the question box (Esc or ✕):** your words come back when you double-click that line again. Not released yet.
 - **Small window on a website:** the note you're in stays on the screen. Printing, big text and snapping to half were fine already. Not released yet.
 - **Formulas:** about 110 awkward ones tried, a handful looked wrong, now right: rows that lost a backslash, `&lt;`, `\pmatrix`, plain x^2 and H_2O. Not released yet.
+- **Formulas, second look:** plain ones also in titles and quotes, and chemistry (CO_2, Ca^2+). Not released yet.

@@ -1394,6 +1394,21 @@
     return { s: s.replace(/ +/g, " "), sure };
   }
 
+  // x^2, 10^-3, e^(-x²), x_1, H_2O, Ca^2+, typed without a $: small and raised, or lowered. A name
+  // (file_1, a_b) and code stay as they are. up, down: how it's written
+  const LOWER = /(?<=(?<![\p{L}\p{N}_*])(?:\p{L}|log)|[∫∑∏])_(\d{1,2})(?![\d_]|\.\d)/gu; // x_1, log_2, ∫_0
+  const ATOMS = /(?<![\p{L}\p{N}_])(?:(?:H|He|Li|C|N|O|F|Na|Mg|Al|Si|P|S|Cl|K|Ca|Cr|Mn|Fe|Co|Ni|Cu|Zn|Br|Ag|Sn|Ba|Pb)(?:_?\d{1,2})?){2,}(?![\p{L}\p{N}_])/gu; // CO_2, C_6H_12O_6
+  function small(t, up = (x) => `<sup>${x}</sup>`, down = (x) => `<sub>${x}</sub>`) {
+    if (!/[\^_]/.test(t)) return t;
+    if (t.includes("`")) return t.split(/(`[^`\n]+`)/).map((x, i) => (i % 2 ? x : small(x, up, down))).join(""); // (code)
+    return t
+      .replace(/(?<=(?<![\p{L}\p{N}])(?:[A-Z][a-z]?[\d_]*)+)\^(\d?[+\-−])(?![\p{L}\p{N}(]|\s*\d)/gu, (_, x) => up(x)) // Ca^2+
+      .replace(/(?<=[\p{L}\p{N})\]|∫∑∏])\^(?:([-−+]?\d+(?:\.\d+)?)(?!\d*\^)|\(([^()\n<>&]{1,30})\)|\{([^{}\n<>&]{1,30})\})/gu, (_, a, b, c) => up(a || b || c))
+      .replace(/(?<=(?<![\p{L}\p{N}_])\p{L}|[\p{N})\]|∫∑])\^([\p{L}∞]|[-−](?:\p{L}{1,2}|∞))(?![\p{L}\p{N}_^@]|\.\p{L})/gu, (_, x) => up(x))
+      .replace(ATOMS, (m) => m.replace(/_(\d+)/g, (_, x) => down(x)))
+      .replace(LOWER, (_, x) => down(x));
+  }
+
   // One formula in plain text: as you'd type it, or as it's written (its TeX) where that can't be
   const said = (t, as) => {
     const r = typed(t);
@@ -1428,6 +1443,7 @@
   function plain(s) {
     const code = codeIn(s);
     s = code ?? String(s == null ? "" : s);
+    const low = (t) => (code == null ? small(t, (x) => tiny(SUP, x) || `^${x}`, (x) => tiny(SUB, x) || `_${x}`) : t);
     if (code == null && /[$\\]|[\^_]\{/.test(s)) {
       const done = [];
       const put = (t) => `\u0000${done.push(typed(t, "; ").s) - 1}\u0000`;
@@ -1435,9 +1451,9 @@
         .replace(/(?<!\\)(?:\$\$?(?=[^\s\d$])|\\[[(])([^\u0000]*)$/, (_, t) => put(t)) // half of one, where the line was cut
         .replace(/(?<!\\)\$+(?!\d)|\\[[\]()]/g, "") // (a price keeps its $)
         .replace(/\\[A-Za-z]+(?:\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*(?:[_^](?:\{[^{}]*\}|[^\s{}\\]))*/g, (m) => said(m, m)) // TeX on its own
-        .replace(/\\([!-/:-@[-`{-~])/g, "$1")
-        .replace(/\u0000(\d+)\u0000/g, (_, i) => done[+i]);
-    }
+        .replace(/\\([!-/:-@[-`{-~])/g, "$1");
+      s = low(s).replace(/\u0000(\d+)\u0000/g, (_, i) => done[+i]);
+    } else s = low(s);
     return s.replace(/\s+/g, " ").trim();
   }
 
@@ -1624,14 +1640,6 @@
         .replace(/&amp;(#\d{2,6}|#x[\da-f]{2,6}|[a-z]{2,8}\d?);/gi, "&$1;"); // (&nbsp; and the like: only ever text)
       return marks(small(t), open);
     };
-    // x^2, 10^-3, e^(-x²), x_1, H_2O, typed without its $: small and raised, or lowered
-    const small = (t) =>
-      !/[\^_]/.test(t)
-        ? t
-        : t
-            .replace(/(?<=[\p{L}\p{N})\]])\^(?:([-−+]?\d+)(?![\d.]*\^)|\(([^()\n<>&]{1,30})\)|\{([^{}\n<>&]{1,30})\})/gu, (_, a, b, c) => `<sup>${a || b || c}</sup>`)
-            .replace(/(?<=(?<![\p{L}\p{N}_])\p{L}|[\p{N})\]∫∑])\^([\p{L}∞])(?![\p{L}\p{N}_^])/gu, "<sup>$1</sup>")
-            .replace(/(?<=(?<![\p{L}\p{N}_*])\p{L})_(\d{1,2})(?![\d_])/gu, "<sub>$1</sub>");
 
     // Links: [words](address), ![picture](address) by its description (nothing is ever loaded from
     // a website), <address> and a bare address. What isn't a web page keeps only its words.
@@ -1818,7 +1826,7 @@
     const math = [];
     const draw = typeof o.tex === "function" ? o.tex : (t, display, as) => tex(t, display, as, !o.note);
     const t = eachMath(String(q == null ? "" : q).replace(/\u0000/g, ""), (t, _, as) => `\u0000${math.push(draw(t, false, as)) - 1}\u0000`);
-    return uncut(esc(t), (i) => math[+i]).replace(/\u0000(\d+)\u0000/g, (_, i) => math[+i]);
+    return uncut(small(esc(t)), (i) => math[+i]).replace(/\u0000(\d+)\u0000/g, (_, i) => math[+i]);
   }
 
   // Puts an answer's HTML into el, touching only what changed. While an answer arrives, the part
@@ -2309,7 +2317,7 @@
 .a .h:not(:first-child) { margin-top: 13px; }
 .a strong { font-weight: 650; }
 .a del { color: var(--muted); }
-.a :is(sub, sup) { font-size: .75em; line-height: 0; }
+sub, sup { font-size: .75em; line-height: 0; }
 .a a { color: color-mix(in srgb, var(--accent, var(--focus)) 76%, var(--ink)); text-decoration: underline 1px color-mix(in srgb, currentColor 36%, transparent); text-underline-offset: 2.5px; border-radius: 3px; transition: text-decoration-color .15s ease; }
 .a a:hover { text-decoration-color: currentColor; }
 .a a:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, transparent); outline-offset: 2px; }
