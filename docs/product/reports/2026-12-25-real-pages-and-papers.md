@@ -124,3 +124,4 @@
 - **Chats:** a footnote's little number no longer ends up in your line ("down1"). 26 shapes of text in an answer checked. Not released yet.
 - **Websites:** double-click a line again and your half-typed question is back. Found by a script that uses Margin at random (16 short runs in a Claude and a Gemini chat, on a website and in the PDF viewer: no errors, no notes lost, no question without an answer). Not released yet.
 - **Websites:** several half-typed questions all survive a reload, not just the last. ChatGPT chats used at random too: nothing broken. Not released yet.
+- **PDFs:** answers you didn't *Keep* went on every reload, also when the browser had put the tab to sleep. Now only when you close the PDF, as Margin says. Not released yet.

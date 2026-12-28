@@ -77,7 +77,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES, "/files/again.pdf": LINES };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -396,5 +396,45 @@ await maker.close();
   ok(now && now.title === "Note 13" && near(now.top, at.y, 60) && (await wires()).on === 1, "...press a line: its note comes beside it, arrow and all", { now, at, w: await wires() });
   await shot("many-open");
 }
+// ---------- the tab loads again: nothing you asked or typed is gone ----------
+{
+  await open("again.pdf");
+  await askLine(1, "beam 1.", "Why is that?");
+  await askLine(1, "beam 3.", "And this?");
+  await M(".card .foot textarea").last().fill("one more th");
+  const w = await words(1, "beam 5.");
+  await page.mouse.dblclick(w.x, w.y);
+  await box_();
+  await page.keyboard.type("half a quest");
+  const now = () => page.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => [c.querySelector(".a")?.textContent.trim().slice(0, 20) || "", c.querySelector(".field textarea").value, c.matches(".asking")]));
+  const was = await now();
+  await page.reload();
+  await ready();
+  await waitFor(async () => (await M(".card").count()) === 3, 6000);
+  await wait(400);
+  const got = await now();
+  ok(got.length === 3 && JSON.stringify(got) === JSON.stringify(was) && got.some(([, t]) => t === "one more th") && got.some(([, t, a]) => a && t === "half a quest"), "the tab loads again: your answers are there, and what you were typing", { was, got });
+  await page.reload(); // (at once, once more)
+  await ready();
+  await waitFor(async () => (await M(".card").count()) === 3, 6000);
+  ok((await now()).length === 3, "...and once more", await now());
+  await wait(500);
+  ok(!(await sw.evaluate(async () => Object.keys(await chrome.storage.local.get(null)))).some((k) => /again/.test(k)), "...without Margin storing any of it");
+  await page.goto("about:blank");
+  await open("again.pdf");
+  await wait(1500);
+  ok((await M(".card").count()) === 0, "closed and opened again: what you didn't Keep is gone, as promised", await now());
+  await goTo(1);
+  const v = await words(1, "beam 2.");
+  await page.mouse.dblclick(v.x, v.y);
+  await box_();
+  await page.keyboard.type("Still coming?");
+  await page.keyboard.press("Enter");
+  await wait(60); // (its answer takes longer)
+  await page.reload();
+  await ready();
+  ok(await waitFor(async () => (await now()).some(([a]) => a) && !(await M(".card.busy").count()), 15000), "loaded again while an answer is on its way: it still comes", await now());
+}
+
 await ctx.close();
 server.close();

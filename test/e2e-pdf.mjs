@@ -428,6 +428,14 @@ await page.waitForTimeout(500);
 ok((await stored(KEY)).notes.length === 1, "a second note you don't keep stays out of storage");
 await page.reload();
 await ready(page);
+ok(await waitFor(async () => (await M(".card").count()) === 2), "the tab loads again (or was asleep): both are there, also the one you didn't keep", await M(".card").count());
+ok((await stored(KEY)).notes.length === 1, "...and it's still not stored");
+{
+  const at = page.url(); // (closed, and opened again)
+  await page.goto("about:blank");
+  await page.goto(at);
+}
+await ready(page);
 await M(".card").first().waitFor({ timeout: 8000 }).catch(() => {});
 await page.waitForTimeout(600);
 ok((await M(".card").count()) === 1, "close the PDF and open it again: the kept note is back, the other is gone", await M(".card").count());

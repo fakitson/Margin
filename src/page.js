@@ -2357,6 +2357,50 @@ ${globalThis.MarginMd.css}
   function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(write, 200);
+    if (PDF) setTimeout(toTab, 200);
+  }
+  // A PDF's notes you didn't Keep go when you close it. Not when the tab loads again, or the browser
+  // put it to sleep: until it's closed they're in the tab's own memory, with what you were typing.
+  const tabKey = () => `margin-pdf:${shownFor}`;
+  const fieldOf = (n) => cards.get(n.id)?.card?.querySelector(".field textarea");
+  let tabRead = !PDF; // (not before they're read)
+  function toTab() {
+    if (!PDF || retired || !tabRead) return;
+    const all = notes.flatMap((n) => {
+      const typed = fieldOf(n)?.value || "";
+      if (n.keep || n.url !== shownFor || !(n.turns.length ? n.turns[0].a || n.unfinished : norm(typed))) return [];
+      return [{ ...kept(n), typed }];
+    });
+    try {
+      if (all.length) sessionStorage.setItem(tabKey(), JSON.stringify(all));
+      else sessionStorage.removeItem(tabKey());
+    } catch {} // (full: they stay on the page)
+  }
+  function fromTab() {
+    if (tabRead) return;
+    tabRead = true;
+    let all = [];
+    try {
+      const { type } = performance.getEntriesByType("navigation")[0] || {};
+      if (document.wasDiscarded || type === "reload" || type === "back_forward") all = JSON.parse(sessionStorage.getItem(tabKey())) || [];
+      else sessionStorage.removeItem(tabKey());
+    } catch {}
+    for (const { typed: words, ...n } of all) {
+      if (cards.has(n.id)) continue;
+      if (n.turns.length) bringOne(n);
+      else {
+        notes.push(n);
+        anchor(n);
+        render(n);
+      }
+      const f = norm(words) && fieldOf(n);
+      if (f) (f.value = words), fitField(cards.get(n.id).card);
+    }
+    if (all.length) layoutSoon();
+  }
+  if (PDF) {
+    hear(window, "pagehide", toTab);
+    hear(document, "visibilitychange", () => document.hidden && toTab()); // (put to sleep, a page isn't told)
   }
   async function write() {
     clearTimeout(saveTimer);
@@ -2423,6 +2467,7 @@ ${globalThis.MarginMd.css}
     }
     shut = false;
     take(r[key]);
+    fromTab();
     bringTyped();
     jumpIfAsked();
   }
@@ -2484,19 +2529,22 @@ ${globalThis.MarginMd.css}
       const on = running.get(id); // (you're back while its answer is still arriving: it goes on)
       const n = on || { ...was, url: shownFor, ...(PDF ? { keep: true } : {}) };
       if (!ownPage(n) && !alsoHere(n)) continue;
-      notes.push(n);
-      if (!on) {
-        // come back to a calm page: notes start folded, beside their text (one still waiting for its
-        // answer stays open)
-        n.folded = !inTime(n);
-        if (n.unfinished && n.folded) n.error = cutOff(n);
-        else if (n.unfinished) resume(n);
-      }
-      anchor(n);
-      if (n.at === undefined && cards.get(n.id).range && ownPage(n)) n.at = shownAt; // (an older note: now it's known)
-      cards.get(n.id).soon = Date.now() + 5000; // (its line may still be on its way: until then it isn't lost)
-      render(n);
+      bringOne(n, on);
     }
+  }
+  function bringOne(n, on) {
+    notes.push(n);
+    if (!on) {
+      // come back to a calm page: notes start folded, beside their text (one still waiting for its
+      // answer stays open)
+      n.folded = !inTime(n);
+      if (n.unfinished && n.folded) n.error = cutOff(n);
+      else if (n.unfinished) resume(n);
+    }
+    anchor(n);
+    if (n.at === undefined && cards.get(n.id).range && ownPage(n)) n.at = shownAt; // (an older note: now it's known)
+    cards.get(n.id).soon = Date.now() + 5000; // (its line may still be on its way: until then it isn't lost)
+    render(n);
   }
   function alsoHere(n) {
     if (n.unfinished) return false;
