@@ -8,6 +8,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Nothing jumps when the answer comes in.** On a busy computer, a note could flicker for a blink.
 - **Websites and PDFs: Undo waits for your mouse.** It no longer disappears as you reach for it.
 - **Websites, small window:** a note beside a fact box no longer covers the ends of your lines.
+- **Dark mode:** when a page turns dark, your notes turn with it. At once.
 
 ## v1.5.4
 

@@ -20,7 +20,7 @@
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, seen, offline, stranded, sign,
-    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger,
+    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
   } = globalThis.MarginNote.create();
   let retired = false;
   // In Margin's own PDF viewer (src/pdf.js): what the PDF is. Notes are kept under its address,
@@ -211,6 +211,8 @@
       pageSheet.replaceSync(dark ? `${tint("margin-note", 0.17, 0.42)} ${tint("margin-note-on", 0.12, 0.3)}` : `${tint("margin-note", 0.13, 0.4)} ${tint("margin-note-on", 0.1, 0.3)}`);
     } catch {}
   };
+
+  themes(() => painted !== null && paint(), leaving.signal);
 
   sheet.replaceSync(`
 .root {

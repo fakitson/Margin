@@ -1027,6 +1027,39 @@ for (const h of ["margin-notes", "margin-page"]) {
   ok(held === 1 && !(await toast.count()), `${name}: Undo stays while your mouse is on it, and goes when you move on`, { held, left: await toast.count() });
   ok(seen.some((o) => o > 0.05 && o < 0.95), `${name}: ...it fades, it doesn't just vanish`, seen.slice(-8));
 }
+// ---------- the page turns dark while you're on it ----------
+// Margin's notes turn with it, at once: no glaring white note on a dark page, no dark one on a white page.
+for (const h of ["margin-notes", "margin-page"]) {
+  await open(h);
+  const flip = (night, fade) =>
+    page.evaluate(async ([h, night, fade]) => {
+      const root = document.querySelector(h).shadowRoot.querySelector(".root");
+      const [html, body] = [document.documentElement, document.body];
+      // (a site of its own kind: Margin goes by what's behind the line, not by a name it knows)
+      if (h === "margin-notes" && !fade) html.dataset.mode = night ? "dark" : "light";
+      else {
+        delete html.dataset.mode;
+        body.style.transition = fade ? "background-color .3s" : "none";
+        for (const e of [document.querySelector(".scroll"), document.querySelector("main")]) if (e) e.style.background = "transparent";
+        body.style.backgroundColor = night ? "rgb(24, 24, 24)" : "rgb(255, 255, 255)";
+      }
+      const t0 = performance.now();
+      while (root.classList.contains("dark") !== night && performance.now() - t0 < 3000) await new Promise((r) => requestAnimationFrame(r));
+      return Math.round(performance.now() - t0);
+    }, [h, night, fade]);
+  if (h === "margin-page") {
+    const none = [await flip(true), (await wait(150), await flip(false))];
+    ok(none.every((ms) => ms < 120), "website, no note yet: Margin turns dark with the page, and light again", none);
+  }
+  await askLine(0, "Why?");
+  (await next()).done("Because the wall holds it.");
+  await until2((l) => !l.busy);
+  const at = [];
+  for (const n of [true, false, true, false]) at.push(await flip(n)), await wait(330);
+  ok(Math.max(...at) < 120, `${where[h].name}: the notes turn dark with the page, and light again, at once`, at);
+  const slow = [await flip(true, true), (await wait(400), await flip(false, true))];
+  ok(Math.max(...slow) < 480, "...also on a page that fades to its new colour", slow);
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

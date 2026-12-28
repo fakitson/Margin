@@ -108,3 +108,4 @@
 - **GitHub stopped running our tests** on Dec 28: billing, says GitHub. Full runs happen here until that's sorted.
 - **Undo waits for your mouse** on websites and in PDFs too. Not released yet.
 - **Websites, small window:** a note beside a fact box leaves its paragraph free. Not released yet.
+- **Dark mode:** a page turns dark, the notes turn with it, at once. Not released yet.

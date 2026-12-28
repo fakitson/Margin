@@ -112,6 +112,27 @@ globalThis.MarginNote = {
       arm(ms);
     }
 
+    // The page turns dark or light while you're on it: Margin turns with it, in the same frame. (Pages say
+    // so on <html> or <body>, or follow your computer. Some change those all the time: ten looks a second
+    // at most. A page that fades to its new colour: once more when it's there.)
+    function themes(look, signal) {
+      let timer = 0;
+      let last = -Infinity;
+      const now = () => ((timer = 0), (last = performance.now()), look());
+      const soon = () => {
+        if (timer) return;
+        const wait = 100 - (performance.now() - last);
+        if (wait <= 0) now();
+        else timer = setTimeout(now, wait);
+      };
+      const tops = () => [document.documentElement, document.body].filter(Boolean);
+      const watch = new MutationObserver(soon);
+      for (const el of tops()) watch.observe(el, { attributes: true });
+      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", soon, { signal });
+      document.addEventListener("transitionend", (e) => e.propertyName === "background-color" && e.target.clientWidth > innerWidth / 2 && soon(), { signal, capture: true });
+      signal.addEventListener("abort", () => (watch.disconnect(), clearTimeout(timer)));
+    }
+
     // ---------- a half-typed follow-up ----------
     // The browser puts a tab you left to sleep, and loads the page again when you're back. What you
     // were typing in a note is there again. (Gone once it's sent or its note is deleted; after a week
@@ -289,7 +310,7 @@ globalThis.MarginNote = {
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
       calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger,
+      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
     };
   },
 };

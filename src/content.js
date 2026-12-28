@@ -9,7 +9,7 @@ var __marginMain = () => {
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-    stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger,
+    stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
@@ -3992,6 +3992,9 @@ ${followRule(note, turn.q)}`;
   const chatSeen = (vp, list = bars.text) => LAYER.between({ top: Math.max(0, vp.top), bottom: Math.min(innerHeight, vp.bottom) }, list);
   // You pressed something of the site's: does it open or close a panel? (With one open, any press may close it.)
   for (const t of ["pointerup", "click", "keyup"]) hear(window, t, (e) => e.target !== host && (overNow.length || LAYER.opens(e)) && lookout.pressed(), { capture: true, passive: true });
+  themes(() => {
+    if (!retired && root.classList.contains("dark") !== site.isDark()) root.classList.toggle("dark"), layoutSoon();
+  }, leaving.signal);
   function layout() {
     raf = 0;
     if (retired || pressing.held || pressing.aimed) return;
