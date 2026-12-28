@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites: make the window small and the note you're in could drop off the screen** (found Dec 28) | Fixed. Next release | The browser kept the note in sight, then the note moved under its line. | Margin looks again after the note has moved. Check in `e2e-next-question`. |
 | **Closing the question box (Esc or ✕) threw away what you'd typed** (found Dec 28) | Fixed. Next release | The box closed and forgot the words. | Double-click that line again: your words are back, until you reload. Checks in `e2e-next-question`. |
 | **Press "Explain simply" in the question box: what you'd begun to type was thrown away** (found Dec 28) | Fixed. Next release | The box became the note without your words. In chats the cursor didn't come along either. | Your words wait in the note, with the cursor behind them. Checks in `e2e-next-question`. |
 | **Press "Simpler" and type on: your words were lost** (found Dec 28) | Fixed. Next release | Every button in a note took the cursor out of its field. Your keys went to the page. | Buttons leave the cursor where it is (chats, websites). Checks in `e2e-next-question`. |

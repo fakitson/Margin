@@ -1187,6 +1187,30 @@ for (const h of ["margin-notes", "margin-page"]) {
   await askLine(1, null);
   ok(gone && (await box()) === "and here", `${name}: ...and the same with its X`, { gone, box: await box() });
 }
+// ---------- a small window ----------
+// You make the window small while you're in a note: it's still there.
+for (const h of ["margin-notes", "margin-page"]) {
+  const { name, lines } = where[h];
+  await open(h);
+  await page.evaluate((s) => [...document.querySelectorAll(s)].filter((p) => p.innerText.length > 40).at(-2).scrollIntoView({ block: "center" }), lines);
+  await wait(400);
+  const at = await page.evaluate((s) => { const b = [...document.querySelectorAll(s)].filter((p) => p.innerText.length > 40).at(-2).getBoundingClientRect(); return { x: b.left + 60, y: b.top + 12 }; }, lines);
+  await page.mouse.dblclick(at.x, at.y);
+  await wait(300);
+  await page.keyboard.type("why");
+  await page.keyboard.press("Enter");
+  const q = await next();
+  if (q) q.done("The wall holds it. ".repeat(6));
+  await until2((l) => !l.busy);
+  const note = () => page.evaluate((h) => { const b = document.querySelector(h).shadowRoot.querySelector(".card:not(.stand)").getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), high: innerHeight }; }, h);
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 640, height: 450 });
+  await wait(700);
+  const small = await note();
+  ok(small.top >= 0 && small.bottom <= small.high, `${name}: you make the window small: the note you're in is still there, all of it`, small);
+  await page.setViewportSize(size);
+  await wait(500);
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

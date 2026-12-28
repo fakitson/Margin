@@ -7,7 +7,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **A half-typed question survives a reload, and an update of Margin.** The box is back at its line, with your words.
 - **Nothing jumps when the answer comes in.** On a busy computer, a note could flicker for a blink.
 - **Websites and PDFs: Undo waits for your mouse.** It no longer disappears as you reach for it.
-- **Websites, small window:** a note beside a fact box no longer covers the ends of your lines.
+- **Websites, small window:** a note beside a fact box no longer covers the ends of your lines. And the note you're in stays on the screen.
 - **Dark mode:** when a page turns dark, your notes turn with it. At once.
 - **Type on, always.** Press Simpler, Copy or the pin, or make a note big: the cursor stays in your note. Words you'd begun to type stay too. Closed the box? Double-click that line again, they're back.
 

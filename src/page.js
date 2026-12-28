@@ -3513,7 +3513,18 @@ ${globalThis.MarginMd.css}
     if (leftSide ? it.x > gx + 4 : end < gx - 4) return elbow(gx, y0, leftSide ? it.x : end, y2, strong, true);
     return elbow(gx, y0, gx, below ? it.y : it.y + it.h, strong, true);
   }
-  hear(window, "resize", layoutSoon, { passive: true });
+  // The window gets smaller: the browser keeps the field you're in on the screen, but the note may move after that
+  let high = innerHeight;
+  hear(window, "resize", () => {
+    const rec = !PDF && !big.id && focusedId && cards.get(focusedId);
+    const { top, bottom } = (rec && rec.card && rec.card.contains(shadow.activeElement) && rec.card.getBoundingClientRect()) || {};
+    const there = bottom > 0 && top < high;
+    high = innerHeight;
+    if (!there) return layoutSoon();
+    layout();
+    const now = rec.card.getBoundingClientRect();
+    if (now.top < 0 || now.bottom > high) rec.card.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, { passive: true });
   // a box on the page that scrolls, or a note that stays on screen: keep up in the same frame
   hear(window, "scroll", (e) => notes.length && (follows || e.target !== document) && layoutSoon(), { capture: true, passive: true });
   // the page grew or shrank (a picture loaded, a section opened): keep notes beside their text
