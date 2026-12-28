@@ -1935,7 +1935,7 @@ ${globalThis.MarginMd.css}
     let rest = 0;
     card.addEventListener("input", () => (getReady(true), showField(card)));
     typed.watch(note.id, card);
-    card.addEventListener("input", () => note.turns.length || halfAsked.soon());
+    card.addEventListener("input", () => (tabSoon(), note.turns.length || halfAsked.soon()));
     card.addEventListener("pointerover", (e) => (clearTimeout(rest), (rest = e.target.closest("[data-q], [data-word]") ? setTimeout(getReady, 120, true) : 0)));
     card.addEventListener("pointerleave", () => clearTimeout(rest));
     card.addEventListener("keydown", (e) => {
@@ -2157,6 +2157,7 @@ ${globalThis.MarginMd.css}
     }
     cards.delete(note.id);
     if (!note.turns.length) halfAsked.save();
+    tabSoon();
     if (focusedId === note.id) focusedId = null;
     if (anchorId === note.id) anchorId = null; // (the others glide back)
     layoutSoon();
@@ -2357,14 +2358,18 @@ ${globalThis.MarginMd.css}
   function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(write, 200);
-    if (PDF) setTimeout(toTab, 200);
+    tabSoon();
   }
   // A PDF's notes you didn't Keep go when you close it. Not when the tab loads again, or the browser
   // put it to sleep: until it's closed they're in the tab's own memory, with what you were typing.
   const tabKey = () => `margin-pdf:${shownFor}`;
   const fieldOf = (n) => cards.get(n.id)?.card?.querySelector(".field textarea");
   let tabRead = !PDF; // (not before they're read)
+  let tabTimer = 0;
+  const tabSoon = () => PDF && (tabTimer = tabTimer || setTimeout(toTab, 250)); // (at once: put to sleep, a page isn't told)
   function toTab() {
+    clearTimeout(tabTimer);
+    tabTimer = 0;
     if (!PDF || retired || !tabRead) return;
     const all = notes.flatMap((n) => {
       const typed = fieldOf(n)?.value || "";
@@ -2398,13 +2403,11 @@ ${globalThis.MarginMd.css}
     }
     if (all.length) layoutSoon();
   }
-  if (PDF) {
-    hear(window, "pagehide", toTab);
-    hear(document, "visibilitychange", () => document.hidden && toTab()); // (put to sleep, a page isn't told)
-  }
+  if (PDF) hear(window, "pagehide", toTab);
   async function write() {
     clearTimeout(saveTimer);
     saveTimer = 0;
+    tabSoon();
     if (!alive()) return;
     const all = notes.filter((n) => worth(n) && !elsewhere.has(n.id));
     // (a note another tab is answering is that tab's to save; only the next questions you typed here go with it)

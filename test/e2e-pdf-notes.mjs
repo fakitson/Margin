@@ -77,7 +77,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES, "/files/again.pdf": LINES };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES, "/files/again.pdf": LINES, "/files/asleep.pdf": LINES };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -436,5 +436,30 @@ await maker.close();
   ok(await waitFor(async () => (await now()).some(([a]) => a) && !(await M(".card.busy").count()), 15000), "loaded again while an answer is on its way: it still comes", await now());
 }
 
+// ---------- the browser puts the tab to sleep, really ----------
+{
+  await open("asleep.pdf");
+  await askLine(1, "beam 1.", "Why is that?");
+  await M(".card .foot textarea").last().click();
+  await page.keyboard.type("one more th");
+  await wait(500);
+  const front = await ctx.newPage();
+  await front.bringToFront();
+  const slept = await sw.evaluate(async () => {
+    const t = (await chrome.tabs.query({})).find((t) => /asleep\.pdf/.test(t.url || ""));
+    const s = await chrome.tabs.discard(t.id);
+    await new Promise((r) => setTimeout(r, 500));
+    await chrome.tabs.update(s.id, { active: true });
+    return s.discarded;
+  });
+  const back = await waitFor(async () => {
+    for (const p of ctx.pages()) {
+      if (!/asleep\.pdf/.test(p.url())) continue;
+      const got = await Promise.race([p.evaluate(() => document.wasDiscarded && [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => [!!c.querySelector(".a")?.textContent.trim(), c.querySelector(".foot textarea").value])), wait(1500)]);
+      if (got && got.length) return got;
+    }
+  }, 12000);
+  ok(slept && JSON.stringify(back) === '[[true,"one more th"]]', "put to sleep by the browser and woken up: your answer is there, and what you were typing", { slept, back });
+}
 await ctx.close();
 server.close();
