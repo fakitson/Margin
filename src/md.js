@@ -1397,12 +1397,13 @@
   // x^2, 10^-3, e^(-x²), x_1, H_2O, Ca^2+, typed without a $: small and raised, or lowered. A name
   // (file_1, a_b) and code stay as they are. up, down: how it's written
   const LOWER = /(?<=(?<![\p{L}\p{N}_*])(?:\p{L}|log)|[∫∑∏])_(\d{1,2})(?![\d_]|\.\d)/gu; // x_1, log_2, ∫_0
-  const ATOMS = /(?<![\p{L}\p{N}_])(?:(?:H|He|Li|C|N|O|F|Na|Mg|Al|Si|P|S|Cl|K|Ca|Cr|Mn|Fe|Co|Ni|Cu|Zn|Br|Ag|Sn|Ba|Pb)(?:_?\d{1,2})?){2,}(?![\p{L}\p{N}_])/gu; // CO_2, C_6H_12O_6
+  const ATOMS = /(?<![\p{L}\p{N}_])(?:(?:H|He|Li|C|N|O|F|Na|Mg|Al|Si|P|S|Cl|K|Ca|Cr|Mn|Fe|Co|Ni|Cu|Zn|Br|Ag|Sn|Ba|Pb)(?:_?\d{1,2})?){2,12}(?![\p{L}\p{N}_])/gu; // CO_2, C_6H_12O_6
+  const HALF = /(?<=[\p{L}\p{N})\]|])(?:\^(?:[-−+]|[({][^(){}\n]{0,30})?|_)$/u; // x^, 10^-, e^(-x: the rest is on its way
   function small(t, up = (x) => `<sup>${x}</sup>`, down = (x) => `<sub>${x}</sub>`) {
     if (!/[\^_]/.test(t)) return t;
     if (t.includes("`")) return t.split(/(`[^`\n]+`)/).map((x, i) => (i % 2 ? x : small(x, up, down))).join(""); // (code)
     return t
-      .replace(/(?<=(?<![\p{L}\p{N}])(?:[A-Z][a-z]?[\d_]*)+)\^(\d?[+\-−])(?![\p{L}\p{N}(]|\s*\d)/gu, (_, x) => up(x)) // Ca^2+
+      .replace(/\^(?<=(?<![\p{L}\p{N}])(?:[A-Z][a-z]?[\d_]{0,4}){1,8}\^)(\d?[+\-−])(?![\p{L}\p{N}(]|\s*\d)/gu, (_, x) => up(x)) // Ca^2+
       .replace(/(?<=[\p{L}\p{N})\]|∫∑∏])\^(?:([-−+]?\d+(?:\.\d+)?)(?!\d*\^)|\(([^()\n<>&]{1,30})\)|\{([^{}\n<>&]{1,30})\})/gu, (_, a, b, c) => up(a || b || c))
       .replace(/(?<=(?<![\p{L}\p{N}_])\p{L}|[\p{N})\]|∫∑])\^([\p{L}∞]|[-−](?:\p{L}{1,2}|∞))(?![\p{L}\p{N}_^@]|\.\p{L})/gu, (_, x) => up(x))
       .replace(ATOMS, (m) => m.replace(/_(\d+)/g, (_, x) => down(x)))
@@ -1633,7 +1634,8 @@
     // One piece of text (a paragraph, a list item, a cell): \* is only a *, then the marks in it
     const text = (t) => {
       const open = t.endsWith(END);
-      t = (open ? t.slice(0, -1) : t).replace(/\\([!-/:-@[-`{-~])/g, (_, c) => keep(esc(c)));
+      if (open) t = t.slice(0, -1).replace(HALF, "");
+      t = t.replace(/\\([!-/:-@[-`{-~])/g, (_, c) => keep(esc(c)));
       t = esc(t)
         .replace(/&lt;br\s*\/?&gt;/gi, "<br>") // (how a table cell gets a second line)
         .replace(/&lt;(su[bp])&gt;([^&<>\n]{1,60})&lt;\/\1&gt;/g, "<$1>$2</$1>")

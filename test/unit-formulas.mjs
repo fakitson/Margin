@@ -156,6 +156,9 @@ const STAYS = [
   const is = ["Why x^2 grows, H_2O and 10^-3", "snake_1, a_b and `x^2`"].map((q) => `${M.line(q)} | ${M.plain(q)}`);
   const want = ["Why x<sup>2</sup> grows, H<sub>2</sub>O and 10<sup>-3</sup> | Why x² grows, H₂O and 10⁻³", "snake_1, a_b and `x^2` | snake_1, a_b and `x^2`"];
   ok(is.join() === want.join(), "x^2 and H_2O look right in titles and lists as well, names stay", is);
+  const s = "So x^2 + 1 and 10^-3 m, e^(-x) too, v_1 and H_2O, C_6H_12O_6, Ca^2+ ions, x^{10} and e^-kt end";
+  const raw = [...s].map((_, i) => M.md(s.slice(0, i + 1), { live: true, note: true }).replace(/ data-tex="[^"]*"/g, "")).filter((h) => /[\^_]/.test(h));
+  ok(!raw.length, "...and never show half of one while the answer arrives", raw.slice(0, 3));
 }
 // Rows that lost a backslash, signs written for a web page, and plain TeX's matrices: drawn as what was meant
 {
@@ -250,6 +253,7 @@ const STAYS = [
 {
   const many = (s, n) => s.repeat(n);
   const HOSTILE = [
+    many("HCNO", 20000) + "x_1", many("A1", 30000) + "^+z", many("x^", 30000), many("x^(", 20000), many("_1", 30000),
     R`$\def\x{\x\x}\x$ $\x$`, R`$\def\a{\b\b}\def\b{\a\a}\a$`, `$${"abcdefghijklmnopqrst".split("").map((c, i, all) => `\\def\\${c}{\\${all[i + 1] || "z"}\\${all[i + 1] || "z"}}`).join("")}\\a$`, many("\\def\\x{", 2000), many("\\newcommand{\\x}{1}", 1500) + many("\\x ", 3000),
     many("\\(", 2000), many("\\[", 2000), many("(", 4000), many("$", 4001), many("\\frac", 3000), many("\\frac{", 3000), many("\\frac{", 900) + "x" + many("}{y}", 900), many("\\hat{", 1400) + "x" + many("}", 1400), `$${many("\\hat{", 9000)}x${many("}", 9000)}$`, `$${many("\\foo{", 1400)}x${many("}", 1400)}$`,
     many("(\\alpha ", 1500), many("(\\alpha ", 300) + many(")", 300), many("x_{", 2000), many("\\left(", 1500), many("[ \\alpha = ", 1200), many("\\begin{a}", 1500), many("|\\alpha|", 3000), many("\\{\\alpha", 2000), many("(", 600) + "\\alpha" + many(")", 600), `$${many("\\ce{", 1500)}$`, many("\\alpha = \\beta\n", 3000), many("*a*{", 2500), many("\\text{", 2000),
