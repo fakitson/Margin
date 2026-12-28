@@ -338,7 +338,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .title .swirl { display: none; width: 17px; height: 17px; margin-inline: -1px 6px; vertical-align: -4px; }
 .card:is(.folded, .tight):not(.folding) .title .swirl { display: inline-block; }
 .quote { padding-inline-start: 8px; border: 0 solid color-mix(in srgb, var(--accent) 50%, transparent); border-inline-start-width: 2px; color: var(--muted); font-size: 12px; line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.quote .katex { font-size: 1em; }
+:is(.quote, .q) .katex { font-size: 1em; }
 .quote img { display: block; max-width: 100%; margin: -1px 0; mix-blend-mode: multiply; }
 .dark .quote img { filter: invert(1); mix-blend-mode: screen; }
 /* beside its line, joined to it: no need to repeat the line in the note (one you moved or pinned says which line it's about) */
@@ -1740,7 +1740,7 @@ ${globalThis.MarginMd.css}
     }
     const asking = !note.turns.length; // the question box, before anything is asked
     const pic = note.kind === "picture";
-    const title = note.title || (note.turns[0] && note.turns[0].q) || (pic ? `Ask about this ${note.pic.is || "picture"}` : "Ask Margin");
+    const title = globalThis.MarginMd.plain(note.title || (note.turns[0] && note.turns[0].q)) || (pic ? `Ask about this ${note.pic.is || "picture"}` : "Ask Margin");
     card.setAttribute("aria-label", title);
     const readTo = (card.querySelector(".body") || {}).scrollTop || 0;
     const look = asking && rec.look; // (a formula in a PDF: as it looks on the page)
@@ -1762,7 +1762,7 @@ ${globalThis.MarginMd.css}
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `<div class="q"${dir(t.q)}>${esc(typedOf(t))}</div><div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? meanwhile.html(t) : "")}</div>`;
+            return `<div class="q"${dir(t.q)}>${quoteHtml(typedOf(t))}</div><div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? meanwhile.html(t) : "")}</div>`;
           })
           .join("")}</div>
         ${note.error ? errorHtml(note) : ""}
@@ -2251,7 +2251,7 @@ ${globalThis.MarginMd.css}
     return at ? at.getBoundingClientRect().top : 0;
   };
   const inOrder = () => notes.filter((n) => n.turns.length).map((n) => [n, lineTop(n)]).sort((a, b) => a[1] - b[1]).map(([n]) => n);
-  const noteName = (n) => n.title || n.turns[0].q;
+  const noteName = (n) => globalThis.MarginMd.plain(n.title || n.turns[0].q);
   function goNote(note) {
     if (!note) return;
     if (big.id) big.close({ quick: true });

@@ -1449,8 +1449,8 @@
       const done = [];
       const put = (t) => `\u0000${done.push(typed(t, "; ").s) - 1}\u0000`;
       s = eachMath(s.replace(/\u0000/g, ""), put)
-        .replace(/(?<!\\)(?:\$\$?(?=[^\s\d$])|\\[[(])([^\u0000]*)$/, (_, t) => put(t)) // half of one, where the line was cut
-        .replace(/(?<!\\)\$+(?!\d)|\\[[\]()]/g, "") // (a price keeps its $)
+        .replace(/(?<!\\)(?:(?<!\d)\$\$?(?=[^\s\d$])|\\[[(])([^\u0000]*)$/, (_, t) => put(t)) // half of one, where the line was cut
+        .replace(/(?<![\\\d])\$+(?!\d)|\\[[\]()]/g, "") // (a price keeps its $)
         .replace(/\\[A-Za-z]+(?:\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*(?:[_^](?:\{[^{}]*\}|[^\s{}\\]))*/g, (m) => said(m, m)) // TeX on its own
         .replace(/\\([!-/:-@[-`{-~])/g, "$1");
       s = low(s).replace(/\u0000(\d+)\u0000/g, (_, i) => done[+i]);

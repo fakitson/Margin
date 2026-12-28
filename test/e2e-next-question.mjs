@@ -1211,6 +1211,29 @@ for (const h of ["margin-notes", "margin-page"]) {
   await page.setViewportSize(size);
   await wait(500);
 }
+// ---------- a formula in your question ----------
+// It looks like one, in the note's title and in the question itself; the rest stays as you typed it.
+for (const h of ["margin-notes", "margin-page"]) {
+  const { name } = where[h];
+  await open(h);
+  await askLine(1, "why is $x^2$ never negative, for 5$?");
+  const q = await next();
+  const title = await page.evaluate((h) => document.querySelector(h).shadowRoot.querySelector(".card.busy .title").textContent.trim(), h);
+  if (q) q.done("A square has no sign.");
+  await until2((l) => !l.busy);
+  await page.keyboard.type("and $\\frac{a}{b}$ or a_b?");
+  await page.keyboard.press("Enter");
+  const q2 = await next();
+  if (q2) q2.done("It can be.");
+  await until2((l) => !l.busy);
+  const l = await page.evaluate((h) => {
+    const c = [...document.querySelector(h).shadowRoot.querySelectorAll(".card")].find((c) => /sign/.test(c.textContent));
+    const q = [...c.querySelectorAll(".turns > .q")].pop();
+    return { drawn: q.querySelectorAll(".katex .mfrac").length, rest: / or a_b\?$/.test(q.textContent), raw: /\$/.test(q.textContent) };
+  }, h);
+  ok(/^why is x² never negative, for 5\$\?$/i.test(title) && l.drawn === 1 && l.rest && !l.raw, `${name}: a formula in your question looks like one`, { title, ...l });
+  ok(has(q2, "$\\frac{a}{b}$ or a_b?"), `${name}: ...and goes to the AI as you typed it`);
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

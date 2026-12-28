@@ -1206,9 +1206,10 @@ var __marginMain = () => {
   // What a note is called: its generated title, or (older notes, or before the first answer)
   // the question as typed, tidied a little.
   function noteTitle(note) {
-    if (note.title) return note.title;
-    const q = String((note.turns[0] && note.turns[0].q) || "").replace(/\s+/g, " ").trim();
-    return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
+    const { plain } = window.MarginMd; // (a formula reads as one: x², not $x^2$)
+    if (note.title) return plain(note.title) || note.title;
+    const q = plain((note.turns[0] && note.turns[0].q) || "");
+    return q.replace(/^(?:\p{Ll}(?=\p{L})|a(?= ))/u, (c) => c.toUpperCase()) || "Untitled note"; // (x² stays a small x)
   }
   // (One answer style for every note: the length slider says how long.)
   const followRule = (note, q) => globalThis.MarginWords.followRule(q, { len: lenOf(note), ours: OWN_Q.has(norm(q)) });
@@ -2266,7 +2267,7 @@ ${followRule(note, turn.q)}`;
         const shown = asShown(t, last && note.busy);
         const a = (shown && renderMd(shown, last && note.busy)) || (last && note.busy ? meanwhile.html(t) : "");
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-        return `<div class="q${tag}"${dir(t.q)}>${esc(typedOf(t))}</div><div class="a${tag}">${a}</div>`;
+        return `<div class="q${tag}"${dir(t.q)}>${quoteHtml(typedOf(t))}</div><div class="a${tag}">${a}</div>`;
       })
       .join("");
   }

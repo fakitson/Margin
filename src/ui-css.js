@@ -192,7 +192,7 @@ svg.wires .mk.on .u { opacity: .56; }
   transition: color .15s ease;
 }
 .quote b { display: none; }
-.quote .katex { font-size: 1em; }
+:is(.quote, .q) .katex { font-size: 1em; }
 .body .quote { margin: 1px 0 12px; }
 .body .quote:hover { color: var(--ink); }
 .grip {
