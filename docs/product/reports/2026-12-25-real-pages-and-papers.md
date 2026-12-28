@@ -126,3 +126,4 @@
 - **Websites:** several half-typed questions all survive a reload, not just the last. ChatGPT chats used at random too: nothing broken. Not released yet.
 - **PDFs:** answers you didn't *Keep* went on every reload, also when the browser had put the tab to sleep. Now only when you close the PDF, as Margin says. Checked with a tab the browser really put to sleep: the first try wrote too late for that. Not released yet.
 - **Tabs put to sleep, for real:** chats and websites checked too. Your answers, what you were typing and an answer on its way are all there. Nothing to fix; new check in `e2e-next-question`.
+- **The browser restarts and brings your tabs back:** answers and half-typed words are there, in chats, on websites and in PDFs. After a crash too, in the chat; in the other two runs the test browser didn't bring the tab back. Tried by hand, nothing to fix.
