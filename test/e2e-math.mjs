@@ -262,6 +262,9 @@ const UNIT_SRC = [
     sel.removeAllRanges();
     sel.addRange(r3);
     const saidSel = M.selectionText(sel);
+    // a footnote's little number, and the arrow back from the footnote
+    src.innerHTML = '<p>Tides slow the Earth down<sup><a href="#fn-1" data-footnote-ref>1</a></sup> a tiny bit<sup><a href="#fn-2" data-footnote-ref>2</a></sup>.</p><p>Pugh, 1987. <a href="#ref-1" data-footnote-backref>↩</a></p><p>x<sup>2</sup> stays.</p>';
+    const noted = [...src.children].map((p) => M.lineSaid(p)).join(" / ");
     // from a main point into the point under it
     src.innerHTML = "<ul><li>Main point<ul><li>Dead load</li><li>Live load</li></ul></li></ul>";
     r3.selectNodeContents(src.firstChild);
@@ -270,13 +273,14 @@ const UNIT_SRC = [
     const nested = M.selectionText(sel);
     sel.removeAllRanges();
     src.remove();
-    return { said, saidSel, nested, breaks, l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2, s3 };
+    return { said, noted, saidSel, nested, breaks, l1: M.lineText(l1), disp: M.lineText(disp), tr: M.lineText(box.querySelector("#tr")), s1, s2, s3 };
   });
   ok(/^“.+” in \$f\(x\) = x\^2\$$/.test(ln.s3), `a symbol inside a formula: just that symbol, with its formula for context (${ln.s3})`);
   ok(ln.l1 === "Let $f(x) = x^2$ and y2 too.", `lineText: TeX once, html-only formula once (${ln.l1})`);
   ok(ln.disp === "$$b_n = \\frac{4}{n\\pi}$$", `lineText: display line (${ln.disp})`);
   ok(ln.tr === "1 | $\\frac{4}{\\pi}$", `lineText: table row reads cell | cell (${ln.tr})`);
   ok(ln.said === "The code says so and it is used. / It was 1671, they say. / Only+2" && ln.saidSel === "The code says so and it is used.", `a source's little pill isn't part of what a line says (${ln.said}; selected: ${ln.saidSel})`);
+  ok(ln.noted === "Tides slow the Earth down a tiny bit. / Pugh, 1987. / x2 stays.", `nor is a footnote's little number (${ln.noted})`);
   ok(ln.nested === "Main point Dead load Live load", `selectionText: a main point and the points under it keep a space between them (${ln.nested})`);
   ok(ln.breaks === "Wall | fixed no slope | one two / Cut the beam. Sum the moments. / First. Second.", `lineText: words on either side of a line break stay apart (${ln.breaks})`);
   ok(ln.s1 === "$f(x) = x^2$ and y2 to", `selectionText: a selection starting inside a formula takes the whole formula (${ln.s1})`);

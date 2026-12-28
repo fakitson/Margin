@@ -89,7 +89,7 @@ window.MarginLines = {
 
     // The site's own bits inside a sentence: a source's little pill ("Wikipedia +2"), words for screen readers.
     // They aren't part of what the line says. (A note still finds its line by all that's in it: lineText.)
-    const LABEL_SEL = ".sr-only, .visually-hidden, .cdk-visually-hidden, sup[data-turn-source-index], source-footnote, sources-carousel-inline, [data-testid*='citation' i], [class*='citation' i], [class*='source-chip' i]";
+    const LABEL_SEL = ".sr-only, sup:has(> [data-footnote-ref]), [data-footnote-ref], [data-footnote-backref], .visually-hidden, .cdk-visually-hidden, sup[data-turn-source-index], source-footnote, sources-carousel-inline, [data-testid*='citation' i], [class*='citation' i], [class*='source-chip' i]";
     function unlabel(root) {
       for (const b of root.querySelectorAll(LABEL_SEL)) {
         const [was, next] = [b.previousSibling, b.nextSibling];

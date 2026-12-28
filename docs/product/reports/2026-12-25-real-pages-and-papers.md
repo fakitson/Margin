@@ -121,3 +121,4 @@
 - **Your own questions:** a formula in one is drawn now, in the title as well. Not released yet.
 - **Websites that get edited:** a note keeps its line when a word in it changes. Not released yet.
 - **Checked, all fine:** copying, 200 % zoom, 24 shapes of text on websites, ten languages. Looking for a changed line no longer slows a huge page (0.27 s, never released; now as before). Not released yet.
+- **Chats:** a footnote's little number no longer ends up in your line ("down1"). 26 shapes of text in an answer checked. Not released yet.
