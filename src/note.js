@@ -153,15 +153,17 @@ globalThis.MarginNote = {
 
     // ---------- a question you haven't asked yet ----------
     // The same for the question box: loaded again, or back from sleep, its words are there, at its line.
-    // Only then: the same page in another tab, or tomorrow, doesn't open with a box.
+    // Only then: the same page in another tab, or tomorrow, doesn't open with a box, and one you left
+    // behind on an earlier visit doesn't come up when you load the page again.
     // box() → what's in it now: { key: its chat or page, text, line: what finds its line again }, or null
     const unasked = (box) => {
-      const again = document.wasDiscarded || /reload|back/.test((performance.getEntriesByType("navigation")[0] || {}).type);
+      const { type } = performance.getEntriesByType("navigation")[0] || {};
+      const wasOpen = ({ left }) => document.wasDiscarded || type === "back_forward" || (type === "reload" && left > performance.timeOrigin - 2000); // (left: when the page with that box went away)
       const looked = new Set();
       let on = null; // where what's stored belongs
       let text = "";
       let timer = 0;
-      function write() {
+      function write(left) {
         clearTimeout(timer);
         timer = 0;
         const now = box();
@@ -171,19 +173,20 @@ globalThis.MarginNote = {
           text = "";
           quietly(() => chrome.storage.local.remove(old));
         }
-        if (!now || now.text === text) return;
+        if (!now || (now.text === text && !left)) return;
         ({ key: on, text } = now);
-        quietly(() => chrome.storage.local.set({ [now.key]: { text, at: Date.now(), line: now.line } }));
+        quietly(() => chrome.storage.local.set({ [now.key]: { text, at: Date.now(), line: now.line, ...(left ? { left } : {}) } }));
       }
-      hear(window, "pagehide", write);
+      hear(window, "pagehide", () => write(Date.now()));
       return {
-        save: write,
-        soon: () => (timer = timer || setTimeout(write, 300)),
+        save: () => write(),
+        soon: () => (timer = timer || setTimeout(() => write(), 300)),
         leave: () => (write(), (on = null), (text = "")), // (it waits: you're looking at another chat)
         async back(key) {
-          if (!again || looked.has(key)) return null;
+          if (looked.has(key)) return null;
           looked.add(key);
-          return ((await quietly(() => chrome.storage.local.get(key))) || {})[key] || null;
+          const was = ((await quietly(() => chrome.storage.local.get(key))) || {})[key];
+          return was && wasOpen(was) ? was : null;
         },
       };
     };

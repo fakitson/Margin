@@ -995,6 +995,17 @@ for (const h of ["margin-notes", "margin-page"]) {
   await page.reload();
   await wait(2000);
   ok(had.join() === "Never mind" && !left.length && !(await box().count()), `${name}: a box you closed stays closed, and isn't kept`, { had, left });
+  await open1();
+  await page.keyboard.type("Left behind");
+  await wait(600);
+  const url = page.url();
+  await page.goto("about:blank");
+  await page.goto(url);
+  await wait(2500); // (a new visit)
+  const fresh = await box().count();
+  await page.reload();
+  await wait(2500);
+  ok(!fresh && !(await box().count()), `${name}: words you left behind on an earlier visit don't come up when the page loads again`, { fresh });
 }
 ok(!errors.length, "no errors on any page", errors);
 
