@@ -4,6 +4,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 ## Next release
 
+- **A half-typed question survives a reload.** The box is back at its line, with your words.
 - **Nothing jumps when the answer comes in.** On a busy computer, a note could flicker for a blink.
 
 ## v1.5.4

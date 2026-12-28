@@ -9,7 +9,7 @@ var __marginMain = () => {
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-    stranded, sign, isOwn, wrote, putBack, firstTap, typing,
+    stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
@@ -925,6 +925,7 @@ var __marginMain = () => {
       along = null; // (asking starts it again, for the new note)
     }
     composer = null;
+    halfAsked.save();
     schedule();
   }
   // What the box's line says, what's around it and where that is in the answer: read while it's in the page, because
@@ -964,8 +965,31 @@ var __marginMain = () => {
   }
   // Another chat, or Margin off: what you're typing waits, here in memory, until you're back.
   const waiting = new Map(); // chat -> its question box
+  const halfAsked = unasked(() => {
+    if (!composerTyped() || !convKey || convKey === HERE) return null;
+    const { card, lineText, near, msgIndex, where, quote, part, more } = composer;
+    return { key: boxKey(convKey), text: card.querySelector("textarea").value, line: { lineText, near, msgIndex, where, quote, part, more } };
+  });
+  // The page loaded again while you were typing: the box is back, once its line is there
+  async function bringTyped(k) {
+    const was = await halfAsked.back(boxKey(k));
+    if (!was) return;
+    const { text, line } = was;
+    const till = performance.now() + 25e3;
+    (function look() {
+      if (retired || convKey !== k || composerTyped() || performance.now() > till) return;
+      const el = !hidden && exactAnywhere({ ...line, id: "box" }, site.assistantMessages());
+      if (!el) return void setTimeout(look, 250);
+      bringBox(() => {
+        openComposer(el, msgOf(el), line.quote, line.part, line.more);
+        const ta = composer.card.querySelector("textarea");
+        ta.value = text;
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    })();
+  }
   function putAway() {
-    if (composerTyped()) waiting.set(convKey, composer);
+    if (composerTyped()) waiting.set(convKey, composer), halfAsked.leave();
     closeComposer();
   }
   function bringBack(typing) {
@@ -974,6 +998,7 @@ var __marginMain = () => {
     waiting.delete(convKey);
     closeComposer();
     composer = Object.assign(c, { gen: -1, was: null });
+    halfAsked.soon();
     clip.append(c.card);
     ro.observe(c.card);
     if (typing && document.activeElement === document.body) c.card.querySelector("textarea").focus({ preventScroll: true });
@@ -1026,6 +1051,7 @@ var __marginMain = () => {
       </div>`;
     const ta = card.querySelector("textarea");
     liveField(ta);
+    ta.addEventListener("input", halfAsked.soon);
     bindLen(card.querySelector(".len"), (v) => {
       len = v;
       ta.focus();
@@ -4989,6 +5015,7 @@ ${followRule(note, turn.q)}`;
     take(rec);
     easeRoom = false; // (they have their room at once)
     bringBack();
+    if (k !== HERE) bringTyped(k);
     reviseIfAsked(k);
     jumpIfAsked(k);
     if (!document.hidden && site.name === "claude" && API && isChatId(k) && !viaHelper({})) setTimeout(() => !retired && API.getOrgId().catch(() => {}), 800); // (your first question doesn't wait for it)

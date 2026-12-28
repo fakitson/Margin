@@ -144,6 +144,17 @@ try {
 
   await own.evaluate(() => chrome.runtime.sendMessage({ type: "session-start", name: "Exam" })); // (a study session is on)
   const page = await open(true);
+  {
+    const [x, y] = await spot(page);
+    await page.mouse.dblclick(x, y);
+    await page.locator("margin-page").locator(".card.asking").waitFor({ timeout: 3000 });
+    await page.keyboard.type("Secret first");
+    await pause(800);
+    all = await written();
+    ok(!traces().length && !all.includes("typing:"), "a question half typed in a private window isn't written down", traces());
+    await page.keyboard.press("Escape");
+    await pause(300);
+  }
   ok(await ask(page), "you ask in a private window: the answer is beside the line");
   ok(/Private window/.test((await until(async () => ((await look(page)).toast ? look(page) : null), 2000) || {}).toast || ""), "...and Margin says that it isn't kept", await look(page));
   // (half a follow-up isn't either)

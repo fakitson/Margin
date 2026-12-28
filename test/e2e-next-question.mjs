@@ -127,8 +127,8 @@ const look = (n = 0, on = page) =>
   );
 const until2 = async (test, ms) => ((await until(async () => ((await look()) || 0) && test(await look()), ms)), look());
 // Double-click the n-th paragraph, type a question, Enter
-async function askLine(n, q, on = page) {
-  const at = await on.evaluate(
+const lineAt = (n, on = page) =>
+  on.evaluate(
     ([sel, n]) => {
       const p = [...document.querySelectorAll(sel)].filter((p) => p.innerText.length > 60)[n];
       const r = document.createRange();
@@ -138,6 +138,8 @@ async function askLine(n, q, on = page) {
     },
     [where[host].lines, n]
   );
+async function askLine(n, q, on = page) {
+  const at = await lineAt(n, on);
   await on.mouse.move(at.x, at.y, { steps: 3 });
   await wait(120);
   await on.mouse.dblclick(at.x, at.y);
@@ -933,6 +935,66 @@ for (const h of ["margin-notes", "margin-page"]) {
   await wait(500);
   const left = await stored();
   ok(had.join() === "Never mind" && !left.length, `${name}: delete the note, and what you typed in it isn't kept either`, { had, left });
+}
+// A first question half typed, not asked yet: the box is back at its line, with your words.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await wait(300);
+  const forget = () => sw.evaluate(() => chrome.storage.local.get(null).then((all) => chrome.storage.local.remove(Object.keys(all).filter((k) => k.startsWith("typing:")))));
+  await forget();
+  const stored = () => sw.evaluate(() => chrome.storage.local.get(null).then((all) => Object.entries(all).filter(([k]) => k.startsWith("typing:box:")).map(([, v]) => v.text)));
+  const box = () => S(".card.composer, .card.asking").first();
+  const look = async (p = page) => {
+    await p.waitForFunction((h) => document.querySelector(h)?.shadowRoot?.querySelector(".card.composer, .card.asking"), h, { timeout: 6000 }).catch(() => {});
+    await wait(500);
+    const b = p.locator(h).locator(".card.composer, .card.asking").first();
+    return (await b.count()) ? { said: await b.locator("textarea").inputValue(), quote: await b.locator(".quote").first().innerText(), y: Math.round((await b.boundingBox()).y), n: await p.locator(h).locator(".card.composer, .card.asking").count() } : null;
+  };
+  await open1();
+  async function open1() {
+    const { x, y } = await lineAt(1);
+    await page.mouse.dblclick(x, y);
+    await box().waitFor({ timeout: 4000 });
+    await wait(200);
+  }
+  await page.keyboard.type("Why is it that the");
+  await wait(600);
+  const was = await look();
+  await page.reload();
+  const got = await look();
+  ok(got && got.said === "Why is it that the" && got.quote === was.quote && got.n === 1, `${name}: half a first question typed, the page loads again: the box is back at its line, with your words`, { was, got });
+  ok(got && Math.abs(got.y - was.y) < 3, `${name}: ...in its place`, { was, got });
+  const two = await ctx.newPage();
+  await two.goto(page.url());
+  await wait(2500);
+  ok(!(await two.locator(h).locator(".card.composer, .card.asking").count()), `${name}: ...and not in another tab`);
+  await two.close();
+  await box().locator("textarea").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" wall");
+  await page.reload(); // (at once)
+  const got2 = await look();
+  ok(got2 && got2.said === "Why is it that the wall", `${name}: ...also when it loads again right after a key`, got2);
+  await box().locator("textarea").click();
+  await page.keyboard.press("Enter");
+  const a = await next();
+  ok(/Why is it that the wall/.test(a.prompt), `${name}: ...Enter asks it`, a.prompt.slice(-160));
+  a.done("Because it holds.");
+  await wait(900);
+  ok(!(await stored()).length, `${name}: ...then it's gone from storage`, await stored());
+  await S('.card [data-act="del"]').first().click({ force: true });
+  await wait(400);
+  await open1();
+  await page.keyboard.type("Never mind");
+  await wait(600);
+  const had = await stored();
+  await box().locator(h === "margin-notes" ? '[data-act="cancel"]' : '[data-act="del"]').click();
+  await wait(400);
+  const left = await stored();
+  await page.reload();
+  await wait(2000);
+  ok(had.join() === "Never mind" && !left.length && !(await box().count()), `${name}: a box you closed stays closed, and isn't kept`, { had, left });
 }
 ok(!errors.length, "no errors on any page", errors);
 

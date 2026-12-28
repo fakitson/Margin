@@ -20,7 +20,7 @@
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, seen, offline, stranded, sign,
-    isOwn, wrote, putBack, firstTap, typing,
+    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox,
   } = globalThis.MarginNote.create();
   let retired = false;
   // In Margin's own PDF viewer (src/pdf.js): what the PDF is. Notes are kept under its address,
@@ -1508,6 +1508,7 @@ ${globalThis.MarginMd.css}
     const first = note.turns.length === 0;
     if (first && !note.session && !PDF) joinSession(note); // (on a PDF: when you Keep it)
     note.turns.push(newTurn(q, extra));
+    if (first) halfAsked.save();
     const turn = note.turns[note.turns.length - 1];
     note.busy = true;
     note.error = null;
@@ -1931,6 +1932,7 @@ ${globalThis.MarginMd.css}
     let rest = 0;
     card.addEventListener("input", () => (getReady(true), showField(card)));
     typed.watch(note.id, card);
+    card.addEventListener("input", () => note.turns.length || halfAsked.soon());
     card.addEventListener("pointerover", (e) => (clearTimeout(rest), (rest = e.target.closest("[data-q], [data-word]") ? setTimeout(getReady, 120, true) : 0)));
     card.addEventListener("pointerleave", () => clearTimeout(rest));
     card.addEventListener("keydown", (e) => {
@@ -2090,6 +2092,38 @@ ${globalThis.MarginMd.css}
       fitField(card);
     },
   });
+  // The question box, before you've asked
+  const halfAsked = unasked(() => {
+    if (PRIVATE || PDF) return null;
+    for (const n of notes.toReversed()) {
+      const { value } = (!n.turns.length && cards.get(n.id)?.card?.querySelector(".field textarea")) || {};
+      if (norm(value)) return sensitive() ? null : { key: boxKey(n.url), text: value, line: { ...n } };
+    }
+    return null;
+  });
+  // The page loaded again while you were typing: the box is back, once its line is there
+  async function bringTyped() {
+    const url = shownFor;
+    const was = !PRIVATE && !PDF && (await halfAsked.back(boxKey(url)));
+    if (!was) return;
+    (function look(wait) {
+      if (retired || shownFor !== url || wait > 12e3 || notes.some((n) => !n.turns.length)) return;
+      const note = { ...was.line, turns: [] };
+      anchor(note);
+      if (!ownPage(note) || !cards.get(note.id).range) return cards.delete(note.id), void setTimeout(look, wait, wait * 2);
+      bringBox(() => {
+        notes.push(note);
+        render(note);
+        const { card, range } = cards.get(note.id);
+        card.querySelector(".field textarea").value = was.text;
+        fitField(card);
+        halfAsked.save();
+        const { top, bottom } = boxAt(range) || {};
+        focusOn(note, bottom > 0 && top < innerHeight); // (out of sight: the page stays where it is)
+        layout();
+      });
+    })(300);
+  }
   function takeOff(note, gone) {
     if (note.id === big.id) big.close({ quick: true });
     const { value } = cards.get(note.id)?.card?.querySelector(".field textarea") || {};
@@ -2103,6 +2137,7 @@ ${globalThis.MarginMd.css}
       unmark(rec);
     }
     cards.delete(note.id);
+    if (!note.turns.length) halfAsked.save();
     if (focusedId === note.id) focusedId = null;
     if (anchorId === note.id) anchorId = null; // (the others glide back)
     layoutSoon();
@@ -2369,6 +2404,7 @@ ${globalThis.MarginMd.css}
     }
     shut = false;
     take(r[key]);
+    bringTyped();
     jumpIfAsked();
   }
   // This page's notes, as they are in storage now

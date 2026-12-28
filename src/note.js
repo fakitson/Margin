@@ -88,6 +88,13 @@ globalThis.MarginNote = {
       return still;
     };
 
+    const quietly = (fn) => {
+      try {
+        return alive() ? fn().catch(() => null) : Promise.resolve(null);
+      } catch {
+        return Promise.resolve(null); // (Margin was just updated)
+      }
+    };
     // ---------- a half-typed follow-up ----------
     // The browser puts a tab you left to sleep, and loads the page again when you're back. What you
     // were typing in a note is there again. (Gone once it's sent or its note is deleted; after a week
@@ -100,13 +107,6 @@ globalThis.MarginNote = {
       const due = new Set();
       let ask = [];
       let timer = 0;
-      const quietly = (fn) => {
-        try {
-          return alive() ? fn().catch(() => null) : Promise.resolve(null);
-        } catch {
-          return Promise.resolve(null); // (Margin was just updated)
-        }
-      };
       const field = (id) => cards.get(id)?.querySelector(".foot textarea");
       function write() {
         clearTimeout(timer);
@@ -150,6 +150,50 @@ globalThis.MarginNote = {
         },
       };
     };
+
+    // ---------- a question you haven't asked yet ----------
+    // The same for the question box: loaded again, or back from sleep, its words are there, at its line.
+    // Only then: the same page in another tab, or tomorrow, doesn't open with a box.
+    // box() → what's in it now: { key: its chat or page, text, line: what finds its line again }, or null
+    const unasked = (box) => {
+      const again = document.wasDiscarded || /reload|back/.test((performance.getEntriesByType("navigation")[0] || {}).type);
+      const looked = new Set();
+      let on = null; // where what's stored belongs
+      let text = "";
+      let timer = 0;
+      function write() {
+        clearTimeout(timer);
+        timer = 0;
+        const now = box();
+        if (on && (!now || now.key !== on)) {
+          const old = on;
+          on = null;
+          text = "";
+          quietly(() => chrome.storage.local.remove(old));
+        }
+        if (!now || now.text === text) return;
+        ({ key: on, text } = now);
+        quietly(() => chrome.storage.local.set({ [now.key]: { text, at: Date.now(), line: now.line } }));
+      }
+      hear(window, "pagehide", write);
+      return {
+        save: write,
+        soon: () => (timer = timer || setTimeout(write, 300)),
+        leave: () => (write(), (on = null), (text = "")), // (it waits: you're looking at another chat)
+        async back(key) {
+          if (!again || looked.has(key)) return null;
+          looked.add(key);
+          return ((await quietly(() => chrome.storage.local.get(key))) || {})[key] || null;
+        },
+      };
+    };
+    const boxKey = (key) => `typing:box:${key}`;
+    // put(): opens the box with those words. The cursor stays with whatever you're typing in by then.
+    function bringBox(put) {
+      const el = document.activeElement;
+      put();
+      if (el && el !== document.body && el.isConnected && document.activeElement !== el) setTimeout(() => el.focus({ preventScroll: true }), 0);
+    }
 
     // ---------- waiting for an answer ----------
     const CUT_OFF = "The answer was cut off part way. Try again for the rest.";
@@ -217,7 +261,7 @@ globalThis.MarginNote = {
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
       calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-      stranded, sign, isOwn, wrote, putBack, firstTap, typing,
+      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox,
     };
   },
 };

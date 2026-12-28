@@ -104,3 +104,4 @@
 - **The others were the tests' own fault.** Fixed.
 - **The welcome page** missed a very quick first double-click. In v1.5.4.
 - **Nothing jumps when the answer comes in,** on a busy computer too. Fixed, not released yet.
+- **A half-typed first question survives a reload** or a tab that went to sleep. Not released yet.
