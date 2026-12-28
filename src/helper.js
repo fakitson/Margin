@@ -1338,11 +1338,11 @@
       // Another chat, that you opened in this tab? Its answers aren't yours: not read. (Your own words
       // count only if you're looking at this tab (seen): the site may show them differently.)
       // The chat fills in bit by bit: before your question is there, the last answer is an older one.
-      const there = (!home || chatNow() === home) && (await waitFor(() => holds(prompt, !home && seen), 8000));
+      // As long as the one before yours still is the newest, yours isn't there (a long one may be cut short).
+      const older = () => ((now) => !!last && !!now && (now.startsWith(last) || last.startsWith(now)))(lastAsked());
+      const there = (!home || chatNow() === home) && (await waitFor(() => holds(prompt, !home && seen) && !older(), 8000));
       if (home ? chatNow() !== home : !there && userMsgs() > 0) return post({ id, elsewhere: true });
-      // (the one before yours still is the newest: the page went before the site had kept yours)
-      const newest = lastAsked(); // (a long one may be shown cut short)
-      if (!there && last && newest && (newest.startsWith(last) || last.startsWith(newest))) return post({ id, lost: true });
+      if (!there && older()) return post({ id, lost: true }); // (the page went before the site had kept yours)
       if (chatNow()) homeIs(id, chatNow());
       askedHere = true;
       post({ id, sent: true });

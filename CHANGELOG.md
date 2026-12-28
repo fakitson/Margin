@@ -2,7 +2,7 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
-## Next release
+## v1.5.5
 
 - **ChatGPT and Gemini: an answer that breaks off half-way is asked again by itself.** What you already have stays.
 - **Never the wrong answer in your note.** That could happen when you opened another chat in Margin's own tab, or when that tab reloaded.
