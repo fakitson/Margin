@@ -53,8 +53,12 @@ const kept = JSON.parse(localStorage.getItem(chatKey()) || 'null');
 if (kept) {
   const one = (q, i) => {
     const u = addUser(q);
+    if (/LANDSmath/.test(q)) u.textContent = u.textContent.replace('$x^2+alpha$', 'x²+α');
+    if (/LANDScut/.test(q)) u.textContent = u.textContent.slice(0, 600) + '…';
     u.innerHTML = u.innerHTML.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-    addTurn().body.innerHTML = `<p>Kept answer number ${i + 1} of this chat, all of it.</p>`;
+    const { turn, body } = addTurn();
+    turn.setAttribute('data-final-response', '');
+    body.innerHTML = `<p>Kept answer number ${i + 1} of this chat, all of it.</p>`;
   };
   setTimeout(() => kept.forEach((q, i) => (/LATELY/.test(q) && i === kept.length - 1 ? setTimeout(one, 6000, q, i) : one(q, i))), 300);
 } else if (/\/c\//.test(location.pathname)) {
@@ -155,11 +159,19 @@ function doSend(q) {
   addUser(q.slice(0, 80));
   // like ChatGPT: a new saved chat (home page or a project's page) moves to its own address
   // (window.noAddress: not without a login, or only a little later)
-  if (!/\/c\//.test(location.pathname) && !location.search.includes('temporary-chat') && !window.noAddress) {
+  if (!/\/c\//.test(location.pathname) && !location.search.includes('temporary-chat') && !window.noAddress && !/LANDS/.test(asked(q))) {
     const proj = (location.pathname.match(/^\/g\/g-p-[^/]+/) || [''])[0];
     history.replaceState(null, '', `${proj}/c/${crypto.randomUUID()}`);
   }
   if (/\/c\//.test(location.pathname) && !/abcdef12/.test(location.pathname)) localStorage.setItem(chatKey(), JSON.stringify([...JSON.parse(localStorage.getItem(chatKey()) || '[]'), q]));
+  // LANDS: a new kept chat gets its address with a full page load, and the answer is there, below your
+  // question as the site shows it (math: typeset; cut: only its start). TEMPID: a temporary chat with one
+  if (/LANDS/.test(asked(q)) && !/abcdef12/.test(location.pathname)) {
+    const at = '/c/' + crypto.randomUUID();
+    localStorage.setItem('chat:' + at, JSON.stringify([q]));
+    return void setTimeout(() => (location.href = at), 60);
+  }
+  if (/TEMPID/.test(asked(q))) history.replaceState(null, '', `/c/${crypto.randomUUID()}?temporary-chat=true`);
   // FAILONCE: "something went wrong" the first time only (Margin tries once more in a fresh chat)
   if (/FAILONCE/.test(q) && !localStorage.getItem('failedOnce')) { localStorage.setItem('failedOnce', '1'); const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong. Please try again.'; document.body.appendChild(a); return; }
   // LIMITME: like ChatGPT when you've used up your messages: a plain notice above the chat box
@@ -193,7 +205,7 @@ function doSend(q) {
   // SLOWLY: a long, slow answer; PAUSE: stops writing for 2.5 s half-way (Stop button still up);
   // STALL: stops writing half-way for good, its Stop button still up (an answer that never finishes).
   // (Only in the question itself: the prompt also carries your other notes, which may say STALL.)
-  const step = /SLOWLY|HALFWAY/.test(asked(q)) ? 40 : 600;
+  const step = /SLOWLY|HALFWAY|^LATELY short(?!, asked)/.test(asked(q).trim()) ? 40 : 600;
   let pausedUntil = /SLOWLY/.test(asked(q)) ? Date.now() + 2500 : 0; // (SLOWLY: also slow to start)
   // BREAKSOFF: half an answer, then "Network error", the first time only; BREAKSOFFEVER: every time
   if (/BREAKSOFF/.test(asked(q)) && (/EVER/.test(asked(q)) || !localStorage.getItem('brokeOff'))) {
@@ -223,7 +235,7 @@ function doSend(q) {
     })();
     return;
   }
-  const halfway = /HALFWAY/.test(asked(q)) && localStorage.getItem('went').split('\n').filter((x) => x === asked(q).trim().replace(/\s+/g, ' ').slice(0, 40)).length === 1; // (HALFWAY: like STALL, the first time only)
+  const halfway = /HALFWAY|^LATELY short(?!, asked)/.test(asked(q).trim()) && localStorage.getItem('went').split('\n').filter((x) => x === asked(q).trim().replace(/\s+/g, ' ').slice(0, 40)).length === 1; // (HALFWAY: like STALL, the first time only)
   const t = setInterval(() => { if ((halfway || /STALL/.test(asked(q))) && i >= full.length / 2) return; if (/PAUSE/.test(asked(q)) && !pausedUntil && i >= full.length / 2) pausedUntil = Date.now() + 2500; if (Date.now() < pausedUntil) return; i += step; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { body.innerHTML = full; clearInterval(t); stop.remove(); turn.setAttribute('data-final-response', ''); } }, 80);
 }
 const RICH = '<p>Here<span class="sr-only">ChatGPT said:</span> is code <span data-testid="webpage-citation-pill"><a href="#">wikipedia +1</a></span>:</p>'

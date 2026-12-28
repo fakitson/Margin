@@ -393,6 +393,7 @@ function runJob(d, pickedUp) {
       finish,
       onProgress(m) {
         lastHeard = Date.now();
+        if (m.home) return void ((d.home = m.home), saveJobs()); // (the chat your question is in)
         if (m.elsewhere) return void (mayRetry() ? retry(true) : finish(`${name} stopped answering. Try again.`)); // (you opened another chat in Margin's tab)
         if (m.error) {
           if (m.transient && !d.gotText && mayRetry()) return void retry();
@@ -436,10 +437,7 @@ function runJob(d, pickedUp) {
       // its answer; null: nobody there; undefined: no answer yet (one that comes late still counts)
       const tap = chrome.tabs.sendMessage(tabId, { type: "gpt-tick", reqId: d.reqId }).then(
         (a) => {
-          if (a && a.has && tabId === d.workerTabId) {
-            lastHeard = Date.now();
-            if (a.home && a.home !== d.home) (d.home = a.home), saveJobs(); // (the chat it's in)
-          }
+          if (a && a.has && tabId === d.workerTabId) lastHeard = Date.now();
           return a || null;
         },
         () => null
@@ -466,7 +464,7 @@ function runJob(d, pickedUp) {
         d.resumes = (d.resumes || 0) + 1;
         lastHeard = Date.now();
         saveJobs();
-        relay(tabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true, home: d.home });
+        relay(tabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true, home: d.home, seen: !!t.active });
       } else if (quiet > (r || (t && (t.discarded || t.status === "unloaded")) ? LOST_MS : r === null ? GONE_MS : BUSY_MS)) {
         // It answers but doesn't have the question (it reloaded or went to another page), or the
         // browser unloaded it, or it crashed: lost after a few seconds. Nobody there: longer (a page can take a

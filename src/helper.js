@@ -925,7 +925,7 @@
       if (typed === LONG || (got && prompt.length > 2000 && got < 0.8 * squash(prompt).length)) return tooMuch(id);
       if (!boxText(box)) return fail(id, NOT_SENT, `typing: ${typed}`);
       const head = squash(prompt).slice(0, 24);
-      if (chatNow()) homes.set(id, chatNow()); // (a follow-up)
+      if (chatNow()) homeIs(id, chatNow()); // (a follow-up)
       else homes.delete(id);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
@@ -1069,19 +1069,24 @@
     // then your question has to be in it (its first words, and yours: Margin's questions all start the
     // same).
     const homes = new Map();
+    const homeIs = (id, here) => homes.get(id) === here || (homes.set(id, here), post({ id, home: here })); // (Margin's background part knows it too, if the page goes)
     const chatNow = () => (chatUrlNow() || "").split("/").pop();
     const bare = (s) => String(s || "").replace(/[^\p{L}\p{N}]/gu, ""); // (a site may show **bold** or `code` as such)
-    const holds = (prompt, closely = true) => {
+    const holds = (prompt, closely) => {
       const [, own] = String(prompt || "").split("My question about that part:");
       const says = [bare(prompt).slice(0, 24), closely ? bare(own).slice(0, 40) : ""];
       return !says[0] || messages(SITE.users).some((m) => ((t) => says.every((x) => t.includes(x)))(bare(m.textContent)));
     };
+    let doubt = 0; // since when it doesn't seem to be (nothing is read meanwhile)
     const strayed = (id, prompt, wantUrl) => {
       const here = chatNow();
+      doubt = here && here !== homes.get(id) ? doubt : 0;
       if (!here || here === homes.get(id)) return false;
       if (homes.has(id)) return true;
-      if (userMsgs() > 0 && !holds(prompt, !wantUrl)) return true;
-      if (wantUrl) homes.set(id, here);
+      const own = wantUrl || /temporary|incognito/.test(location.search); // (one that has an address)
+      if (userMsgs() > 0 && !holds(prompt, !own)) return Date.now() - (doubt = doubt || Date.now()) > 1000;
+      doubt = 0;
+      if (own) homeIs(id, here);
       return false;
     };
     async function readReply(id, wantUrl, head, old, up = goUp(head, old), prompt = "") {
@@ -1138,6 +1143,7 @@
       const askedAt = Date.now();
       const started = await waitFor(() => {
         if (strayed(id, prompt, wantUrl)) return "elsewhere";
+        if (doubt) return null;
         if (targets().length) return "ok";
         if (saysTooLong()) return "problem";
         up.look();
@@ -1214,6 +1220,10 @@
       for (;;) {
         frame();
         if (strayed(id, prompt, wantUrl)) return post({ id, elsewhere: true });
+        if (doubt) {
+          await nextWake(250);
+          continue;
+        }
         const ts = targets();
         const now = Date.now();
         lastRead = now;
@@ -1314,7 +1324,7 @@
 
     // The question went out and the site moved the new chat to its own address (a fresh page):
     // read the answer there.
-    async function waitOnly(id, wantUrl, prompt, home) {
+    async function waitOnly(id, wantUrl, prompt, home, seen) {
       asking = norm(prompt);
       await clearBlockers();
       const old = new WeakSet();
@@ -1324,9 +1334,12 @@
       const box = !ok && composer();
       if (box && boxText(box) && realKeysFirst) ok = (await realKeys(box)) === "real keys" && (await waitFor(went, 8000));
       if (!ok) return fail(id, NOT_SENT, "the question didn't show up in the chat");
-      // Another chat, that you opened in this tab? Its answers aren't yours: not read.
-      if (home ? chatNow() !== home : !(await waitFor(() => holds(prompt), 8000)) && userMsgs() > 0) return post({ id, elsewhere: true });
-      if (chatNow()) homes.set(id, chatNow());
+      // Another chat, that you opened in this tab? Its answers aren't yours: not read. (Your own words
+      // count only if you're looking at this tab (seen): the site may show them differently.)
+      // The chat fills in bit by bit: before your question is there, the last answer is an older one.
+      const there = (!home || chatNow() === home) && (await waitFor(() => holds(prompt, !home && seen), 8000));
+      if (home ? chatNow() !== home : !there && userMsgs() > 0) return post({ id, elsewhere: true });
+      if (chatNow()) homeIs(id, chatNow());
       askedHere = true;
       post({ id, sent: true });
       return readReply(id, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old, undefined, prompt);
@@ -1337,17 +1350,17 @@
       busy = busy
         .then(job)
         .catch((err) => fail(reqId, NOT_SENT, String((err && err.stack) || err)))
-        .finally(() => (working.delete(reqId), homes.delete(reqId)));
+        .finally(() => (working.delete(reqId), homes.delete(reqId), (doubt = 0)));
     };
     chrome.runtime.onMessage.addListener((m, _sender, reply) => {
       if (!m || window.__marginRetiredWorker) return;
       if (m.type === "gpt-do-ask") run(m.reqId, () => ask(m.reqId, m.prompt, !!m.wantUrl, m.image || null));
-      else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt, m.home));
+      else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt, m.home, !!m.seen));
       else if (m.type === "gpt-tick") {
         // Margin's background part checks this tab still has the question, and wakes it up
         frame();
         wake();
-        reply({ has: working.has(m.reqId), home: homes.get(m.reqId) });
+        reply({ has: working.has(m.reqId) });
       } else if (m.type === "gpt-fresh") {
         // Already on a fresh, empty chat at that address? Then there's no page to reload.
         let same = false;

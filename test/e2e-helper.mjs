@@ -474,22 +474,54 @@ if (timingOnly) {
       ok(/\/c\//.test(first) && mine !== first && h.url() === first && whole, `you open another chat of Margin's own in its tab: its answer never lands in your note ${JSON.stringify([(await card.innerText()).slice(-90)])}`);
       await h.close();
     }
-    for (const what of ["bold", "LATELY"]) {
-      const { card } = await ask("Why another kept chat?");
+    for (const what of ["in bold", "late", "late, and it's short"]) {
+      // (short: the chat's first question has the same words)
+      const [before, q] = { "in bold": ["Why another kept chat?", "**Which** HALFWAY bold harmonics vanish?"], late: ["Why another kept chat?", "Which HALFWAY LATELY harmonics vanish?"] }[what] || ["LATELY short, asked before?", "LATELY short"];
+      const { card } = await ask(before);
       if (!(await card.locator(".foot textarea").isVisible())) await card.locator(".title").first().click();
-      await card.locator(".foot textarea").fill(`**Which** HALFWAY ${what} harmonics vanish?`);
+      await card.locator(".foot textarea").fill(q);
       await card.locator(".foot textarea").press("Enter");
       let h = null;
-      for (let i = 0; i < 150 && !h; i++, await page.waitForTimeout(100)) {
-        const t = await helperTab(`HALFWAY ${what}`);
-        if (t && (await t.evaluate((w) => String(window.__lastQ || "").includes(w) && ([...document.querySelectorAll("div[data-response-body]")].at(-1) || {}).innerText.length > 20, `HALFWAY ${what}`).catch(() => false))) h = t;
-      }
-      await page.waitForTimeout(what === "bold" ? 100 : 2500); // (at once, and once Margin knows the chat)
+      for (let i = 0; i < 150 && !h; i++, await page.waitForTimeout(100))
+        for (const t of ctx.pages()) if (await t.evaluate((q) => String(window.__lastQ || "").trim() .startsWith(q) && !String(window.__lastQ).includes("asked before") && ([...document.querySelectorAll("div[data-response-body]")].at(-1) || {}).innerText.length > 20, q).catch(() => false)) h = t;
+      await page.waitForTimeout(what === "in bold" ? 100 : 2500); // (at once, and a while later)
       await h.reload();
       const whole = await card.locator(".a", { hasText: "Kept answer number 2 of this chat, all of it." }).waitFor({ timeout: 20000 }).then(() => true, () => false);
-      ok(whole && (await went(`HALFWAY ${what}`)) === 1, `a follow-up, its chat reloads half-way and shows your question ${what === "bold" ? "in bold" : "late"}: asked once, the whole answer (asked ${await went(`HALFWAY ${what}`)} times) ${JSON.stringify((await card.locator(".a").last().innerText()).slice(-60))}`);
+      const times = await page.evaluate((q) => localStorage.getItem("went").split("\n").filter((x) => x.startsWith(q.slice(0, 40)) && !x.includes("asked before")).length, q);
+      ok(whole && times === 1, `a follow-up, its chat reloads half-way and shows your question ${what}: asked once, the whole answer (asked ${times} times) ${JSON.stringify((await card.locator(".a").last().innerText()).slice(-60))}`);
+    }
+    // ...and one that gets its address with a full page load, before Margin knows it
+    for (const [what, q] of [["as you typed it", "LANDSplain, which vanish?"], ["with its formula typeset", "Why is $x^2+alpha$ odd, LANDSmath?"], ["cut short", "LANDScut, which vanish?"]]) {
+      const r = await ask(q, { wait: 30000 });
+      await page.waitForTimeout(500);
+      const w = q.match(/LANDS\w+/)[0];
+      ok((await went(w)) === 1 && !r.error && /Kept answer number 1/.test(r.text), `a new chat's page loads again, your question shown ${what}: asked once, answered (asked ${await went(w)} times, ${r.done} ms) ${r.error}`);
     }
     await sw().evaluate(() => chrome.storage.local.set({ saveGptHistory: false }));
+    await closeHelpers();
+    {
+      // the site shows another chat of yours without loading a page
+      const { h, card } = await half("HALFWAY then a chat about dinner, why?");
+      await h.evaluate(() => {
+        history.pushState(null, "", "/c/99999999-3456-7890-abcd-ef1234567890");
+        for (const m of document.querySelectorAll("[data-user-message-bubble], [data-chatgpt-assistant-response]")) m.remove();
+        addUser("What should I cook tonight?");
+        const { turn, body } = addTurn();
+        body.innerHTML = "<p>Lasagne, with a green salad and some bread on the side.</p>";
+        turn.setAttribute("data-final-response", "");
+      });
+      let dinner = false;
+      let whole = false;
+      for (let i = 0; i < 300 && !whole; i++, await page.waitForTimeout(100)) {
+        const t = await card.locator(".a").textContent().catch(() => "");
+        dinner = dinner || /Lasagne/.test(t);
+        whole = /^\s*Simply: a square wave .* line up with it\.\s*$/.test(t);
+      }
+      ok(whole && !dinner && /99999999/.test(h.url()), `...also without a page load: not for a moment ${JSON.stringify({ whole, dinner })}`);
+      await h.close();
+    }
+    const temp = await ask("TEMPID, why?", { wait: 30000 });
+    ok((await went("TEMPID")) === 1 && !temp.error && /line up with it/.test(temp.text), `a temporary chat with an address of its own: asked once, answered (asked ${await went("TEMPID")} times) ${temp.error}`);
     await closeHelpers();
   }
 
