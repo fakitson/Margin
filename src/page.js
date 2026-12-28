@@ -185,7 +185,7 @@
   // (its line is in a box that scrolls: the wheel on the note scrolls that box)
   globalThis.MarginMd.wheels(shadow, (card) => {
     const rec = [...cards.values()].find((r) => r.card === card);
-    return rec && rec.home ? rec.home.box : null;
+    return rec && rec.range ? homeFor(rec).box : null;
   });
 
   // Dark or light: what's really behind the line (the first solid background from there up).
@@ -1490,6 +1490,7 @@ ${globalThis.MarginMd.css}
   // A study session is on (src/sessions.js, kept by the background): a new note on a website goes
   // into it too, when you ask its first question.
   function joinSession(note) {
+    if (PRIVATE) return; // (nothing of a private window is written down)
     chrome.runtime
       .sendMessage({ type: "session-note", sid: "active", id: note.id, key: keyOf(note), site: "web" })
       .then((r) => {
@@ -1639,22 +1640,25 @@ ${globalThis.MarginMd.css}
   // name, which the browser lets go of when that page is gone: while another tab with this page
   // is at it, this one waits and takes the answer from there. Else it's asked for again (one the
   // background still has isn't asked twice: it goes by the same reqId).
-  const elsewhere = new Set(); // ids of the notes another tab may still be answering
+  const elsewhere = new Map(); // ids of the notes another tab may still be answering → the latest try
   async function resume(note) {
     const key = keyOf(note);
     const turn = note.turns.at(-1);
     const had = turn.a;
     turn.a = ""; // (the three dots turn until it's here)
     note.busy = true;
-    elsewhere.add(note.id);
-    const still = () => !retired && notes.includes(note) && note.busy;
+    const me = { had };
+    elsewhere.set(note.id, me);
+    const mine = () => elsewhere.get(note.id) === me; // (you deleted it and took that back: a later try sees to it)
+    const still = () => !retired && notes.includes(note) && note.busy && mine();
     await seen();
-    // Just asked in another tab: its question is saved a moment before the lock is there
+    // Just asked in another tab: its question is saved a moment before the lock is there (as in the chats)
     await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(0, (note.unfinished || 0) + 1000 - Date.now()))));
     if (navigator.locks) await navigator.locks.request(lockOf(note.id), () => {}).catch(() => {});
     const r = still() && (await disk.get(key).catch(() => ({})));
-    elsewhere.delete(note.id);
-    if (!still()) return;
+    const goes = still();
+    if (mine()) elsewhere.delete(note.id);
+    if (!goes) return;
     const now = ((r[key] || {}).notes || []).find((n) => n.id === note.id);
     note.busy = false;
     if (now && !now.unfinished) {
@@ -1664,7 +1668,9 @@ ${globalThis.MarginMd.css}
       render(note);
       return void goOn(note);
     }
-    if (!inTime(note)) return render(Object.assign(note, { turns: now ? now.turns : note.turns, error: cutOff(now || note) }));
+    // (as it's stored: when it failed in the other tab, that's said here too, and not asked again)
+    const { turns, unfinished, reqId } = now || note;
+    if (!inTime({ unfinished })) return render(Object.assign(note, { turns, unfinished, reqId, error: cutOff(now || note) }));
     await askAgain(note, had);
   }
   // No connection: a question waits, and goes out by itself once you're back (as in the chats)
@@ -2116,15 +2122,26 @@ ${globalThis.MarginMd.css}
   function takeAway(note) {
     const i = notes.indexOf(note);
     if (i < 0) return;
+    const { had } = elsewhere.get(note.id) || {}; // (what had arrived of an answer that's fetched again)
     takeOff(note, true);
     if (!note.turns.length) return; // a question box you closed: nothing to undo
     dropped.add(note);
-    if (filed && note.url === shownFor) filed.delete(note.id), save();
+    if (filed && note.url === shownFor) filed.delete(note.id), cutAt.set(note.id, Date.now()), save();
     else saveApart(note, "gone");
     const key = keyOf(note);
     if (note.session) chrome.runtime.sendMessage({ type: "session-unnote", key, id: note.id }).catch(() => {}); // (out of its session too)
     return () => {
       dropped.delete(note);
+      cutAt.delete(note.id);
+      backAt.set(note.id, Date.now());
+      if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
+      // (another window with this page may have put it back already: the one with the most answers stays, never both)
+      const twin = notes.find((n) => n.id === note.id);
+      const answers = (n) => n.turns.filter((t) => t.a).length;
+      if (twin && answers(twin) >= answers(note)) return;
+      if (twin) takeOff(twin);
+      elsewhere.delete(note.id);
+      if (had && !note.turns.at(-1).a) note.turns.at(-1).a = had;
       note.busy = running.has(note.id);
       if (!ownPage(note)) saveApart(note, "back"); // (you've gone on to another page)
       else {
@@ -2132,9 +2149,10 @@ ${globalThis.MarginMd.css}
         anchor(note);
         render(note);
         save();
-        goOn(note);
+        // (its answer was still to come: saved first, then it's fetched)
+        if (note.unfinished && !note.busy && inTime(note)) write().then(() => notes.includes(note) && !note.busy && (resume(note), render(note)));
+        else goOn(note);
       }
-      if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});
     };
   }
 
@@ -2269,6 +2287,11 @@ ${globalThis.MarginMd.css}
   // page with this address has them, see at). Another tab with this page, your notes page or your
   // other computer may change them too: then this tab follows (take), so its saves undo nothing.
   let filed = null; // Map id → note (null: not read yet)
+  // Deleted in this tab just now (id → when). It's saved along for a few seconds (gone), so another
+  // tab that saves in the same moment knows it's deleted, and doesn't put it in again.
+  const cutAt = new Map();
+  const backAt = new Map(); // (and when you took it back with Undo: a mark from before that doesn't count)
+  const justCut = () => [...cutAt].filter(([id, t]) => Date.now() - t < 10e3 && !filed.has(id));
   let shut = false; // (it couldn't be read)
   let odd = []; // (what this version can't read of them: it stays as it is)
   const readable = (n) => !!n && !!n.id && Array.isArray(n.turns) && n.turns.length > 0;
@@ -2302,7 +2325,7 @@ ${globalThis.MarginMd.css}
       const updated = Date.now();
       const title = address() === shownFor || !filed.size ? pageTitle() : list.at(-1).pageTitle;
       const key = `margin-web:${shownFor}`;
-      const done = await (list.length ? disk.set({ [key]: { title, url: shownFor, ...IS_PDF, updated, by: sign(), notes: list } }) : disk.remove(key)).then(() => true, () => false);
+      const done = await (list.length ? disk.set({ [key]: { title, url: shownFor, ...IS_PDF, updated, by: sign(), ...(justCut().length ? { gone: Object.fromEntries(justCut()) } : {}), notes: list } }) : disk.remove(key)).then(() => true, () => false);
       fails = done ? 0 : fails + 1;
       if (!done && !saveTimer && key === `margin-web:${shownFor}`) {
         saveTimer = setTimeout(write, Math.min(fails, 10) * 1000); // (once more in a moment)
@@ -2357,11 +2380,14 @@ ${globalThis.MarginMd.css}
     const all = (rec || {}).notes || [];
     odd = all.filter((n) => !readable(n));
     filed = new Map(all.filter(readable).map((n) => [n.id, queue.tidy(n)]));
+    const at = Date.now();
+    for (const [id, t] of cutAt) if (at - t < 1500 && filed.delete(id)) again = true; // (you just deleted it here)
+    const gone = (rec || {}).gone || {};
     for (const n of notes.filter((x) => x.url === shownFor && x.turns.length)) {
       const t = filed.get(n.id);
       if (!t && had && had.has(n.id)) {
         // deleted elsewhere, or two tabs saved at the same moment: then this one's goes in again
-        if (rec && Math.abs((rec.updated || 0) - (wrote.get(n.id) || 0)) < 1000) again = true;
+        if (rec && !(at - gone[n.id] < 10e3 && gone[n.id] > (backAt.get(n.id) || 0)) && Math.abs((rec.updated || 0) - (wrote.get(n.id) || 0)) < 1000) again = true;
         else takeOff(n);
       } else if (!t && !had && worth(n)) again = true; // (made before they could be read)
       const on = n.busy && elsewhere.has(n.id) && t && t.turns.length > n.turns.length; // (the other tab is at its next question)
@@ -2882,6 +2908,11 @@ ${globalThis.MarginMd.css}
     }
     return home;
   }
+  // (where its line is now: looked up anew now and then, see keepUp)
+  function homeFor(rec) {
+    const at = rec.range.commonAncestorContainer;
+    return (rec.home = rec.home || homeOf(at.nodeType === 1 ? at : at.parentElement));
+  }
   const shutAway = (range, line) => {
     const at = range.commonAncestorContainer;
     return !PDF && globalThis.MarginLayer.shutAway(at.nodeType === 1 ? at : at.parentElement, line, range.getClientRects()[0]);
@@ -2940,9 +2971,7 @@ ${globalThis.MarginMd.css}
         it.top = Math.min(...here.map((q) => q.top)) + sy;
         it.bottom = Math.max(...here.map((q) => q.bottom)) + sy;
         it.mid = it.first.top + Math.min(it.first.bottom - it.first.top, n.kind === "picture" ? 36 : 60) / 2;
-        const at = rec.range.commonAncestorContainer;
-        if (!rec.home) rec.home = homeOf(at.nodeType === 1 ? at : at.parentElement);
-        if (rec.home.stays) follows = true;
+        if (homeFor(rec).stays) follows = true;
         if (rec.home.box) {
           const b = rec.home.box.getBoundingClientRect();
           it.clip = { top: b.top + sy, bottom: b.bottom + sy, small: b.height < innerHeight * 0.6 };
@@ -3136,7 +3165,8 @@ ${globalThis.MarginMd.css}
       const seen = !it.behind && (c ? it.y < c.bottom && it.y + it.h > c.top : !(it.side && it.out));
       setS(card, "visibility", seen ? "" : "hidden");
       setS(card, "zIndex", String(it.z || "")); // (in a stack: each over the one above it)
-      setS(card, "clipPath", c && seen && (it.y < c.top || it.y + it.h > c.bottom) ? `inset(${Math.max(it.y < c.top ? 0 : -60, c.top - it.y)}px -60px ${Math.max(it.y + it.h > c.bottom ? 0 : -60, it.y + it.h - c.bottom)}px)` : "");
+      rec.cut = c && seen && (it.y < c.top || it.y + it.h > c.bottom) ? c : null;
+      setS(card, "clipPath", rec.cut ? `inset(${Math.max(it.y < c.top ? 0 : -60, c.top - it.y)}px -60px ${Math.max(it.y + it.h > c.bottom ? 0 : -60, it.y + it.h - c.bottom)}px)` : "");
       if (!it.first || it.out || it.behind || it.over || rec.under || n.kind === "summary") continue;
       // it meets the note level with the text, so it's straight whenever the note reaches that far
       // (and it stays with the note while that glides)
@@ -3229,6 +3259,12 @@ ${globalThis.MarginMd.css}
     }
     return null;
   };
+  // From where to where a note shows: one beside a box that scrolls is cut off where that box ends
+  function shownPart(rec) {
+    const b = rec.card.getBoundingClientRect();
+    const cut = rec.cut || { top: -Infinity, bottom: Infinity };
+    return { left: b.left, right: b.right, top: Math.max(0, b.top, cut.top - scrollY), bottom: Math.min(innerHeight, b.bottom, cut.bottom - scrollY) };
+  }
   // Where the notes are that show now: the middle of each, its top and its foot
   function noteSpots() {
     const spots = [];
@@ -3236,9 +3272,8 @@ ${globalThis.MarginMd.css}
       const rec = cards.get(n.id);
       const card = rec && rec.card;
       if (!card || n.id === big.id || card.style.visibility === "hidden" || card.classList.contains("away")) continue;
-      const b = card.getBoundingClientRect();
-      const [from, to] = [Math.max(0, b.top), Math.min(innerHeight, b.bottom)];
-      if (to - from > 12 && b.width) for (const y of to - from > 90 && !lookout.slow() ? [(from + to) / 2, from + 6, to - 6] : [(from + to) / 2]) spots.push([(b.left + b.right) / 2, y, rec]);
+      const { left, right, top: from, bottom: to } = shownPart(rec);
+      if (to - from > 12 && right > left) for (const y of to - from > 90 && !lookout.slow() ? [(from + to) / 2, from + 6, to - 6] : [(from + to) / 2]) spots.push([(left + right) / 2, y, rec]);
     }
     return spots;
   }
@@ -3288,11 +3323,11 @@ ${globalThis.MarginMd.css}
     // 4. and every note must still be there to see and to press
     if (under.length && !over.size)
       for (const [sx, sy, rec] of spots) {
-        // (this may be a few frames later: only where that note still is, or the page scrolled on)
-        const b = rec.card && rec.card.getBoundingClientRect();
-        if (!b || sx < b.left || sx > b.right || sy < b.top || sy > b.bottom || rec.card.style.visibility === "hidden" || rec.card.classList.contains("away")) continue;
         const hit = document.elementFromPoint(sx, sy);
-        if (hit && hit !== host && !ofBar(hit)) {
+        // (this may be a few frames later: only where that note still is, or the page scrolled on)
+        const b = rec.card && rec.card.style.visibility !== "hidden" && !rec.card.classList.contains("away") && shownPart(rec);
+        const still = b && sx > b.left && sx < b.right && sy > b.top + 2 && sy < b.bottom - 2;
+        if (still && hit && hit !== host && !ofBar(hit)) {
           stubborn = true;
           return goTo(TOP, []);
         }

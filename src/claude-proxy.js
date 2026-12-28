@@ -204,9 +204,11 @@
     }
     // you're writing a question on a website: have its side chat ready by the time you press Enter
     if (m && m.type === "proxy-warm") {
-      API.getOrgId().then(() => sideChat(0, false)).catch(() => {});
-      return reply({ ok: true });
+      // (ok once claude.ai answers as you: not on its login page, or while it checks your browser)
+      API.getOrgId().then(() => (reply({ ok: true }), sideChat(0, false)), () => reply({ ok: false })).catch(() => {});
+      return true;
     }
+    if (m && m.type === "proxy-has") return void reply({ has: going.has(m.reqId) });
     if (!m || m.type !== "proxy-ask") return;
     run(m);
     reply({ ok: true });

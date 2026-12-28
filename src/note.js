@@ -187,7 +187,12 @@ globalThis.MarginNote = {
     // questions answered here (n) that it doesn't have yet go back in. Null: it has them all.
     function putBack(n, t, at) {
       if (Math.abs((at || Date.now()) - (wrote.get(n.id) || 0)) > 1500) return null;
-      const more = n.turns.filter((x) => x.a && !t.turns.some((y) => y.q === x.q));
+      const theirs = t.turns.map((y) => y.q); // (each counts once: "Simpler" twice is two questions)
+      const more = n.turns.filter((x) => {
+        const i = theirs.indexOf(x.q);
+        if (i >= 0) theirs.splice(i, 1);
+        return x.a && i < 0;
+      });
       if (!more.length) return null;
       const waits = t.turns.length && !t.turns.at(-1).a ? 1 : 0; // (one that waits for its answer stays the last)
       return [...t.turns.slice(0, t.turns.length - waits), ...more, ...t.turns.slice(t.turns.length - waits)];

@@ -113,8 +113,12 @@ var __marginMain = () => {
   // other computer, may change it too: this tab follows, note by note (take), so its saves undo nothing.
   let filed = new Map(); // id → the note
   let filedTrash = new Set(); // ids
+  const cutAt = new Map(); // id → when this tab saved that you deleted it
+  const backAt = new Map(); // ...and that you restored it (saved along for a few seconds, so the other tabs know: back)
   function nowFiled(notes, trash, savedAt) {
     const had = filed;
+    if (savedAt) for (const n of trash || []) if (!filedTrash.has(n.id)) cutAt.set(n.id, savedAt);
+    if (savedAt) for (const n of notes) if (filedTrash.has(n.id)) backAt.set(n.id, savedAt);
     filed = new Map(notes.map((n) => [n.id, said(n)]));
     filedTrash = new Set((trash || []).map((n) => n.id));
     if (savedAt) for (const [id, n] of filed) if (had.get(id) !== n) wrote.set(id, savedAt);
@@ -144,6 +148,8 @@ var __marginMain = () => {
       if (shown) {
         data.by = sign();
         nowFiled(s.notes, s.trash, s.updated);
+        const back = [...backAt].filter(([, t]) => s.updated - t < 5000);
+        if (back.length) data.back = Object.fromEntries(back);
       }
       const now = [filed, filedTrash];
       const before = sure;
@@ -4404,11 +4410,11 @@ ${followRule(note, turn.q)}`;
           setS(it.rec.card, "top", `${Math.round(top)}px`);
         }
         total += hs[i] + 10;
-        // (from under the line; from a line of code, down the side of its block)
+        // (from under the line, also in a list, where the note's room is part of the point; from a line of code, down the side of its block)
         const strong = it.composer || it.note.id === focusedId;
         const inside = it.el.matches(CODE_SEL) && partRange(it.el, it.composer ? composer.part : it.note.part);
         if (inside) svg += elbow(it.r.left - 7, it.r.top + midOf(it.r), mr.left + 20, top + HEAD_Y, colorOf(it.note), strong);
-        else svg += elbow((markStart(it.el) ?? it.r.left - 8) + 1, boxOf(it.el).bottom + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
+        else svg += elbow((markStart(it.el) ?? it.r.left - 8) + 1, Math.min(boxOf(it.el).bottom, sr.top) + 3, mr.left + 20, top + HEAD_Y, colorOf(it.note), strong, false);
       });
     }
     if (shown && !closes) scrollAlong(...shown, scroller, vpTop, vpBottom); // (first the text closes up, then the chat scrolls to show it: one thing at a time)
@@ -5067,13 +5073,19 @@ ${followRule(note, turn.q)}`;
     const had = filed;
     const { notes, trash, odd } = fromStore(rec);
     store.odd = odd;
-    const cut = (store.trash || []).filter((n) => !filedTrash.has(n.id)); // deleted here just now, not saved yet
+    // deleted here just now: not saved yet, or the other tab saved in the same moment and still has it
+    // (by this computer's clock: the other one's may be off)
+    const back = (rec && rec.back) || {};
+    const late = (n) => Date.now() - (cutAt.get(n.id) || 0) < 1500 && !(back[n.id] >= cutAt.get(n.id)) && notes.some((x) => x.id === n.id);
+    const cut = (store.trash || []).filter((n) => !filedTrash.has(n.id) || late(n));
+    // (restored here just now, and the other tab saved its older copy in the same moment: it stays)
+    const kept = (id) => Date.now() - (backAt.get(id) || 0) < 1500 && trash.some((x) => x.id === id && (x.deletedAt || 0) < backAt.get(id));
     nowFiled(notes, trash);
     let again = cut.length > 0;
     for (const n of [...store.notes]) {
       if (filed.has(n.id)) continue;
       // deleted there; or both tabs saved at the same moment: then this one's goes in again
-      if (had.has(n.id) && (filedTrash.has(n.id) || (wrote.get(n.id) || 0) < ((rec && rec.updated) || Date.now()) - 1500)) takeOff(n);
+      if (!kept(n.id) && had.has(n.id) && (filedTrash.has(n.id) || (wrote.get(n.id) || 0) < ((rec && rec.updated) || Date.now()) - 1500)) takeOff(n);
       else again = true;
     }
     const fresh = [];

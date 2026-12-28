@@ -68,7 +68,8 @@ const PAGE_CSS = `${OPENS}
   .top .drop { position: absolute; right: 24px; top: 56px; width: 320px; height: 420px; background: #fff; border: 1px solid #ccc; display: none; }
   .top.open .drop { display: block; }`;
 function webPage() {
-  const html = read("mock-wiki.html").replace("</style>", `${PAGE_CSS}</style>`);
+  let html = read("mock-wiki.html").replace("</style>", `${PAGE_CSS}</style>`);
+  if (kind === "box") html = html.replace(/<main/, '<div id="pane" style="height: 640px; overflow: auto"><div class="own" style="position: sticky; top: 0; height: 44px; background: #fff; border-bottom: 1px solid #ccc; z-index: 5"></div><main').replace("</main>", "</main></div>");
   const top = '<div class="top"><button id="menu" onclick="this.parentElement.classList.toggle(\'open\')">Menu</button><div class="drop"></div></div><div class="drawer"></div>';
   return kind === "one" ? html.replace(/<body([^>]*)>/, `<body$1><div id="app" style="isolation: isolate">${top}`).replace("</body>", "</div></body>") : html.replace(/<body([^>]*)>/, `<body$1>${top}`);
 }
@@ -383,19 +384,17 @@ if (only !== "web") {
     await chat([0, 1].map((i) => noteOf(i)));
     const b = await S('.card[data-id="p1"]').boundingBox();
     await put(`<div class="menu" style="left: ${b.x + 20}px; top: ${b.y - 20}px"></div>`);
-    await wait(300);
-    ok((await seen()) === "margin, menu, margin", "chat: a menu opens over a note: that one is under it, the others can still be pressed", await seen());
+    // (soon: half a second at most on a computer 20 times slower; how quick it is, the dialog above checks)
+    ok((await soon("margin, menu, margin", 4000)) === "margin, menu, margin", "chat: a menu opens over a note: that one is under it, the others can still be pressed", await seen());
     await take();
     await wait(300);
     await put('<div class="drawer"></div>');
     await wait(100);
     await page.evaluate(() => document.addEventListener("keydown", (e) => e.key === "F9" && document.querySelector(".drawer").classList.toggle("open")));
     await page.keyboard.press("F9");
-    await wait(700);
-    ok((await seen()) === all("drawer open", 3), "chat: a drawer slides in over the notes: they're under it", await seen());
+    ok((await soon(all("drawer open", 3), 4000)) === all("drawer open", 3), "chat: a drawer slides in over the notes: they're under it", await seen());
     await page.keyboard.press("F9");
-    await wait(700);
-    ok((await seen()) === all("margin", 3), "chat: ...and back when it's gone", await seen());
+    ok((await soon(all("margin", 3), 4000)) === all("margin", 3), "chat: ...and back when it's gone", await seen());
     await take();
   }
 
@@ -509,7 +508,8 @@ if (only !== "chat") {
         const l = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => ({ t: c.querySelector(".title").textContent, b: c.getBoundingClientRect() }));
         const on = [];
         l.forEach((x, i) => l.slice(i + 1).forEach((y) => { const [w, h] = [Math.min(x.b.right, y.b.right) - Math.max(x.b.left, y.b.left), Math.min(x.b.bottom, y.b.bottom) - Math.max(x.b.top, y.b.top)]; if (w > 1 && h > 1) on.push(`${x.t} / ${y.t}: ${Math.round(h)}`); })); // prettier-ignore
-        return { on, seen: l.map((x) => x.t) };
+        const away = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card, .dot")].filter((c) => getComputedStyle(c).visibility === "hidden" || !c.matches(".card")).map((c) => [c.className, c.innerText.slice(0, 40), c.style.visibility, Math.round(c.getBoundingClientRect().top)]);
+        return { on, seen: l.map((x) => x.t), away, asked: l.map((x) => Math.round(x.b.top)), page: scrollY, box: [document.getElementById("scroller").scrollTop, Math.round(document.getElementById("scroller").getBoundingClientRect().top)] };
       });
     const rest = await over();
     ok(!rest.on.length && rest.seen.length === 5, "website: notes on lines in a small scrolling box and on the lines around it never lie on each other", rest);
@@ -529,6 +529,8 @@ if (only !== "chat") {
     await page.evaluate(() => scrollTo(0, document.getElementById("scroller").getBoundingClientRect().top + scrollY - 330));
     await wait(300);
     for (const [sel, q] of [["#m2", "Written how?"], ["#in1", "Half empty?"], ["#scroller p:nth-child(3)", "Salty below?"], ["#tail", "Why shoes?"]]) await askAt(sel, q);
+    // (the box scrolls along with an answer, further on a slow computer: a line it took out of sight takes its note with it)
+    await page.evaluate(() => (document.getElementById("scroller").scrollTop = 0));
     await wait(800);
     const cols = await over();
     ok(!cols.on.length && cols.seen.length === 5, "website: ...also where one of them reaches into two columns of notes", cols);
@@ -583,6 +585,35 @@ if (only !== "chat") {
     await page.evaluate(() => scrollTo(0, 0));
     for (const t0 = Date.now(); (foot = await look())[0] !== "cookies" && Date.now() - t0 < 2500; ) await wait(50);
     ok(foot[0] === "cookies", "website: ...also after a lot of scrolling on a slow computer", foot);
+  }
+  {
+    // on a slow computer you scroll while Margin is still looking what lies over its notes
+    await web();
+    const y = await S(CARD).first().boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    for (let i = 0; i < 24; i++) {
+      await page.mouse.wheel(0, i % 2 ? -400 : 400);
+      await wait(150 + i * 12);
+    }
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    await page.mouse.wheel(0, -2000);
+    await wait(300);
+    await page.mouse.wheel(0, Math.round(y.y + y.height / 2 - 30));
+    await wait(900);
+    const at = await page.evaluate(() => { const c = document.querySelector("margin-page").shadowRoot.querySelector(".card").getBoundingClientRect(); const h = document.elementFromPoint((c.left + c.right) / 2, 30); return [h.className || h.localName, Math.round(c.top)]; }); // prettier-ignore
+    ok(at[0] === "top" && at[1] < 30, "website: ...also after scrolling about on a slow computer", at);
+  }
+  {
+    // the text scrolls in a box, with a bar of its own: a note is cut off where that box ends
+    await web("box");
+    for (let i = 0; i < 16; i++) {
+      await page.mouse.move(500, 500);
+      await page.mouse.wheel(0, 30);
+      await wait(260);
+    }
+    const z = await page.evaluate(() => +getComputedStyle(document.querySelector("margin-page")).zIndex);
+    ok(z < 5, "website, its text in a box that scrolls: the notes stay under the bar of that box", z);
   }
   {
     // A note made bigger lies over the header, from its first frame to its last (the shade behind it, too)
