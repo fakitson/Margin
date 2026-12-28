@@ -100,7 +100,7 @@
 ## After v1.5.3
 
 - **Tests on the release:** ours 72 of 72. GitHub's had reds; it went out before they ended, on the Product Owner's word.
-- **One led to a real bug:** a follow-up could vanish with two computers. Fixed, not released yet.
+- **One led to a real bug:** a follow-up could vanish with two computers. In v1.5.4.
 - **The others were the tests' own fault.** Fixed.
-- **The welcome page** missed a very quick first double-click. Fixed, not released yet.
+- **The welcome page** missed a very quick first double-click. In v1.5.4.
 - **Nothing jumps when the answer comes in,** on a busy computer too. Fixed, not released yet.
