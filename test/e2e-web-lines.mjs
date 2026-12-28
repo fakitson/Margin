@@ -55,6 +55,7 @@ const MATHS_PAGE = `<!doctype html><title>Pool maths</title><style>${fs.readFile
 const SAID = ["The wall holds the beam, so nothing turns there.", "Doubling the length makes the tip move eight times as far."];
 const NEAR = ["A longer beam bends more.", "Its tip moves eight times as far when you double it."];
 const boxed = (tag, css, said = SAID) => said.join(" ").split(" ").map((w) => `<${tag} style="${css}">${w}</${tag}>`).join("");
+let edited = ""; // a page whose author changes it
 const ALOUD = `<!doctype html><title>Read along</title><style>body{font:17px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 900px 180px}</style><main><h1>Read along</h1><p>Press a word to hear it. The text lights up while it is read to you.</p>
 <p id="row" style="display:flex;flex-wrap:wrap;gap:0 5px">${boxed("span", "")}</p><div id="near" style="margin:30px 0">${boxed("div", "display:inline-block;margin-right:5px", NEAR)}</div>
 <h2 id="moves" style="display:flex;gap:9px">${["Why", "beams", "bend", "down"].map((w) => `<span>${[...w].map((c) => `<i style="display:inline-block;font-style:normal">${c}</i>`).join("")}</span>`).join("")}</h2>
@@ -81,6 +82,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     if (p.endsWith("/Columns")) return res.writeHead(200, { "content-type": "text/html" }), res.end(COLUMNS);
     if (p.endsWith("/Tips")) return res.writeHead(200, { "content-type": "text/html" }), res.end(TIP);
     if (p.endsWith("/Edge_to_edge")) return res.writeHead(200, { "content-type": "text/html" }), res.end(FULL);
+    if (p.endsWith("/Edited")) return res.writeHead(200, { "content-type": "text/html" }), res.end(edited);
     if (p.endsWith("/Read_along")) return res.writeHead(200, { "content-type": "text/html" }), res.end(ALOUD);
     if (p.endsWith("/Pool_maths")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MATHS_PAGE);
     if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
@@ -1594,6 +1596,39 @@ await clearAll();
   await pause(400);
   const msg = await S(".toast").boundingBox();
   ok(msg && near(msg.x + msg.width / 2, 720, 1), "...in the middle of the window, at the bottom", msg);
+}
+
+// ---------- the page's author changed a word in your line ----------
+{
+  const page0 = (lines) => `<!doctype html><title>Edited</title><style>body{font:17px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 900px 180px}</style><main><h1>Edited</h1>${lines.map((l, i) => `<p id="l${i}">${l}</p>`).join("")}</main>`;
+  const LINES = [
+    "Limpets cling to the rock with a strong foot when the waves come in.",
+    "Mussels close their shells to keep water inside. Barnacles do the same with small plates.",
+    "Press the red button for 2 seconds to start the pump.",
+    "Press the red button for 9 seconds to stop the pump.",
+    "The highest tides of the year come close to the equinox in March and September, when the sun is over the equator.",
+  ];
+  await clearAll();
+  edited = page0(LINES);
+  await page.goto("https://wiki.example/wiki/Edited");
+  await pause(700);
+  for (const [i, w] of [[0, "cling"], [2, "button"], [4, "highest"]]) await dbl(`#l${i}`, w), await ask("why?");
+  await pause(600);
+  edited = page0([
+    "Limpets hold to the rock with a strong foot when the waves come in.",
+    "Mussels close their shells to keep water inside. Most barnacles do the same with small plates.",
+    LINES[3], // (its line is gone, only the one like it is left)
+    "Something new about the shore.",
+    "Highest of all are the tides that come close to the equinox in March and September, when the sun is over the equator.",
+  ]);
+  await page.goto("https://wiki.example/wiki/Edited");
+  await pause(1500);
+  const lit = await page.evaluate(() => [...CSS.highlights.values()].flatMap((h) => [...h].map((q) => q.toString())));
+  const has = (t) => lit.some((x) => x.replace(/\s+/g, " ").trim() === t);
+  ok(has("Limpets hold to the rock with a strong foot when the waves come in."), "a page's author changed a word in your line: the note is still beside it", lit);
+  ok(has("Highest of all are the tides that come close to the equinox in March and September, when the sun is over the equator."), "...or its start was written anew", lit);
+  ok(!lit.some((x) => /9 seconds/.test(x)), "...but a line with another number is another line", lit);
+  await clearAll();
 }
 
 // ---------- beside a fact box, in a small window ----------

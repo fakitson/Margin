@@ -119,3 +119,4 @@
 - **Formulas, third look:** a plain one no longer shows half (`10^-`) while the answer arrives, and very long nonsense text can't slow a page down. Not released yet.
 - **Stray signs:** 52 kinds of answer text tried; keys, underlined, marked, tips and footnotes showed their signs, now drawn. Not released yet.
 - **Your own questions:** a formula in one is drawn now, in the title as well. Not released yet.
+- **Websites that get edited:** a note keeps its line when a word in it changes. Not released yet.

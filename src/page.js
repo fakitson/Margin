@@ -2546,6 +2546,52 @@ ${globalThis.MarginMd.css}
     setTimeout(() => (index = {}));
     return (index[all] = got);
   }
+  // The page's author changed a word in it: the one place that still says nearly the same. Where
+  // the words before it differ as well, its numbers have to be the same ("Step 2" isn't "Step 3").
+  function nearlyThere(quote, before) {
+    const q = norm(quote);
+    const s = (codeIn(q) ?? q).replace(/\s/g, "");
+    if (PDF || document.readyState !== "complete" || s.length < 24 || s.length > 1200 || /[$|]/.test(s)) return null;
+    const { text, nodes, starts } = textIndex();
+    const pre = norm(before).replace(/\s/g, "").slice(-20);
+    const pairs = (t) => {
+      const m = new Map();
+      for (let i = 1; i < t.length; i++) m.set(t.slice(i - 1, i + 1), (m.get(t.slice(i - 1, i + 1)) || 0) + 1);
+      return m;
+    };
+    const mine = pairs(s);
+    const like = (t) => {
+      let same = 0;
+      for (const [p, n] of pairs(t)) same += Math.min(n, mine.get(p) || 0);
+      return (2 * same) / (s.length + t.length - 2);
+    };
+    const digits = (t) => t.replace(/\D+/g, " ").trim();
+    // (where a sentence or a stretch of text begins or ends, close by)
+    const edge = (k, end) => {
+      for (let d = 0; d <= 14; d++)
+        for (const x of [k - d, k + d]) if (x >= 0 && x <= text.length && (/[.!?…。！？]/.test(text[x - 1] || ".") || (end ? text.length === x : false) || begins.has(x))) return x;
+      return k;
+    };
+    const begins = new Set(starts);
+    const spots = [];
+    const step = Math.max(6, Math.floor((s.length - 10) / 8));
+    for (let o = 0; o + 10 <= s.length; o += step) {
+      const seed = s.slice(o, o + 10);
+      for (let i = text.indexOf(seed), n = 0; i >= 0 && n < 40; i = text.indexOf(seed, i + 1), n++) {
+        const from = edge(Math.max(0, i - o), false);
+        const to = edge(Math.min(text.length, i - o + s.length), true);
+        if (to - from < s.length * 0.7 || spots.some((x) => x.from === from && x.to === to)) continue;
+        const t = text.slice(from, to);
+        const told = pre.length > 11 && text.slice(Math.max(0, from - pre.length), from) === pre;
+        const as = like(t);
+        if (as >= (told ? 0.7 : 0.8) && (told || (s.length >= 32 && digits(t) === digits(s)))) spots.push({ from, to, as: as + told });
+      }
+    }
+    spots.sort((a, b) => b.as - a.as);
+    const [one] = spots;
+    if (!one || spots.some((x) => (x.to <= one.from || x.from >= one.to) && x.as > one.as - 0.1)) return null; // (two of them: which?)
+    return rangeAt(nodes, starts, one);
+  }
   const rangeFor = (quote, before, within) => rangeIn(quote, before, within) || (document.body && !within && textIndex().skipped ? rangeIn(quote, before, null, true) : null);
   function rangeIn(quote, before, within, all) {
     const q = norm(quote);
@@ -2576,7 +2622,9 @@ ${globalThis.MarginMd.css}
       const s = (codeIn(q) ?? q).replace(/\s/g, "");
       hit = look(new RegExp(`${escRe(s.slice(0, 24))}[\\s\\S]{0,${s.length * 2}}?${escRe(s.slice(-24))}`, "g"));
     }
-    if (!hit) return null;
+    return hit && rangeAt(nodes, starts, hit);
+  }
+  function rangeAt(nodes, starts, hit) {
     const spot = (k) => {
       let lo = 0;
       let hi = nodes.length - 1;
@@ -2599,7 +2647,7 @@ ${globalThis.MarginMd.css}
   function anchor(note, range) {
     const rec = cards.get(note.id) || {};
     const onPage = PDF && note.page ? PDF.pageEl(note.page) : null; // (a PDF's note: on its own page first)
-    const r = range || (note.kind === "summary" ? headline() : note.kind === "picture" ? pictureRange(note) : (onPage && rangeFor(asInPdf(note), note.before, onPage)) || rangeFor(asInPdf(note), note.before));
+    const r = range || (note.kind === "summary" ? headline() : note.kind === "picture" ? pictureRange(note) : (onPage && rangeFor(asInPdf(note), note.before, onPage)) || rangeFor(asInPdf(note), note.before) || nearlyThere(note.quote, note.before));
     unmark(rec);
     rec.range = r;
     rec.words = r ? r.toString() : "";

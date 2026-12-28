@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites: the author changes a word in your line, and the note loses its place** (found Dec 28) | Fixed. Next release | Only a long line with its start and end untouched was found again. | The one place that says nearly the same is found too. Never a line with other numbers, never a guess between two. Check in `e2e-web-lines`. |
 | **A formula in your own question stayed raw: "Why is $x^2$ …"** (found Dec 28) | Fixed. Next release | Titles and questions were shown letter by letter. | Drawn in the question, x² in the title. The AI still gets what you typed. Check in `e2e-next-question`. |
 | **Answers with stray signs: `<kbd>`, `<u>`, `==marked==`, `[^1]`, `[!TIP]`** (found Dec 28) | Fixed. Next release | Margin didn't know these. | Drawn as keys, underlined, bold, a small number, "Tip"; none show half while the answer arrives. Checks in `unit-render`. |
 | **Some formulas still looked wrong: rows on one line, "alt;b" for a < b, plain x^2** (found Dec 28) | Fixed. Next release | The AI lost a backslash, wrote signs as for a web page, or left out the $. | Margin puts them right. Also in titles and quotes, and in chemistry (Ca^2+). Code and names like file_1 stay as typed. Checks in `unit-formulas` and `unit-render`. |

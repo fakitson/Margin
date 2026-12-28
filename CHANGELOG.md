@@ -11,6 +11,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Dark mode:** when a page turns dark, your notes turn with it. At once.
 - **Type on, always.** Press Simpler, Copy or the pin, or make a note big: the cursor stays in your note. Words you'd begun to type stay too. Closed the box? Double-click that line again, they're back.
 - **Formulas: a few more the AI writes wrong now look right.** And a plain x^2 or CO_2 is a real x² or CO₂. In your own questions too.
+- **Websites: a page gets edited, your note stays with its line.**
 - **No stray signs in answers.** Keys, underlined and marked words, footnotes and tips look like what they are.
 
 ## v1.5.4
