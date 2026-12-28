@@ -2346,9 +2346,10 @@ ${followRule(note, turn.q)}`;
     if (Math.abs(to - from) <= 2) return;
     // closing to its title: the note closes over what's in it (it's as high as its title when that's gone)
     const folds = to < from && card.matches(".folded, .tight");
-    rec.glide = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)", fill: folds ? "forwards" : "none" });
+    // (backwards, as every glide: a busy browser starts it a moment late, and shows where it ends until then)
+    rec.glide = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)", fill: folds ? "both" : "backwards" });
     const body = card.querySelector(".body");
-    if (body) body.animate({ scrollbarWidth: ["none", "none"], maskImage: ["none", "none"] }, 240); // (what doesn't fit yet will in a moment: no scrollbar for that, and no fade)
+    if (body) body.animate({ scrollbarWidth: ["none", "none"], maskImage: ["none", "none"] }, { duration: 240, fill: "backwards" }); // (what doesn't fit yet will in a moment: no scrollbar for that, and no fade)
     if (!folds) return;
     card.classList.add("folding");
     if (body && !body.scrollTop) body.scrollTop = rec.bodyScroll || 0;
@@ -4284,7 +4285,7 @@ ${followRule(note, turn.q)}`;
         const rises = still && grew && i <= from && rec.dy - dy > 2; // (another line of its answer, or of the one below it)
         if ((slide || rises || eases) && !it.composer && !dragging && rec.dy != null && Math.abs(rec.dy - dy) > 2 && card.style.display !== "none" && card.animate) {
           const by = rec.dy - dy + wayOf(rec);
-          rec.slid = card.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: slide ? 320 : 220, easing: "cubic-bezier(.22,.8,.24,1)" });
+          rec.slid = card.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: slide ? 320 : 220, easing: "cubic-bezier(.22,.8,.24,1)", fill: "backwards" });
           rec.slidBy = by;
         }
         const firstTime = rec.dy == null;
@@ -4443,7 +4444,7 @@ ${followRule(note, turn.q)}`;
         if (down != null && !busyHere) {
           rec.down = null;
           note.scr.y = y;
-          if (Math.abs(down - y) > 2 && !calm.matches) rec.slid = card.animate([{ transform: `translateY(${Math.round(down - y)}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22,.8,.24,1)" });
+          if (Math.abs(down - y) > 2 && !calm.matches) rec.slid = card.animate([{ transform: `translateY(${Math.round(down - y)}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22,.8,.24,1)", fill: "backwards" });
         }
       } else {
         x = mr.left + note.off.dx;

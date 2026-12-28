@@ -103,3 +103,4 @@
 - **One led to a real bug:** a follow-up could vanish with two computers. Fixed, not released yet.
 - **The others were the tests' own fault.** Fixed.
 - **The welcome page** missed a very quick first double-click. Fixed, not released yet.
+- **Nothing jumps when the answer comes in,** on a busy computer too. Fixed, not released yet.

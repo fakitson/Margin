@@ -2,6 +2,10 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## Next release
+
+- **Nothing jumps when the answer comes in.** On a busy computer, a note could flicker for a blink.
+
 ## v1.5.4
 
 - **On a small laptop, Margin's button no longer covers Send.** It waits above the message box.

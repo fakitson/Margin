@@ -88,7 +88,7 @@ svg.wires .mk.on .u { opacity: .56; }
   display: inline-flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; border-radius: 999px;
   background: #c96442; color: #fff; font-size: 12.5px; font-weight: 600; letter-spacing: -.005em; line-height: 1; white-space: nowrap;
   box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.08), 0 6px 16px rgba(201,100,66,.28); user-select: none;
-  animation: chip .22s var(--spring); transition: left .18s var(--ease), top .18s var(--ease), background .15s ease, box-shadow .15s ease;
+  animation: chip .22s var(--spring) backwards; transition: left .18s var(--ease), top .18s var(--ease), background .15s ease, box-shadow .15s ease;
 }
 .sel-chip .ic { font-size: 12px; opacity: .92; }
 @keyframes chip { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
@@ -108,7 +108,7 @@ svg.wires .mk.on .u { opacity: .56; }
   --card-bg: var(--paper);
   background: var(--card-bg);
   border-radius: 18px; box-shadow: var(--shadow); border: 0;
-  animation: pop .32s var(--ease); transform-origin: 0 0;
+  animation: pop .32s var(--ease) backwards; transform-origin: 0 0;
   transition: box-shadow .25s var(--ease);
   box-sizing: border-box; /* sizes are measured with getBoundingClientRect and saved as is */
   contain: layout paint style; will-change: transform; /* each note paints once and then just moves */
@@ -119,13 +119,13 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.composer { background: var(--glass); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); }
 .card.composer.over:not(.inline) { background: var(--card-bg); } /* (it waits over the text: that mustn't shine through) */
 /* the question box is there the moment you double-click: a quick settle, never a slow fade-in */
-.card.composer { animation: compose-in .1s var(--ease); }
+.card.composer { animation: compose-in .1s var(--ease) backwards; }
 @keyframes compose-in { from { opacity: .6; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
 .card.pinned { box-shadow: var(--shadow-lift); }
 .card.seen { animation: none; }
 .card.dragging { cursor: grabbing; box-shadow: var(--shadow-lift); animation: none; transition: none; }
 .card.dragging, .card.resizing { user-select: none; }
-.card.settle { animation: settle .28s var(--ease); }
+.card.settle { animation: settle .28s var(--ease) backwards; }
 @keyframes settle { from { transform: scale(1.012); } to { transform: none; } }
 .card.flash { animation: flash 1.2s var(--ease); }
 @keyframes flash { 0%, 55% { box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 70%, transparent), var(--shadow); } 100% { box-shadow: var(--shadow); } }
@@ -519,7 +519,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 .palette {
   position: absolute; pointer-events: auto; display: grid; grid-template-columns: repeat(4, 22px); gap: 8px; padding: 10px;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-radius: 16px; box-shadow: var(--shadow-lift); z-index: 2147483000; animation: pop .22s var(--ease); transform-origin: 21px 0;
+  border-radius: 16px; box-shadow: var(--shadow-lift); z-index: 2147483000; animation: pop .22s var(--ease) backwards; transform-origin: 21px 0;
 }
 .palette.up { transform-origin: 21px 100%; }
 .root.dark .palette { background: rgba(56,55,52,.96); } /* a step lighter than the note under it */
@@ -544,7 +544,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 .welcome {
   position: absolute; right: 16px; bottom: 58px; width: max-content; max-width: min(360px, calc(100vw - 32px)); box-sizing: border-box; pointer-events: auto;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-radius: 18px; box-shadow: var(--shadow-lift); padding: 14px 16px 12px; font-size: 13px; animation: up .45s var(--spring); transform-origin: 90% 100%;
+  border-radius: 18px; box-shadow: var(--shadow-lift); padding: 14px 16px 12px; font-size: 13px; animation: up .45s var(--spring) backwards; transform-origin: 90% 100%;
 }
 @keyframes up { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
 .welcome > b { display: block; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
@@ -559,15 +559,15 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
   position: absolute; top: 14px; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: min(460px, calc(100vw - 32px)); box-sizing: border-box; pointer-events: auto;
   background: color-mix(in srgb, var(--ink) 90%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   color: var(--bg); padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 500; line-height: 1.4; box-shadow: var(--shadow-lift);
-  display: flex; gap: 12px; align-items: center; z-index: 2147483001; animation: drop .32s var(--spring);
+  display: flex; gap: 12px; align-items: center; z-index: 2147483001; animation: drop .32s var(--spring) backwards;
   transition: opacity .2s ease, transform .2s ease;
 }
 .toast.out { opacity: 0; transform: translateY(-6px); }
 /* the share card: shown at a proud moment, or from 🔥 in your notes */
-.mcard-wrap { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.28); pointer-events: auto; z-index: 2147483002; animation: fade .2s ease; transition: opacity .18s ease; }
+.mcard-wrap { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.28); pointer-events: auto; z-index: 2147483002; animation: fade .2s ease backwards; transition: opacity .18s ease; }
 .mcard-wrap.out { opacity: 0; }
 @keyframes fade { from { opacity: 0; } }
-.mcard { width: min(560px, calc(100vw - 32px)); box-sizing: border-box; background: var(--paper); color: var(--ink); border-radius: 18px; padding: 14px; box-shadow: var(--shadow-lift); animation: drop .32s var(--spring); }
+.mcard { width: min(560px, calc(100vw - 32px)); box-sizing: border-box; background: var(--paper); color: var(--ink); border-radius: 18px; padding: 14px; box-shadow: var(--shadow-lift); animation: drop .32s var(--spring) backwards; }
 .mcard-pic { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 .5px var(--line); }
 .mcard-note { margin: 10px 4px 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .mcard-acts { display: flex; gap: 8px; margin-top: 12px; }

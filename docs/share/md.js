@@ -1813,7 +1813,7 @@
       if (o && o.nodeType === 1 && o.hasAttribute("data-on")) n.setAttribute?.("data-on", ""); // (see ends: it's still too wide)
       if (!o) {
         el.append(n);
-        if (was.length && LINE.test(n.nodeName) && !calm.matches) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease" });
+        if (was.length && LINE.test(n.nodeName) && !calm.matches) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease", fill: "backwards" });
       } else if (o.isEqualNode(n)) return;
       else if (o.nodeType === 3 && n.nodeType === 3) {
         if (n.data.startsWith(o.data)) o.appendData(n.data.slice(o.data.length));
@@ -2515,8 +2515,8 @@ ${swirlPath()}
       return copy;
     }
     const written = (copy) => Object.assign(copy.style, { background: "none", boxShadow: "none" }); // (only the writing, no paper)
-    const go = (el, frames, duration, more) => el.animate(frames, { duration, easing: EASE, ...more });
-    const last = (copy, frames, duration) => (go(copy, frames, duration, { fill: "forwards" }).onfinish = () => copy.remove());
+    const go = (el, frames, duration, more) => el.animate(frames, { duration, easing: EASE, fill: "backwards", ...more });
+    const last = (copy, frames, duration) => (go(copy, frames, duration, { fill: "both" }).onfinish = () => copy.remove());
     // Where a note is on the screen, how round it is, and how much of it is cut off (with its shadow, 90 px around it)
     const seat = (card) => {
       const { left, top, width, height } = card.getBoundingClientRect();
@@ -2624,7 +2624,7 @@ ${swirlPath()}
       go(card, way(big, r, big, true), 300);
       for (const el of card.children) go(el, [{ opacity: 0, offset: 0 }], 200, { delay: 40, fill: "backwards" });
       written(was);
-      go(was, [{ opacity: 1 }, { opacity: 0 }], 110, { fill: "forwards" });
+      go(was, [{ opacity: 1 }, { opacity: 0 }], 110, { fill: "both" });
       last(was, way(r, r, big), 300);
     }
     // quick: it's going anyway (deleted, another chat) · pressed: by a press, whose second half (of a
@@ -2665,7 +2665,7 @@ ${swirlPath()}
       const small = trace(card, to);
       written(small);
       last(was, way(r, r, to, true), 260);
-      for (const el of was.children) go(el, [{ opacity: 0 }], 110, { fill: "forwards" });
+      for (const el of was.children) go(el, [{ opacity: 0 }], 110, { fill: "both" });
       go(small, [{ opacity: 0 }, { opacity: 0, offset: 0.2 }, { opacity: 1, offset: 0.7 }, { opacity: 1 }], 260, { easing: "linear" });
       last(small, way(to, r, to), 260);
       go(card, [{ opacity: 0 }, { opacity: 0 }], 260); // (there when they are)

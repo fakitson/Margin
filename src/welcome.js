@@ -111,7 +111,7 @@
     if (card.glide) card.glide.cancel();
     act();
     const to = card.offsetHeight;
-    card.glide = calm.matches || Math.abs(to - from) < 3 ? null : card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)" });
+    card.glide = calm.matches || Math.abs(to - from) < 3 ? null : card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)", fill: "backwards" });
   }
   const sizes = new ResizeObserver(layout);
   addEventListener("resize", layout);

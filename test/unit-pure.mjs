@@ -914,3 +914,17 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   const dead = await askOnce({ dead: true }, 8);
   ok(dead === "no: timeout", "websites: a claude.ai tab that gives no sign of life isn't waited for", dead);
 }
+
+// ---------- animations ----------
+// A busy browser starts an animation a moment late. Until then it has to show where it begins, or what
+// glides jumps to its end for one frame and back (seen in 1 of 10 questions on a slow computer).
+{
+  const bare = [];
+  for (const f of fs.readdirSync(path.join(here, "../src")).filter((f) => f.endsWith(".js"))) {
+    const s = read(`src/${f}`);
+    for (const m of s.matchAll(/\.animate\(.*/g)) if (!/fill: [^}]*"(backwards|both)"/.test(m[0])) bare.push(`${f}: ${m[0].slice(0, 90)}`);
+    for (const m of s.matchAll(/fill: "forwards"/g)) bare.push(`${f}: ${m[0]}`);
+    for (const m of s.matchAll(/animation: (?:chip|pop|compose-in|settle|up|drop|fade|box-in|ask-in|dot-in|card-in|toast-in) [^;]*;/g)) if (!/ (backwards|both);/.test(m[0])) bare.push(`${f}: ${m[0]}`);
+  }
+  ok(!bare.length, "what glides or fades in shows where it begins until it starts", bare);
+}

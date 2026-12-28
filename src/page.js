@@ -297,7 +297,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .card.on { z-index: 1; }
 @keyframes card-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
 /* the question box is there the moment you double-click: a quick settle, never a slow fade-in */
-.card.box { animation: box-in .1s var(--ease); }
+.card.box { animation: box-in .1s var(--ease) backwards; }
 @keyframes box-in { from { opacity: .6; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
 .card:hover, .card.pinned, .card.drag { box-shadow: var(--lift); }
 .card.drag { transition: none; }
@@ -1810,9 +1810,9 @@ ${globalThis.MarginMd.css}
       if (Math.abs(to - from) > 2 && !calm.matches) {
         // closing to its title: the note closes over what's in it (it's as high as its title when that's gone)
         const folds = to < from && card.matches(".folded, .tight");
-        const glide = (rec.growing = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: EASE, fill: folds ? "forwards" : "none" }));
+        const glide = (rec.growing = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: EASE, fill: folds ? "both" : "backwards" }));
         const body = card.querySelector(".body");
-        if (body) body.animate({ scrollbarWidth: ["none", "none"], maskImage: ["none", "none"] }, 240); // (what doesn't fit yet will in a moment: no scrollbar for that, and no fade)
+        if (body) body.animate({ scrollbarWidth: ["none", "none"], maskImage: ["none", "none"] }, { duration: 240, fill: "backwards" }); // (what doesn't fit yet will in a moment: no scrollbar for that, and no fade)
         if (folds) {
           card.classList.add("folding");
           glide.onfinish = () => {
@@ -2028,7 +2028,7 @@ ${globalThis.MarginMd.css}
       const { top } = card.getBoundingClientRect();
       if (was.top - top <= 2) return;
       note.pin.y = Math.round(top);
-      if (!calm.matches) rec.glide = card.animate([{ transform: `translateY(${Math.round(was.top - top)}px)` }, { transform: "none" }], { duration: 320, easing: EASE });
+      if (!calm.matches) rec.glide = card.animate([{ transform: `translateY(${Math.round(was.top - top)}px)` }, { transform: "none" }], { duration: 320, easing: EASE, fill: "backwards" });
     }
     function putBack() {
       const was = card.getBoundingClientRect();
@@ -2037,7 +2037,7 @@ ${globalThis.MarginMd.css}
       render(note);
       layout();
       const now = card.getBoundingClientRect();
-      if (!calm.matches && now.width) rec.glide = card.animate([{ transform: `translate(${Math.round(was.left - now.left)}px, ${Math.round(was.top - now.top)}px)` }, { transform: "none" }], { duration: 320, easing: EASE });
+      if (!calm.matches && now.width) rec.glide = card.animate([{ transform: `translate(${Math.round(was.left - now.left)}px, ${Math.round(was.top - now.top)}px)` }, { transform: "none" }], { duration: 320, easing: EASE, fill: "backwards" });
       save();
     }
   }
@@ -3152,7 +3152,7 @@ ${globalThis.MarginMd.css}
         rec.hadMore = more;
         if ((slide || asked) && rec.dy != null && Math.abs(rec.dy - dy) > 2) {
           const from = rec.dy - dy + glideOf(rec);
-          rec.glide = card.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], { duration: 320, easing: EASE });
+          rec.glide = card.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], { duration: 320, easing: EASE, fill: "backwards" });
           rec.glideBy = from;
         }
         rec.dy = dy;
