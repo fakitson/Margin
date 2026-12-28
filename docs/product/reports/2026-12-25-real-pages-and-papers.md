@@ -104,4 +104,5 @@
 - **The others were the tests' own fault.** Fixed.
 - **The welcome page** missed a very quick first double-click. In v1.5.4.
 - **Nothing jumps when the answer comes in,** on a busy computer too. Fixed, not released yet.
-- **A half-typed first question survives a reload** or a tab that went to sleep. Not released yet.
+- **A half-typed first question survives a reload** a tab that went to sleep, or an update of Margin. Not released yet.
+- **GitHub stopped running our tests** on Dec 28: billing, says GitHub. Full runs happen here until that's sorted.

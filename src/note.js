@@ -5,7 +5,12 @@ globalThis.MarginNote = {
     // Margin was updated with this page open? The background puts the new copy into it, and the one
     // from before steps aside as soon as it hears this (retire).
     const NEW_COPY = "margin-new-copy";
+    const BOX_OPEN = "margin-box-open"; // (its answer: you were typing a question in there, see unasked)
+    let handed = false;
+    const hears = () => (handed = true);
+    document.addEventListener(BOX_OPEN, hears);
     document.dispatchEvent(new Event(NEW_COPY));
+    document.removeEventListener(BOX_OPEN, hears);
     // What Margin listens to on the page: all of it ends together when this copy steps aside
     const leaving = new AbortController();
     const hear = (where, type, fn, opts) => where.addEventListener(type, fn, { ...(typeof opts === "object" ? opts : { capture: !!opts }), signal: leaving.signal });
@@ -152,7 +157,7 @@ globalThis.MarginNote = {
     };
 
     // ---------- a question you haven't asked yet ----------
-    // The same for the question box: loaded again, or back from sleep, its words are there, at its line.
+    // The same for the question box: loaded again, back from sleep, or Margin updated, its words are there, at its line.
     // Only then: the same page in another tab, or tomorrow, doesn't open with a box, and one you left
     // behind on an earlier visit doesn't come up when you load the page again.
     // box() → what's in it now: { key: its chat or page, text, line: what finds its line again }, or null
@@ -178,6 +183,12 @@ globalThis.MarginNote = {
         quietly(() => chrome.storage.local.set({ [now.key]: { text, at: Date.now(), line: now.line, ...(left ? { left } : {}) } }));
       }
       hear(window, "pagehide", () => write(Date.now()));
+      // (heard after this copy stepped aside too, once)
+      document.addEventListener(NEW_COPY, function tell() {
+        if (alive()) return;
+        document.removeEventListener(NEW_COPY, tell);
+        if (on) document.dispatchEvent(new Event(BOX_OPEN));
+      });
       return {
         save: () => write(),
         soon: () => (timer = timer || setTimeout(() => write(), 300)),
@@ -186,7 +197,9 @@ globalThis.MarginNote = {
           if (looked.has(key)) return null;
           looked.add(key);
           const was = ((await quietly(() => chrome.storage.local.get(key))) || {})[key];
-          return was && wasOpen(was) ? was : null;
+          const open = was && (handed || wasOpen(was));
+          handed = false;
+          return open ? was : null;
         },
       };
     };
