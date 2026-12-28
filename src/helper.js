@@ -1077,7 +1077,7 @@
       const says = [bare(prompt).slice(0, 24), closely ? bare(own).slice(0, 40) : ""];
       return !says[0] || messages(SITE.users).some((m) => ((t) => says.every((x) => t.includes(x)))(bare(m.textContent)));
     };
-    const lastAsked = () => bare((lastOf(messages(SITE.users)) || {}).textContent).slice(0, 200); // the newest question in the chat
+    const lastAsked = () => bare((lastOf(messages(SITE.users)) || {}).textContent).slice(0, 5000); // the newest question in the chat (all of it: Margin's own words can come first)
     let doubt = 0; // since when it doesn't seem to be (nothing is read meanwhile)
     const strayed = (id, prompt, wantUrl) => {
       const here = chatNow();

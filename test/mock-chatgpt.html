@@ -156,7 +156,7 @@ function doSend(q) {
   window.__lastQ = q;
   localStorage.setItem('went', (localStorage.getItem('went') || '') + asked(q).trim().replace(/\s+/g, ' ').slice(0, 40) + '\n'); // (every question it got, in any tab)
   const box = composer(); window.__lastTyped = box.innerText; box.textContent = ''; refreshSend();
-  addUser(q.slice(0, 80));
+  addUser(/^Look at this part once more/.test(q) ? q : q.slice(0, 80));
   // like ChatGPT: a new saved chat (home page or a project's page) moves to its own address
   // (window.noAddress: not without a login, or only a little later)
   if (!/\/c\//.test(location.pathname) && !location.search.includes('temporary-chat') && !window.noAddress && !/LANDS/.test(asked(q))) {

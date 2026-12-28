@@ -474,9 +474,10 @@ if (timingOnly) {
       ok(/\/c\//.test(first) && mine !== first && h.url() === first && whole, `you open another chat of Margin's own in its tab: its answer never lands in your note ${JSON.stringify([(await card.innerText()).slice(-90)])}`);
       await h.close();
     }
-    for (const what of ["in bold", "late", "late, and it's short", "never", "never, and it starts like the one before"]) {
+    for (const what of ["in bold", "late", "late, and it's short", "never", "never, and it starts like the one before", "after a long start like the one before"]) {
       // (short: the chat's first question has the same words)
-      const [before, q, between] = { "in bold": ["Why another kept chat?", "**Which** HALFWAY bold harmonics vanish?"], late: ["Why another kept chat?", "Which HALFWAY LATELY harmonics vanish?"], never: ["Why another kept chat?", "Which HALFWAY NOTKEPT harmonics vanish?"], "never, and it starts like the one before": ["Why another kept chat?", "Please explain this once more, HALFWAY NOTKEPT", "Please explain this once more, asked before"] }[what] || ["LATELY short, asked before?", "LATELY short"];
+      const SAME = "Look at this part once more, with all we said about it. ".repeat(6).trim();
+      const [before, q, between] = { "in bold": ["Why another kept chat?", "**Which** HALFWAY bold harmonics vanish?"], late: ["Why another kept chat?", "Which HALFWAY LATELY harmonics vanish?"], never: ["Why another kept chat?", "Which HALFWAY NOTKEPT harmonics vanish?"], "never, and it starts like the one before": ["Why another kept chat?", "Please explain this once more, HALFWAY NOTKEPT", "Please explain this once more, asked before"], "after a long start like the one before": ["Why another kept chat?", `${SAME} Why odd, SLOWLY?`, `${SAME} And before?`] }[what] || ["LATELY short, asked before?", "LATELY short"];
       const { card } = await ask(before);
       if (!(await card.locator(".foot textarea").isVisible())) await card.locator(".title").first().click();
       if (between) {
@@ -489,16 +490,16 @@ if (timingOnly) {
       let h = null;
       for (let i = 0; i < 150 && !h; i++, await page.waitForTimeout(100))
         for (const t of ctx.pages()) if (await t.evaluate((q) => String(window.__lastQ || "").trim() .startsWith(q) && !String(window.__lastQ).includes("asked before") && ([...document.querySelectorAll("div[data-response-body]")].at(-1) || {}).innerText.length > 20, q).catch(() => false)) h = t;
-      await page.waitForTimeout(what === "in bold" ? 100 : 2500); // (at once, and a while later)
+      await page.waitForTimeout(what === "in bold" || /^after/.test(what) ? 100 : 2500); // (at once, and a while later)
       await h.reload();
       const lost = /^never/.test(what); // (the site didn't keep it: asked again, in a new chat)
       let whole = false;
       for (let i = 0; i < 300 && !whole; i++, await page.waitForTimeout(100)) {
         const t = await card.locator(".a").last().textContent().catch(() => "");
-        whole = (await card.locator(".a").count()) === (between ? 3 : 2) && (lost ? /^\s*(Simply: .* line up with it\.|Because [^]*giving [^]*)\s*$/ : /Kept answer number 2 of this chat, all of it\./).test(t) && !(await card.evaluate((c) => c.matches(".busy")));
+        whole = (await card.locator(".a").count()) === (between ? 3 : 2) && (lost ? /^\s*(Simply: .* line up with it\.|Because [^]*giving [^]*)\s*$/ : between ? /Kept answer number 3 of this chat, all of it\./ : /Kept answer number 2 of this chat, all of it\./).test(t) && !(await card.evaluate((c) => c.matches(".busy")));
       }
       const times = await page.evaluate((q) => localStorage.getItem("went").split("\n").filter((x) => x.startsWith(q.slice(0, 40)) && !x.includes("asked before")).length, q);
-      ok(whole && times === 1, `a follow-up, its chat reloads half-way and shows your question ${what}: ${lost ? "asked again in a new chat, never the answer before it" : "asked once, the whole answer"} (asked ${times} times) ${JSON.stringify((await card.locator(".a").last().innerText()).slice(-60))}`);
+      ok(whole && (times === 1 || q.startsWith(SAME)), `a follow-up, its chat reloads half-way and shows your question ${what}: ${lost ? "asked again in a new chat, never the answer before it" : "asked once, the whole answer"} (asked ${times} times) ${JSON.stringify((await card.locator(".a").last().innerText()).slice(-60))}`);
     }
     // ...and one that gets its address with a full page load, before Margin knows it
     for (const [what, q] of [["as you typed it", "LANDSplain, which vanish?"], ["with its formula typeset", "Why is $x^2+alpha$ odd, LANDSmath?"], ["cut short", "LANDScut, which vanish?"]]) {
