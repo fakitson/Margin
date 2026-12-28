@@ -1155,6 +1155,32 @@ for (const h of ["margin-notes", "margin-page"]) {
   await until2((l) => !l.busy);
   ok((await look()).field === "and then what", `${name}: ...also once the answer is in`);
 }
+// ---------- Escape in the question box ----------
+// It closes the box. What you had begun to type isn't gone: double-click that line again.
+for (const h of ["margin-notes", "margin-page"]) {
+  const { name } = where[h];
+  await open(h);
+  const box = () => page.evaluate((h) => { const t = document.querySelector(h).shadowRoot.querySelector(".card:is(.composer, .asking) textarea"); return t && t.value; }, h);
+  await askLine(1, null);
+  await page.keyboard.type("why does it bend");
+  await page.keyboard.press("Escape");
+  await wait(300);
+  const shut = (await box()) === null;
+  await askLine(2, null);
+  const other = await box();
+  await page.keyboard.press("Escape");
+  await wait(300);
+  await askLine(1, null);
+  const back = await box();
+  await page.keyboard.type(" there?");
+  ok(shut && other === "" && back === "why does it bend" && (await box()) === "why does it bend there?", `${name}: Escape closes the question box; the same line again brings your words back, another line doesn't`, { shut, other, back });
+  await page.keyboard.press("Enter");
+  const q = await next();
+  if (q) q.done("The wall holds it.");
+  await until2((l) => !l.busy);
+  await askLine(1, null);
+  ok(has(q, "why does it bend there?") && !(await box()), `${name}: ...once asked, they don't come back`, await box());
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

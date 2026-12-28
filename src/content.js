@@ -906,6 +906,9 @@ var __marginMain = () => {
   // ---------- composer ----------
   // a word or two you picked out (then "what does it mean" says more than "explain")
   const isTerm = (quote) => wordsIn(quote) <= 4 && norm(quote).length <= 40;
+  // Escape with a question half typed: double-click that line again and your words are back
+  let leftWords = null; // { at, text }
+  const boxAtLine = (el) => `${convKey} ${lineText(el)}`;
   function closeComposer() {
     if (composer) {
       easeRoom = true;
@@ -1075,7 +1078,10 @@ var __marginMain = () => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         go(ta.value);
-      } else if (e.key === "Escape" || readsOn(e)) closeComposer(); // (an empty box never keeps you from reading on)
+      } else if (e.key === "Escape" || readsOn(e)) { // (an empty box never keeps you from reading on)
+        if (norm(ta.value)) leftWords = { at: boxAtLine(lineEl), text: ta.value };
+        closeComposer();
+      }
     });
     INPUT_EVENTS.forEach((t) => ta.addEventListener(t, (e) => e.stopPropagation()));
     // Ctrl+C right after the double-click copies the word you double-clicked, as anywhere else
@@ -1092,6 +1098,11 @@ var __marginMain = () => {
     composer = readLine({ lineEl, msg, quote, part, more, card, accent, gen: domGen });
     along = { id: null };
     ta.focus({ preventScroll: true }); // type at once (focused first: the page is laid out once for both)
+    if (leftWords && leftWords.at === boxAtLine(lineEl)) {
+      ta.value = leftWords.text;
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      leftWords = null;
+    }
     // placed, sized and its line marked right now, so the very next frame shows it all
     // (not a frame later, and not first in the wrong place or at the wrong height)
     easeRoom = true;

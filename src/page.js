@@ -1946,7 +1946,10 @@ ${globalThis.MarginMd.css}
         askTyped();
       } else if (e.key !== "Escape" && !readsOn(e)) return;
       // (an empty question box never keeps you from reading on: these keys close it and scroll the page)
-      else if (!note.turns.length) remove(note);
+      else if (!note.turns.length) {
+        if (norm(e.target.value)) leftWords = { at: boxAtLine(note), text: e.target.value };
+        remove(note);
+      }
       else if (note.id !== big.id) {
         e.target.blur();
         if (e.key === "Escape") leave();
@@ -2084,6 +2087,17 @@ ${globalThis.MarginMd.css}
     },
   });
 
+  // Escape with a question half typed: double-click that line again and your words are back
+  let leftWords = null; // { at, text }
+  const boxAtLine = (note) => `${note.url} ${note.quote}`;
+  function pickUp(note) {
+    if (!leftWords || leftWords.at !== boxAtLine(note)) return;
+    const { card } = cards.get(note.id);
+    card.querySelector(".field textarea").value = leftWords.text;
+    leftWords = null;
+    fitField(card);
+    halfAsked.soon();
+  }
   const halfTyped = new Map(); // note id -> what you were typing in it when it went (you deleted it): there again when it's back
   const typed = typing({
     may: (id) => !PRIVATE && notes.some((n) => n.id === id && n.turns.length && (!PDF || n.keep)),
@@ -3835,6 +3849,7 @@ ${globalThis.MarginMd.css}
     getSelection().removeAllRanges();
     render(note);
     focusOn(note, true);
+    pickUp(note);
     layout(); // (in place from its first frame)
     getReady(false);
     if (PDF) setTimeout(() => !note.turns.length && notes.includes(note) && linePicture(note), 400); // (once the box is there: it's work)
@@ -4410,6 +4425,7 @@ ${globalThis.MarginMd.css}
     getSelection().removeAllRanges();
     render(note);
     focusOn(note, true);
+    pickUp(note);
     layout();
     if (el && !PDF) ring(el); // (in a PDF it has its frame)
     // the picture gets ready while you type your question, and so does the AI

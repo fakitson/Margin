@@ -112,3 +112,4 @@
 - **Big notes:** just start typing, and the cursor comes back when you close it. Not released yet.
 - **Type on, always:** a button in a note no longer takes the cursor away. Not released yet.
 - **Quick questions in the box:** what you'd begun to type stays, and so does the cursor. Not released yet.
+- **Esc in the question box:** your words come back when you double-click that line again. Not released yet.
