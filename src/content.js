@@ -3993,7 +3993,7 @@ ${followRule(note, turn.q)}`;
   // You pressed something of the site's: does it open or close a panel? (With one open, any press may close it.)
   for (const t of ["pointerup", "click", "keyup"]) hear(window, t, (e) => e.target !== host && (overNow.length || LAYER.opens(e)) && lookout.pressed(), { capture: true, passive: true });
   themes(() => {
-    if (!retired && root.classList.contains("dark") !== site.isDark()) root.classList.toggle("dark"), layoutSoon();
+    if (!retired && root.classList.contains("dark") !== site.isDark()) root.classList.toggle("dark"), schedule();
   }, leaving.signal);
   function layout() {
     raf = 0;
