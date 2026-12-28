@@ -1634,11 +1634,22 @@
     // One piece of text (a paragraph, a list item, a cell): \* is only a *, then the marks in it
     const text = (t) => {
       const open = t.endsWith(END);
-      if (open) t = t.slice(0, -1).replace(HALF, "");
+      if (open)
+        t = t
+          .slice(0, -1)
+          .replace(HALF, "")
+          .replace(/<\/?(?:k(?:bd?)?|u|m(?:a(?:rk?)?)?|s(?:u[bp]?)?)?$|\[\^\d{0,2}$|^\[!\w*$/i, "")
+          .replace(/<(kbd|u|mark|su[bp])>([^<>\n]{1,120})$/, "<$1>$2</$1>")
+          .replace(/<(?:kbd|u|mark|su[bp])>$|(?<![\p{L}\p{N}=])==$/u, "")
+          .replace(/(?<![\p{L}\p{N}=])==(?=[^\s=])([^=\n<>]{0,119}[^=\s<>])=?$/u, "==$1==");
       t = t.replace(/\\([!-/:-@[-`{-~])/g, (_, c) => keep(esc(c)));
       t = esc(t)
         .replace(/&lt;br\s*\/?&gt;/gi, "<br>") // (how a table cell gets a second line)
         .replace(/&lt;(su[bp])&gt;([^&<>\n]{1,60})&lt;\/\1&gt;/g, "<$1>$2</$1>")
+        .replace(/&lt;(kbd|u|mark)&gt;([^&<>\n]{1,120})&lt;\/\1&gt;/g, (_, tag, x) => (tag === "kbd" ? `<code>${x}</code>` : tag === "u" ? `<u>${x}</u>` : `<strong>${x}</strong>`)) // (a key looks like code)
+        .replace(/(?<![\p{L}\p{N}=])==(?=[^\s=])([^=\n<>]{1,120})(?<=\S)==(?![\p{L}\p{N}=])/gu, "<strong>$1</strong>") // ==marked==
+        .replace(/^\[!(note|tip|important|warning|caution)\]/i, (_, x) => `<strong>${x[0].toUpperCase()}${x.slice(1).toLowerCase()}</strong>`)
+        .replace(/(?<=\S)\[\^(\d{1,2})\](?!:)|^\[\^(\d{1,2})\]:/gm, (_, a, b) => `<sup>${a || b}</sup>`) // footnotes
         .replace(/&amp;(#\d{2,6}|#x[\da-f]{2,6}|[a-z]{2,8}\d?);/gi, "&$1;"); // (&nbsp; and the like: only ever text)
       return marks(small(t), open);
     };

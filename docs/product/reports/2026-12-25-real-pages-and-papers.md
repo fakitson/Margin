@@ -117,3 +117,4 @@
 - **Formulas:** about 110 awkward ones tried, a handful looked wrong, now right: rows that lost a backslash, `&lt;`, `\pmatrix`, plain x^2 and H_2O. Not released yet.
 - **Formulas, second look:** plain ones also in titles and quotes, and chemistry (CO_2, Ca^2+). Not released yet.
 - **Formulas, third look:** a plain one no longer shows half (`10^-`) while the answer arrives, and very long nonsense text can't slow a page down. Not released yet.
+- **Stray signs:** 52 kinds of answer text tried; keys, underlined, marked, tips and footnotes showed their signs, now drawn. Not released yet.
