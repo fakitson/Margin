@@ -734,8 +734,22 @@
   const outside = (t, f) => t.split(WORDED).map((x, i) => (i % 2 ? x : f(x))).join("");
   // What KaTeX would take as it stands, and get wrong: x^10 is x to the 10, a % doesn't hide the
   // rest, and -> is an arrow
+  // \pmatrix{a & b \cr c & d}, as in plain TeX
+  function envs(t) {
+    for (let m; (m = /\\([pbvBV]?matrix|cases)\s*(?=\{)/.exec(t)); ) {
+      const i = m.index + m[0].length;
+      const end = closing(t, i);
+      if (end < 0) break;
+      t = `${t.slice(0, m.index)}\\begin{${m[1]}}${t.slice(i + 1, end)}\\end{${m[1]}}${t.slice(end + 1)}`;
+    }
+    return t;
+  }
   const tidy = (t) => {
-    t = t
+    if (ROWS.test(t)) {
+      t = t.replace(/(?<!\\)\\[^\S\n]*\n/g, "\\\\\n"); // (the \\ that ends a row, with one \ lost)
+      if (!/\\\\|\\cr(?![a-zA-Z])/.test(t)) t = t.replace(/(&[^&]*[^\\&\s]\s*)\\(?= [^&\\]*\w[^&\\]*&)/g, "$1\\\\");
+    }
+    t = envs(t)
       .replace(/(?<!\\)%/g, "\\%")
       .replace(/[′″‴]+/g, (a) => "'".repeat([...a].reduce((n, c) => n + "′″‴".indexOf(c) + 1, 0)))
       .replace(/\\(left|right|middle)\s*([{}])/g, "\\$1\\$2")
@@ -951,7 +965,7 @@
   // you'd type it. An answer is drawn anew with every word that arrives; its formulas only once.
   const drawn = new Map();
   function tex(t, display, src, mathml) {
-    t = String(t).trim();
+    t = String(t).trim().replace(/&(lt|gt|amp);/g, (_, c) => ({ lt: "<", gt: ">", amp: "&" })[c]); // (written for a web page)
     if (!t) return `<span class="tex-src">${esc(src)}</span>`;
     const words = !display && t.match(/^\\(?:text|textrm|textnormal|mbox)\{([^{}\\$]*\s[^{}\\$]*)\}$/);
     if (words && words[1].length > 14) return esc(words[1].trim()); // (no formula, only words: they go on in the next line)
@@ -1608,8 +1622,16 @@
         .replace(/&lt;br\s*\/?&gt;/gi, "<br>") // (how a table cell gets a second line)
         .replace(/&lt;(su[bp])&gt;([^&<>\n]{1,60})&lt;\/\1&gt;/g, "<$1>$2</$1>")
         .replace(/&amp;(#\d{2,6}|#x[\da-f]{2,6}|[a-z]{2,8}\d?);/gi, "&$1;"); // (&nbsp; and the like: only ever text)
-      return marks(t, open);
+      return marks(small(t), open);
     };
+    // x^2, 10^-3, e^(-x²), x_1, H_2O, typed without its $: small and raised, or lowered
+    const small = (t) =>
+      !/[\^_]/.test(t)
+        ? t
+        : t
+            .replace(/(?<=[\p{L}\p{N})\]])\^(?:([-−+]?\d+)(?![\d.]*\^)|\(([^()\n<>&]{1,30})\)|\{([^{}\n<>&]{1,30})\})/gu, (_, a, b, c) => `<sup>${a || b || c}</sup>`)
+            .replace(/(?<=(?<![\p{L}\p{N}_])\p{L}|[\p{N})\]∫∑])\^([\p{L}∞])(?![\p{L}\p{N}_^])/gu, "<sup>$1</sup>")
+            .replace(/(?<=(?<![\p{L}\p{N}_*])\p{L})_(\d{1,2})(?![\d_])/gu, "<sub>$1</sub>");
 
     // Links: [words](address), ![picture](address) by its description (nothing is ever loaded from
     // a website), <address> and a bare address. What isn't a web page keeps only its words.

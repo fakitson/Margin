@@ -151,6 +151,21 @@ const STAYS = [
   ok(!off.length, `${n} formulas whose signs ChatGPT's page ate look the way they were meant${off.length ? `, ${off.length} don't:` : ""}`, off);
 }
 
+// Rows that lost a backslash, signs written for a web page, and plain TeX's matrices: drawn as what was meant
+{
+  const PAIRS = [
+    [R`\begin{aligned} x &= 1 ${"\\"}${"\n"} y &= 2 \end{aligned}`, R`\begin{aligned} x &= 1 \\ y &= 2 \end{aligned}`],
+    [R`\begin{aligned} x &= 1 \ y &= 2 \end{aligned}`, R`\begin{aligned} x &= 1 \\ y &= 2 \end{aligned}`],
+    [R`\begin{bmatrix} 1 & 2 \ 3 & 4 \end{bmatrix}`, R`\begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix}`],
+    [R`a &lt; b &gt; c`, R`a < b > c`],
+    [R`\begin{cases} 1 &amp; x &gt; 0 \\ 0 &amp; x &lt; 0 \end{cases}`, R`\begin{cases} 1 & x > 0 \\ 0 & x < 0 \end{cases}`],
+    [R`\pmatrix{a & b \cr c & d}`, R`\begin{pmatrix}a & b \\ c & d\end{pmatrix}`],
+    [R`\begin{aligned} x &= 1\ \text{m} & y &= 2 \end{aligned}`, R`\begin{aligned} x &= 1\ \text{m} & y &= 2 \end{aligned}`],
+  ];
+  const look = (t) => M.md(`$$${t}$$`, { note: true }).replace(/ data-tex="[^"]*"/g, "");
+  const off = PAIRS.filter(([bad, good]) => look(bad) !== look(good)).map(([bad]) => bad);
+  ok(!off.length, `${PAIRS.length} with a lost \\, &lt; or \\pmatrix: each looks as it was meant`, off);
+}
 // ---- commands ----
 {
   const off = COMMANDS.filter((t) => [false, true].some((d) => !/^<span class="katex/.test(M.tex(t, d, t)) || /cc0000/.test(M.tex(t, d, t))));

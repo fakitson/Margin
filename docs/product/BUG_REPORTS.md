@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Some formulas still looked wrong: rows on one line, "alt;b" for a < b, plain x^2** (found Dec 28) | Fixed. Next release | The AI lost a backslash, wrote signs as for a web page, or left out the $. | Margin puts them right. Code and names like file_1 stay as typed. Checks in `unit-formulas` and `unit-render`. |
 | **Websites: make the window small and the note you're in could drop off the screen** (found Dec 28) | Fixed. Next release | The browser kept the note in sight, then the note moved under its line. | Margin looks again after the note has moved. Check in `e2e-next-question`. |
 | **Closing the question box (Esc or ✕) threw away what you'd typed** (found Dec 28) | Fixed. Next release | The box closed and forgot the words. | Double-click that line again: your words are back, until you reload. Checks in `e2e-next-question`. |
 | **Press "Explain simply" in the question box: what you'd begun to type was thrown away** (found Dec 28) | Fixed. Next release | The box became the note without your words. In chats the cursor didn't come along either. | Your words wait in the note, with the cursor behind them. Checks in `e2e-next-question`. |

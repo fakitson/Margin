@@ -310,6 +310,8 @@ const KINDS = [
   ["a * or _ that's only a character", "2*3*4, 2 * 3, x**2 + y**2, snake_case_name, __init__, 5* hotel, a_b", "<p>2*3*4, 2 * 3, x**2 + y**2, snake_case_name, __init__, 5* hotel, a_b</p>"],
   ["tags never cross", "**a *b** c*", "<p><strong>a *b</strong> c*</p>"],
   ["small letters below and above", "H<sub>2</sub>O, x<sup>2</sup>, <b>x</b>", "<p>H<sub>2</sub>O, x<sup>2</sup>, &lt;b&gt;x&lt;/b&gt;</p>"],
+  ["a formula typed without its signs", "x^2 + y^2 = r^2, 10^-3 m/s^2, e^(-x) and 2^n, x_1 and H_2O", "<p>x<sup>2</sup> + y<sup>2</sup> = r<sup>2</sup>, 10<sup>-3</sup> m/s<sup>2</sup>, e<sup>-x</sup> and 2<sup>n</sup>, x<sub>1</sub> and H<sub>2</sub>O</p>"],
+  ["...and what isn't one", "`x^2`, a ^ b, ^_^, file_1, my_x_1, [^1]", "<p><code>x^2</code>, a ^ b, ^_^, file_1, my_x_1, [^1]</p>"],
   ["&nbsp; and the like", "a&nbsp;b &lt;br&gt; AT&T R&D;", "<p>a&nbsp;b &lt;br&gt; AT&amp;T R&amp;D;</p>"],
   // links
   ["a link", "See [Beam theory](https://a.example/b_(c)?x=1&y=2 \"Title\").", `<p>See ${A("https://a.example/b_(c)?x=1&amp;y=2", "Beam theory")}.</p>`],
