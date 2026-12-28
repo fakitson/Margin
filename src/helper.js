@@ -925,7 +925,7 @@
       if (typed === LONG || (got && prompt.length > 2000 && got < 0.8 * squash(prompt).length)) return tooMuch(id);
       if (!boxText(box)) return fail(id, NOT_SENT, `typing: ${typed}`);
       const head = squash(prompt).slice(0, 24);
-      if (chatNow()) homeIs(id, chatNow()); // (a follow-up)
+      if (chatNow()) homeIs(id, chatNow(), lastAsked()); // (a follow-up)
       else homes.delete(id);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
@@ -1069,7 +1069,7 @@
     // then your question has to be in it (its first words, and yours: Margin's questions all start the
     // same).
     const homes = new Map();
-    const homeIs = (id, here) => homes.get(id) === here || (homes.set(id, here), post({ id, home: here })); // (Margin's background part knows it too, if the page goes)
+    const homeIs = (id, here, last) => homes.get(id) === here || (homes.set(id, here), post({ id, home: here, last })); // (Margin's background part knows it too, if the page goes)
     const chatNow = () => (chatUrlNow() || "").split("/").pop();
     const bare = (s) => String(s || "").replace(/[^\p{L}\p{N}]/gu, ""); // (a site may show **bold** or `code` as such)
     const holds = (prompt, closely) => {
@@ -1077,6 +1077,7 @@
       const says = [bare(prompt).slice(0, 24), closely ? bare(own).slice(0, 40) : ""];
       return !says[0] || messages(SITE.users).some((m) => ((t) => says.every((x) => t.includes(x)))(bare(m.textContent)));
     };
+    const lastAsked = () => bare((lastOf(messages(SITE.users)) || {}).textContent).slice(0, 200); // the newest question in the chat
     let doubt = 0; // since when it doesn't seem to be (nothing is read meanwhile)
     const strayed = (id, prompt, wantUrl) => {
       const here = chatNow();
@@ -1324,7 +1325,7 @@
 
     // The question went out and the site moved the new chat to its own address (a fresh page):
     // read the answer there.
-    async function waitOnly(id, wantUrl, prompt, home, seen) {
+    async function waitOnly(id, wantUrl, prompt, home, seen, last) {
       asking = norm(prompt);
       await clearBlockers();
       const old = new WeakSet();
@@ -1339,6 +1340,9 @@
       // The chat fills in bit by bit: before your question is there, the last answer is an older one.
       const there = (!home || chatNow() === home) && (await waitFor(() => holds(prompt, !home && seen), 8000));
       if (home ? chatNow() !== home : !there && userMsgs() > 0) return post({ id, elsewhere: true });
+      // (the one before yours still is the newest: the page went before the site had kept yours)
+      const newest = lastAsked(); // (a long one may be shown cut short)
+      if (!there && last && newest && (newest.startsWith(last) || last.startsWith(newest))) return post({ id, lost: true });
       if (chatNow()) homeIs(id, chatNow());
       askedHere = true;
       post({ id, sent: true });
@@ -1355,7 +1359,7 @@
     chrome.runtime.onMessage.addListener((m, _sender, reply) => {
       if (!m || window.__marginRetiredWorker) return;
       if (m.type === "gpt-do-ask") run(m.reqId, () => ask(m.reqId, m.prompt, !!m.wantUrl, m.image || null));
-      else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt, m.home, !!m.seen));
+      else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt, m.home, !!m.seen, m.last));
       else if (m.type === "gpt-tick") {
         // Margin's background part checks this tab still has the question, and wakes it up
         frame();

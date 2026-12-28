@@ -163,7 +163,7 @@ function doSend(q) {
     const proj = (location.pathname.match(/^\/g\/g-p-[^/]+/) || [''])[0];
     history.replaceState(null, '', `${proj}/c/${crypto.randomUUID()}`);
   }
-  if (/\/c\//.test(location.pathname) && !/abcdef12/.test(location.pathname)) localStorage.setItem(chatKey(), JSON.stringify([...JSON.parse(localStorage.getItem(chatKey()) || '[]'), q]));
+  if (/\/c\//.test(location.pathname) && !/abcdef12/.test(location.pathname) && !/NOTKEPT/.test(asked(q))) localStorage.setItem(chatKey(), JSON.stringify([...JSON.parse(localStorage.getItem(chatKey()) || '[]'), q]));
   // LANDS: a new kept chat gets its address with a full page load, and the answer is there, below your
   // question as the site shows it (math: typeset; cut: only its start). TEMPID: a temporary chat with one
   if (/LANDS/.test(asked(q)) && !/abcdef12/.test(location.pathname)) {

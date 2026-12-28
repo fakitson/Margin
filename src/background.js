@@ -377,7 +377,7 @@ function runJob(d, pickedUp) {
       d.half = shown; // (that stays, until the new answer is past it)
       // You're looking at Margin's tab, or it shows another page: it's yours now, the question
       // goes to a new one.
-      d.home = null;
+      d.home = d.last = null;
       const t = st.workerTabId === d.workerTabId && (await chrome.tabs.get(d.workerTabId).catch(() => null));
       if (t && (yours || (t.active && d.gotText) || (t.status === "complete" && !onSite(t)))) {
         st.workerTabId = null;
@@ -393,8 +393,8 @@ function runJob(d, pickedUp) {
       finish,
       onProgress(m) {
         lastHeard = Date.now();
-        if (m.home) return void ((d.home = m.home), saveJobs()); // (the chat your question is in)
-        if (m.elsewhere) return void (mayRetry() ? retry(true) : finish(`${name} stopped answering. Try again.`)); // (you opened another chat in Margin's tab)
+        if (m.home) return void (Object.assign(d, { home: m.home, last: m.last || d.last }), saveJobs()); // (the chat your question is in, and the question before it)
+        if (m.elsewhere || m.lost) return void (mayRetry() ? retry(!!m.elsewhere) : finish(`${name} stopped answering. Try again.`)); // (you opened another chat in Margin's tab, or the site didn't keep your question)
         if (m.error) {
           if (m.transient && !d.gotText && mayRetry()) return void retry();
           if (m.transient) return void answers(d.site).then((there) => (there ? finish(m.error, m.tooLong) : finish(NO_NET)));
@@ -464,7 +464,7 @@ function runJob(d, pickedUp) {
         d.resumes = (d.resumes || 0) + 1;
         lastHeard = Date.now();
         saveJobs();
-        relay(tabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true, home: d.home, seen: !!t.active });
+        relay(tabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true, home: d.home, last: d.last, seen: !!t.active });
       } else if (quiet > (r || (t && (t.discarded || t.status === "unloaded")) ? LOST_MS : r === null ? GONE_MS : BUSY_MS)) {
         // It answers but doesn't have the question (it reloaded or went to another page), or the
         // browser unloaded it, or it crashed: lost after a few seconds. Nobody there: longer (a page can take a
