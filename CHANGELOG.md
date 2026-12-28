@@ -2,6 +2,10 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## Next release
+
+- **Websites: type in a note that's out of sight, and the page always goes there.**
+
 ## v1.5.4
 
 - **On a small laptop, Margin's button no longer covers Send.** It waits above the message box.

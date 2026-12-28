@@ -32,6 +32,13 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     res.writeHead(200, { "content-type": f.endsWith(".css") ? "text/css" : "text/javascript" });
     return res.end(fs.readFileSync(f));
   }
+  if (p === "/__stream") {
+    // (an answer's words, bit by bit: see NETSTREAM in mock-chatgpt.html)
+    res.writeHead(200, { "content-type": "text/plain" });
+    let n = 0;
+    const t = setInterval(() => (res.write("word "), ++n === 30 && (clearInterval(t), res.end())), 80);
+    return;
+  }
   if (p.startsWith("/repos/")) return res.writeHead(404), res.end("{}");
   loads.push(req.url);
   res.writeHead(200, { "content-type": "text/html" });
@@ -133,7 +140,7 @@ try {
   await sleep(300);
   for (const n of [1, 2]) await mouse("mousePressed", n), await mouse("mouseReleased", n);
   ok(!!(await until(() => !!document.querySelector("margin-notes")?.shadowRoot?.querySelector(".compose textarea"), 5000)), "double-click opens the question box");
-  await page.send("Input.insertText", { text: "REALKEYS why do only odd n survive?" });
+  await page.send("Input.insertText", { text: "REALKEYS NETSTREAM why do only odd n survive?" });
   const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
   await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...enter });
   await page.send("Input.dispatchKeyEvent", { type: "char", ...enter, text: "\r" });
@@ -200,7 +207,7 @@ try {
     for (const n of [1, 2]) await mouse2("mousePressed", n), await mouse2("mouseReleased", n);
     await until(() => !!document.querySelector("margin-notes")?.shadowRoot?.querySelector(".compose textarea"), 5000);
     await sleep(1000);
-    await page.send("Input.insertText", { text: "REALKEYS and why is it odd?" });
+    await page.send("Input.insertText", { text: "REALKEYS NETSTREAM and why is it odd?" });
     await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...enter });
     await page.send("Input.dispatchKeyEvent", { type: "char", ...enter, text: "\r" });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...enter });

@@ -182,6 +182,15 @@ function doSend(q) {
   // (Only in the question itself: the prompt also carries your other notes, which may say STALL.)
   const step = /SLOWLY/.test(asked(q)) ? 40 : 600;
   let pausedUntil = /SLOWLY/.test(asked(q)) ? Date.now() + 2500 : 0; // (SLOWLY: also slow to start)
+  // NETSTREAM: its words come over the network, as the real ones do (Chrome slows a hidden tab's clock, not that)
+  if (/NETSTREAM/.test(asked(q))) {
+    (async () => {
+      const words = (await fetch('/__stream')).body.getReader();
+      while (!(await words.read()).done) { i += 5; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); }
+      body.innerHTML = full; stop.remove(); turn.setAttribute('data-final-response', '');
+    })();
+    return;
+  }
   const t = setInterval(() => { if (/STALL/.test(asked(q)) && i >= full.length / 2) return; if (/PAUSE/.test(asked(q)) && !pausedUntil && i >= full.length / 2) pausedUntil = Date.now() + 2500; if (Date.now() < pausedUntil) return; i += step; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { body.innerHTML = full; clearInterval(t); stop.remove(); turn.setAttribute('data-final-response', ''); } }, 80);
 }
 const RICH = '<p>Here<span class="sr-only">ChatGPT said:</span> is code <span data-testid="webpage-citation-pill"><a href="#">wikipedia +1</a></span>:</p>'

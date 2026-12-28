@@ -2643,7 +2643,7 @@ ${globalThis.MarginMd.css}
     if (!along || along.id !== id) goAlong(id), (along.field = true);
     along.till = performance.now() + 900;
     if (Math.abs(d) < 2) return;
-    const box = rec.home.box || document.scrollingElement;
+    const box = (rec.range && homeFor(rec).box) || document.scrollingElement;
     box.scrollTo({ top: box.scrollTop + d, behavior: calm.matches ? "auto" : "smooth" });
   }
   // the part of the window its text shows in
