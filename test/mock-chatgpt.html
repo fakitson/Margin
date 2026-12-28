@@ -46,7 +46,18 @@ function addTurn() {
   const body = document.createElement('div'); body.setAttribute('data-response-body', '');
   t.appendChild(h); t.appendChild(body); col.appendChild(t); return { turn: t, body };
 }
-if (/\/c\//.test(location.pathname)) {
+// (a saved chat that was asked something here shows it again, with **bold** set, as the site does;
+// LATELY: your last question only after 6 s)
+const chatKey = () => 'chat:' + location.pathname;
+const kept = JSON.parse(localStorage.getItem(chatKey()) || 'null');
+if (kept) {
+  const one = (q, i) => {
+    const u = addUser(q);
+    u.innerHTML = u.innerHTML.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    addTurn().body.innerHTML = `<p>Kept answer number ${i + 1} of this chat, all of it.</p>`;
+  };
+  setTimeout(() => kept.forEach((q, i) => (/LATELY/.test(q) && i === kept.length - 1 ? setTimeout(one, 6000, q, i) : one(q, i))), 300);
+} else if (/\/c\//.test(location.pathname)) {
   const u = addUser('What is the Fourier series of a square wave?');
   // a picture you attached (ChatGPT shows it in your message)
   const pic = document.createElement('img'); pic.width = 200; pic.height = 120; pic.alt = '';
@@ -148,6 +159,7 @@ function doSend(q) {
     const proj = (location.pathname.match(/^\/g\/g-p-[^/]+/) || [''])[0];
     history.replaceState(null, '', `${proj}/c/${crypto.randomUUID()}`);
   }
+  if (/\/c\//.test(location.pathname) && !/abcdef12/.test(location.pathname)) localStorage.setItem(chatKey(), JSON.stringify([...JSON.parse(localStorage.getItem(chatKey()) || '[]'), q]));
   // FAILONCE: "something went wrong" the first time only (Margin tries once more in a fresh chat)
   if (/FAILONCE/.test(q) && !localStorage.getItem('failedOnce')) { localStorage.setItem('failedOnce', '1'); const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong. Please try again.'; document.body.appendChild(a); return; }
   // LIMITME: like ChatGPT when you've used up your messages: a plain notice above the chat box

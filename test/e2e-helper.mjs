@@ -104,7 +104,7 @@ async function open(name) {
   await page.goto(site.url);
   await page.waitForSelector(`${site.answer} .katex-display`);
   await page.waitForTimeout(1000);
-  const S = (sel) => page.locator("margin-notes").locator(sel);
+  const S = (sel, o) => page.locator("margin-notes").locator(sel, o);
   const line = page.locator(`${site.answer} p`, { hasText: "cosine coefficient" }).first();
   // Ask a new question about the line. Resolves with timings (ms from Enter) and the note's end state.
   // during: run every 200 ms while waiting; wait: how long to wait for the answer (ms)
@@ -159,7 +159,7 @@ async function open(name) {
   // the helper tab that is answering: a warmed-up spare tab can sit beside it, so pick the
   // one that was sent the question (reloading the spare would leave the answer untouched)
   const helperTab = async (q) => {
-    const tabs = ctx.pages().filter((p) => p !== page && site.helper(p.url()));
+    const tabs = ctx.pages().filter((p) => p !== page && (site.helper(p.url()) || (name === "chatgpt" && /chatgpt\.com\/(c\/|$)/.test(p.url())))); // (kept chats too)
     if (q) for (const t of tabs) if (await t.evaluate((q) => String(window.__lastQ || "").includes(q), q).catch(() => false)) return t;
     return tabs[0];
   };
@@ -385,7 +385,7 @@ if (timingOnly) {
         if (n || long.length) long.push(n);
         if (n < 20 || lost >= times || Date.now() - lostAt < 2500) return;
         const h = await helperTab(Q);
-        if (!h || !(await h.evaluate(() => (document.querySelector("div[data-response-body]") || {}).innerText || "").catch(() => "")).trim()) return; // (not writing yet)
+        if (!h || !(await h.evaluate((q) => (String(window.__lastQ || "").includes(q) && (document.querySelector("div[data-response-body]") || {}).innerText) || "", Q).catch(() => "")).trim()) return; // (not writing yet)
         lost++;
         lostAt = Date.now();
         if (what === "crashing") {
@@ -410,6 +410,7 @@ if (timingOnly) {
 
   // ...but never when it's your limit or a login, nor for a note you deleted, nor in a page of yours
   {
+    await closeHelpers(); // (a tab that crashed is one this test can't look into any more)
     const went = (w) => page.evaluate((w) => (localStorage.getItem("went") || "").split("\n").filter((q) => q.includes(w)).length, w);
     for (const w of ["HALFLIMIT", "HALFLOGIN"]) {
       const r = await ask(`${w} why do only odd n survive?`);
@@ -438,7 +439,14 @@ if (timingOnly) {
       await h.reload();
       for (let i = 0; i < 80 && (await went(q)) < 2; i++) await page.waitForTimeout(100);
       ok((await went(q)) === (undo ? 2 : 1), `Margin's tab reloads for a note you ${undo ? "deleted, and Undo: asked again" : "deleted: not asked again"} (asked ${await went(q)} times)`);
-      if (undo) ok(await S(".card:not(.composer)", { hasText: "undone" }).last().locator(".a", { hasText: /line up with it/ }).waitFor({ timeout: 30000 }).then(() => true, () => false), "...and answered");
+      if (undo) {
+        const back = S(`.card:not(.composer)`, { hasText: q });
+        const is = await back.evaluate(async (c) => {
+          for (let k = 0; k < 150 && (c.querySelector(".busy, .skel") || c.matches(".busy") || !/line up with it/.test(c.textContent)); k++) await new Promise((r) => setTimeout(r, 200));
+          return { n: c.className, text: (c.querySelector(".a") || {}).textContent, err: (c.querySelector(".err") || {}).textContent || "" };
+        });
+        ok(/^\s*Simply: a square wave .* line up with it\.\s*$/.test(is.text || "") && !is.err, `...and answered (folded or not) ${JSON.stringify(is)}`);
+      }
     }
     // (Margin read the last answer of the chat you opened there, and put it in your note)
     for (const [what, url] of [["page", SITES.gemini.url], ["ChatGPT chat", SITES.chatgpt.url]]) {
@@ -452,6 +460,37 @@ if (timingOnly) {
       ok(h.url() === url && whole, `you open another ${what} in Margin's tab: it stays, and your question is answered in a new tab ${JSON.stringify([h.url().slice(0, 34), (await card.innerText()).slice(-90)])}`);
       await h.close();
     }
+    // The same with chats that are kept: another one of Margin's own (they all start with the same
+    // words), and your own one, reloading, with your question shown a little differently or late.
+    const sw = () => ctx.serviceWorkers().filter((w) => w.url().includes("background.js")).at(-1);
+    await sw().evaluate(() => chrome.storage.local.set({ saveGptHistory: true }));
+    await ask("Why a kept chat?");
+    const first = (await helperTab("Why a kept chat?")).url();
+    {
+      const { h, card } = await half("HALFWAY then a chat of Margin's own, why?");
+      const mine = h.url();
+      await h.goto(first);
+      const whole = await card.locator(".a", { hasText: /^\s*Simply: a square wave .* line up with it\.\s*$/ }).waitFor({ timeout: 30000 }).then(() => true, () => false);
+      ok(/\/c\//.test(first) && mine !== first && h.url() === first && whole, `you open another chat of Margin's own in its tab: its answer never lands in your note ${JSON.stringify([(await card.innerText()).slice(-90)])}`);
+      await h.close();
+    }
+    for (const what of ["bold", "LATELY"]) {
+      const { card } = await ask("Why another kept chat?");
+      if (!(await card.locator(".foot textarea").isVisible())) await card.locator(".title").first().click();
+      await card.locator(".foot textarea").fill(`**Which** HALFWAY ${what} harmonics vanish?`);
+      await card.locator(".foot textarea").press("Enter");
+      let h = null;
+      for (let i = 0; i < 150 && !h; i++, await page.waitForTimeout(100)) {
+        const t = await helperTab(`HALFWAY ${what}`);
+        if (t && (await t.evaluate((w) => String(window.__lastQ || "").includes(w) && ([...document.querySelectorAll("div[data-response-body]")].at(-1) || {}).innerText.length > 20, `HALFWAY ${what}`).catch(() => false))) h = t;
+      }
+      await page.waitForTimeout(what === "bold" ? 100 : 2500); // (at once, and once Margin knows the chat)
+      await h.reload();
+      const whole = await card.locator(".a", { hasText: "Kept answer number 2 of this chat, all of it." }).waitFor({ timeout: 20000 }).then(() => true, () => false);
+      ok(whole && (await went(`HALFWAY ${what}`)) === 1, `a follow-up, its chat reloads half-way and shows your question ${what === "bold" ? "in bold" : "late"}: asked once, the whole answer (asked ${await went(`HALFWAY ${what}`)} times) ${JSON.stringify((await card.locator(".a").last().innerText()).slice(-60))}`);
+    }
+    await sw().evaluate(() => chrome.storage.local.set({ saveGptHistory: false }));
+    await closeHelpers();
   }
 
   // Margin's background part is restarted mid-answer: the answer still arrives, whole

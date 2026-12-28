@@ -377,8 +377,9 @@ function runJob(d, pickedUp) {
       d.half = shown; // (that stays, until the new answer is past it)
       // You're looking at Margin's tab, or it shows another page: it's yours now, the question
       // goes to a new one.
-      const t = (d.gotText || yours) && st.workerTabId === d.workerTabId && (await chrome.tabs.get(d.workerTabId).catch(() => null));
-      if (t && (yours || t.active || (t.status === "complete" && !onSite(t)))) {
+      d.home = null;
+      const t = st.workerTabId === d.workerTabId && (await chrome.tabs.get(d.workerTabId).catch(() => null));
+      if (t && (yours || (t.active && d.gotText) || (t.status === "complete" && !onSite(t)))) {
         st.workerTabId = null;
         ready.delete(t.id);
         chrome.tabs.sendMessage(t.id, { type: "margin-released" }).catch(() => {});
@@ -435,7 +436,10 @@ function runJob(d, pickedUp) {
       // its answer; null: nobody there; undefined: no answer yet (one that comes late still counts)
       const tap = chrome.tabs.sendMessage(tabId, { type: "gpt-tick", reqId: d.reqId }).then(
         (a) => {
-          if (a && a.has && tabId === d.workerTabId) lastHeard = Date.now();
+          if (a && a.has && tabId === d.workerTabId) {
+            lastHeard = Date.now();
+            if (a.home && a.home !== d.home) (d.home = a.home), saveJobs(); // (the chat it's in)
+          }
           return a || null;
         },
         () => null
@@ -462,7 +466,7 @@ function runJob(d, pickedUp) {
         d.resumes = (d.resumes || 0) + 1;
         lastHeard = Date.now();
         saveJobs();
-        relay(tabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true });
+        relay(tabId, { type: "gpt-do-wait", reqId: d.reqId, prompt: d.prompt, wantUrl: !isTemporary(d.url), resumed: true, home: d.home });
       } else if (quiet > (r || (t && (t.discarded || t.status === "unloaded")) ? LOST_MS : r === null ? GONE_MS : BUSY_MS)) {
         // It answers but doesn't have the question (it reloaded or went to another page), or the
         // browser unloaded it, or it crashed: lost after a few seconds. Nobody there: longer (a page can take a

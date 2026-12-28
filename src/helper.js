@@ -925,6 +925,8 @@
       if (typed === LONG || (got && prompt.length > 2000 && got < 0.8 * squash(prompt).length)) return tooMuch(id);
       if (!boxText(box)) return fail(id, NOT_SENT, `typing: ${typed}`);
       const head = squash(prompt).slice(0, 24);
+      if (chatNow()) homes.set(id, chatNow()); // (a follow-up)
+      else homes.delete(id);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
       for (const m of messages(`${SITE.users}, ${SITE.replies}`)) had.add(idOf(m));
@@ -1039,7 +1041,7 @@
       askedHere = true;
       post({ id, sent: true });
       if (document.activeElement === box) box.blur();
-      return readReply(id, wantUrl, head, old, up);
+      return readReply(id, wantUrl, head, old, up, prompt);
     }
 
     const chatUrlNow = () => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null);
@@ -1062,7 +1064,27 @@
     // TeX that the page hasn't typeset (yet), the first of it: in a fresh tab the part that does it
     // comes late. "" if there is none.
     const rawTex = (t) => (t.replace(/```[^]*?```|`[^`\n]*`|\$\$[^]*?\$\$|\$[^$\n]*\$/g, (m) => " ".repeat(m.length)).match(/^[^]*?\\[A-Za-z]{2}/) || [""])[0];
-    async function readReply(id, wantUrl, head, old, up = goUp(head, old)) {
+    // Is this the chat your question went to? You may open another one in this tab: its answers aren't
+    // yours. By the id in its address, once it has one (homes: reqId -> id); a temporary chat has none:
+    // then your question has to be in it (its first words, and yours: Margin's questions all start the
+    // same).
+    const homes = new Map();
+    const chatNow = () => (chatUrlNow() || "").split("/").pop();
+    const bare = (s) => String(s || "").replace(/[^\p{L}\p{N}]/gu, ""); // (a site may show **bold** or `code` as such)
+    const holds = (prompt, closely = true) => {
+      const [, own] = String(prompt || "").split("My question about that part:");
+      const says = [bare(prompt).slice(0, 24), closely ? bare(own).slice(0, 40) : ""];
+      return !says[0] || messages(SITE.users).some((m) => ((t) => says.every((x) => t.includes(x)))(bare(m.textContent)));
+    };
+    const strayed = (id, prompt, wantUrl) => {
+      const here = chatNow();
+      if (!here || here === homes.get(id)) return false;
+      if (homes.has(id)) return true;
+      if (userMsgs() > 0 && !holds(prompt, !wantUrl)) return true;
+      if (wantUrl) homes.set(id, here);
+      return false;
+    };
+    async function readReply(id, wantUrl, head, old, up = goUp(head, old), prompt = "") {
       // your question in the chat: the one message of yours that's new (if you asked the same
       // before, the last one with its words)
       const question = () => {
@@ -1115,6 +1137,7 @@
       let limitSince = 0;
       const askedAt = Date.now();
       const started = await waitFor(() => {
+        if (strayed(id, prompt, wantUrl)) return "elsewhere";
         if (targets().length) return "ok";
         if (saysTooLong()) return "problem";
         up.look();
@@ -1133,6 +1156,7 @@
         return null;
       }, READ_MS);
       if (started === "login") return post({ id, error: LOGIN_MSG, step: "login" });
+      if (started === "elsewhere") return post({ id, elsewhere: true });
       if (started !== "ok") return fail(id);
       up.back();
 
@@ -1189,6 +1213,7 @@
       };
       for (;;) {
         frame();
+        if (strayed(id, prompt, wantUrl)) return post({ id, elsewhere: true });
         const ts = targets();
         const now = Date.now();
         lastRead = now;
@@ -1289,7 +1314,7 @@
 
     // The question went out and the site moved the new chat to its own address (a fresh page):
     // read the answer there.
-    async function waitOnly(id, wantUrl, prompt) {
+    async function waitOnly(id, wantUrl, prompt, home) {
       asking = norm(prompt);
       await clearBlockers();
       const old = new WeakSet();
@@ -1300,12 +1325,11 @@
       if (box && boxText(box) && realKeysFirst) ok = (await realKeys(box)) === "real keys" && (await waitFor(went, 8000));
       if (!ok) return fail(id, NOT_SENT, "the question didn't show up in the chat");
       // Another chat, that you opened in this tab? Its answers aren't yours: not read.
-      const head = prompt ? squash(prompt).slice(0, 24) : "";
-      const mine = () => messages(SITE.users).some((m) => squash(m.textContent).includes(head));
-      if (head && !(await waitFor(mine, 4000)) && userMsgs() > 0) return post({ id, elsewhere: true });
+      if (home ? chatNow() !== home : !(await waitFor(() => holds(prompt), 8000)) && userMsgs() > 0) return post({ id, elsewhere: true });
+      if (chatNow()) homes.set(id, chatNow());
       askedHere = true;
       post({ id, sent: true });
-      return readReply(id, wantUrl, head || null, old);
+      return readReply(id, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old, undefined, prompt);
     }
 
     const run = (reqId, job) => {
@@ -1313,17 +1337,17 @@
       busy = busy
         .then(job)
         .catch((err) => fail(reqId, NOT_SENT, String((err && err.stack) || err)))
-        .finally(() => working.delete(reqId));
+        .finally(() => (working.delete(reqId), homes.delete(reqId)));
     };
     chrome.runtime.onMessage.addListener((m, _sender, reply) => {
       if (!m || window.__marginRetiredWorker) return;
       if (m.type === "gpt-do-ask") run(m.reqId, () => ask(m.reqId, m.prompt, !!m.wantUrl, m.image || null));
-      else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt));
+      else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt, m.home));
       else if (m.type === "gpt-tick") {
         // Margin's background part checks this tab still has the question, and wakes it up
         frame();
         wake();
-        reply({ has: working.has(m.reqId) });
+        reply({ has: working.has(m.reqId), home: homes.get(m.reqId) });
       } else if (m.type === "gpt-fresh") {
         // Already on a fresh, empty chat at that address? Then there's no page to reload.
         let same = false;
