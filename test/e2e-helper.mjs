@@ -408,6 +408,52 @@ if (timingOnly) {
     ok(/part way|stopped/.test(ever.error) && /symmetric so that/.test(ever.text), `...twice: one short line, and you keep what had arrived ${JSON.stringify([ever.error.split("\n")[0], ever.text.slice(-40)])}`);
   }
 
+  // ...but never when it's your limit or a login, nor for a note you deleted, nor in a page of yours
+  {
+    const went = (w) => page.evaluate((w) => (localStorage.getItem("went") || "").split("\n").filter((q) => q.includes(w)).length, w);
+    for (const w of ["HALFLIMIT", "HALFLOGIN"]) {
+      const r = await ask(`${w} why do only odd n survive?`);
+      await page.waitForTimeout(1500);
+      ok((await went(w)) === 1 && !!r.error && /symmetric so that/.test(r.text), `${w === "HALFLIMIT" ? "your limit" : "a login"} half-way: not asked again, you keep what had arrived ${JSON.stringify([await went(w), r.error.split("\n")[0]])}`);
+    }
+    // (asks, and comes back once half of the answer is there)
+    const half = async (q) => {
+      const n = await S(".card:not(.composer)").count();
+      const all = ask(q, { wait: 30000 }).catch(() => ({ error: "gone", text: "" }));
+      const card = S(`.card[data-id="${await S(".card:not(.composer)").nth(n).getAttribute("data-id")}"]`);
+      for (let i = 0; i < 150; i++, await page.waitForTimeout(100)) {
+        const long = await card.evaluate((c) => ((a) => (a && !a.querySelector(".skel") ? a.innerText.trim().length : 0))(c.querySelector(".a")), null, { timeout: 500 }).catch(() => 0);
+        const h = long >= 20 && (await helperTab(q));
+        if (h && (await h.evaluate(() => (document.querySelector("div[data-response-body]") || {}).innerText || "").catch(() => "")).trim()) return { h, card, all };
+      }
+      return { card, all };
+    };
+    for (const undo of [false, true]) {
+      const q = `HALFWAY ${undo ? "undone" : "deleted"}, why?`;
+      const { h, card } = await half(q);
+      await card.evaluate((c) => c.querySelector('[data-act="del"]').click());
+      await page.waitForTimeout(300);
+      if (undo) await page.locator("margin-notes").getByRole("button", { name: "Undo" }).click();
+      await page.waitForTimeout(300);
+      await h.reload();
+      for (let i = 0; i < 80 && (await went(q)) < 2; i++) await page.waitForTimeout(100);
+      ok((await went(q)) === (undo ? 2 : 1), `Margin's tab reloads for a note you ${undo ? "deleted, and Undo: asked again" : "deleted: not asked again"} (asked ${await went(q)} times)`);
+      if (undo) ok(await S(".card:not(.composer)", { hasText: "undone" }).last().locator(".a", { hasText: /line up with it/ }).waitFor({ timeout: 30000 }).then(() => true, () => false), "...and answered");
+    }
+    // (Margin read the last answer of the chat you opened there, and put it in your note)
+    for (const [what, url] of [["page", SITES.gemini.url], ["ChatGPT chat", SITES.chatgpt.url]]) {
+      const { h, card } = await half(`HALFWAY then another ${what}, why?`);
+      await h.bringToFront();
+      await h.goto(url);
+      await page.waitForTimeout(500);
+      await page.bringToFront();
+      const whole = await card.locator(".a", { hasText: /^\s*Simply: a square wave .* line up with it\.\s*$/ }).waitFor({ timeout: 30000 }).then(() => true, () => false);
+      await page.waitForTimeout(600);
+      ok(h.url() === url && whole, `you open another ${what} in Margin's tab: it stays, and your question is answered in a new tab ${JSON.stringify([h.url().slice(0, 34), (await card.innerText()).slice(-90)])}`);
+      await h.close();
+    }
+  }
+
   // Margin's background part is restarted mid-answer: the answer still arrives, whole
   {
     let killed = false;

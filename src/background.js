@@ -206,6 +206,8 @@ const loadLately = chrome.storage.session
   .then((r) => (r.lately || []).forEach(([id, m]) => lately.has(id) || lately.set(id, m)))
   .catch(() => {});
 const backIn = new Map(); // reqId -> the tab its page came back in
+// A note you delete is read to its end (you may Undo), but its question isn't asked a second time.
+const want = (which, yes) => [...active.values()].forEach(({ data }) => which(data) && (data.unwanted = !yes));
 const onItsWay = new Set(); // questions from websites being answered
 const strays = new Map(); // reqId -> when Claude's tab last spoke of a question from before this part was stopped
 const knows = (id) => active.has(id) || pending.has(id) || onItsWay.has(id) || Date.now() - (strays.get(id) || 0) < 15000;
@@ -366,10 +368,21 @@ function runJob(d, pickedUp) {
       d.picSwap = null;
       relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, noPicture: true });
     };
-    let shown = 0; // how much of the answer the note has
-    const retry = async () => {
+    let shown = d.half || ""; // what the note has of the answer
+    // (once; and not for a note you deleted)
+    const mayRetry = () => !d.retried && !d.unwanted;
+    const onSite = (t) => (t.url || "").startsWith(new URL(d.url).origin);
+    const retry = async (yours) => {
       d.retried = true;
-      d.had = shown; // (that stays, until the new answer is past it)
+      d.half = shown; // (that stays, until the new answer is past it)
+      // You're looking at Margin's tab, or it shows another page: it's yours now, the question
+      // goes to a new one.
+      const t = (d.gotText || yours) && st.workerTabId === d.workerTabId && (await chrome.tabs.get(d.workerTabId).catch(() => null));
+      if (t && (yours || t.active || (t.status === "complete" && !onSite(t)))) {
+        st.workerTabId = null;
+        ready.delete(t.id);
+        chrome.tabs.sendMessage(t.id, { type: "margin-released" }).catch(() => {});
+      }
       pictureLost();
       saveJobs();
       if (await restart(d.url)) relay(d.workerTabId, { type: "gpt-do-ask", reqId: d.reqId, prompt: d.fullPrompt, wantUrl: !isTemporary(d.url), image: d.image || null });
@@ -379,8 +392,9 @@ function runJob(d, pickedUp) {
       finish,
       onProgress(m) {
         lastHeard = Date.now();
+        if (m.elsewhere) return void (mayRetry() ? retry(true) : finish(`${name} stopped answering. Try again.`)); // (you opened another chat in Margin's tab)
         if (m.error) {
-          if (m.transient && !d.gotText && !d.retried) return void retry();
+          if (m.transient && !d.gotText && mayRetry()) return void retry();
           if (m.transient) return void answers(d.site).then((there) => (there ? finish(m.error, m.tooLong) : finish(NO_NET)));
           return finish(m.error, m.tooLong);
         }
@@ -393,17 +407,17 @@ function runJob(d, pickedUp) {
           saveJobs();
         }
         // (it broke off: what there is of it stays in the note meanwhile)
-        if (m.done && m.cutOff && m.transient && !d.retried) {
-          if (m.text) relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, text: m.text }), (shown = m.text.length);
+        if (m.done && m.cutOff && m.transient && mayRetry()) {
+          if (m.text) relay(d.origin.id, { type: "gpt-progress", reqId: d.reqId, text: (shown = m.text) });
           d.gotText = true;
           return void retry();
         }
         if (m.text != null) {
-          if (m.text.length < (d.had || 0)) {
+          if (m.text.length < (d.half || "").length) {
             if (!m.done) return;
-            if (m.cutOff) return finish(`${name} stopped answering. Try again.`); // (less than before: you keep that)
+            if (m.cutOff) m = { ...m, text: d.half }; // (broken off again, sooner)
           }
-          shown = m.text.length;
+          shown = m.text;
         }
         relay(d.origin.id, m.done && isTemporary(d.url) ? { ...m, chatUrl: null } : m);
         if (m.done) finish();
@@ -442,7 +456,7 @@ function runJob(d, pickedUp) {
       // (the tab now shows a chat of its own: the question went out before it could say so)
       // A full page load after the question went out is fine when it landed on the new chat's
       // own page (ChatGPT does this): the answer is being written there.
-      const onChat = r && Date.now() - began > 1500 && /\/(c|chat|app)\/[0-9a-z-]{8,}/i.test((t && t.url) || "");
+      const onChat = r && t && onSite(t) && Date.now() - began > 1500 && /\/(c|chat|app)\/[0-9a-z-]{8,}/i.test((t && t.url) || "");
       if (onChat && (d.resumes || 0) < 3) {
         // pick the answer up there
         d.resumes = (d.resumes || 0) + 1;
@@ -455,7 +469,7 @@ function runJob(d, pickedUp) {
         // while to load). Silent: longer still (a busy page used to be reloaded, losing a question
         // that was going out).
         // (put to sleep, too busy, reloaded or crashed: what you can do is the same)
-        if (!d.retried) retry();
+        if (mayRetry()) retry();
         else finish(`${name} stopped answering. Try again.`);
       }
     }, 250);
@@ -1068,6 +1082,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       }
     }
   }
+  if (msg.type === "note-want") want((d) => d.key === msg.key || d.reqId === msg.reqId, msg.yes); // (its note is deleted, or back)
 });
 
 chrome.tabs.onRemoved.addListener((id) => {

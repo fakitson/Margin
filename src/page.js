@@ -2126,12 +2126,15 @@ ${globalThis.MarginMd.css}
     takeOff(note, true);
     if (!note.turns.length) return; // a question box you closed: nothing to undo
     dropped.add(note);
+    const wanted = (yes) => note.reqId && running.has(note.id) && chrome.runtime.sendMessage({ type: "note-want", reqId: note.reqId, yes }).catch(() => {});
+    wanted(false);
     if (filed && note.url === shownFor) filed.delete(note.id), cutAt.set(note.id, Date.now()), save();
     else saveApart(note, "gone");
     const key = keyOf(note);
     if (note.session) chrome.runtime.sendMessage({ type: "session-unnote", key, id: note.id }).catch(() => {}); // (out of its session too)
     return () => {
       dropped.delete(note);
+      wanted(true);
       cutAt.delete(note.id);
       backAt.set(note.id, Date.now());
       if (note.session) chrome.runtime.sendMessage({ type: "session-note", sid: note.session, id: note.id, key, site: "web", fresh: false }).catch(() => {});

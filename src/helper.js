@@ -1251,7 +1251,7 @@
           if (now - problemSince > 1500 && quiet > 1500) {
             if (last) {
               cutOff = true; // keep what arrived, said to be unfinished
-              hiccup = isHiccup(pageProblem());
+              hiccup = isHiccup(pageProblem()) && !limitNotice() && !loginAsked();
               break;
             }
             return fail(id);
@@ -1299,9 +1299,13 @@
       const box = !ok && composer();
       if (box && boxText(box) && realKeysFirst) ok = (await realKeys(box)) === "real keys" && (await waitFor(went, 8000));
       if (!ok) return fail(id, NOT_SENT, "the question didn't show up in the chat");
+      // Another chat, that you opened in this tab? Its answers aren't yours: not read.
+      const head = prompt ? squash(prompt).slice(0, 24) : "";
+      const mine = () => messages(SITE.users).some((m) => squash(m.textContent).includes(head));
+      if (head && !(await waitFor(mine, 4000)) && userMsgs() > 0) return post({ id, elsewhere: true });
       askedHere = true;
       post({ id, sent: true });
-      return readReply(id, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
+      return readReply(id, wantUrl, head || null, old);
     }
 
     const run = (reqId, job) => {
@@ -1435,11 +1439,13 @@
   }
   const show = (project = gptProject()) => chrome.runtime.sendMessage({ type: "gpt-show", project }).then((r) => !!(r && r.shown)).catch(() => false);
   const forget = (key) => chrome.runtime.sendMessage({ type: "gpt-forget", key }).catch(() => {});
+  // the note is deleted (false), or back (true): its question isn't asked a second time meanwhile
+  const want = (key, yes) => chrome.runtime.sendMessage({ type: "note-want", key, yes }).catch(() => {});
 
   // soft: only if no note's chat is held there (pointing at a line, not opening the question box)
   const warm = (project = gptProject(), soft = false) => chrome.runtime.sendMessage({ type: "gpt-warm", project: project || null, soft: !!soft }).catch(() => {});
 
-  window.MarginHelper = { send, show, forget, warm };
+  window.MarginHelper = { send, show, forget, want, warm };
   role.then((isWorker) => {
     if (!isWorker) return;
     startWorker();
