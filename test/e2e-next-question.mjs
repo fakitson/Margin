@@ -1032,6 +1032,46 @@ for (const h of ["margin-notes", "margin-page"]) {
   const again = await boxes();
   ok(again.map(([t]) => t).sort().join() === "And the second!,What is the first", "...and again, right after a key", again);
 }
+// The browser really puts the tab to sleep (the page isn't told), and wakes it when you're back.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  (await next()).done("Because the wall holds it.");
+  await wait(900);
+  await S(".card .foot textarea").first().click({ force: true });
+  await page.keyboard.type("one more th");
+  await askLine(1, "Still coming?");
+  const first = await next(); // (its answer is on its way)
+  await askLine(2, null);
+  await page.keyboard.type("half a quest");
+  await wait(500);
+  const url = page.url();
+  const state = (p) => p.evaluate((h) => document.wasDiscarded && [...document.querySelector(h).shadowRoot.querySelectorAll(".card")].filter((c) => !c.matches(".stand")).map((c) => [(c.querySelector(".turns > .a:not(:has(.skel))") || {}).textContent?.trim() || "", c.querySelector("textarea")?.value || ""]), h);
+  const rest = (ms) => new Promise((r) => setTimeout(r, ms)); // (wait() goes by the page, which is asleep)
+  const front = await ctx.newPage();
+  await front.bringToFront();
+  const slept = await sw.evaluate(async (url) => {
+    const t = (await chrome.tabs.query({})).find((t) => t.url === url);
+    const s = await chrome.tabs.discard(t.id);
+    await new Promise((r) => setTimeout(r, 700));
+    await chrome.tabs.update(s.id, { active: true });
+    return s.discarded;
+  }, url);
+  first.done("It comes with the tide.");
+  let got;
+  for (const end = Date.now() + 14000; Date.now() < end; await rest(200)) {
+    for (const it of asked.filter((x) => x !== first && !x.over && has(x, "Still coming?"))) (it.over = true), it.done("It comes with the tide."); // (asked again, if it is)
+    for (const p of ctx.pages()) if (p.url() === url) { const g = await Promise.race([state(p).catch(() => null), rest(1500)]); if (g) (got = g), (page = p); }
+    if (got && got.length === 3 && got.some(([a]) => /tide/.test(a))) break;
+  }
+  const there = (a, t) => (got || []).some((c) => a.test(c[0]) && c[1] === t);
+  ok(slept && there(/wall holds/, "one more th"), `${name}: put to sleep by the browser and woken up: your answer is there, and the follow-up you were typing`, { slept, got });
+  ok(there(/^$/, "half a quest"), `${name}: ...the question you were typing`, got);
+  ok(there(/tide/, ""), `${name}: ...and the answer that was on its way`, got);
+  seen = asked.length;
+  await front.close();
+}
 // Deleted by mistake: Undo doesn't go away under your mouse, and leaves softly once you've moved on.
 for (const h of ["margin-notes", "margin-page"]) {
   const name = await open(h);

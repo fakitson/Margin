@@ -125,3 +125,4 @@
 - **Websites:** double-click a line again and your half-typed question is back. Found by a script that uses Margin at random (16 short runs in a Claude and a Gemini chat, on a website and in the PDF viewer: no errors, no notes lost, no question without an answer). Not released yet.
 - **Websites:** several half-typed questions all survive a reload, not just the last. ChatGPT chats used at random too: nothing broken. Not released yet.
 - **PDFs:** answers you didn't *Keep* went on every reload, also when the browser had put the tab to sleep. Now only when you close the PDF, as Margin says. Checked with a tab the browser really put to sleep: the first try wrote too late for that. Not released yet.
+- **Tabs put to sleep, for real:** chats and websites checked too. Your answers, what you were typing and an answer on its way are all there. Nothing to fix; new check in `e2e-next-question`.
