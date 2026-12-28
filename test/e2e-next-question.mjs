@@ -1128,6 +1128,33 @@ for (const h of ["margin-notes", "margin-page"]) {
   await wait(300);
   await typeOn("the pin");
 }
+// ---------- the quick questions in the box ----------
+// Press "Explain simply" and type on: it's your next question. What you had begun to type isn't thrown away either.
+for (const h of ["margin-notes", "margin-page"]) {
+  const { name } = where[h];
+  const quick = () => S(".card:is(.composer, .asking) button", { hasText: "Explain simply" });
+  await open(h);
+  await page.evaluate(() => ((window.keys = []), addEventListener("keydown", (e) => keys.push(e.key))));
+  await askLine(1, null);
+  await quick().click();
+  const q = await next();
+  await page.keyboard.type("so");
+  let l = await look();
+  const lost = await page.evaluate(() => keys.join(""));
+  ok(l && l.busy && l.field === "so" && !lost, `${name}: you press a quick question in the box and type on`, { field: l && l.field, lost });
+  if (q) q.done("The wall holds it.");
+  await until2((l) => !l.busy);
+  await open(h);
+  await askLine(1, null);
+  await page.keyboard.type("and then what");
+  await quick().click();
+  const q2 = await next();
+  l = await look();
+  ok(q2 && !has(q2, "and then what") && l && l.field === "and then what" && l.here, `${name}: ...what you had begun to type waits in the note`, l && l.field);
+  if (q2) q2.done("The wall holds it.");
+  await until2((l) => !l.busy);
+  ok((await look()).field === "and then what", `${name}: ...also once the answer is in`);
+}
 ok(!errors.length, "no errors on any page", errors);
 
 await ctx.close();

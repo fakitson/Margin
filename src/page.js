@@ -1849,7 +1849,7 @@ ${globalThis.MarginMd.css}
       q = asTyped(q);
       const first = !note.turns.length;
       if (!q && !first) return;
-      if (first) keepSize(field()), (field().value = "");
+      if (first) keepSize(field()); // (what you had begun to type stays: your next question)
       if (note.busy || note.queue) {
         queue.add(note, q);
         if (note.busy) return showQueue(note);

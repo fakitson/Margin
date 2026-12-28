@@ -111,3 +111,4 @@
 - **Dark mode:** a page turns dark, the notes turn with it, at once. Not released yet.
 - **Big notes:** just start typing, and the cursor comes back when you close it. Not released yet.
 - **Type on, always:** a button in a note no longer takes the cursor away. Not released yet.
+- **Quick questions in the box:** what you'd begun to type stays, and so does the cursor. Not released yet.

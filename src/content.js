@@ -1045,12 +1045,12 @@ var __marginMain = () => {
       len = v;
       ta.focus();
     });
-    // (typing: the cursor goes along into the note, for your next question)
-    const go = (q, typing) => {
+    // (the cursor goes along into the note, for your next question. rest: so does what you had begun to type)
+    const go = (q, rest = "") => {
       q = asTyped(q) || (isTerm(quote) ? MEANS_Q : JUST_ENTER);
       if (boxLine(composer)) readLine(composer); // (it may be another element by now, and its answer all there)
       const { lineEl, msg, lineText, near, msgIndex, where } = composer;
-      const at = { lineEl, msg, lineText, near, msgIndex, where, quote, part, more, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
+      const at = { lineEl, msg, lineText, near, msgIndex, where, quote, part, more, typing: true, rest, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
       if (goneForGood(composer)) {
         // the note stays on the screen, where the box is
         const { left, top, bottom } = card.getBoundingClientRect();
@@ -1060,8 +1060,8 @@ var __marginMain = () => {
       closeComposer();
       ask(at, q, accent, len);
     };
-    card.querySelector(".go").onclick = () => go(ta.value, true);
-    card.querySelectorAll(".chips button").forEach((b) => (b.onclick = (e) => go(b.textContent, !e.detail)));
+    card.querySelector(".go").onclick = () => go(ta.value);
+    card.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => go(b.textContent, norm(ta.value) && ta.value)));
     card.querySelector('[data-act="cancel"]').onclick = closeComposer;
     const mainBtn = card.querySelector('[data-act="main"]');
     if (mainBtn)
@@ -1074,7 +1074,7 @@ var __marginMain = () => {
       if (composing(e)) return;
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        go(ta.value, true);
+        go(ta.value);
       } else if (e.key === "Escape" || readsOn(e)) closeComposer(); // (an empty box never keeps you from reading on)
     });
     INPUT_EVENTS.forEach((t) => ta.addEventListener(t, (e) => e.stopPropagation()));
@@ -1565,7 +1565,7 @@ var __marginMain = () => {
       if (!calm.matches) glide(rec, at.box.high);
       heights.set(rec.card, rec.card.offsetHeight);
     }
-    if (at.typing) typeIn(note);
+    if (at.typing) typeIn(note, at.rest);
     // the side chat is set up at the same time as the conversation is gathered
     if (site.name === "claude" && API && !viaHelper(note)) ensureSideConversation().catch(() => {});
     const ctx = chat.gather(at.msg, note.lineText).then((conv) => {
@@ -2192,7 +2192,12 @@ ${followRule(note, turn.q)}`;
 
   // (what's in a note's field, changed by Margin itself)
   const fill = (input, text) => (keepSize(input), (input.value = text), input.closest(".field").classList.toggle("has-text", !!norm(text)));
-  const typeIn = (note) => live.get(note.id)?.card.querySelector(".foot textarea").focus({ preventScroll: true });
+  const typeIn = (note, words) => {
+    const field = live.get(note.id)?.card.querySelector(".foot textarea");
+    if (!field) return;
+    if (words) (field.value = words), field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.focus({ preventScroll: true });
+  };
   // The questions that wait, above it
   function showQueue(note) {
     const rec = live.get(note.id);
