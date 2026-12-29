@@ -15,7 +15,7 @@ window.MarginCards = {
       list.forEach((n, i) => {
         const why = STUDY ? firstPerson(STUDY.struggle(n).why) : "";
         md.push(`## ${i + 1}. ${noteTitle(n)}`, "", `> ${String(n.quote || "").replace(/\n/g, "\n> ")}`, "", ...(why ? [`_Why it's hard for me: ${why}._`, ""] : []));
-        n.turns.forEach((t) => md.push(`**I asked:** ${t.q}`, "", t.a ? `**I was told:** ${signed(t.a)}` : "_(no answer yet)_", ""));
+        n.turns.forEach((t) => md.push(...window.MarginMd.aboutMd(t.on), `**I asked:** ${t.q}`, "", t.a ? `**I was told:** ${signed(t.a)}` : "_(no answer yet)_", ""));
       });
       md.push(
         "---",
@@ -98,7 +98,7 @@ window.MarginCards = {
           const code = codeIn(n.quote);
           const line = code == null ? `<i>${cardHtml(clip1(n.quote, 300))}</i>` : `<code style="white-space:pre-wrap">${esc(code.slice(0, 300)).replace(/\t/g, "  ").replace(/\r?\n/g, "<br>")}</code>`;
           const front = `<b>${cardHtml(noteTitle(n))}</b>${n.quote ? `<br><br>${line}` : ""}`;
-          const back = said.map((t, i) => (i ? `<b>${cardHtml(t.q)}</b><br>` : "") + cardHtml(t.a)).join("<hr>");
+          const back = said.map((t, i) => (i ? `${t.on ? `<i>${cardHtml(clip1(t.on, 300))}</i><br>` : ""}<b>${cardHtml(t.q)}</b><br>` : "") + cardHtml(t.a)).join("<hr>");
           const tags = ["Margin", tagOf(n.subject), levelOf(n) ? tagOf(levels()[n.level].name) : "", tagOf(c.title).slice(0, 40)].filter(Boolean).join(" ");
           const sub = String(n.subject || "").replace(/[\t\r\n]|::/g, " ").replace(/\s+/g, " ").trim();
           rows.push(`${front}\t${back}\t${tags}\t${sub ? `Margin::${sub}` : "Margin"}`);

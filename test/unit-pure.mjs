@@ -384,6 +384,16 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
 }
 
 {
+  // flashcards: a line of a note you asked about stands with its question ("Explain this." alone says nothing)
+  const src = `${read("src/md.js")}\nvar window = globalThis;\n${read("src/cards.js").replace("async function allChats() {", "async function allChats() { return given;")}`;
+  const deck = await vm.runInNewContext(`${src}
+    var given = [{ title: "Tides", notes: [{ title: "Pools", quote: "Pools are salty.", turns: [{ q: "Why?", a: "Sun." }, { q: "Explain this.", on: "Salt stays, $x^2$.", a: "Water leaves." }] }] }];
+    MarginCards.create({ noteTitle: (n) => n.title, levelOf: () => 0, levels: () => [], signed: (t) => t, codeIn: () => null, esc: (t) => t, clip1: (t) => t, toastSeen: () => ({}), toast() {} }).exportCards().then(() => made);`,
+    { Blob: class { constructor([t]) { made.text = t; } }, made: (globalThis.made = {}), URL: { createObjectURL: () => "", revokeObjectURL() {} }, setTimeout() {}, document: { createElement: () => ({ click() {}, remove() {} }), documentElement: { appendChild() {} } } }); // prettier-ignore
+  ok(/<i>Salt stays, \\\(x\^2\\\)\.<\/i><br><b>Explain this\.<\/b><br>Water leaves\./.test(deck.text), "flashcards: a line of a note you asked about stands with its question", deck.text);
+}
+
+{
   // two computers save at once: a question the other copy doesn't have yet goes back in, each time you asked it
   const putBack = vm.runInNewContext(`const wrote = new Map([["n", 1000]]);\n${cut("putBack", read("src/note.js"))}\nputBack`);
   const T = (l) => l.split(" ").filter(Boolean).map((x) => ({ q: x.split("=")[0], a: x.split("=")[1] || "" }));
