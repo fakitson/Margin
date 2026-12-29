@@ -603,7 +603,7 @@ await clearAll();
 }
 
 // ---------- a pop-up window a site built itself: most of them keep the cursor inside ----------
-// (the ways Bootstrap, Radix and MUI, and focus-trap do it)
+// (the ways Bootstrap, Radix and focus-trap do it)
 for (const kit of ["bootstrap", "radix", "trap"]) {
   await dbl("#short", "band");
   await ask("why?");
