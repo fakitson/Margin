@@ -121,23 +121,27 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 const ours = (w) => /\/src\/background\.js$/.test(w.url());
-const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-pdfnotes-")), {
-  ...(process.env.MARGIN_BROWSER ? { executablePath: process.env.MARGIN_BROWSER } : { channel: "chromium" }),
-  headless: true,
-  viewport: { width: 1440, height: 860 },
-  ...(shots ? { deviceScaleFactor: 2 } : {}),
-  ...(process.env.DARK ? { colorScheme: "dark" } : {}),
-  ignoreHTTPSErrors: true,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP school.example:443 127.0.0.1:${port},MAP * ~NOTFOUND`, "--ignore-certificate-errors", "--disable-features=DisableLoadExtensionCommandLineSwitch"],
-});
-const sw = ctx.serviceWorkers().find(ours) || (await ctx.waitForEvent("serviceworker", { predicate: ours }));
-const extId = sw.url().split("/")[2];
-await waitFor(async () => ctx.pages().some((p) => /welcome|popup/.test(p.url())), 4000);
-const page = await ctx.newPage();
-for (const p of ctx.pages()) if (p !== page) await p.close();
-await sw.evaluate(() => chrome.storage.local.set({ web: true, onboarded: true, pageEngine: "claude" }));
-page.on("pageerror", (e) => ok(false, "no errors on the page", e.message));
-page.on("console", (m) => m.type() === "error" && !/favicon|ERR_|net::|status of/.test(m.text()) && ok(false, "no errors in the console", m.text()));
+let ctx, sw, extId, page;
+async function start(headless) {
+  ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-pdfnotes-")), {
+    ...(process.env.MARGIN_BROWSER ? { executablePath: process.env.MARGIN_BROWSER } : { channel: "chromium" }),
+    headless,
+    viewport: { width: 1440, height: 860 },
+    ...(shots ? { deviceScaleFactor: 2 } : {}),
+    ...(process.env.DARK ? { colorScheme: "dark" } : {}),
+    ignoreHTTPSErrors: true,
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP school.example:443 127.0.0.1:${port},MAP * ~NOTFOUND`, "--ignore-certificate-errors", "--disable-features=DisableLoadExtensionCommandLineSwitch"],
+  });
+  sw = ctx.serviceWorkers().find(ours) || (await ctx.waitForEvent("serviceworker", { predicate: ours }));
+  extId = sw.url().split("/")[2];
+  await waitFor(async () => ctx.pages().some((p) => /welcome|popup/.test(p.url())), 4000);
+  page = await ctx.newPage();
+  for (const p of ctx.pages()) if (p !== page) await p.close();
+  await sw.evaluate(() => chrome.storage.local.set({ web: true, onboarded: true, pageEngine: "claude" }));
+  page.on("pageerror", (e) => ok(false, "no errors on the page", e.message));
+  page.on("console", (m) => m.type() === "error" && !/favicon|ERR_|net::|status of/.test(m.text()) && ok(false, "no errors in the console", m.text()));
+}
+await start(true);
 const stored = (k) => sw.evaluate((key) => chrome.storage.local.get(key).then((r) => r[key]), k);
 const shot = async (name) => shots && (await wait(450), await page.screenshot({ path: path.join(shots, `pdfnotes-${name}.png`) }));
 
@@ -490,7 +494,9 @@ await maker.close();
 }
 
 // ---------- the browser puts the tab to sleep, really ----------
+// (in a real window where there's a screen: Chrome without one can crash on this)
 {
+  if (process.env.DISPLAY) await ctx.close(), await start(false);
   await open("asleep.pdf");
   await askLine(1, "beam 1.", "Why is that?");
   await M(".card .foot textarea").last().click();
