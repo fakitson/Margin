@@ -10,7 +10,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Websites: type in a note that's out of sight, and the page always goes there.**
 - **A half-typed question survives a reload, and an update of Margin.** The box is back at its line, with your words. On a website, all your boxes.
 - **PDFs: your answers stay until you close the PDF.** Also when the browser put the tab to sleep, or you reload it.
-- **Nothing jumps when the answer comes in.** On a busy computer, a note could flicker for a blink.
+- **Nothing jumps when the answer comes in.** On a busy computer, a note could flicker for a blink. And on websites, a follow-up made a short note hop.
 - **Websites and PDFs: Undo waits for your mouse.** It no longer disappears as you reach for it.
 - **Websites, small window:** a note beside a fact box no longer covers the ends of your lines. And the note you're in stays on the screen.
 - **Dark mode:** when a page turns dark, your notes turn with it. At once.

@@ -2889,10 +2889,12 @@ ${swirlPath()}
   };
   // Where you are in a note. follow: your last question goes to the top as its answer fills in below,
   // and stays there to read from. Otherwise, and once you scroll yourself (ownScroll), you keep your place.
-  function keepPlace(card, follow, readTo) {
+  // (grows: how much higher the note is still getting. What will fit then needs no scrolling now: it
+  // went up and slid back down)
+  function keepPlace(card, follow, readTo, grows = 0) {
     const body = card.querySelector(".body");
     const q = body && follow && [...body.querySelectorAll(".turns > .q")].pop();
-    if (body) body.scrollTop = q ? q.offsetTop - body.offsetTop - 2 : readTo || 0;
+    if (body) body.scrollTop = Math.min(q ? q.offsetTop - body.offsetTop - 2 : readTo || 0, body.scrollHeight - body.clientHeight - Math.max(0, grows));
   }
   const atEnd = (card, grows = 0) => {
     const body = card.querySelector(".body"); // (grows: how much higher it's still getting)

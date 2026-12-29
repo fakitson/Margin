@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Websites: ask on in a short note, and the answer hops up and slides back** (found Dec 29, measured frame by frame) | Fixed. Next release | The note scrolled to your question while it was still growing. A moment later there was room, and it slid back. | It counts the room that's coming. New check in `e2e-next-question`. |
 | **PDFs: the tab loads again, and every answer you didn't *Keep* is gone** (found Dec 28) | Fixed. Next release | Margin says they go when you *close* the PDF. But browsers put a tab you left to sleep, and load it again when you're back. | They stay until you close the PDF, in the tab's own memory, with what you were typing. Closed is still gone. Checks in `e2e-pdf-notes`, `e2e-pdf`. |
 | **Websites: two questions half typed, the page loads again, and only the last one was back** (known gap, Dec 28) | Fixed. Next release | Margin kept one box per page. | All are kept and come back at their lines, the last one with the cursor. Check in `e2e-next-question`. |
 | **Websites: double-click a line again and you couldn't go on with your half-typed question** (found Dec 28, by the random script) | Fixed. Next release | It opened a second box for the same line, or none that took your typing. | Your question is back, cursor in it. Another line gets its own box. Check in `e2e-web-lines`. |

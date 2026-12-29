@@ -1720,7 +1720,7 @@ ${globalThis.MarginMd.css}
         if (a && text) show(a, text);
         else if (a && !a.querySelector(".skel")) a.innerHTML = meanwhile.html(last);
       });
-      if (rec.follow) keepPlace(card, true);
+      if (rec.follow) keepPlace(card, true, 0, growing(rec));
       return;
     }
     const asking = !note.turns.length; // the question box, before anything is asked
@@ -1776,7 +1776,7 @@ ${globalThis.MarginMd.css}
     barSoon();
     // (the button you were on, or if that's gone, the field for your next question)
     if (asking || (held && !card.querySelector(":focus"))) ((!asking && held.dataset.act && card.querySelector(`button[data-act="${held.dataset.act}"]`)) || card.querySelector(".field textarea")).focus({ preventScroll: true });
-    keepPlace(card, rec.follow, readTo);
+    keepPlace(card, rec.follow, readTo, growing(rec));
     if (note.id === big.id) big.ready();
   }
   // A note grows and shrinks smoothly to what's in it (and the notes below it keep up, see sizes).

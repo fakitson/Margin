@@ -1072,6 +1072,30 @@ for (const h of ["margin-notes", "margin-page"]) {
   seen = asked.length;
   await front.close();
 }
+// A follow-up in a short note: what you've read stays where it is while the note grows (websites: it hopped up and slid back)
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 900, height: 700 });
+  const name = await open(h);
+  await askLine(1, "Why?");
+  (await next()).done("The rock forms a bowl. The water stays there for a while.");
+  await wait(1200);
+  await S(".foot textarea").click();
+  await page.keyboard.type("and then?");
+  await wait(400);
+  await page.evaluate((h) => {
+    const c = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns)");
+    window.__tops = [];
+    const tick = () => { const p = c.querySelector(".turns > .a p"); p && window.__tops.push(p.getBoundingClientRect().top - c.getBoundingClientRect().top); window.__tops.length < 60 && requestAnimationFrame(tick); };
+    tick();
+  }, h);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__tops.length >= 60);
+  const tops = await page.evaluate(() => window.__tops);
+  ok(Math.max(...tops) - Math.min(...tops) < 1.5, `${name}: a follow-up in a short note: the answer above it holds still`, tops.map(Math.round));
+  (await next()).done("It dries.");
+  await wait(300);
+}
+
 // Double-click a line inside a note: it sits above the note's own field, and the answer comes in the same note.
 for (const h of ["margin-notes", "margin-page"]) {
   await page.setViewportSize({ width: 1440, height: 900 });
