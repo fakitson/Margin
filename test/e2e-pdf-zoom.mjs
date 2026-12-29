@@ -350,6 +350,24 @@ await wait(500);
 ok((await state()) !== "fullscreen" && (await barAt()) === 48, "...then it leads out of full screen, and the bar is back", [await state(), await barAt()]);
 }
 
+// ---------- 10. your system is dark: so is the viewer ----------
+{
+  const light = (c) => c.match(/[\d.]+/g).slice(0, 3).reduce((a, b) => a + +b, 0) / 3;
+  const look = async () => (await page.evaluate(() => [document.documentElement, document.getElementById("bar"), document.querySelector("margin-page").shadowRoot.querySelector(".card")].map((e) => getComputedStyle(e).backgroundColor))).map(light); // prettier-ignore
+  const words = await page.evaluate(() => { const r = [...document.querySelectorAll(".textLayer span")].map((s) => [s, s.getBoundingClientRect()]).find(([s, r]) => /^Line/.test(s.textContent) && r.top > 60 && r.bottom < innerHeight - 40)[1]; return [r.left + 60, r.top + r.height / 2]; }); // prettier-ignore
+  await page.mouse.dblclick(...words);
+  await M(".card").first().waitFor();
+  const day = await look();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await wait(600);
+  const night = await look();
+  ok(day.every((v) => v > 200) && night.every((v) => v < 60), "the system turns dark: around the page, the bar and the note turn with it, at once", { day, night });
+  await page.reload();
+  await ready();
+  ok(light(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)) < 60, "...and it opens dark");
+  await page.emulateMedia({ colorScheme: null });
+}
+
 await ctx.close();
 server.close();
 process.exit(process.exitCode || 0);
