@@ -225,6 +225,45 @@ await open("plain", [note("e", "Stress grows with the distance from it.", "Why?"
 await page.keyboard.type("Hello");
 await wait(600);
 ok(!(await S(".tell").isVisible()), "nothing new, or no answer yet: no line");
+// ---------- ChatGPT and Gemini: their own pages, boxes and send buttons ----------
+const read = (f) => fs.readFileSync(path.join(here, f), "utf8");
+let html = "";
+for (const site of ["https://chatgpt.com/**", "https://gemini.google.com/**"])
+  await ctx.route(site, (route) => {
+    const p = new URL(route.request().url()).pathname;
+    if (p.startsWith("/__mock/")) return route.fulfill({ contentType: p.endsWith(".css") ? "text/css" : "text/javascript", body: fs.readFileSync(path.join(ext, "vendor/katex", path.basename(p))) });
+    return /^\/(c|app)\//.test(p) ? route.fulfill({ contentType: "text/html", body: html }) : route.fulfill({ status: 404, body: "" });
+  });
+const CHATGPT = ["chatgpt", "https://chatgpt.com/c/", "abcdef12-3456-7890-abcd-ef1234567890"];
+const shell = (layout) => read("mock-chatgpt-shell.html").replace('<html class="light">', `<html class="light" data-layout="${layout}">`);
+for (const [name, [key, at, id], body, box, button] of [
+  ["ChatGPT", CHATGPT, read("mock-chatgpt.html"), "[data-composer-markdown]", "#send"],
+  ["ChatGPT, newer page", CHATGPT, shell("response"), "form .box", "form .send"],
+  ["ChatGPT, a plain field", CHATGPT, shell("list"), "form textarea", "form .send"],
+  ["Gemini", ["gemini", "https://gemini.google.com/app/", "1a2b3c4d5e6f7a8b"], read("mock-gemini.html"), ".ql-editor", ".send-button"],
+])
+  for (const how of ["Enter", "the button"]) {
+    html = body;
+    await page.goto("about:blank");
+    await wait(300);
+    await sw.evaluate((v) => chrome.storage.local.set(v), { [`margin:${key}:${id}`]: { notes: NOTES() }, tellChat: true });
+    await page.goto(at + id);
+    await until(async () => await S(".card, .mb-pill").count());
+    await wait(600);
+    await page.locator(box).first().click();
+    await page.keyboard.type("And a steel one?");
+    await S(".tell").waitFor({ timeout: 3000 }).catch(() => {});
+    await wait(350);
+    if (process.env.SHOT && how === "Enter") await page.screenshot({ path: path.join(process.env.SHOT, `tell-${name.replace(/\W+/g, "-")}.png`) });
+    const says = (await S(".tell").isVisible()) && (await S(".tell-n").innerText());
+    if (how === "Enter") await page.keyboard.press("Enter");
+    else await page.locator(button).first().click({ timeout: 3000 }).catch((e) => console.log(e.message.split("\n")[0]));
+    const went = await until(() => page.evaluate(() => window.__lastTyped || window.__lastQ), 4000);
+    ok(says === "2 notes go along" && /^And a steel one\?/.test(went || "") && went.includes(INTRO) && went.split("2. On").length === 2, `${name}, ${how}: your notes go along`, { says, went });
+    await wait(300);
+    const over = await until(() => page.evaluate((q) => { const b = document.querySelector(q); return !(b.value ?? b.innerText).trim(); }, box), 3000);
+    ok(over && !(await S(".tell").isVisible()), `${name}, ${how}: ...the box is empty, the line is gone`);
+  }
 ok(!errors.length, "no errors on any page", errors);
 await ctx.close();
 console.log(bad ? `\n${bad} failed` : "\nall good");
