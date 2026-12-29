@@ -5,6 +5,9 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 ## v1.5.5
 
 - **A line in the answer you don't get? Double-click it.** Enter explains it, right there in the same note. Or type your question. Chats, websites, PDFs.
+- **PDFs: the page is in the middle.** Your note still fits beside its line.
+- **PDFs, full screen: only your PDF.** The bar hides. Mouse to the top, it's back. New button in the bar, or F11.
+- **PDFs: move the page around.** Two fingers, every way. Or take the page where it's empty, and drag.
 - **ChatGPT and Gemini: an answer that breaks off half-way is asked again by itself.** What you already have stays.
 - **Never the wrong answer in your note.** That could happen when you opened another chat in Margin's own tab, or when that tab reloaded.
 - **Websites: type in a note that's out of sight, and the page always goes there.**

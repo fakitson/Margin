@@ -3170,7 +3170,7 @@ ${globalThis.MarginMd.css}
     const corner = host.getBoundingClientRect();
     for (const [side, off] of [["left", corner.left + scrollX], ["top", corner.top + scrollY]]) if (Math.abs(off) > 0.5) setS(host, side, `${Math.round((parseFloat(host.style[side]) || 0) - off)}px`);
     leftBehind();
-    if (PDF) PDF.tint(marks, markOn);
+    if (PDF) PDF.tint(marks, markOn), PDF.giveWay(notes.some((n) => n.kind !== "summary" && !n.off && !n.pin));
     follows = false;
     if (!notes.length) {
       if (wires.kept) wires.innerHTML = wires.kept = "";

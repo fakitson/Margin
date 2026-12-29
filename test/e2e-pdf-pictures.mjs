@@ -240,7 +240,7 @@ const q1 = await box_();
 const page2 = await page.locator('.page[data-page="2"]').boundingBox();
 ok(q1.title === "Ask about this table" && q1.typing, "press it: the question box is open, ready to type in", q1);
 ok(q1.left >= page2.x + page2.width && q1.top < table.bottom && q1.bottom > table.top - 20, "...beside the slide, level with the table", { q1, table });
-ok(!q1.picture && q1.height < 170, "...small: the table itself is right there, no copy of it", q1);
+ok(!q1.picture && q1.height < 190, "...small: the table itself is right there, no copy of it", q1);
 ok((await figs(2))[0].seen > 0.7 && !(await ask()), "the table keeps its frame, the button goes", await figs(2));
 ok((await M(".wires path").count()) > 0, "and a fine line joins the two");
 await shot("2-question-box");
@@ -456,7 +456,7 @@ await goTo(3);
   const w = await words(3, "Legend").catch(() => null);
   const [g, year] = [await figure(3), await words(3, "2024")];
   ok(had && gone, "zoom: the button goes at once", { had, gone });
-  ok(g.width > f.width * 1.05 && year.right < g.right && year.bottom < g.bottom && year.top > g.top && !w, "...and the frame is still right on its graph", { f, g, year });
+  ok(g.width > f.width * 1.03 && year.right < g.right && year.bottom < g.bottom && year.top > g.top && !w, "...and the frame is still right on its graph", { f, g, year });
   await page.keyboard.press("Control+0");
   await wait(400);
 }

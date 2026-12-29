@@ -140,3 +140,4 @@
 - **What a site does after you've asked:** nine things tried (page swapped, rewritten, redrawn every moment, own scrolling…). The note stayed beside its line in all nine. In two the tint went; fixed.
 - **Sites that block copying, again:** you couldn't copy from Margin's own note on the stricter ones, nor paste into its box. Fixed.
 - **Using a note on stubborn sites:** scroll, Simpler, pin, big, type, on six kinds of site. Four were fine. Fixed: sites that swallow every click, and sites that scroll by their own code.
+- **PDF viewer, as the Product Owner asked:** the page in the middle at every window size, drag to move, full screen with a bar that hides. Touchpad zoom already worked in the tests (made-up fingers), and still does. Not tried on a real touchpad.

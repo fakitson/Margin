@@ -293,7 +293,7 @@ ok((await page.locator("#name").textContent()) === "ME 201 Lecture Notes" && (aw
 ok((await page.locator("#pageCount").textContent()) === "40", "40 pages");
 ok(/^Open in .+'s viewer$/.test((await page.locator("#usual").textContent()).trim()), "a quiet way back to the browser's viewer in the bar");
 const pg1 = await page.locator('.page[data-page="1"]').boundingBox();
-ok(pg1 && 1440 - (pg1.x + pg1.width) >= 344, "the page leaves room on its right for Margin's notes", pg1);
+ok(pg1 && Math.abs(1440 - (pg1.x + pg1.width) - pg1.x) <= 1 && pg1.x >= 300, "the page is in the middle, with room beside it for Margin's notes", pg1);
 await ready(page);
 const hint = () => page.locator("#hint").evaluate((e) => ({ on: e.classList.contains("on"), text: e.innerText, left: e.getBoundingClientRect().left }));
 ok((await hint()).on && /^Double-click a line/.test((await hint()).text) && (await hint()).left >= pg1.x + pg1.width, "the first time, a quiet line in that room says what to do: double-click a line", await hint());
