@@ -1231,6 +1231,26 @@ for (const h of ["margin-notes", "margin-page"]) {
   ok(held === 1 && !(await toast.count()), `${name}: Undo stays while your mouse is on it, and goes when you move on`, { held, left: await toast.count() });
   ok(seen.some((o) => o > 0.05 && o < 0.95), `${name}: ...it fades, it doesn't just vanish`, seen.slice(-8));
 }
+// ---------- a dark page, however its colour is written ----------
+// (new sites write oklch() and the like; the computer itself is set to light here)
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  const got = await page.evaluate(async (h) => {
+    const html = document.documentElement;
+    html.removeAttribute("data-mode");
+    for (const e of [document.querySelector(".scroll"), document.querySelector("main")]) if (e) e.style.background = "transparent";
+    const root = document.querySelector(h).shadowRoot.querySelector(".root");
+    const out = {};
+    for (const bg of ["oklch(0.2 0 0)", "oklch(0.98 0 0)", "lab(8 0 0)", "white", "color(srgb 0.1 0.1 0.1)", "lab(96 0 0)", "color-mix(in oklab, black 90%, white)", "oklch(0.2 0 0 / 0)"]) {
+      for (const e of [document.body, html]) e.style.background = bg;
+      await new Promise((r) => setTimeout(r, 250));
+      out[bg] = root.classList.contains("dark");
+    }
+    return out;
+  }, h);
+  ok(Object.values(got).join() === "true,false,true,false,true,false,true,false", `${name}: a dark page gets dark notes, a light one light ones, however the page writes its colour`, got);
+}
+
 // ---------- the page turns dark while you're on it ----------
 // Margin's notes turn with it, at once: no glaring white note on a dark page, no dark one on a white page.
 for (const h of ["margin-notes", "margin-page"]) {

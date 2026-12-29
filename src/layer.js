@@ -5,19 +5,21 @@
   if (globalThis.MarginLayer) return;
 
   // ---------- what paints ----------
+  // (a computed colour can be rgb(), or as new sites write it: oklch(), oklab(), lab(), color(srgb …))
+  const num = (v) => (v === "none" ? 0 : parseFloat(v) / (/%$/.test(v) ? 100 : 1));
   const alphaOf = (bg) => {
     if (!bg || bg === "transparent") return 0;
-    let m = bg.match(/^color\(srgb\s+[\d.]+\s+[\d.]+\s+[\d.]+(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
-    if (m) {
-      if (m[1] === undefined) return 1;
-      return m[1].endsWith("%") ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
-    }
-    m = bg.match(/^rgba?\(([^)]*)\)$/);
-    if (m) {
-      const parts = m[1].split(",").map((s) => s.trim());
-      return parts.length < 4 ? 1 : parseFloat(parts[3]);
-    }
-    return 1; // any other colour is opaque
+    const a = bg.match(/\/\s*([\d.e-]+%?|none)\s*\)$/) || bg.match(/^rgba\((?:[^,]*,){3}\s*([\d.e-]+)\s*\)$/);
+    return a ? num(a[1]) : 1;
+  };
+  // Is this colour dark? (null: it's see-through, or one Margin can't read)
+  const darkOf = (bg) => {
+    const m = alphaOf(bg) > 0.5 && bg.match(/^(rgb|ok|l|color)[a-z]*\((?:(?:srgb|display-p3) )?([^\s,]+)[\s,]+([^\s,]+)[\s,]+([^\s,)]+)/);
+    if (!m) return null;
+    const [x, y, z] = m.slice(2).map(num);
+    if (m[1] === "ok") return x < 0.54; // (lightness, as the eye sees it: the same grey as below)
+    if (m[1] === "l") return x < 46;
+    return (0.2126 * x + 0.7152 * y + 0.0722 * z) / (m[1] === "rgb" ? 255 : 1) < 110 / 255;
   };
   let painted = new WeakMap(); // element -> does it paint (until forget)
   const paints = (el) => {
@@ -279,5 +281,5 @@
     for (let p = el && el.closest("details:not([open])"); p; p = p.parentElement && p.parentElement.closest("details:not([open])")) p.open = true;
   }
 
-  globalThis.MarginLayer = { heldUp, shutAway, openUp, surfaceOf, layerOf, laidOver, go, lookout, opens, covers, bars, between, under, forget: () => (painted = new WeakMap()) };
+  globalThis.MarginLayer = { darkOf, heldUp, shutAway, openUp, surfaceOf, layerOf, laidOver, go, lookout, opens, covers, bars, between, under, forget: () => (painted = new WeakMap()) };
 })();

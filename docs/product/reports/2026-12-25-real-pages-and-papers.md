@@ -133,3 +133,4 @@
 - **Websites: a follow-up in a short note no longer makes the answer hop** (30 px up, then back). Measured frame by frame: the line you double-click in a note doesn't move a pixel either.
 - **The welcome page teaches the new double-click.** After your first answer it says: "Still stuck? Double-click a line in the answer too." And it works there, in the practice note.
 - **The new double-click when things go wrong:** the answer breaks off, you reload half-way, delete and undo, fold: the line is always still with its question. Fixed: a triple-click selects the whole paragraph to copy (also with formulas), and Esc takes the line away wherever the cursor is.
+- **Dark notes on every dark page.** Newer sites write their colours in a new way; Margin gave them white notes. Fixed. Also looked at, all fine: the new double-click in Arabic, in tables, code and lists, in dark, and several in a row on ChatGPT and Gemini.

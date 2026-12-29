@@ -191,8 +191,8 @@
   // Dark or light: what's really behind the line (the first solid background from there up).
   function isDark(from) {
     for (let el = from && from.isConnected ? from : document.body; el; el = el.parentElement) {
-      const m = getComputedStyle(el).backgroundColor.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
-      if (m && (m[4] == null || +m[4] > 0.5)) return 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] < 110;
+      const dark = globalThis.MarginLayer.darkOf(getComputedStyle(el).backgroundColor);
+      if (dark !== null) return dark;
     }
     const scheme = getComputedStyle(document.documentElement).colorScheme || "";
     return /dark/.test(scheme) && (!/light/.test(scheme) || matchMedia("(prefers-color-scheme: dark)").matches);
