@@ -159,6 +159,8 @@
     upWatch.disconnect();
     if (!up) return;
     if (up.parentNode) upWatch.observe(up.parentNode, { childList: true }); // (taken off the page without being closed first)
+    upWatch.observe(document.body, { childList: true });
+    upWatch.observe(up, { attributes: true, attributeFilter: ["class", "style", "hidden", "aria-modal"] }); // (one the site built: closed by hiding it)
     if (!host.showPopover) return;
     host.popover = "manual"; // (above it too, not cut off at its edge)
     host.showPopover();
@@ -173,7 +175,7 @@
     if (was !== up) layoutSoon();
   }
   for (const t of ["close", "toggle", "fullscreenchange"]) hear(document, t, settle, true);
-  host.addEventListener("keydown", (e) => e.key === "Escape" && up && e.preventDefault()); // (closes Margin's box, not the site's window with it)
+  hear(window, "keydown", (e) => e.key === "Escape" && up && e.target === host && e.preventDefault(), true); // (before the site hears it. Closes Margin's box, not the site's window with it)
   mount();
   // (Copies up to v1.3.0 don't know that word, and stay: whatever they put on the page goes again.)
   const older = () => [...document.querySelectorAll("margin-page")].filter((e) => e !== host).map((e) => e.remove()).length;
@@ -3131,7 +3133,7 @@ ${globalThis.MarginMd.css}
       return;
     }
     const vw = document.documentElement.clientWidth;
-    const over = up && up.matches(":modal, :fullscreen");
+    const over = up && !up.matches(":popover-open");
     const [sx, sy] = [scrollX, scrollY];
     // first look at everything (in page coordinates), then move things: the browser measures once
     const items = [];
@@ -3466,7 +3468,7 @@ ${globalThis.MarginMd.css}
   }
   function* lookAround(quick) {
     if (PDF) return goHome();
-    const text = textNow();
+    const text = up ? null : textNow(); // (in a pop-up window: above all of it)
     if (!text) return comeUp();
     LAYER.forget();
     const { line, x, top, bottom } = text;

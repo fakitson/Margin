@@ -602,6 +602,63 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- a pop-up window a site built itself: most of them keep the cursor inside ----------
+// (the ways Bootstrap, Radix and MUI, and focus-trap do it)
+for (const kit of ["bootstrap", "radix", "trap"]) {
+  await dbl("#short", "band");
+  await ask("why?");
+  await page.evaluate((kit) => {
+    const w = document.createElement("div");
+    w.id = "made";
+    w.innerHTML = `<div style="position:fixed;inset:0;background:#0006;z-index:1000"></div><div id="win" role="dialog" tabindex="-1" style="position:fixed;z-index:1001;left:50%;top:80px;transform:translateX(-50%);width:460px;height:300px;overflow:auto;background:#fff;padding:20px"><input id="fld"><p id="inwin">A limpet returns to its own scar.</p></div>`;
+    document.body.append(w);
+    const d = w.querySelector("#win");
+    let last = w.querySelector("#fld");
+    const gone = new AbortController();
+    const on = (t, f, capture) => document.addEventListener(t, f, { capture, signal: gone.signal });
+    window.__close = () => (gone.abort(), (document.body.style.pointerEvents = ""), kit === "bootstrap" ? (d.removeAttribute("aria-modal"), (w.style.display = d.style.display = "none")) : w.remove());
+    if (kit !== "radix") d.setAttribute("aria-modal", "true");
+    if (kit === "bootstrap") on("focusin", (e) => e.target !== d && !d.contains(e.target) && d.focus());
+    if (kit === "radix") {
+      document.body.style.pointerEvents = "none";
+      d.style.pointerEvents = "auto";
+      on("focusin", (e) => (d.contains(e.target) ? (last = e.target) : last.focus()));
+      on("focusout", (e) => e.relatedTarget && !d.contains(e.relatedTarget) && last.focus());
+      on("pointerdown", (e) => d.contains(e.target) || window.__close());
+      on("keydown", (e) => e.key === "Escape" && !e.defaultPrevented && window.__close(), true);
+    }
+    if (kit === "trap") {
+      on("focusin", (e) => (d.contains(e.target) ? (last = e.target) : (e.stopImmediatePropagation(), last.focus())), true);
+      on("click", (e) => d.contains(e.target) || (e.preventDefault(), e.stopImmediatePropagation()), true);
+    }
+    last.focus();
+  }, kit);
+  await dbl("#inwin", "limpet");
+  await page.keyboard.type("LONG which?");
+  const box = await page.evaluate(() => {
+    const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")];
+    const [c, l] = [cards.at(-1).getBoundingClientRect(), document.querySelector("#inwin").getBoundingClientRect()];
+    return { cards: cards.map((c) => getComputedStyle(c).visibility + ":" + c.querySelector("textarea").value).join(), off: Math.round(c.top - l.top), whole: document.elementFromPoint(c.right - 20, c.top + 20)?.localName };
+  });
+  ok(box.cards === "hidden:,visible:LONG which?" && Math.abs(box.off) < 60 && box.whole === "margin-page", `a pop-up window a site built itself (${kit}): you can type in the question box, beside its line`, box);
+  await page.keyboard.press("Enter");
+  await pause(1500);
+  await S(".card").last().locator('.more button:has-text("Simpler")').click({ timeout: 3000 }).catch(() => {});
+  await pause(1200);
+  const turns = await S(".card").last().locator(".turns .a").allInnerTexts();
+  ok(turns.length === 2 && /Point 1/.test(turns[0]) && (await page.locator("#win").isVisible()), `...its answer comes there, its buttons work, and the window stays open (${kit})`, turns.map((t) => t.slice(0, 40)));
+  await S(".card textarea").last().focus();
+  await page.keyboard.press("Escape");
+  await pause(300);
+  ok((await page.locator("#win").count()) && (await page.locator("#win").isVisible()), `...Esc in the note is about the note: the window stays (${kit})`);
+  await page.evaluate(() => window.__close());
+  await pause(500);
+  const back = await page.evaluate(() => ({ vis: [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => (c.checkVisibility({ visibilityProperty: true }) ? "yes" : "no")).join(), home: document.querySelector("margin-page").parentElement.localName }));
+  ok(/^yes/.test(back.vis) && back.home === "html", `...once it's closed, the page's own note is back (${kit})`, back);
+  await page.evaluate(() => document.querySelector("#made")?.remove());
+  await clearAll();
+}
+
 // ---------- a picture in a site's pop-up window (how many sites show one large) ----------
 {
   await page.evaluate(() => {

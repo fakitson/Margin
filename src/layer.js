@@ -65,8 +65,18 @@
   // The browser itself keeps this above everything (a modal dialog, a popover, something in full screen): above Margin too.
   const ON_TOP = [":modal", ":popover-open", ":fullscreen"].filter((s) => CSS.supports(`selector(${s})`)).join();
   const onTop = (el) => !!ON_TOP && !!el.closest(ON_TOP);
-  // …and what of it this is in (null: just in the page)
-  const heldUp = (node, el = node && (node.nodeType === 1 ? node : node.parentElement)) => ((up) => (up && up !== document.documentElement ? up : null))(ON_TOP && el && el.closest(ON_TOP));
+  // A pop-up window a site built itself (Bootstrap, Radix, MUI…). It keeps the cursor inside, too: it says it does, or
+  // the page behind it is closed off.
+  const WINDOW = '[role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+  const closedOff = (win) => getComputedStyle(document.body).pointerEvents === "none" || [...document.body.children].some((b) => b.matches('[inert], [aria-hidden="true"]') && b.clientHeight > 200 && !b.contains(win));
+  const itsOwn = (win) => win.checkVisibility({ visibilityProperty: true }) && (win.getAttribute("aria-modal") === "true" || closedOff(win));
+  // …and what of all these this is in (null: just in the page)
+  function heldUp(node) {
+    for (let el = node && (node.nodeType === 1 ? node : node.parentElement); el; el = el.parentElement) {
+      if ((ON_TOP && el.matches(ON_TOP) && el !== document.documentElement) || (el.matches(WINDOW) && itsOwn(el))) return el;
+    }
+    return null;
+  }
   // Is it laid over the page the text is in (it stays on screen, or sits at a place of its own), rather than part of it?
   function laidOver(el, text, how = /fixed|sticky|absolute/) {
     for (let p = el; p && p !== document.body && !p.contains(text); p = p.parentElement) if (how.test(getComputedStyle(p).position)) return p;
