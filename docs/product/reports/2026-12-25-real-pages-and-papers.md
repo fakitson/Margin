@@ -139,3 +139,4 @@
 - **Sites with keyboard shortcuts:** six ways of listening tried. In five, letters or your Enter went missing. All fixed, as long as the site doesn't listen at the very top before Margin loads.
 - **What a site does after you've asked:** nine things tried (page swapped, rewritten, redrawn every moment, own scrolling…). The note stayed beside its line in all nine. In two the tint went; fixed.
 - **Sites that block copying, again:** you couldn't copy from Margin's own note on the stricter ones, nor paste into its box. Fixed.
+- **Using a note on stubborn sites:** scroll, Simpler, pin, big, type, on six kinds of site. Four were fine. Fixed: sites that swallow every click, and sites that scroll by their own code.

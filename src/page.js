@@ -207,6 +207,25 @@
         const its = t === "mousedown" ? new MouseEvent(t, same) : e.clipboardData && new ClipboardEvent(t, same);
         if (its && !e.composedPath()[0].dispatchEvent(its)) e.preventDefault();
       }, true);
+  if (!PDF) {
+    // (…and the wheel over a note scrolls the note, also where a site scrolls by its own code. Only heard while
+    // the mouse is on a note: a page scrolls less smoothly with somebody listening.)
+    const wheel = (e) => {
+      if (e.target !== host) return;
+      e.stopImmediatePropagation();
+      const { deltaX, deltaY, deltaZ, deltaMode, clientX, clientY, ctrlKey, shiftKey, altKey, metaKey } = e;
+      if (!e.composedPath()[0].dispatchEvent(new WheelEvent("wheel", { deltaX, deltaY, deltaZ, deltaMode, clientX, clientY, ctrlKey, shiftKey, altKey, metaKey, bubbles: true, cancelable: true }))) e.preventDefault();
+    };
+    hear(host, "pointerenter", () => addEventListener("wheel", wheel, { capture: true, passive: false, signal: leaving.signal }));
+    hear(host, "pointerleave", () => removeEventListener("wheel", wheel, true));
+    // (a click on one of Margin's buttons that the site swallowed: the button is pressed all the same)
+    let came = null;
+    hear(shadow, "click", (e) => (came = e), true);
+    hear(window, "click", (e) => {
+      const button = e.target === host && e.isTrusted && e.composedPath()[0].closest("button");
+      if (button) setTimeout(() => came !== e && button.isConnected && button.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true, cancelable: true })));
+    }, true);
+  }
   for (const t of ["keydown", "keypress", "keyup", "input", "beforeinput", "paste", "copy", "cut", "mousedown", "mouseup", "pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"])
     host.addEventListener(t, (e) => e.stopPropagation());
 

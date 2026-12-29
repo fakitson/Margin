@@ -662,6 +662,37 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- a site that swallows every click, and scrolls by its own code ----------
+{
+  await dbl("#short", "band");
+  await ask("LONG why?");
+  await pause(1500);
+  await page.evaluate(() => {
+    window.__off = new AbortController();
+    const how = { capture: true, passive: false, signal: window.__off.signal };
+    document.addEventListener("click", (e) => (e.preventDefault(), e.stopImmediatePropagation()), how);
+    document.addEventListener("wheel", (e) => (e.preventDefault(), scrollBy(0, e.deltaY)), how);
+  });
+  const body = S(".card .body").last();
+  const b = await body.boundingBox();
+  await page.mouse.move(b.x + 60, b.y + 60);
+  const was = [await body.evaluate((e) => e.scrollTop), await page.evaluate(() => scrollY)];
+  await page.mouse.wheel(0, 90);
+  await pause(350);
+  const now = [await body.evaluate((e) => e.scrollTop), await page.evaluate(() => scrollY)];
+  ok(now[0] - was[0] > 60 && now[1] === was[1], "a site that scrolls by its own code: the wheel over a note scrolls the note, not the page", { was, now });
+  const count = () => S(".card .turns .a").count();
+  const n = await count();
+  await S('.card .more button:has-text("Simpler")').last().click();
+  await pause(1300);
+  ok((await count()) === n + 1, "a site that swallows every click: the note's buttons work, once per press", { n, now: await count() });
+  await page.evaluate(() => window.__off.abort());
+  await S('.card .more button:has-text("Simpler"), .card .more button:has-text("More detail")').last().click();
+  await pause(1300);
+  ok((await count()) === n + 2, "...and once per press on any other site", { n, now: await count() });
+  await clearAll();
+}
+
 // ---------- a site sets its own style sheets and highlights anew (another theme, its own search) ----------
 {
   await dbl("#short", "band");
