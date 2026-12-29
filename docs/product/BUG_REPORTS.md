@@ -6,7 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
-| **Pop-up windows on many websites: Margin's box opened, but you couldn't type in it** (found Dec 29) | Fixed. Next release | Those windows keep the cursor inside. Margin's box stood outside. | Margin stands inside the window now. Your notes on the page wait behind it. New check in `e2e-web-lines`, for the ways Bootstrap, Radix and focus-trap do it. MUI: tried by hand. |
+| **Pop-up windows on many websites: Margin's box opened, but you couldn't type in it** (found Dec 29) | Fixed. Next release | Those windows keep the cursor inside. Margin's box stood outside. | Margin stands inside the window now. Your notes on the page wait behind it. In a tiny window the note is now right beside it, too. New check in `e2e-web-lines`, for the ways Bootstrap, Radix and focus-trap do it. MUI: tried by hand. |
 | **Sites that block copying (song texts, some newspapers): the double-click did nothing** (found Dec 29) | Fixed. Next release | Margin asked the browser which word you picked. Those sites stop that. | Margin looks under your mouse itself. Labels, buttons and things you drag stay the site's. New check in `e2e-web-lines`. |
 | **Dark websites: a glaring white note on some of the newer ones** (found Dec 29) | Fixed. Next release | New sites write their colours in a new way (`oklch`). Margin only read the old one. | Margin reads them all now, in chats too. New check in `e2e-next-question`. |
 | **Notes: triple-click a paragraph with a formula, and you copy only half of it** (found Dec 29) | Fixed. Next release | The browser stops at the first formula. | Margin selects the whole paragraph. New check in `e2e-next-question`. |

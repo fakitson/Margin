@@ -638,9 +638,9 @@ for (const kit of ["bootstrap", "radix", "trap"]) {
   const box = await page.evaluate(() => {
     const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")];
     const [c, l] = [cards.at(-1).getBoundingClientRect(), document.querySelector("#inwin").getBoundingClientRect()];
-    return { cards: cards.map((c) => getComputedStyle(c).visibility + ":" + c.querySelector("textarea").value).join(), off: Math.round(c.top - l.top), whole: document.elementFromPoint(c.right - 20, c.top + 20)?.localName };
+    return { cards: cards.map((c) => getComputedStyle(c).visibility + ":" + c.querySelector("textarea").value).join(), off: Math.round(c.top - l.top), gap: Math.round(c.left - document.querySelector("#win").getBoundingClientRect().right), whole: document.elementFromPoint(c.right - 20, c.top + 20)?.localName };
   });
-  ok(box.cards === "hidden:,visible:LONG which?" && Math.abs(box.off) < 60 && box.whole === "margin-page", `a pop-up window a site built itself (${kit}): you can type in the question box, beside its line`, box);
+  ok(box.cards === "hidden:,visible:LONG which?" && Math.abs(box.off) < 60 && Math.abs(box.gap) < 40 && box.whole === "margin-page", `a pop-up window a site built itself (${kit}): you can type in the question box, beside its line`, box);
   await page.keyboard.press("Enter");
   await pause(1500);
   await S(".card").last().locator('.more button:has-text("Simpler")').click({ timeout: 3000 }).catch(() => {});

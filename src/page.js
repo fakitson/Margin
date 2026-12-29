@@ -527,7 +527,7 @@ ${globalThis.MarginMd.css}
       if (p) return p;
     }
     while (el && el !== document.body && el !== document.documentElement) {
-      if (BLOCKY.test(getComputedStyle(el).display) && norm(el.innerText).length > 40) return el;
+      if (el === up || (BLOCKY.test(getComputedStyle(el).display) && norm(el.innerText).length > 40)) return el; // (never out of the pop-up window it's in)
       el = el.parentElement;
     }
     return document.body;
