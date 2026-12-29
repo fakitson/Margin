@@ -42,7 +42,7 @@ const pageOf = (kind) => `<!doctype html><html data-mode="light"><head><meta cha
 <div data-margin-user>Why does a beam bend?</div><div data-is-streaming="false"><div class="font-claude-response"><p>The top fibres get shorter and the bottom ones get longer.</p><p>The neutral axis is where neither happens.</p><p>Stress grows with the distance from it.</p></div></div>
 </div></div><form class="frame"><div id="box"></div><button type="button" aria-label="Send message" id="send">↑</button></form></div>
 <script type="module">let read, clear, own = false; const box = document.getElementById("box"); window.sent = [];
-const send = () => { const t = read().trim(); if (!t || window.mode === "busy") return; window.sent.push(t); clear(); const u = document.createElement("div"); u.setAttribute("data-margin-user", ""); u.textContent = t; document.getElementById("col").append(u); };
+const send = () => { const t = read().trim(); if (!t || window.mode === "busy") return; window.sent.push(t); clear(); if (location.pathname === "/new") setTimeout(() => history.replaceState(null, "", "/chat/22222222-2222-4333-8444-555555555555"), 300); const u = document.createElement("div"); u.setAttribute("data-margin-user", ""); u.textContent = t; document.getElementById("col").append(u); };
 ${BOX[kind]}
 if (!own) box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && window.mode !== "newline") e.preventDefault(), send(); });
 document.getElementById("send").onclick = send; window.ready = true;</script></body></html>`;
@@ -59,6 +59,11 @@ await ctx.route("https://claude.ai/**", (route) => {
   const p = new URL(route.request().url()).pathname;
   if (LAB && p.startsWith("/lab/")) return route.fulfill({ contentType: "text/javascript", body: fs.readFileSync(path.join(LAB, path.normalize(p.slice(5)))) });
   if (p === "/api/organizations") return route.fulfill({ json: [{ uuid: "org-1", capabilities: ["chat"] }] });
+  if (p.endsWith("/completion")) {
+    const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+    return route.fulfill({ contentType: "text/event-stream", body: event("message_start", { message: { uuid: "a-1", model: "claude-haiku-5-5" } }) + event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Both sides balance there." } }) + event("message_stop", {}) });
+  }
+  if (p.endsWith("/chat_conversations")) return route.fulfill({ json: route.request().method() === "GET" ? [] : { uuid: route.request().postDataJSON().uuid, name: "", is_temporary: true } });
   if (p.startsWith("/api/")) return route.fulfill({ json: {} });
   return route.fulfill({ contentType: "text/html", body: pageOf(kind) });
 });
@@ -165,6 +170,41 @@ await wait(400);
 const bg = await S(".tell").evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).opacity]);
 ok(!/rgba|\//.test(bg[0]) && bg[1] === "1", "small window: no words of a note shine through the line", bg);
 await page.setViewportSize({ width: 1440, height: 860 });
+
+// ---------- a new chat, without an address yet. It gets one as you send ----------
+kind = "plain";
+await page.goto("https://claude.ai/new");
+await page.waitForFunction(() => window.ready);
+await wait(1200);
+{
+  const l = await page.locator('p:has-text("The neutral axis")').boundingBox();
+  await page.mouse.move(l.x + 60, l.y + 12, { steps: 4 });
+  await wait(150);
+  await page.mouse.dblclick(l.x + 60, l.y + 12);
+  await S(".card.composer textarea").waitFor({ timeout: 4000 });
+  await page.keyboard.type("Why there?");
+  await page.keyboard.press("Enter");
+  await S('.card .a:has-text("Both sides balance")').waitFor({ timeout: 8000 });
+  await page.locator("#box").click();
+  await page.keyboard.type("And a steel one?");
+  await S(".tell").waitFor({ timeout: 3000 }).catch(() => {});
+  ok((await S(".tell").isVisible()) && (await S(".tell-n").innerText()) === "1 note goes along", "a new chat: your note goes along there too");
+  await page.keyboard.press("Enter");
+  await until(async () => (await sent()).length && /\/chat\/2222/.test(page.url()));
+  ok((await sent())[0]?.includes('I asked "Why there?" and was told: Both sides balance there.'), "...with your message", await sent());
+  await wait(1500);
+  await page.keyboard.type("Thanks");
+  await wait(700);
+  ok(!(await S(".tell").isVisible()), "...the chat has its address now: it doesn't go twice");
+  await wait(2500); // (a new chat's notes are saved once it has kept its address for 3 s)
+  await page.reload();
+  await page.waitForFunction(() => window.ready);
+  await until(async () => await S(".card").count());
+  await page.locator("#box").click();
+  await page.keyboard.type("Hello again");
+  await wait(900);
+  ok((await S(".card").count()) > 0 && !(await S(".tell").isVisible()), "...nor after you load it again", await S(".card").count());
+}
 
 // ---------- when they don't ----------
 await open("plain");
