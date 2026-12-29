@@ -69,11 +69,15 @@ globalThis.MarginWithin = (() => {
   }
 
   // may(note): can a line of it be asked about now? draw(note): draws it, with the cursor in its field
-  function create({ hear, may, draw }) {
+  function create({ hear, leaving, may, draw }) {
     const lines = new Map(); // note id -> { on, range, picked }
     const cards = new Map(); // note id -> { card, note() }
     const lit = typeof Highlight === "function" && CSS.highlights ? new Highlight() : null;
-    if (lit) CSS.highlights.set("margin-within", lit);
+    if (lit) {
+      CSS.highlights.set("margin-within", lit);
+      // (turned off, or a newer Margin took over: that one has its own by now)
+      leaving.signal.addEventListener("abort", () => CSS.highlights.get("margin-within") === lit && CSS.highlights.delete("margin-within"));
+    }
     const light = () => {
       if (!lit) return;
       lit.clear();

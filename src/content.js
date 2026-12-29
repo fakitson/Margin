@@ -2280,6 +2280,7 @@ ${followRule(note, turn.q)}`;
   // A line of the note itself, double-clicked: your next question is about that (src/within.js)
   const within = window.MarginWithin.create({
     hear,
+    leaving,
     may: (note) => note.turns.length > 0 && !awaitingAnswer(note) && !(note.busy && lastTurn(note).kind === "quiz"),
     draw(note, focus) {
       const rec = live.get(note.id);

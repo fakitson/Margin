@@ -1686,6 +1686,7 @@ ${globalThis.MarginMd.css}
   // A line of the note itself, double-clicked: your next question is about that (src/within.js)
   const within = globalThis.MarginWithin.create({
     hear,
+    leaving,
     may: (note) => note.turns.length > 0,
     draw(note, focus) {
       const rec = cards.get(note.id);
