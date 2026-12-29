@@ -59,6 +59,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       prompt,
       say,
       done: (text = "") => (say(`${text}\n\nSubject: Beams\nNote title: The wall`), res.end(event("message_stop", {}))),
+      fail: () => res.destroy(),
       limit: () => json({ type: "error", error: { type: "rate_limit_error", message: "You've reached your message limit." } }, 429),
     });
   });
@@ -1161,12 +1162,27 @@ for (const h of ["margin-notes", "margin-page"]) {
   await page.keyboard.press("Escape");
   await wait(800);
   ok((await S(".card.big").count()) === 0, `${name}: ...and then closes it`);
+  const w3 = await at("water");
+  await page.mouse.click(w3.x, w3.y, { clickCount: 3 });
+  await wait(400);
+  b = await box();
+  ok(!b.line && b.chips && (await page.evaluate((h) => String(document.querySelector(h).shadowRoot.getSelection()), h)).includes("It cools at night"), `${name}: ...a third click selects the paragraph, to copy: no line then`, b);
+  await dbl("cools");
+  await page.evaluate((h) => document.querySelector(h).shadowRoot.activeElement?.blur(), h);
+  await page.keyboard.press("Escape");
+  await wait(350);
+  ok(!(await box()).line, `${name}: ...Esc takes the line away, also when the cursor isn't in the note any more`, await box());
   await dbl("water");
   await page.keyboard.press("Enter");
   let it = await next();
   ok(it.prompt.includes(`About this part of your answer: "${sun}"`) && /Explain this\./.test(it.prompt), `${name}: ...Enter explains it: the AI gets that very line, formula and all`, it.prompt.slice(0, 400));
   b = await box();
   ok(b.turns.length === 2 && b.turns[1][0].startsWith("The sun makes") && !b.turns[1][1].trim() && !b.line && !b.lit.length, `${name}: ...it stands above its answer, in the same note`, b);
+  it.say("Half an");
+  await wait(300);
+  it.fail();
+  it = await next(15000);
+  ok(it && it.prompt.includes(`About this part of your answer: "${sun}"`), `${name}: ...its answer breaks off: asked again with its line`, it && it.prompt.slice(0, 300));
   // (while that answer is on its way: another one waits its turn)
   b = await dbl("cools");
   ok(b.line === "It cools at night.", `${name}: ...a line can be picked while an answer is on its way`, b);

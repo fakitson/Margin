@@ -99,7 +99,8 @@ globalThis.MarginWithin = (() => {
     // Esc takes the line away, before it closes anything else
     hear(window, "keydown", (e) => {
       if (e.key !== "Escape" || composing(e)) return;
-      const [id] = [...lines.keys()].filter((id) => cards.get(id) && (e.composedPath().includes(cards.get(id).card) || cards.get(id).card.matches(".big")));
+      const nowhere = e.composedPath()[0] === document.body; // (the cursor isn't anywhere)
+      const [id] = [...lines.keys()].filter((id) => cards.get(id) && (nowhere || e.composedPath().includes(cards.get(id).card) || cards.get(id).card.matches(".big")));
       if (!id) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -137,7 +138,15 @@ globalThis.MarginWithin = (() => {
           light();
           draw(n, true);
         });
-        card.addEventListener("click", (e) => e.target.closest('[data-within="off"]') && drop(id, true));
+        card.addEventListener("click", (e) => {
+          if (e.target.closest('[data-within="off"]')) drop(id, true);
+          if (e.detail !== 3 || e.target.closest(".foot, .head")) return;
+          // A third click selects the paragraph: you're copying. (All of it: the browser stops at a formula)
+          if (!typedIn(card)) drop(id);
+          const block = e.target.closest(".turns > .a") && e.target.closest(BLOCK);
+          const root = card.getRootNode();
+          if (block) (root.getSelection ? root.getSelection() : getSelection()).selectAllChildren(block);
+        });
         // Ctrl+C still copies the word you double-clicked
         card.addEventListener("copy", (e) => {
           const { picked } = lines.get(id) || {};
