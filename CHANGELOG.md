@@ -17,7 +17,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Type on, always.** Press Simpler, Copy or the pin, or make a note big: the cursor stays in your note. Words you'd begun to type stay too. Closed the box? Double-click that line again, they're back.
 - **Formulas: a few more the AI writes wrong now look right.** And a plain x^2 or CO_2 is a real x² or CO₂. In your own questions too.
 - **Websites: a page gets edited, your note stays with its line.**
-- **Websites that block copying:** the double-click works there now too.
+- **Websites that block copying:** the double-click works there now too. And you can copy from your notes.
 - **Websites that change their look:** your line keeps its soft tint.
 - **Websites with keyboard shortcuts:** they no longer take the letters you type in Margin's box, or your Enter.
 - **A website's own pop-up windows:** now you can type in Margin's box there.

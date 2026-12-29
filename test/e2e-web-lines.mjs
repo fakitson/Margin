@@ -630,6 +630,38 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- a site that forbids selecting, copying and pasting, everywhere ----------
+{
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const clip = () => page.evaluate(() => navigator.clipboard.readText());
+  await dbl("#short", "band");
+  await ask("why?");
+  await pause(900);
+  await page.evaluate(() => {
+    window.__off = new AbortController();
+    for (const t of ["mousedown", "selectstart", "copy", "cut", "paste", "contextmenu"])
+      document.addEventListener(t, (e) => /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || (e.preventDefault(), e.stopPropagation()), { capture: true, signal: window.__off.signal });
+    return navigator.clipboard.writeText("old");
+  });
+  const b = await S(".card .turns .a").last().boundingBox();
+  await page.mouse.move(b.x + 4, b.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 150, b.y + 14, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.press("Control+c");
+  await pause(200);
+  const copied = await clip();
+  await page.evaluate(() => navigator.clipboard.writeText("pasted words"));
+  await S(".card textarea").last().click();
+  await page.keyboard.press("Control+v");
+  await pause(200);
+  const field = await S(".card textarea").last().inputValue();
+  ok(/^The higher a pool/.test(copied) && field === "pasted words", "a site that forbids copying: in your note you can select, copy and paste", { copied, field });
+  await S(".card textarea").last().fill("");
+  await page.evaluate(() => window.__off.abort());
+  await clearAll();
+}
+
 // ---------- a site sets its own style sheets and highlights anew (another theme, its own search) ----------
 {
   await dbl("#short", "band");

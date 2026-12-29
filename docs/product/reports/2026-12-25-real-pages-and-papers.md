@@ -138,3 +138,4 @@
 - **Pop-up windows that keep the cursor inside:** you couldn't type in Margin's box there. Now it stands in the window, as it already did in the browser's own kind. The note is right beside the window, also a tiny one. Tried on copies of how four common toolkits do it, not on real sites. Left: a page where one field grabs the cursor back all the time, without a window. Rare.
 - **Sites with keyboard shortcuts:** six ways of listening tried. In five, letters or your Enter went missing. All fixed, as long as the site doesn't listen at the very top before Margin loads.
 - **What a site does after you've asked:** nine things tried (page swapped, rewritten, redrawn every moment, own scrolling…). The note stayed beside its line in all nine. In two the tint went; fixed.
+- **Sites that block copying, again:** you couldn't copy from Margin's own note on the stricter ones, nor paste into its box. Fixed.

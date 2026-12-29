@@ -197,6 +197,16 @@
         const { key, code, location, repeat, isComposing, shiftKey, altKey, ctrlKey, metaKey, keyCode, charCode } = e;
         if (!at.dispatchEvent(new KeyboardEvent(t, { key, code, location, repeat, isComposing, shiftKey, altKey, ctrlKey, metaKey, keyCode, charCode, bubbles: true, cancelable: true }))) e.preventDefault(); // (not composed: it never leaves Margin)
       }, true);
+  // (The same for what you select, copy and paste in a note: some sites forbid that everywhere.)
+  if (!PDF)
+    for (const t of ["mousedown", "selectstart", "copy", "cut", "paste"])
+      hear(window, t, (e) => {
+        if (e.target !== host || e.button) return;
+        e.stopImmediatePropagation();
+        const same = { clipboardData: e.clipboardData, detail: e.detail, buttons: e.buttons, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, sourceCapabilities: e.sourceCapabilities, bubbles: true, cancelable: true };
+        const its = t === "mousedown" ? new MouseEvent(t, same) : e.clipboardData && new ClipboardEvent(t, same);
+        if (its && !e.composedPath()[0].dispatchEvent(its)) e.preventDefault();
+      }, true);
   for (const t of ["keydown", "keypress", "keyup", "input", "beforeinput", "paste", "copy", "cut", "mousedown", "mouseup", "pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"])
     host.addEventListener(t, (e) => e.stopPropagation());
 
@@ -3920,7 +3930,7 @@ ${globalThis.MarginMd.css}
     if (!j || j.key !== `margin-web:${shownFor}` || Date.now() - j.at > 120000 || !(filed || new Map()).has(j.id)) return;
     chrome.storage.local.remove("jumpOnOpen").catch(() => {});
     let yours = false;
-    for (const t of ["wheel", "touchmove", "keydown", "mousedown"]) hear(window, t, () => (yours = true), { capture: true, passive: true, once: true });
+    for (const t of ["wheel", "touchmove", "keydown", "pointerdown"]) for (const at of [window, shadow]) hear(at, t, () => (yours = true), { capture: true, passive: true, once: true });
     const t0 = Date.now();
     const go = () => {
       const note = notes.find((n) => n.id === j.id);
