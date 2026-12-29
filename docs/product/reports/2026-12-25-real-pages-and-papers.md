@@ -148,3 +148,4 @@
 - **The whole slide:** a double-click on an empty spot did that already. Now the first-time line says so.
 - **PDFs know your course** (the Product Owner's wish): asked inside the Claude or ChatGPT project you have open. Checked offline; not on the real sites.
 - **PDFs have their file's name** (the Product Owner's bug: week 3 was called week 1). Notes from before get it too.
+- **Tests: the "tab put to sleep" checks crashed Chrome 153 on GitHub.** The cause: `--disable-field-trial-config`, a switch only test browsers get. They run without it now.

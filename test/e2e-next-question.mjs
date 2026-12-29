@@ -67,10 +67,11 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const to = `127.0.0.1:${server.address().port}`;
 let ctx, sw;
-async function start(headless) {
+async function start(more) {
   ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-next-")), {
-    channel: "chromium",
-    headless,
+    ...(process.env.MARGIN_BROWSER ? { executablePath: process.env.MARGIN_BROWSER } : { channel: "chromium" }),
+    headless: true,
+    ...more,
     viewport: { width: 1440, height: 900 },
     ignoreHTTPSErrors: true,
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP claude.ai:443 ${to},MAP wiki.example:443 ${to},MAP * ~NOTFOUND`],
@@ -81,7 +82,7 @@ async function start(headless) {
   for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
   for (let i = 0; i < 40 && !(await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length)); i++) await new Promise((r) => setTimeout(r, 100));
 }
-await start(true);
+await start();
 
 const errors = [];
 let page = null;
@@ -1038,8 +1039,10 @@ for (const h of ["margin-notes", "margin-page"]) {
   ok(again.map(([t]) => t).sort().join() === "And the second!,What is the first", "...and again, right after a key", again);
 }
 // The browser really puts the tab to sleep (the page isn't told), and wakes it when you're back.
-// (in a real window where there's a screen: Chrome without one can crash on this)
-if (process.env.DISPLAY) await ctx.close(), await start(false), (page = await tab());
+// (a fresh browser, without a switch only test browsers get: with it, Chrome 153 crashes on every tab put to sleep)
+await ctx.close();
+await start({ ignoreDefaultArgs: ["--disable-field-trial-config"] });
+page = await tab();
 for (const h of ["margin-notes", "margin-page"]) {
   await page.setViewportSize({ width: 1440, height: 900 });
   const name = await open(h);
@@ -1079,7 +1082,9 @@ for (const h of ["margin-notes", "margin-page"]) {
   seen = asked.length;
   await front.close();
 }
-if (process.env.DISPLAY) await ctx.close(), await start(true), (page = await tab());
+await ctx.close();
+await start();
+page = await tab();
 // A follow-up in a short note: what you've read stays where it is while the note grows (websites: it hopped up and slid back)
 for (const h of ["margin-notes", "margin-page"]) {
   await page.setViewportSize({ width: 900, height: 700 });

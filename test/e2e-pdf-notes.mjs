@@ -122,10 +122,11 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 const ours = (w) => /\/src\/background\.js$/.test(w.url());
 let ctx, sw, extId, page;
-async function start(headless) {
+async function start(more) {
   ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-pdfnotes-")), {
     ...(process.env.MARGIN_BROWSER ? { executablePath: process.env.MARGIN_BROWSER } : { channel: "chromium" }),
-    headless,
+    headless: true,
+    ...more,
     viewport: { width: 1440, height: 860 },
     ...(shots ? { deviceScaleFactor: 2 } : {}),
     ...(process.env.DARK ? { colorScheme: "dark" } : {}),
@@ -141,7 +142,7 @@ async function start(headless) {
   page.on("pageerror", (e) => ok(false, "no errors on the page", e.message));
   page.on("console", (m) => m.type() === "error" && !/favicon|ERR_|net::|status of/.test(m.text()) && ok(false, "no errors in the console", m.text()));
 }
-await start(true);
+await start();
 const stored = (k) => sw.evaluate((key) => chrome.storage.local.get(key).then((r) => r[key]), k);
 const shot = async (name) => shots && (await wait(450), await page.screenshot({ path: path.join(shots, `pdfnotes-${name}.png`) }));
 
@@ -268,7 +269,8 @@ ok(at.page === 3, "...and ↑ the one before", at);
   await step(".mb-nextn");
   const f = M(".card.on .foot textarea");
   await page.mouse.move(400, 300);
-  const home = await pill().boundingBox();
+  let home = null;
+  for (let was = null; !home; was = await pill().boundingBox(), await wait(250)) if (was && Math.abs(was.x - (await pill().boundingBox()).x) < 0.5) home = was; // (once it stands still)
   const b = await f.boundingBox();
   // (the window ends just below the note's field)
   await page.setViewportSize({ width: 1440, height: Math.round(b.y + b.height + 14) });
@@ -494,9 +496,10 @@ await maker.close();
 }
 
 // ---------- the browser puts the tab to sleep, really ----------
-// (in a real window where there's a screen: Chrome without one can crash on this)
+// (a fresh browser, without a switch only test browsers get: with it, Chrome 153 crashes on every tab put to sleep)
 {
-  if (process.env.DISPLAY) await ctx.close(), await start(false);
+  await ctx.close();
+  await start({ ignoreDefaultArgs: ["--disable-field-trial-config"] });
   await open("asleep.pdf");
   await askLine(1, "beam 1.", "Why is that?");
   await M(".card .foot textarea").last().click();
