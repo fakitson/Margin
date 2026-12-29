@@ -262,7 +262,7 @@ await shot("3-answer");
 
 // ---------- 3. what the AI gets ----------
 const p1 = a1.prompt;
-ok(/about a table in it/.test(p1) && /The PDF: "Week 2: Describing data" \(https:\/\/school\.example\/files\/week2\.pdf\)/.test(p1), "the AI knows it's a table in this PDF, by its name");
+ok(/about a table in it/.test(p1) && /The PDF: "week2" \(https:\/\/school\.example\/files\/week2\.pdf\)/.test(p1), "the AI knows it's a table in this PDF, by its name");
 ok(/I'm studying the slides of a lecture/.test(p1) && /\[p\. 2: Mean, median and mode\]\n⟦the table I mean is on this slide⟧/.test(p1) && /It's on p\. 2 of 5, “Mean, median and mode”\./.test(p1) && /\[p\. 5: What to remember\]\n[^[]*outliers/.test(p1), "...on which slide, with the words of the whole lecture, slide by slide with its title", p1.slice(0, 1500));
 ok(/<the_table>[^<]*Frequency table\nx\s+Frequency\s+Cumulative\n[^<]*6\s+3\s+6\n7\s+1\s+7/.test(p1), "...and its numbers, row by row", (p1.match(/<the_table>[\s\S]*?<\/the_table>/) || [])[0]);
 ok(/My question about the table: What does this table show/.test(p1) && /Write in the language of the PDF/.test(p1), "just Enter asks what the table shows, answered in the lecture's language");

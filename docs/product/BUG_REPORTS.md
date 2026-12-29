@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **A PDF gets the wrong name** (the Product Owner, Dec 29: week 3's slides were called week 1) | Fixed. Next release | Margin took the title inside the PDF first. Slides made from a copy still have last week's. | The file's name, always. Notes from before get it too. |
 | **PDFs: a double-click between two lines does nothing** (found Dec 29) | Fixed. Next release | Too near the words for "the whole slide", not on them for a line. | It takes the nearer line. |
 | **A pinned note's arrow trails behind when you scroll fast** (the Product Owner, Dec 29, in a PDF) | Fixed. Next release | The note stays on the screen, its line scrolls away. The browser scrolls first, Margin redraws the arrow after: on a busy page it was up to 340 px off. | It fades as you scroll, and is back when you stop. Chats, websites, PDFs. Other notes scroll with the page, arrow and all. |
 | **PDFs, zoomed in: the note covered the ends of the lines** (Product Owner's screenshot, Dec 29) | Fixed. Next release | The page was as wide as the window: no room left beside it. | The page gets a little smaller and moves aside while a note is open. Zoomed in very far, it stays as it is. Also gone: a darker stripe where two tinted lines met. New checks in `e2e-pdf-zoom`. |

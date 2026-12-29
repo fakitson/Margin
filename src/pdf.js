@@ -83,7 +83,9 @@ let loadId = 0; // ...and the ones you've seen
 const pages = $("pages");
 
 // ---------- the bar ----------
-const tidy = (n) => String(n || "").replace(/\.pdf$/i, "").replace(/[_+]+/g, " ").replace(/\s+/g, " ").trim();
+// It's called what its file is called. Nothing cleverer: the title inside a PDF is often last week's (slides
+// made from a copy), and only counts when the file has no name at all.
+const tidy = (n) => String(n || "").replace(/\.pdf$/i, "").replace(/\s+/g, " ").trim();
 function setName(n) {
   name = tidy(n) || "PDF";
   $("name").textContent = name;
@@ -92,8 +94,13 @@ function setName(n) {
 }
 function nameFromUrl(u) {
   try {
-    const seg = decodeURIComponent(new URL(u).pathname.split("/").filter(Boolean).pop() || "");
-    return /[a-z]{2}/i.test(seg) && !/^(download|view|file|files|content|preview|raw|pdf|document|get|open|inline)$/i.test(seg.replace(/\.pdf$/i, "")) ? seg : "";
+    const { pathname, searchParams } = new URL(u);
+    const last = pathname.split("/").filter(Boolean).pop() || "";
+    let seg = last;
+    try {
+      seg = decodeURIComponent(last);
+    } catch {} // (a lone % in a name)
+    return [seg, ...searchParams.values()].map((x) => x.split(/[\\/]/).pop()).find((x) => /.\.pdf$/i.test(x)) || "";
   } catch {
     return "";
   }
@@ -103,9 +110,6 @@ const goodTitle = (t) => {
   t = String(t || "").replace(/\s+/g, " ").trim();
   return t.length > 2 && t.length < 140 && !/^(untitled|about:blank|microsoft (word|powerpoint|excel)\b|powerpoint presentation|presentation\d*|slide ?\d|document\d*|title|unknown|none|\d+)$/i.test(t) && !/\.(docx?|pptx?|tex|dvi|indd|pages|key)$/i.test(t) ? t : "";
 };
-// a name that says nothing about what's in it
-const PLAIN = /^(the|and|for|file|files|download|downloads|view|viewer|attachment|document|doc|pdf|slides?|lectures?|lec|week|wk|chapter|part|handout|final|new|copy|version|ver|export|print|content|index|php|aspx?|html?|scan|untitled)$/i;
-const dull = (n) => /^[\da-f-]{16,}$/i.test(n) || !(n.match(/\p{L}{3,}/gu) || []).some((w) => !PLAIN.test(w));
 $("usualLabel").textContent = `Open in ${browser}'s viewer`;
 $("failUsual").textContent = `Open in ${browser}'s viewer`;
 $("usual").title = `Open this PDF in ${browser}'s own viewer, at this page`;
@@ -269,8 +273,11 @@ async function show(got, url) {
   progress(1);
   window.__marginPdfShown = performance.now(); // (for the tests: when the first page could be read)
   watch();
-  // the name: the PDF's own title if it has a real one, else the file's name
-  doc.getMetadata().then(({ info, contentDispositionFilename }) => setName(goodTitle(info && info.Title) || contentDispositionFilename || name), () => {});
+  // the name: the file's (the one the site gives it, else the one in its address)
+  const { info, contentDispositionFilename: given } = await doc.getMetadata().catch(() => ({}));
+  if (id !== loadId) return;
+  if (given) setName(given);
+  else if (name === "PDF" && !nameFromUrl(url)) setName(goodTitle(info && info.Title));
   if (id !== loadId) return;
   startMargin();
   // then, quietly: every page's own size and words (to select, to find with Ctrl+F, and what Margin reads),
@@ -290,9 +297,6 @@ async function show(got, url) {
   if (id !== loadId) return;
   textReady = true;
   book = null;
-  // ("download.pdf", "8412.pdf": then what's on its first page is the better name.
-  // Not for a file on your computer: that's how you find it again)
-  if (!/^file:/.test(ident) && dull(name)) setName(goodTitle(bookNow().titles[0]) || name);
   contentsOf(got).then((list) => id === loadId && ((contents = list), (book = null)), () => {});
   // a scan: pictures of pages, with no words to highlight
   scan = slots.reduce((sum, s) => sum + s.text.length, 0) < 8 * slots.length;

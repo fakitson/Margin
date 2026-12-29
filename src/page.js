@@ -60,7 +60,7 @@
         set: async (o) => Object.entries(o).forEach(([key, v]) => inHand.set(key, JSON.stringify(v))),
         remove: async (key) => void inHand.delete(key),
       };
-  const sameTitle = (n) => norm(n.pageTitle).replace(/^\(\d+\) /, "") === pageTitle().replace(/^\(\d+\) /, "");
+  const sameTitle = (n) => !!PDF || norm(n.pageTitle).replace(/^\(\d+\) /, "") === pageTitle().replace(/^\(\d+\) /, "");
   const ownPage = (n) => n.url === shownFor && (n.at === undefined ? !shownAt || sameTitle(n) : n.at === shownAt); // (undefined: made before Margin kept it)
   const readSettings = () =>
     chrome.storage.local
@@ -2577,6 +2577,11 @@ ${globalThis.MarginMd.css}
     const all = (rec || {}).notes || [];
     odd = all.filter((n) => !readable(n));
     filed = new Map(all.filter(readable).map((n) => [n.id, queue.tidy(n)]));
+    // (a PDF is called what its file is called; notes from before that get the right name too)
+    if (PDF && !had && filed.size && rec.title !== pageTitle()) {
+      for (const n of filed.values()) n.pageTitle = pageTitle();
+      again = true;
+    }
     const at = Date.now();
     for (const [id, t] of cutAt) if (at - t < 1500 && filed.delete(id)) again = true; // (you just deleted it here)
     const gone = (rec || {}).gone || {};

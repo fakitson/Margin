@@ -288,8 +288,8 @@ ok(inViewer(page) && page.url().includes(`file=${encodeURIComponent(LECTURE_URL)
 const own = pdfGets.slice(gets);
 ok(own.length > 0 && own.every((g) => /session=s3cret/.test(g.cookie)), "Margin's viewer fetches the PDF with your login to the site (its cookie goes along)", own);
 ok(opened < 2500, `the first page is there, with text you can select, ${opened} ms after the click`, opened);
-await waitFor(() => page.evaluate(() => document.getElementById("name").textContent === "ME 201 Lecture Notes"));
-ok((await page.locator("#name").textContent()) === "ME 201 Lecture Notes" && (await page.title()) === "ME 201 Lecture Notes", "the bar and the tab show the PDF's own title");
+await waitFor(() => page.evaluate(() => document.getElementById("name").textContent === "lecture"));
+ok((await page.locator("#name").textContent()) === "lecture" && (await page.title()) === "lecture", "the bar and the tab show the file's name");
 ok((await page.locator("#pageCount").textContent()) === "40", "40 pages");
 ok(/^Open in .+'s viewer$/.test((await page.locator("#usual").textContent()).trim()), "a quiet way back to the browser's viewer in the bar");
 const pg1 = await page.locator('.page[data-page="1"]').boundingBox();
@@ -385,7 +385,7 @@ await shot(page, "5-note-beside-line");
 
 // ---------- 4. what the AI got ----------
 const asked = bodies.at(-1) || { prompt: "" };
-ok(/I'm reading a PDF/.test(asked.prompt) && /The PDF: "ME 201 Lecture Notes" \(https:\/\/school\.example\/files\/lecture\.pdf\), 40 pages\./.test(asked.prompt), "the AI is told it's a PDF, with its name, address and length");
+ok(/I'm reading a PDF/.test(asked.prompt) && /The PDF: "lecture" \(https:\/\/school\.example\/files\/lecture\.pdf\), 40 pages\./.test(asked.prompt), "the AI is told it's a PDF, with its name, address and length");
 ok(/<the_pdf>\n\[p\. 1: ME 201 Lecture Notes · 1\. Thermodynamics of open systems\]\n/.test(asked.prompt) && norm(asked.prompt).includes(`⟦${LINE}⟧`) && /It's on p\. 1 of 40, “ME 201 Lecture Notes/.test(asked.prompt), "it gets the PDF's text, page by page with each page's title, your line marked, and where that is", asked.prompt.slice(0, 900));
 ok(/\n\[p\. 2: 2\. The second law\]\n/.test(asked.prompt) && (/\n\[p\. 40: /.test(asked.prompt) || /\[Left out here: [^\]]*p\. 40 40\. Steam tables\]/.test(asked.prompt)), "...all of it, or what fits, with the titles of the rest", asked.prompt.match(/\[Left out here:[^\]]*\]/));
 ok(/Make the answer fit this text, not the subject in general/.test(asked.prompt) && !/my_earlier_notes/.test(asked.prompt), "and is asked to answer for this very text");
@@ -396,7 +396,7 @@ ok(!(asked.files || []).length, "a line of words goes without a picture");
 const KEY = "margin-web:https://school.example/files/lecture.pdf";
 const x = (card) => card.locator('[data-act="del"]').evaluate((b) => b.click());
 const saved = await waitFor(async () => (await stored(KEY)) || null, 4000);
-ok(saved && saved.pdf === true && saved.notes.length === 1 && saved.notes[0].page === 1 && saved.title === "ME 201 Lecture Notes", "it's saved by itself, with the PDF and its page", saved && { title: saved.title, n: saved.notes.length, page: (saved.notes[0] || {}).page });
+ok(saved && saved.pdf === true && saved.notes.length === 1 && saved.notes[0].page === 1 && saved.title === "lecture", "it's saved by itself, with the PDF and its page", saved && { title: saved.title, n: saved.notes.length, page: (saved.notes[0] || {}).page });
 const halfTyped = () => sw.evaluate(() => chrome.storage.local.get(null).then((all) => Object.entries(all).filter(([k]) => k.startsWith("typing:")).map(([, v]) => v.text)));
 await M(".card .foot textarea").fill("And half");
 ok(await waitFor(async () => (await halfTyped()).join() === "And half", 3000), "...and what you half typed in it", await halfTyped());
@@ -590,7 +590,7 @@ const dl = page.waitForEvent("download");
 await page.click("#download");
 const file = await dl;
 const savedAs = await file.path();
-ok(file.suggestedFilename() === "ME 201 Lecture Notes.pdf" && fs.statSync(savedAs).size === LECTURE.length, "Download saves the PDF itself", file.suggestedFilename());
+ok(file.suggestedFilename() === "lecture.pdf" && fs.statSync(savedAs).size === LECTURE.length, "Download saves the PDF itself", file.suggestedFilename());
 // (Chrome's own PDF engine prints it, from a frame you don't see; here only the call is watched)
 await page.evaluate(() => {
   const real = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
@@ -1010,7 +1010,7 @@ ok(page.url() === "https://school.example/files/protected.pdf", "...and takes yo
 await page.goto(viewer({ file: "https://school.example/files/42/download?verifier=abc", from: "viewer" }));
 await page.waitForSelector('.page[data-page="1"] .textLayer span', { timeout: 10000 });
 await waitFor(() => page.evaluate(() => /Lecture/.test(document.getElementById("name").textContent)));
-ok(["ME 201 Lecture Notes", "ME201 Lecture 3"].includes(await page.locator("#name").textContent()), "a download link: the PDF's own title, not \"download\"", await page.locator("#name").textContent());
+ok((await page.locator("#name").textContent()) === "ME201 Lecture 3", "a download link: the file's name as the site gives it, not \"download\"", await page.locator("#name").textContent());
 await ready(page);
 ok(await page.evaluate(() => window.__marginPdf.url === "https://school.example/files/42/download"), "its notes are kept under its address without the one-time ?verifier");
 
@@ -1060,12 +1060,12 @@ ok(await page.evaluate(() => window.__marginPdf.url === "https://school.example/
   const mine = await M(".card").count();
   await drop("essay.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", Buffer.from("PK"));
   await M(".toast").waitFor({ timeout: 4000 }).catch(() => {});
-  ok(/^That isn't a PDF\.$/.test(await M(".toast").innerText().catch(() => "")) && (await page.locator(".page").count()) === 40 && (await page.locator("#mid").isVisible()) && (await page.locator("#name").textContent()) === "ME 201 Lecture Notes" && (await M(".card").count()) === mine, "drop something that isn't a PDF: Margin says so, and your PDF stays open");
+  ok(/^That isn't a PDF\.$/.test(await M(".toast").innerText().catch(() => "")) && (await page.locator(".page").count()) === 40 && (await page.locator("#mid").isVisible()) && (await page.locator("#name").textContent()) === "lecture" && (await M(".card").count()) === mine, "drop something that isn't a PDF: Margin says so, and your PDF stays open");
   await drop("Handout.pdf", "application/pdf", HANDOUT);
   await waitFor(async () => (await page.locator(".page").count()) === 1);
   await ready(page);
   await page.waitForTimeout(500);
-  ok((await page.locator("#name").textContent()) === "Week 4 handout" && (await M(".card").count()) === 0 && (await page.locator("#usual").isHidden()), "drop another PDF: it opens in its place, without the first one's notes", [await page.locator("#name").textContent(), await M(".card").count()]);
+  ok((await page.locator("#name").textContent()) === "Handout" && (await M(".card").count()) === 0 && (await page.locator("#usual").isHidden()), "drop another PDF: it opens in its place, without the first one's notes", [await page.locator("#name").textContent(), await M(".card").count()]);
   const got = await dbl(page, 1, "decides what");
   await enter(page);
   await M(".card .more").first().waitFor({ timeout: 30000 }).catch(() => {});

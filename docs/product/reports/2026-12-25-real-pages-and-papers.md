@@ -147,3 +147,4 @@
 - **Notes to chat** (the Product Owner's yes): what you asked in Margin goes along with your next message in the main chat, where you see it (`src/tell.js`). Checked offline with the real editors of Claude, ChatGPT and Gemini; not on the real sites.
 - **The whole slide:** a double-click on an empty spot did that already. Now the first-time line says so.
 - **PDFs know your course** (the Product Owner's wish): asked inside the Claude or ChatGPT project you have open. Checked offline; not on the real sites.
+- **PDFs have their file's name** (the Product Owner's bug: week 3 was called week 1). Notes from before get it too.

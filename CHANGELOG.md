@@ -9,6 +9,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **PDFs know your course.** Keep it in a Claude or ChatGPT project? Leave a chat of it open, and your PDF questions are asked in there: *is this on the formula sheet?* ✕ leaves it out.
 - **PDFs: a whole slide you don't get?** Double-click an empty spot, ask about all of it.
 - **PDFs: calmer.** The page is in the middle. Full screen shows only your PDF. Two fingers move it, every way. Zoomed in, a note makes room for itself.
+- **PDFs: called what the file is called.** Margin used to show the title inside the PDF. On reused slides, that's last week's. Your old notes get the right name when you open the PDF.
 - **PDFs: every note is saved.** No *Keep* button any more. Don't want one? ✕.
 - **Never the wrong answer in your note.** That could happen when you used Margin's own tab. And an answer that breaks off is asked again by itself.
 - **Your words stay.** A half-typed question survives a reload, an update, a closed box.

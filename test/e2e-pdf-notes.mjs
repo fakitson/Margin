@@ -77,7 +77,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES, "/files/again.pdf": LINES, "/files/within.pdf": LINES, "/files/asleep.pdf": LINES, "/files/pinned.pdf": LINES };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/Week_3.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES, "/files/again.pdf": LINES, "/files/within.pdf": LINES, "/files/asleep.pdf": LINES, "/files/pinned.pdf": LINES };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -304,7 +304,7 @@ ok((await stored("margin-web:https://school.example/files/week2.pdf")).notes.len
 {
   const tab = await make();
   const got = await tab.evaluate(() => ({ title: document.getElementById("title").textContent, heads: [...document.querySelectorAll("h2")].map((h) => h.innerText.replace(/\s+/g, " ").trim()), text: document.body.innerText, pics: [...document.querySelectorAll("img.pic")].map((i) => i.naturalWidth) }));
-  ok(got.title === "Your notes · Week 2: Describing data", "Create your notes: one page, named after the lecture", got.title);
+  ok(got.title === "Your notes · week2", "Create your notes: one page, named after the PDF", got.title);
   ok(got.heads.join("|") === "Slide 2 Mean, median and mode|Slide 3 Sales and costs|Slide 5 What to remember", "...slide by slide, with each slide's title", got.heads);
   ok(/Why do outliers matter\?/.test(got.text) && /How do I find it\?/.test(got.text) && /Costs peak in 2022/.test(got.text), "...what you asked and what you learned");
   ok(got.pics.length === 1 && got.pics[0] > 50, "...with the graph you asked about", got.pics);
@@ -359,9 +359,18 @@ ok(await waitFor(async () => !(await M(".mb-pill:visible").count()), 3000), "ano
 // ---------- 7. a PDF whose name says nothing ----------
 const called = () => page.locator("#name").innerText();
 await open("8412.pdf");
-ok((await called()) === "Week 2: Describing data" && (await page.title()) === "Week 2: Describing data", "\"8412.pdf\", without a title: it's called what its first slide says", await called());
+ok((await called()) === "8412" && (await page.title()) === "8412", "a PDF is called what its file is called", await called());
 await open("Mean%20and%20median.pdf");
-ok((await called()) === "Mean and median", "a file name that says something stays", await called());
+ok((await called()) === "Mean and median", "...spaces and all", await called());
+// last week's slides, reused: inside, this one still says it's week 2. And you have notes on it from when Margin believed that
+{
+  const url = "https://school.example/files/Week_3.pdf";
+  await sw.evaluate((url) => chrome.storage.local.set({ [`margin-web:${url}`]: { title: "Week 2: Describing data", url, pdf: true, updated: 1, by: "x", notes: [{ id: "w3", url, at: "", page: 1, pageTitle: "Week 2: Describing data", quote: "The mean, the median and the mode, and when to trust which.", before: "", title: "Which one", created: 1e12, turns: [{ q: "Why?", a: "It depends." }] }] } }), url);
+  await open("Week_3.pdf");
+  ok((await called()) === "Week_3" && (await page.title()) === "Week_3", "the title inside it is last week's: the file's name counts", [await called(), await page.title()]);
+  const rec = await waitFor(async () => { const r = await stored(`margin-web:${url}`); return r.title === "Week_3" && r; }, 5000);
+  ok(rec && rec.notes.length === 1 && rec.notes[0].pageTitle === "Week_3" && rec.notes[0].turns[0].a === "It depends.", "...and notes you already had there get the right name too", rec || (await stored(`margin-web:${url}`)));
+}
 
 await maker.close();
 // ---------- many open notes, close together ----------
@@ -487,24 +496,16 @@ await maker.close();
   await M(".card .foot textarea").last().click();
   await page.keyboard.type("one more th");
   await wait(500);
+  const tabId = await page.evaluate(async () => (await chrome.tabs.getCurrent()).id); // (its address may be hidden from the background)
   const front = await ctx.newPage();
   await front.bringToFront();
-  const slept = await sw.evaluate(async () => {
-    const nap = (ms) => new Promise((r) => setTimeout(r, ms));
-    let tabs = [];
-    let t = null;
-    for (let i = 0; i < 50 && !t; i++) {
-      if (i) await nap(100);
-      tabs = await chrome.tabs.query({});
-      t = tabs.find((t) => /asleep\.pdf/.test(t.url || t.pendingUrl || ""));
-    }
-    if (!t) return { noTab: tabs.map((t) => [t.id, t.url, t.pendingUrl, t.status, t.discarded, t.title]) };
-    const s = await chrome.tabs.discard(t.id);
-    if (!s) return { notSlept: t };
-    await nap(500);
+  const slept = await sw.evaluate(async (id) => {
+    const s = await chrome.tabs.discard(id);
+    if (!s) return null;
+    await new Promise((r) => setTimeout(r, 500));
     await chrome.tabs.update(s.id, { active: true });
     return s.discarded;
-  });
+  }, tabId);
   const back = await waitFor(async () => {
     for (const p of ctx.pages()) {
       if (!/asleep\.pdf/.test(p.url())) continue;
