@@ -1467,7 +1467,7 @@ async function claudeTab(originTab, skip) {
   return st.workerTabId;
 }
 
-const passOn = (tabId, m) => relay(tabId, { type: "gpt-progress", reqId: m.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, noPicture: !!m.noPicture, engine: "claude" } : {}) });
+const passOn = (tabId, m) => relay(tabId, { type: "gpt-progress", reqId: m.reqId, text: m.text, ...(m.done ? { done: true, convId: m.convId, uuid: m.uuid, model: m.model, noPicture: !!m.noPicture, outside: !!m.outside, engine: "claude" } : {}) });
 // The browser stopped this background part while Claude was answering: that tab goes on, and its
 // answer still gets to your page. (If it fails, the page asks once more: see send in page.js.)
 const viaProxy = new Set(); // questions askViaProxy is seeing to
@@ -1518,7 +1518,7 @@ function askViaProxy(msg, originTab, tabId, ms = 180000) {
     chrome.runtime.onMessage.addListener(listener);
     chrome.tabs.onRemoved.addListener(gone);
     chrome.tabs.onUpdated.addListener(anew);
-    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, to: originTab.id, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null }).then(
+    toClaudeTab(tabId, { type: "proxy-ask", reqId: msg.reqId, to: originTab.id, prompt: msg.prompt, fullPrompt: msg.fullPrompt, convId: msg.convId || null, parentUuid: msg.parentUuid || null, image: msg.image || null, course: msg.course || null }).then(
       (r) => (r ? (sent = true) : end(reject, Object.assign(new Error("no Margin in that claude.ai tab"), { status: 0, noProxy: true, tabId })))
     );
   });
@@ -1545,14 +1545,38 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 
+// ---------- a PDF, asked about with your Project ----------
+// Your course is a Project in Claude or ChatGPT: its files, what you told it. A PDF you read beside
+// it is asked about in there. Which Project: the one you have open in a tab, the last used first.
+// (Only the assistant that answers; Gemini has none.) → [{ engine, id, name, conv }]
+const projectFor = (engine, course) => (engine === "chatgpt" && course && course.engine === engine ? cleanProject(engine, course.id) : null); // (typed into a tab)
+async function openCourses() {
+  const engine = await pageEngine();
+  if (engine === "gemini") return { engine, list: [] };
+  await loadState;
+  const own = new Set(Object.values(state).map((st) => st.workerTabId));
+  const tabs = (await chrome.tabs.query({ url: `${new URL(URLS[engine]).origin}/*` }).catch(() => []))
+    .filter((t) => !own.has(t.id) && !t.discarded)
+    .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))
+    .slice(0, 6);
+  const of = async (t) => {
+    if (engine === "claude") return ((await Promise.race([toClaudeTab(t.id, { type: "proxy-course" }), new Promise((r) => setTimeout(r, 6000))])) || {}).course;
+    const [, id, slug] = (t.url || "").match(/^https:\/\/chatgpt\.com\/g\/(g-p-[0-9a-z]+(?:-([^/?#]+))?)(?:[/?#]|$)/i) || [];
+    return id && { id, name: slug ? slug.replace(/-+/g, " ").replace(/^./, (c) => c.toUpperCase()) : null, conv: null };
+  };
+  const seen = new Set();
+  const list = (await Promise.all(tabs.map((t) => of(t).catch(() => null)))).filter((c) => c && cleanProject(engine, c.id) && !seen.has(c.id) && seen.add(c.id));
+  return { engine, list: list.map((c) => ({ ...c, engine })) };
+}
+
 let pageApiBrokenUntil = 0;
 // On a website the question box is open (sure: you're typing, or about to tap a quick question):
 // get what the answer needs ready meanwhile, so it doesn't start loading only when you press
 // Enter. A double-click alone may just be a word you're selecting: it never opens a tab.
-async function pageWarm(sure, originTab) {
+async function pageWarm(sure, originTab, course) {
   const engine = await pageEngine();
   await loadState;
-  if (engine !== "claude" || Date.now() < pageApiBrokenUntil) return warm({ soft: !sure }, originTab, engine);
+  if (engine !== "claude" || Date.now() < pageApiBrokenUntil) return warm({ soft: !sure, project: projectFor(engine, course) }, originTab, engine);
   const there = (await tabAlive((state.claude || {}).workerTabId)) || (await chrome.tabs.query({ url: "https://claude.ai/*" }).catch(() => [])).some((t) => !t.discarded && t.status === "complete");
   if (!sure && !there) return;
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
@@ -1571,6 +1595,7 @@ async function backOnline(engine) {
 // pick: the assistant to ask (else the one for websites); ms: how long Claude's tab may stay silent
 async function pageAsk(msg, originTab, pick, ms) {
   const engine = URLS[pick] ? pick : await pageEngine();
+  if (msg.course && (msg.course.engine !== engine || !cleanProject(engine, msg.course.id))) msg = { ...msg, course: null, fullPrompt: msg.fullPrompt.split(msg.course.say).join("") };
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
   if (engine === "claude" && Date.now() >= pageApiBrokenUntil) {
     let skip = null;
@@ -1610,7 +1635,7 @@ async function pageAsk(msg, originTab, pick, ms) {
   // Type the question into a background tab of the site, like a person would, in the same
   // lanes as notes on the chat sites. (The whole question every time: a website note doesn't
   // keep a chat in that tab.)
-  const typeIt = () => inLane({ reqId: msg.reqId, key: `page:${msg.key}:${msg.reqId}`, prompt: msg.fullPrompt, fullPrompt: msg.fullPrompt, project: null, image: msg.image || null }, originTab, engine);
+  const typeIt = () => inLane({ reqId: msg.reqId, key: `page:${msg.key}:${msg.reqId}`, prompt: msg.fullPrompt, fullPrompt: msg.fullPrompt, project: projectFor(engine, msg.course), image: msg.image || null }, originTab, engine);
   try {
     await typeIt();
   } catch (e) {
@@ -1720,7 +1745,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         .finally(() => (onItsWay.delete(msg.reqId), stopBeat()));
     });
   }
-  if (msg.type === "page-warm") return void pageWarm(!!msg.sure, sender.tab).catch(() => {}); // (if it can't, the question itself will say why)
+  if (msg.type === "page-warm") return void pageWarm(!!msg.sure, sender.tab, msg.course).catch(() => {}); // (if it can't, the question itself will say why)
+  if (msg.type === "page-courses") {
+    openCourses().then(reply, () => reply({ list: [] }));
+    return true;
+  }
   if (msg.type === "page-engine") {
     pageEngine().then((engine) => reply({ engine, name: NAMES[engine] }));
     return true;

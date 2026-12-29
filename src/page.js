@@ -452,6 +452,13 @@ ${globalThis.MarginMd.css}
 .pic canvas.on { opacity: 1; }
 .pic .ph { display: grid; place-items: center; width: 292px; max-width: 100%; height: 64px; color: var(--faint); }
 .pic-cap { margin: -4px 0 8px; color: var(--muted); font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.course { display: flex; align-items: center; gap: 2px; margin: 9px 16px 0; font-size: 12px; line-height: 18px; color: var(--muted); }
+.course button { all: unset; box-sizing: border-box; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; border-radius: 6px; }
+.course b { font-weight: 600; color: var(--ink); }
+.course button + button { flex: none; display: grid; place-items: center; width: 20px; height: 20px; opacity: .6; }
+.course button[tabindex] { cursor: default; }
+.course button:not([tabindex]):hover { opacity: 1; color: var(--ink); }
+.course button:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 .nopic { margin-top: 8px; padding: 7px 10px; border-radius: 9px; background: var(--chip); color: var(--muted); font-size: 12px; line-height: 1.45; }
 /* for a moment, a soft ring around the picture you're asking about */
 .ring { position: absolute; border-radius: 8px; pointer-events: none; box-shadow: 0 0 0 2px var(--focus), 0 0 0 7px color-mix(in srgb, var(--focus) 16%, transparent); animation: ring 1.2s var(--ease) both; }
@@ -1258,14 +1265,15 @@ ${globalThis.MarginMd.css}
     const text = PDF.read({ page: note.page, ...mark });
     return [
       `I'm ${PDF.slides ? "studying the slides of a lecture (a PDF)" : "reading a PDF (lecture notes, a paper or a book)"} and have a question about ${about}. Help me understand it, like a knowledgeable friend who knows this ${PDF.slides ? "lecture" : "text"} well: clear, honest and to the point. (Today is ${today()}.)`,
-      "Everything you need is below. Don't comment on whether you can open the PDF. If something in it looks wrong or misleading, say so in a sentence.",
+      `${course.on() ? "Its text" : "Everything you need"} is below. Don't comment on whether you can open the PDF. If something in it looks wrong or misleading, say so in a sentence.`,
       `The PDF: "${note.pageTitle}"${/^https?:/.test(note.url || "") ? ` (${note.url})` : ", a file on my computer"}, ${PDF.pages} ${it}${PDF.pages === 1 ? "" : "s"}.`,
       `<the_pdf>\n${text}\n</the_pdf>`,
       `That's its text, ${it} by ${it}: [p. 4: …] is where ${it} 4 starts, with its title. (Formulas and tables may come out jumbled.) ${mine}`,
       ...(note.kind === "picture" || text.includes("⟦") ? [] : [`<the_paragraph_it_is_in>\n${note.context}\n</the_paragraph_it_is_in>`]), // (not found in it)
     ];
   }
-  const pdfFit = () => `Make the answer fit this ${PDF.slides ? "lecture" : "text"}, not the subject in general: use its notation, its definitions, its examples and its level, and build on what it has covered up to there. If another ${sheetIs()} explains this or builds on it, send me there like this: [p. 7] (exactly that form; two at most, never the ${sheetIs()} I'm on).`;
+  const COURSE_SAY = "I'm asking this inside my project for this course. Its files, its instructions and what we said there count too: look there for what the PDF doesn't say (what's on the formula sheet, what I must know by heart, how I like my answers), and say in a few words where you found it.\n\n";
+  const pdfFit = () => `${course.on() ? COURSE_SAY : ""}Make the answer fit this ${PDF.slides ? "lecture" : "text"}, not the subject in general: use its notation, its definitions, its examples and its level, and build on what it has covered up to there. If another ${sheetIs()} explains this or builds on it, send me there like this: [p. 7] (exactly that form; two at most, never the ${sheetIs()} I'm on).`;
   function askedBefore(note) {
     const done = notes.filter((n) => n !== note && ownPage(n) && n.turns[0] && n.turns[0].a && !n.busy).slice(-6);
     if (!done.length) return [];
@@ -1459,8 +1467,61 @@ ${globalThis.MarginMd.css}
   const getReady = (sure) => {
     if (Date.now() - (readied[sure] || 0) < 20000) return;
     readied[sure] = Date.now();
+    if (PDF) return void course.find().then((c) => chrome.runtime.sendMessage({ type: "page-warm", sure, course: c })).catch(() => {});
     chrome.runtime.sendMessage({ type: "page-warm", sure }).catch(() => {});
   };
+
+  // ---------- a PDF, with your Project ----------
+  // You keep a course in a Project in Claude or ChatGPT, and it's open in a tab: questions about a PDF are
+  // asked in there, so the answer knows its files. The question box says so; its ✕ leaves it out, for this PDF.
+  const course = (() => {
+    const KEPT = "pdfCourse"; // { [the PDF]: { engine, id, name, off } }
+    let list = [];
+    let off = false;
+    let at = 0;
+    let job = null;
+    const on = () => (PDF && !off && list[0]) || null;
+    const kept = () => (PRIVATE ? Promise.resolve({}) : chrome.storage.local.get(KEPT).then((r) => r[KEPT] || {}, () => ({})));
+    const paint = () => notes.filter((n) => !n.turns.length && cards.has(n.id)).forEach((n) => render(n));
+    function find() {
+      if (!PDF) return Promise.resolve(null);
+      if (job && Date.now() - at < 15000) return job;
+      at = Date.now();
+      return (job = Promise.all([chrome.runtime.sendMessage({ type: "page-courses" }).catch(() => null), kept()]).then(([r, all]) => {
+        if (!r) return on();
+        const was = JSON.stringify([list[0], off]);
+        const mine = list[0] || all[shownFor]; // (what this PDF was asked with before; its tab may be closed by now)
+        const open = r.list || [];
+        const same = mine && mine.engine === r.engine && (open.find((c) => c.id === mine.id) || { ...mine, conv: null });
+        if (!list.length) off = !!(same && mine.off);
+        list = same ? [same, ...open.filter((c) => c !== same)] : open;
+        if (JSON.stringify([list[0], off]) !== was) paint();
+        return on();
+      }));
+    }
+    async function keep() {
+      const c = list[0];
+      if (!c || PRIVATE) return;
+      const { [shownFor]: _, ...rest } = await kept();
+      chrome.storage.local.set({ [KEPT]: Object.fromEntries([...Object.entries(rest).slice(-99), [shownFor, { engine: c.engine, id: c.id, name: c.name, off }]]) }).catch(() => {});
+    }
+    const html = () => {
+      const c = PDF && list[0];
+      if (!c) return "";
+      const name = c.name ? `<b>${esc(trimTo(c.name, 40))}</b>` : "your project";
+      return off
+        ? `<div class="course"><button data-act="course" title="Answers can use this project's files">Use ${name}</button></div>`
+        : `<div class="course in"><button data-act="course-next" title="The answer can use this project's files${c.conv ? " and your open chat there" : ""}${list.length > 1 ? ". Press for another project" : ""}"${list.length > 1 ? "" : ' tabindex="-1"'}>With ${name}</button><button data-act="course" title="Ask without this project" aria-label="Ask without this project">${ICON.small || "✕"}</button></div>`;
+    };
+    function press(act) {
+      if (act === "course") off = !off;
+      else if (list.length > 1) list.push(list.shift());
+      else return;
+      keep();
+      paint();
+    }
+    return { on, find, keep, html, press };
+  })();
 
   // ---------- notes ----------
   let notes = [];
@@ -1543,6 +1604,9 @@ ${globalThis.MarginMd.css}
       if (got && got.data) image = { data: got.data, type: got.type, name: got.name, swap: picLines(note) };
       else if (first || !note.lastUuid) note.noPicture = true;
     }
+    if (PDF && first) await Promise.race([course.find(), new Promise((r) => setTimeout(r, 2500))]); // (usually known by now)
+    const inCourse = note.kind !== "summary" && course.on();
+    if (inCourse && first) course.keep();
     const asked = image ? { ...note, noPicture: false } : note; // (it goes along this time)
     const full = first
       ? firstPrompt(asked)
@@ -1553,7 +1617,7 @@ ${globalThis.MarginMd.css}
     try {
       if (offline()) throw new Error("You were offline.");
       const res = await send(
-        { reqId: note.reqId, key: note.id, prompt: first ? full : turn.ask || `${askedOf(turn)}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
+        { reqId: note.reqId, key: note.id, prompt: first ? full : turn.ask || `${askedOf(turn)}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}), ...(inCourse ? { course: { ...inCourse, say: COURSE_SAY } } : {}) },
         (t) => {
           turn.a = splitTitle(t, true).body;
           if (turn.a.length > best.length) best = turn.a;
@@ -1570,6 +1634,8 @@ ${globalThis.MarginMd.css}
       turn.a = body;
       if (title && note.kind !== "summary" && !turn.kind && !turn.ask) note.title = title; // a summary keeps its own title
       if (subject && !note.subject) note.subject = subject;
+      if (first && res.outside) note.outside = true;
+      else if (first) delete note.outside;
       if (res.noPicture && image) {
         if (note.kind === "picture") note.noPicture = true;
         else noLinePics = Date.now(); // (not the same wait with every line)
@@ -1786,8 +1852,10 @@ ${globalThis.MarginMd.css}
           .join("")}</div>
         ${note.error ? errorHtml(note) : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">The picture couldn't be sent. This answer comes from the words in it and around it.</div>` : ""}
+        ${note.outside && !note.busy && last.a ? `<div class="nopic">Answered without your project: Claude wouldn't open it.</div>` : ""}
       </div>`}
       <div class="foot"><div class="queue">${queue.html(note)}</div>${within.html(note)}<div class="field"><textarea rows="1" dir="auto" data-wide="${asking || within.has(note) ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking || within.has(note) ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div></div>
+      ${asking ? course.html() : ""}
       ${
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
@@ -1901,6 +1969,7 @@ ${globalThis.MarginMd.css}
       }
       const act = b.dataset.act;
       if (act === "send") return askTyped();
+      if (/^course/.test(act || "")) return course.press(act);
       if (act === "unqueue") {
         // one that waits, back in the field, before what's there
         keepSize(field());

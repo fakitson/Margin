@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-29 | **A question about a PDF is asked inside your open Claude or ChatGPT project.** The question box says *With Data Analytics*; ✕ leaves it out, for that PDF. More than one open: the one used last, press for the next. PDFs only, not websites. | The Product Owner: "use information in open chats inside a project". A project holds the course: what's on the formula sheet, what to memorise. In a project the side chat can't be a private one: it stands there as "✎ Margin notes", as for notes in its chats. |
 | 2026-12-29 | **PDFs, dark mode: the viewer is dark, the pages stay white.** | The Product Owner: "the dark mode etc is already working". Graphs and pictures keep their colours. |
 | 2026-12-29 | **What you asked in Margin goes along with your next message in the main chat.** A small line over the chat box says so as you type; ✕ leaves them out. It stands in your message, never secret. On by default, a switch in Settings. Not in Claude Code. | The Product Owner: "Build notes to chat." A friend stays with the main chat, as it remembers. An exception to "no new features". |
 | 2026-12-29 | **PDFs: every note is saved. No *Keep* button.** ✕ takes one off. Replaces "only kept notes are saved" (Dec 24). In a private window nothing is saved. | The Product Owner: "It just adds a bit of friction." "Just keep everything." |

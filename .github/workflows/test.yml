@@ -73,6 +73,7 @@ jobs:
           - e2e-pdf-zoom.mjs
           - e2e-pdf-pictures.mjs
           - e2e-pdf-notes.mjs
+          - e2e-pdf-course.mjs
           - e2e-web-kept.mjs
           - e2e-web-math.mjs
           - e2e-back.mjs

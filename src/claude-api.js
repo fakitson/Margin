@@ -133,16 +133,17 @@
   // that (4xx), use one outside the project instead (the one of that name you already have,
   // with reuse): an answer matters more than tidiness.
   // reuse: if you already have a chat of that name there, that one (see findConversation).
+  // strict: in that Project or not at all (id: null).
   // detail: answer { id, inProject, incognito } instead of just the id, so the caller can tell.
   // incognito (outside a Project): an incognito chat, which claude.ai keeps out of your chat
   // list, so Margin's side chats don't clutter it. (Not in a Project: there the side chat sits
   // with the course, and must, for the notes to use the Project's files.) If claude.ai won't
   // make one (4xx), a normal chat as before (with reuse, the one you already have).
-  async function createConversation(name, { projectUuid, reuse, detail, incognito } = {}) {
-    const id = await createConversation0(name, { projectUuid, reuse, incognito });
+  async function createConversation(name, { projectUuid, reuse, detail, incognito, strict } = {}) {
+    const id = await createConversation0(name, { projectUuid, reuse, incognito, strict });
     return detail ? id : id.id;
   }
-  async function createConversation0(name, { projectUuid, reuse, incognito }) {
+  async function createConversation0(name, { projectUuid, reuse, incognito, strict }) {
     if (incognito && !projectUuid) {
       try {
         const made = await makeChat(name, null, true);
@@ -162,6 +163,7 @@
       return { id: await make(projectUuid), inProject: true };
     } catch (e) {
       if (!(e.status >= 400 && e.status < 500)) throw e;
+      if (strict) return { id: null, inProject: false };
       const had = reuse ? await findConversation(name, null) : null;
       return { id: had || (await make(null)), inProject: false };
     }

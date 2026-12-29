@@ -146,3 +146,4 @@
 - **A pinned note's arrow** fades while you scroll. It trailed up to 340 px behind on a busy page, filmed frame by frame.
 - **Notes to chat** (the Product Owner's yes): what you asked in Margin goes along with your next message in the main chat, where you see it (`src/tell.js`). Checked offline with the real editors of Claude, ChatGPT and Gemini; not on the real sites.
 - **The whole slide:** a double-click on an empty spot did that already. Now the first-time line says so.
+- **PDFs know your course** (the Product Owner's wish): asked inside the Claude or ChatGPT project you have open. Checked offline; not on the real sites.
