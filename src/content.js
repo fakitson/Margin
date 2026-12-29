@@ -2808,7 +2808,7 @@ ${followRule(note, turn.q)}`;
     const idx = store.notes.indexOf(note);
     if (idx < 0) return;
     takeOff(note);
-    if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id);
+    if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id), window.MarginHelper.want(note.id, false);
     // (the note itself: an answer from ChatGPT or Gemini that's still on its way ends in it)
     store.trash = [Object.assign(note, { deletedAt: Date.now(), at: idx }), ...(store.trash || []).filter((t) => t.id !== note.id)].slice(0, TRASH_MAX);
     if (note.session && convKey) chrome.runtime.sendMessage({ type: "session-unnote", key: storageKey(convKey), id: note.id }).catch(() => {}); // (out of its session too)
@@ -2863,6 +2863,7 @@ ${followRule(note, turn.q)}`;
         .then((ok) => !ok && note.session === sid && (delete note.session, saveSoon()));
     }
     easeRoom = true;
+    if (viaHelper(note) && window.MarginHelper) window.MarginHelper.want(note.id, true);
     if (note.busy) save(), resume(note, convKey); // (it looks at what's stored)
     else saveSoon();
     renderNote(note);

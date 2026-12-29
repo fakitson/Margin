@@ -987,6 +987,29 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
   for (let i = 0; i < 100 && ((await its()).busy || !(await its()).a) && !(await its()).err; i++) await page.waitForTimeout(100);
   const late = await its();
   ok(has && !late.err && !late.busy && late.a.length > 20, `...also when ChatGPT already had your question (${late.err || late.a.slice(0, 60)})`);
+  // Margin's tab is lost half-way through an answer: asked again by itself, but not for a note you
+  // deleted (Undo: it is)
+  for (const what of ["kept", "deleted", "undone"]) {
+    const gptTabs = () => ctx.pages().filter((p) => /^https:\/\/chatgpt\.com\/.*temporary-chat/.test(p.url()));
+    const went = async () => (await gptTabs()[0].evaluate((w) => (localStorage.getItem("went") || "").split("\n").filter((q) => q.includes(w)).length, `HALFWAY ${what}`).catch(() => 0));
+    await dragSelect("the decision had been widely expected", "article p:nth-of-type(3)");
+    await M(".pill .ask").click();
+    await M(".card.asking .field textarea").waitFor();
+    await page.keyboard.type(`HALFWAY ${what}?`);
+    await page.keyboard.press("Enter");
+    const card = M(".card", { hasText: `HALFWAY ${what}` }).last();
+    let tab = null;
+    for (let i = 0; i < 150 && !tab; i++, await page.waitForTimeout(100))
+      if (/symmetric so/.test(await card.innerText({ timeout: 500 }).catch(() => ""))) for (const p of gptTabs()) if (await p.evaluate((w) => String(window.__lastQ || "").includes(w), `HALFWAY ${what}`).catch(() => false)) tab = p;
+    if (what !== "kept") await card.evaluate((c) => c.querySelector('[data-act="del"]').click());
+    await page.waitForTimeout(300);
+    if (what === "undone") await page.locator("margin-page").getByRole("button", { name: "Undo" }).click();
+    await page.waitForTimeout(300);
+    if (tab) await tab.reload();
+    for (let i = 0; i < 80 && (await went()) < 2; i++) await page.waitForTimeout(100);
+    const whole = what === "deleted" || (await card.locator(".a", { hasText: /line up with it/ }).waitFor({ timeout: 20000 }).then(() => true, () => false));
+    ok(!!tab && (await went()) === (what === "deleted" ? 1 : 2) && whole, `Margin's tab is lost half-way, the note ${what}: ${what === "deleted" ? "not asked again" : "asked again by itself, and answered"} (asked ${await went()} times)`);
+  }
   await sw.evaluate(() => chrome.storage.local.remove("pageEngine"));
   await page.goto("about:blank");
   await page.waitForTimeout(300);

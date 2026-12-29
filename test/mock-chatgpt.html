@@ -46,7 +46,22 @@ function addTurn() {
   const body = document.createElement('div'); body.setAttribute('data-response-body', '');
   t.appendChild(h); t.appendChild(body); col.appendChild(t); return { turn: t, body };
 }
-if (/\/c\//.test(location.pathname)) {
+// (a saved chat that was asked something here shows it again, with **bold** set, as the site does;
+// LATELY: your last question only after 6 s)
+const chatKey = () => 'chat:' + location.pathname;
+const kept = JSON.parse(localStorage.getItem(chatKey()) || 'null');
+if (kept) {
+  const one = (q, i) => {
+    const u = addUser(q);
+    if (/LANDSmath/.test(q)) u.textContent = u.textContent.replace('$x^2+alpha$', 'x²+α');
+    if (/LANDScut/.test(q)) u.textContent = u.textContent.slice(0, 600) + '…';
+    u.innerHTML = u.innerHTML.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    const { turn, body } = addTurn();
+    turn.setAttribute('data-final-response', '');
+    body.innerHTML = `<p>Kept answer number ${i + 1} of this chat, all of it.</p>`;
+  };
+  setTimeout(() => kept.forEach((q, i) => (/LATELY/.test(q) && i === kept.length - 1 ? setTimeout(one, 6000, q, i) : one(q, i))), 300);
+} else if (/\/c\//.test(location.pathname)) {
   const u = addUser('What is the Fourier series of a square wave?');
   // a picture you attached (ChatGPT shows it in your message)
   const pic = document.createElement('img'); pic.width = 200; pic.height = 120; pic.alt = '';
@@ -139,14 +154,24 @@ document.addEventListener('paste', (e) => {
 // (a question containing STUCKSEND is never sent from the chat box, like a composer that ignores us)
 function doSend(q) {
   window.__lastQ = q;
+  localStorage.setItem('went', (localStorage.getItem('went') || '') + asked(q).trim().replace(/\s+/g, ' ').slice(0, 40) + '\n'); // (every question it got, in any tab)
   const box = composer(); window.__lastTyped = box.innerText; box.textContent = ''; refreshSend();
-  addUser(q.slice(0, 80));
+  addUser(/^Look at this part once more/.test(q) ? q : q.slice(0, 80));
   // like ChatGPT: a new saved chat (home page or a project's page) moves to its own address
   // (window.noAddress: not without a login, or only a little later)
-  if (!/\/c\//.test(location.pathname) && !location.search.includes('temporary-chat') && !window.noAddress) {
+  if (!/\/c\//.test(location.pathname) && !location.search.includes('temporary-chat') && !window.noAddress && !/LANDS/.test(asked(q))) {
     const proj = (location.pathname.match(/^\/g\/g-p-[^/]+/) || [''])[0];
     history.replaceState(null, '', `${proj}/c/${crypto.randomUUID()}`);
   }
+  if (/\/c\//.test(location.pathname) && !/abcdef12/.test(location.pathname) && !/NOTKEPT/.test(asked(q))) localStorage.setItem(chatKey(), JSON.stringify([...JSON.parse(localStorage.getItem(chatKey()) || '[]'), q]));
+  // LANDS: a new kept chat gets its address with a full page load, and the answer is there, below your
+  // question as the site shows it (math: typeset; cut: only its start). TEMPID: a temporary chat with one
+  if (/LANDS/.test(asked(q)) && !/abcdef12/.test(location.pathname)) {
+    const at = '/c/' + crypto.randomUUID();
+    localStorage.setItem('chat:' + at, JSON.stringify([q]));
+    return void setTimeout(() => (location.href = at), 60);
+  }
+  if (/TEMPID/.test(asked(q))) history.replaceState(null, '', `/c/${crypto.randomUUID()}?temporary-chat=true`);
   // FAILONCE: "something went wrong" the first time only (Margin tries once more in a fresh chat)
   if (/FAILONCE/.test(q) && !localStorage.getItem('failedOnce')) { localStorage.setItem('failedOnce', '1'); const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong. Please try again.'; document.body.appendChild(a); return; }
   // LIMITME: like ChatGPT when you've used up your messages: a plain notice above the chat box
@@ -180,9 +205,38 @@ function doSend(q) {
   // SLOWLY: a long, slow answer; PAUSE: stops writing for 2.5 s half-way (Stop button still up);
   // STALL: stops writing half-way for good, its Stop button still up (an answer that never finishes).
   // (Only in the question itself: the prompt also carries your other notes, which may say STALL.)
-  const step = /SLOWLY/.test(asked(q)) ? 40 : 600;
+  const step = /SLOWLY|HALFWAY|^LATELY short(?!, asked)/.test(asked(q).trim()) ? 40 : 600;
   let pausedUntil = /SLOWLY/.test(asked(q)) ? Date.now() + 2500 : 0; // (SLOWLY: also slow to start)
-  const t = setInterval(() => { if (/STALL/.test(asked(q)) && i >= full.length / 2) return; if (/PAUSE/.test(asked(q)) && !pausedUntil && i >= full.length / 2) pausedUntil = Date.now() + 2500; if (Date.now() < pausedUntil) return; i += step; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { body.innerHTML = full; clearInterval(t); stop.remove(); turn.setAttribute('data-final-response', ''); } }, 80);
+  // BREAKSOFF: half an answer, then "Network error", the first time only; BREAKSOFFEVER: every time
+  if (/BREAKSOFF/.test(asked(q)) && (/EVER/.test(asked(q)) || !localStorage.getItem('brokeOff'))) {
+    localStorage.setItem('brokeOff', '1');
+    body.innerHTML = '<p>Simply: a square wave is symmetric so that</p>';
+    return void setTimeout(() => {
+      stop.remove();
+      const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Network error. Please try again.'; document.body.appendChild(a);
+    }, 700);
+  }
+  // HALFLIMIT, HALFLOGIN: half an answer, then an error, and with it your limit, or a login
+  if (/HALFLIMIT|HALFLOGIN/.test(asked(q))) {
+    body.innerHTML = '<p>Simply: a square wave is symmetric so that</p>';
+    return void setTimeout(() => {
+      stop.remove();
+      const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong while generating the response.'; document.body.appendChild(a);
+      if (/HALFLIMIT/.test(asked(q))) return void notice("You've reached our limit of messages per hour. Please try again later.");
+      const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.style.cssText = 'position:fixed;top:40px;left:40px;width:300px;height:120px;background:#fff'; d.innerHTML = '<p>Your session has expired</p><button>Log in</button>'; document.body.appendChild(d);
+    }, 700);
+  }
+  // NETSTREAM: its words come over the network, as the real ones do (Chrome slows a hidden tab's clock, not that)
+  if (/NETSTREAM/.test(asked(q))) {
+    (async () => {
+      const words = (await fetch('/__stream')).body.getReader();
+      while (!(await words.read()).done) { i += 5; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); }
+      body.innerHTML = full; stop.remove(); turn.setAttribute('data-final-response', '');
+    })();
+    return;
+  }
+  const halfway = /HALFWAY|^LATELY short(?!, asked)/.test(asked(q).trim()) && localStorage.getItem('went').split('\n').filter((x) => x === asked(q).trim().replace(/\s+/g, ' ').slice(0, 40)).length === 1; // (HALFWAY: like STALL, the first time only)
+  const t = setInterval(() => { if ((halfway || /STALL/.test(asked(q))) && i >= full.length / 2) return; if (/PAUSE/.test(asked(q)) && !pausedUntil && i >= full.length / 2) pausedUntil = Date.now() + 2500; if (Date.now() < pausedUntil) return; i += step; body.innerHTML = full.slice(0, i).replace(/<[^>]*$/, ''); if (i >= full.length) { body.innerHTML = full; clearInterval(t); stop.remove(); turn.setAttribute('data-final-response', ''); } }, 80);
 }
 const RICH = '<p>Here<span class="sr-only">ChatGPT said:</span> is code <span data-testid="webpage-citation-pill"><a href="#">wikipedia +1</a></span>:</p>'
   + '<pre><div><div>python</div><div><button>Copy code</button></div></div><div><code class="language-python">print(1)\n</code></div></pre>'

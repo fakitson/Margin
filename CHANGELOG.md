@@ -2,9 +2,12 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
-## Next release
+## v1.5.5
 
 - **A line in the answer you don't get? Double-click it.** Enter explains it, right there in the same note. Or type your question. Chats, websites, PDFs.
+- **ChatGPT and Gemini: an answer that breaks off half-way is asked again by itself.** What you already have stays.
+- **Never the wrong answer in your note.** That could happen when you opened another chat in Margin's own tab, or when that tab reloaded.
+- **Websites: type in a note that's out of sight, and the page always goes there.**
 - **A half-typed question survives a reload, and an update of Margin.** The box is back at its line, with your words. On a website, all your boxes.
 - **PDFs: your answers stay until you close the PDF.** Also when the browser put the tab to sleep, or you reload it.
 - **Nothing jumps when the answer comes in.** On a busy computer, a note could flicker for a blink.
