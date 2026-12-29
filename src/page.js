@@ -201,7 +201,7 @@
   if (!PDF)
     for (const t of ["mousedown", "selectstart", "copy", "cut", "paste"])
       hear(window, t, (e) => {
-        if (e.target !== host || e.button) return;
+        if (e.target !== host || e.button || globalThis.MarginMd.clipping) return; // (now: the Copy button is copying)
         e.stopImmediatePropagation();
         const same = { clipboardData: e.clipboardData, detail: e.detail, buttons: e.buttons, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, sourceCapabilities: e.sourceCapabilities, bubbles: true, cancelable: true };
         const its = t === "mousedown" ? new MouseEvent(t, same) : e.clipboardData && new ClipboardEvent(t, same);

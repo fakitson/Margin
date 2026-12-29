@@ -2217,11 +2217,13 @@
       e.stopImmediatePropagation();
       done = true;
     };
+    globalThis.MarginMd.clipping = true;
     addEventListener("copy", give, true);
     try {
       document.execCommand("copy");
     } catch {}
     removeEventListener("copy", give, true);
+    globalThis.MarginMd.clipping = false;
     return done;
   }
   // Copy this note: the line, what you asked and the answers (and where it's from)
