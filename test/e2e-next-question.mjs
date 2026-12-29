@@ -59,24 +59,30 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
       prompt,
       say,
       done: (text = "") => (say(`${text}\n\nSubject: Beams\nNote title: The wall`), res.end(event("message_stop", {}))),
+      fail: () => res.destroy(),
       limit: () => json({ type: "error", error: { type: "rate_limit_error", message: "You've reached your message limit." } }, 429),
     });
   });
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const to = `127.0.0.1:${server.address().port}`;
-const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-next-")), {
-  channel: "chromium",
-  headless: true,
-  viewport: { width: 1440, height: 900 },
-  ignoreHTTPSErrors: true,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP claude.ai:443 ${to},MAP wiki.example:443 ${to},MAP * ~NOTFOUND`],
-});
-const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
-await sw.evaluate(() => chrome.storage.local.set({ welcomed: true, onboarded: true, web: true }));
-await new Promise((r) => setTimeout(r, 800));
-for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
-for (let i = 0; i < 40 && !(await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length)); i++) await new Promise((r) => setTimeout(r, 100));
+let ctx, sw;
+async function start(more) {
+  ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-next-")), {
+    ...(process.env.MARGIN_BROWSER ? { executablePath: process.env.MARGIN_BROWSER } : { channel: "chromium" }),
+    headless: true,
+    ...more,
+    viewport: { width: 1440, height: 900 },
+    ignoreHTTPSErrors: true,
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP claude.ai:443 ${to},MAP wiki.example:443 ${to},MAP * ~NOTFOUND`],
+  });
+  sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+  await sw.evaluate(() => chrome.storage.local.set({ welcomed: true, onboarded: true, web: true }));
+  await new Promise((r) => setTimeout(r, 800));
+  for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
+  for (let i = 0; i < 40 && !(await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length)); i++) await new Promise((r) => setTimeout(r, 100));
+}
+await start();
 
 const errors = [];
 let page = null;
@@ -127,8 +133,8 @@ const look = (n = 0, on = page) =>
   );
 const until2 = async (test, ms) => ((await until(async () => ((await look()) || 0) && test(await look()), ms)), look());
 // Double-click the n-th paragraph, type a question, Enter
-async function askLine(n, q, on = page) {
-  const at = await on.evaluate(
+const lineAt = (n, on = page) =>
+  on.evaluate(
     ([sel, n]) => {
       const p = [...document.querySelectorAll(sel)].filter((p) => p.innerText.length > 60)[n];
       const r = document.createRange();
@@ -138,6 +144,8 @@ async function askLine(n, q, on = page) {
     },
     [where[host].lines, n]
   );
+async function askLine(n, q, on = page) {
+  const at = await lineAt(n, on);
   await on.mouse.move(at.x, at.y, { steps: 3 });
   await wait(120);
   await on.mouse.dblclick(at.x, at.y);
@@ -933,6 +941,534 @@ for (const h of ["margin-notes", "margin-page"]) {
   await wait(500);
   const left = await stored();
   ok(had.join() === "Never mind" && !left.length, `${name}: delete the note, and what you typed in it isn't kept either`, { had, left });
+}
+// A first question half typed, not asked yet: the box is back at its line, with your words.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await wait(300);
+  const forget = () => sw.evaluate(() => chrome.storage.local.get(null).then((all) => chrome.storage.local.remove(Object.keys(all).filter((k) => k.startsWith("typing:")))));
+  await forget();
+  const stored = () => sw.evaluate(() => chrome.storage.local.get(null).then((all) => Object.entries(all).filter(([k]) => k.startsWith("typing:box:")).map(([, v]) => v.text)));
+  const box = () => S(".card.composer, .card.asking").first();
+  const look = async (p = page) => {
+    await p.waitForFunction((h) => document.querySelector(h)?.shadowRoot?.querySelector(".card.composer, .card.asking"), h, { timeout: 6000 }).catch(() => {});
+    await wait(500);
+    const b = p.locator(h).locator(".card.composer, .card.asking").first();
+    return (await b.count()) ? { said: await b.locator("textarea").inputValue(), quote: await b.locator(".quote").first().innerText(), y: Math.round((await b.boundingBox()).y), n: await p.locator(h).locator(".card.composer, .card.asking").count() } : null;
+  };
+  await open1();
+  async function open1() {
+    const { x, y } = await lineAt(1);
+    await page.mouse.dblclick(x, y);
+    await box().waitFor({ timeout: 4000 });
+    await wait(200);
+  }
+  await page.keyboard.type("Why is it that the");
+  await wait(600);
+  const was = await look();
+  await page.reload();
+  const got = await look();
+  ok(got && got.said === "Why is it that the" && got.quote === was.quote && got.n === 1, `${name}: half a first question typed, the page loads again: the box is back at its line, with your words`, { was, got });
+  ok(got && Math.abs(got.y - was.y) < 3, `${name}: ...in its place`, { was, got });
+  const two = await ctx.newPage();
+  await two.goto(page.url());
+  await wait(2500);
+  ok(!(await two.locator(h).locator(".card.composer, .card.asking").count()), `${name}: ...and not in another tab`);
+  await two.close();
+  await box().locator("textarea").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" wall");
+  await page.reload(); // (at once)
+  const got2 = await look();
+  ok(got2 && got2.said === "Why is it that the wall", `${name}: ...also when it loads again right after a key`, got2);
+  await box().locator("textarea").click();
+  await page.keyboard.press("Enter");
+  const a = await next();
+  ok(/Why is it that the wall/.test(a.prompt), `${name}: ...Enter asks it`, a.prompt.slice(-160));
+  a.done("Because it holds.");
+  await wait(900);
+  ok(!(await stored()).length, `${name}: ...then it's gone from storage`, await stored());
+  await S('.card [data-act="del"]').first().click({ force: true });
+  await wait(400);
+  await open1();
+  await page.keyboard.type("Never mind");
+  await wait(600);
+  const had = await stored();
+  await box().locator(h === "margin-notes" ? '[data-act="cancel"]' : '[data-act="del"]').click();
+  await wait(400);
+  const left = await stored();
+  await page.reload();
+  await wait(2000);
+  ok(had.join() === "Never mind" && !left.length && !(await box().count()), `${name}: a box you closed stays closed, and isn't kept`, { had, left });
+  await open1();
+  await page.keyboard.type("Left behind");
+  await wait(600);
+  const url = page.url();
+  await page.goto("about:blank");
+  await page.goto(url);
+  await wait(2500); // (a new visit)
+  const fresh = await box().count();
+  await page.reload();
+  await wait(2500);
+  ok(!fresh && !(await box().count()), `${name}: words you left behind on an earlier visit don't come up when the page loads again`, { fresh });
+}
+// Two questions half typed on a website, at two lines: both are back, the last one with the cursor.
+{
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open("margin-page");
+  await askLine(0, null);
+  await page.keyboard.type("What is the first");
+  await askLine(1, null);
+  await page.keyboard.type("And the second");
+  await wait(600);
+  const boxes = () => page.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card.asking")].map((c) => [c.querySelector("textarea").value, c.querySelector(".quote").textContent.trim().slice(0, 12), Math.round(c.getBoundingClientRect().top)]));
+  const was = await boxes();
+  await page.reload();
+  await S(".card.asking").nth(1).waitFor({ timeout: 6000 }).catch(() => {});
+  await wait(700);
+  const got = await boxes();
+  ok(got.length === 2 && JSON.stringify(got) === JSON.stringify(was), "website: two questions half typed, the page loads again: both are back in their places", { was, got });
+  await page.keyboard.type("!");
+  const now = await boxes();
+  ok(now.some(([t]) => t === "And the second!"), "...the last one with the cursor in it", now);
+  await page.reload(); // (at once, once more)
+  await S(".card.asking").nth(1).waitFor({ timeout: 6000 }).catch(() => {});
+  await wait(700);
+  const again = await boxes();
+  ok(again.map(([t]) => t).sort().join() === "And the second!,What is the first", "...and again, right after a key", again);
+}
+// The browser really puts the tab to sleep (the page isn't told), and wakes it when you're back.
+// (a fresh browser, without a switch only test browsers get: with it, Chrome 153 crashes on every tab put to sleep)
+await ctx.close();
+await start({ ignoreDefaultArgs: ["--disable-field-trial-config"] });
+page = await tab();
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  (await next()).done("Because the wall holds it.");
+  await wait(900);
+  await S(".card .foot textarea").first().click({ force: true });
+  await page.keyboard.type("one more th");
+  await askLine(1, "Still coming?");
+  const first = await next(); // (its answer is on its way)
+  await askLine(2, null);
+  await page.keyboard.type("half a quest");
+  await wait(500);
+  const url = page.url();
+  const state = (p) => p.evaluate((h) => document.wasDiscarded && [...document.querySelector(h).shadowRoot.querySelectorAll(".card")].filter((c) => !c.matches(".stand")).map((c) => [(c.querySelector(".turns > .a:not(:has(.skel))") || {}).textContent?.trim() || "", c.querySelector("textarea")?.value || ""]), h);
+  const rest = (ms) => new Promise((r) => setTimeout(r, ms)); // (wait() goes by the page, which is asleep)
+  const front = await ctx.newPage();
+  await front.bringToFront();
+  const slept = await sw.evaluate(async (url) => {
+    const t = (await chrome.tabs.query({})).find((t) => t.url === url);
+    const s = await chrome.tabs.discard(t.id);
+    await new Promise((r) => setTimeout(r, 700));
+    await chrome.tabs.update(s.id, { active: true });
+    return s.discarded;
+  }, url);
+  first.done("It comes with the tide.");
+  let got;
+  for (const end = Date.now() + 14000; Date.now() < end; await rest(200)) {
+    for (const it of asked.filter((x) => x !== first && !x.over && has(x, "Still coming?"))) (it.over = true), it.done("It comes with the tide."); // (asked again, if it is)
+    for (const p of ctx.pages()) if (p.url() === url) { const g = await Promise.race([state(p).catch(() => null), rest(1500)]); if (g) (got = g), (page = p); }
+    if (got && got.length === 3 && got.some(([a]) => /tide/.test(a))) break;
+  }
+  const there = (a, t) => (got || []).some((c) => a.test(c[0]) && c[1] === t);
+  ok(slept && there(/wall holds/, "one more th"), `${name}: put to sleep by the browser and woken up: your answer is there, and the follow-up you were typing`, { slept, got });
+  ok(there(/^$/, "half a quest"), `${name}: ...the question you were typing`, got);
+  ok(there(/tide/, ""), `${name}: ...and the answer that was on its way`, got);
+  seen = asked.length;
+  await front.close();
+}
+await ctx.close();
+await start();
+page = await tab();
+// A follow-up in a short note: what you've read stays where it is while the note grows (websites: it hopped up and slid back)
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 900, height: 700 });
+  const name = await open(h);
+  await askLine(1, "Why?");
+  (await next()).done("The rock forms a bowl. The water stays there for a while.");
+  await wait(1200);
+  await S(".foot textarea").click();
+  await page.keyboard.type("and then?");
+  await wait(400);
+  await page.evaluate((h) => {
+    const c = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns)");
+    window.__tops = [];
+    const tick = () => { const p = c.querySelector(".turns > .a p"); p && window.__tops.push(p.getBoundingClientRect().top - c.getBoundingClientRect().top); window.__tops.length < 60 && requestAnimationFrame(tick); };
+    tick();
+  }, h);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__tops.length >= 60);
+  const tops = await page.evaluate(() => window.__tops);
+  ok(Math.max(...tops) - Math.min(...tops) < 1.5, `${name}: a follow-up in a short note: the answer above it holds still`, tops.map(Math.round));
+  (await next()).done("It dries.");
+  await wait(300);
+}
+
+// Double-click a line inside a note: it sits above the note's own field, and the answer comes in the same note.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  const box = () => page.evaluate((h) => {
+    const c = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns)");
+    const f = c.querySelector(".foot textarea");
+    return {
+      line: c.querySelector(".asks-on .about")?.textContent || "", here: c.getRootNode().activeElement === f, field: f.value, says: f.placeholder,
+      chips: !!c.querySelector(".more button:not(.icon)"), lit: [...(CSS.highlights.get("margin-within") || [])].map(String),
+      turns: [...c.querySelectorAll(".turns > .q")].map((q) => [q.querySelector(".about")?.textContent || "", [...q.childNodes].filter((n) => !n.matches?.(".about")).map((n) => n.textContent).join("")]),
+      queue: [...c.querySelectorAll(".queue > button")].map((b) => b.textContent), cards: document.querySelector(h).shadowRoot.querySelectorAll(".card:not(.stand)").length,
+      sel: String(getSelection()),
+    };
+  }, h);
+  const at = (text, n = 0) => page.evaluate(([h, text, n]) => {
+    const c = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns)");
+    const w = document.createTreeWalker(c.querySelectorAll(".turns > .a")[n], NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode(); t; t = w.nextNode()) {
+      const i = t.data.indexOf(text);
+      if (i < 0) continue;
+      const r = document.createRange();
+      r.setStart(t, i), r.setEnd(t, i + text.length);
+      const b = r.getClientRects()[0];
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    }
+  }, [h, text, n]);
+  const dbl = async (text, n) => { const p = await at(text, n); await page.mouse.dblclick(p.x, p.y); await wait(350); return box(); };
+  await askLine(1, "Why there?");
+  (await next()).done("The rock forms a **bowl**. The sun makes the water saltier, since $E = mc^2$ holds. It cools at night.\n\n- One point. With two sentences.\n- Two point");
+  await wait(900);
+  const sun = "The sun makes the water saltier, since $E = mc^2$ holds.";
+  let b = await dbl("water");
+  ok(b.line.startsWith("The sun makes the water saltier") && b.line.endsWith("holds.") && b.here && !b.chips && b.cards === 1 && !b.sel, `${name}: double-click a line in a note: it's above that note's own field, with the cursor there`, b);
+  ok(/^Ask, or (just )?press Enter$/.test(b.says) && b.lit.length === 1 && b.lit[0].startsWith("The sun") && b.lit[0].endsWith("holds."), `${name}: ...lit up in the answer, and Enter is enough`, b);
+  await page.keyboard.press("Escape");
+  await wait(350);
+  b = await box();
+  ok(!b.line && b.here && b.chips && !b.lit.length && b.cards === 1, `${name}: ...Esc takes the line away, and only that`, b);
+  await dbl("water");
+  b = await dbl("cools");
+  ok(b.line === "It cools at night." && b.lit.length === 1, `${name}: ...another line takes its place`, b);
+  await S('.asks-on [data-within="off"]').click();
+  await wait(350);
+  b = await box();
+  ok(!b.line && b.here, `${name}: ...so does its ✕`, b);
+  await dbl("cools");
+  await page.mouse.click(700, 890);
+  await wait(400);
+  ok(!(await box()).line, `${name}: ...and going on with something else`, await box());
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin });
+  await dbl("saltier");
+  await page.keyboard.press("Control+c");
+  await wait(350);
+  ok((await page.evaluate(() => navigator.clipboard.readText())) === "saltier" && !(await box()).line, `${name}: ...Ctrl+C right after it still copies the word`, await box());
+  await S('.hb[data-act="expand"]').first().click({ force: true });
+  await wait(700);
+  await dbl("cools");
+  await page.keyboard.press("Escape");
+  await wait(400);
+  b = await box();
+  ok(!b.line && (await S(".card.big").count()) === 1, `${name}: ...in the big note, Esc takes the line away first`, b);
+  await page.keyboard.press("Escape");
+  await wait(800);
+  ok((await S(".card.big").count()) === 0, `${name}: ...and then closes it`);
+  const w3 = await at("water");
+  await page.mouse.click(w3.x, w3.y, { clickCount: 3 });
+  await wait(400);
+  b = await box();
+  ok(!b.line && b.chips && (await page.evaluate((h) => String(document.querySelector(h).shadowRoot.getSelection()), h)).includes("It cools at night"), `${name}: ...a third click selects the paragraph, to copy: no line then`, b);
+  await dbl("cools");
+  await page.evaluate((h) => document.querySelector(h).shadowRoot.activeElement?.blur(), h);
+  await page.keyboard.press("Escape");
+  await wait(350);
+  ok(!(await box()).line, `${name}: ...Esc takes the line away, also when the cursor isn't in the note any more`, await box());
+  await dbl("water");
+  await page.keyboard.press("Enter");
+  let it = await next();
+  ok(it.prompt.includes(`About this part of your answer: "${sun}"`) && /Explain this\./.test(it.prompt), `${name}: ...Enter explains it: the AI gets that very line, formula and all`, it.prompt.slice(0, 400));
+  b = await box();
+  ok(b.turns.length === 2 && b.turns[1][0].startsWith("The sun makes") && !b.turns[1][1].trim() && !b.line && !b.lit.length, `${name}: ...it stands above its answer, in the same note`, b);
+  it.say("Half an");
+  await wait(300);
+  it.fail();
+  it = await next(15000);
+  ok(it && it.prompt.includes(`About this part of your answer: "${sun}"`), `${name}: ...its answer breaks off: asked again with its line`, it && it.prompt.slice(0, 300));
+  // (while that answer is on its way: another one waits its turn)
+  b = await dbl("cools");
+  ok(b.line === "It cools at night.", `${name}: ...a line can be picked while an answer is on its way`, b);
+  await page.keyboard.type("Why at night?");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  b = await box();
+  ok(b.queue.length === 1 && b.queue[0] === "“It cools at night.” Why at night?" && !b.line, `${name}: ...and its question waits`, b);
+  await S(".queue > button").click();
+  await wait(300);
+  b = await box();
+  ok(!b.queue.length && b.line === "It cools at night." && b.field === "Why at night?", `${name}: ...pressed, it's back with its line`, b);
+  await page.keyboard.press("Enter");
+  it.done("Salt stays behind.");
+  it = await next();
+  ok(/About this part of your answer: "It cools at night\."\n\nWhy at night\?/.test(it.prompt), `${name}: ...then it goes out by itself, with its line`, it.prompt.slice(0, 300));
+  it.done("No sun then.");
+  await wait(900);
+  b = await dbl("two sentences");
+  ok(b.line === "With two sentences.", `${name}: ...also in a list`, b);
+  await page.keyboard.type("Which on");
+  await wait(600);
+  await page.reload();
+  await page.waitForFunction((h) => document.querySelector(h)?.shadowRoot?.querySelector(".card:has(.turns) .asks-on"), h, { timeout: 8000 }).catch(() => {});
+  await wait(500);
+  b = await box();
+  ok(b.line === "With two sentences." && b.field === "Which on" && b.turns.length === 3 && b.turns[2][0] === "It cools at night." && b.turns[2][1] === "Why at night?", `${name}: the page loads again: line, words and answers are all there`, b);
+}
+// Deleted by mistake: Undo doesn't go away under your mouse, and leaves softly once you've moved on.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(1, "Why there?");
+  (await next()).done("Because the wall holds it.");
+  await wait(900);
+  await S(".card .title").first().hover();
+  await S('.card [data-act="del"]').first().click();
+  const toast = S(".toast");
+  await toast.waitFor({ timeout: 3000 });
+  await wait(400);
+  await toast.hover();
+  await wait(8500); // (longer than any of them stays by itself)
+  const held = await toast.count();
+  await page.mouse.move(5, 500);
+  const seen = [];
+  for (let i = 0; i < 120 && (await toast.count()); i++) seen.push(await toast.evaluate((t) => Number(getComputedStyle(t).opacity)).catch(() => 0)), await wait(16);
+  ok(held === 1 && !(await toast.count()), `${name}: Undo stays while your mouse is on it, and goes when you move on`, { held, left: await toast.count() });
+  ok(seen.some((o) => o > 0.05 && o < 0.95), `${name}: ...it fades, it doesn't just vanish`, seen.slice(-8));
+}
+// ---------- a dark page, however its colour is written ----------
+// (new sites write oklch() and the like; the computer itself is set to light here)
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  const got = await page.evaluate(async (h) => {
+    const html = document.documentElement;
+    html.removeAttribute("data-mode");
+    for (const e of [document.querySelector(".scroll"), document.querySelector("main")]) if (e) e.style.background = "transparent";
+    const root = document.querySelector(h).shadowRoot.querySelector(".root");
+    const out = {};
+    for (const bg of ["oklch(0.2 0 0)", "oklch(0.98 0 0)", "lab(8 0 0)", "white", "color(srgb 0.1 0.1 0.1)", "lab(96 0 0)", "color-mix(in oklab, black 90%, white)", "oklch(0.2 0 0 / 0)"]) {
+      for (const e of [document.body, html]) e.style.background = bg;
+      await new Promise((r) => setTimeout(r, 250));
+      out[bg] = root.classList.contains("dark");
+    }
+    return out;
+  }, h);
+  ok(Object.values(got).join() === "true,false,true,false,true,false,true,false", `${name}: a dark page gets dark notes, a light one light ones, however the page writes its colour`, got);
+}
+
+// ---------- the page turns dark while you're on it ----------
+// Margin's notes turn with it, at once: no glaring white note on a dark page, no dark one on a white page.
+for (const h of ["margin-notes", "margin-page"]) {
+  await open(h);
+  const flip = (night, fade) =>
+    page.evaluate(async ([h, night, fade]) => {
+      const root = document.querySelector(h).shadowRoot.querySelector(".root");
+      const [html, body] = [document.documentElement, document.body];
+      // (a site of its own kind: Margin goes by what's behind the line, not by a name it knows)
+      if (h === "margin-notes" && !fade) html.dataset.mode = night ? "dark" : "light";
+      else {
+        delete html.dataset.mode;
+        body.style.transition = fade ? "background-color .3s" : "none";
+        for (const e of [document.querySelector(".scroll"), document.querySelector("main")]) if (e) e.style.background = "transparent";
+        body.style.backgroundColor = night ? "rgb(24, 24, 24)" : "rgb(255, 255, 255)";
+      }
+      const t0 = performance.now();
+      while (root.classList.contains("dark") !== night && performance.now() - t0 < 3000) await new Promise((r) => requestAnimationFrame(r));
+      return Math.round(performance.now() - t0);
+    }, [h, night, fade]);
+  if (h === "margin-page") {
+    const none = [await flip(true), (await wait(150), await flip(false))];
+    ok(none.every((ms) => ms < 120), "website, no note yet: Margin turns dark with the page, and light again", none);
+  }
+  await askLine(0, "Why?");
+  (await next()).done("Because the wall holds it.");
+  await until2((l) => !l.busy);
+  const at = [];
+  for (const n of [true, false, true, false]) at.push(await flip(n)), await wait(330);
+  ok(Math.max(...at) < 120, `${where[h].name}: the notes turn dark with the page, and light again, at once`, at);
+  const slow = [await flip(true, true), (await wait(400), await flip(false, true))];
+  ok(Math.max(...slow) < 480, "...also on a page that fades to its new colour", slow);
+}
+// ---------- a note you made big ----------
+// Just start typing: that's your next question. And close it: the cursor is where it was.
+for (const h of ["margin-notes", "margin-page"]) {
+  await open(h);
+  const { name } = where[h];
+  await page.evaluate(() => ((window.keys = []), addEventListener("keydown", (e) => keys.push(e.key))));
+  await askLine(1, "Why?");
+  (await next()).done("Because the wall holds it.");
+  await until2((l) => !l.busy);
+  await wait(500);
+  const grow = () => S(".card:has(.turns):not(.big):not(.stand) [data-act=expand]").click().then(() => wait(600));
+  const shrink = () => S(".card.big [data-act=expand]").click().then(() => wait(600));
+  await grow();
+  await shrink();
+  ok((await look()).here, `${name}: a note made big and small again: the cursor is still in its field`);
+  await grow();
+  await page.keyboard.type("so what");
+  const typed = await S(".card.big .foot textarea").inputValue();
+  ok(typed === "so what" && !(await page.evaluate(() => keys.length)), `${name}: just start typing in a big note: it's your next question`, typed);
+  await page.keyboard.press("Escape");
+  await wait(600);
+  await page.keyboard.type(" now?");
+  ok((await look()).field === "so what now?", `${name}: ...and you type on once it's small again`, (await look()).field);
+  await page.keyboard.press("Enter");
+  const q = await next();
+  ok(!!q, `${name}: ...and Enter asks it`);
+  if (q) q.done("So it stays put."), await until2((l) => !l.busy);
+  // reading only: the cursor was nowhere near, so it isn't put there
+  await page.evaluate((h) => document.querySelector(h).shadowRoot.activeElement?.blur(), h);
+  await grow();
+  await shrink();
+  ok(!(await look()).here, `${name}: only reading: no cursor that wasn't there before`);
+}
+// ---------- a button never takes the cursor away ----------
+// Press Simpler, the pin or Copy, or Try again, and type on: your words are in the note, not lost on the page.
+for (const h of ["margin-notes", "margin-page"]) {
+  await open(h);
+  const { name } = where[h];
+  await page.evaluate(() => ((window.keys = []), addEventListener("keydown", (e) => keys.push(e.key))));
+  await askLine(1, "Why?");
+  (await next()).done("Because the wall holds it.");
+  await until2((l) => !l.busy);
+  await wait(500);
+  const card = S(".card:has(.turns)").first();
+  const typeOn = async (what) => {
+    await page.keyboard.type("so");
+    const { field } = await look();
+    const lost = await page.evaluate(() => keys.splice(0).join(""));
+    ok(field === "so" && !lost, `${name}: you press ${what} and type on`, { field, lost });
+    for (let i = 0; i < field.length; i++) await page.keyboard.press("Backspace");
+    await page.evaluate(() => keys.splice(0));
+  };
+  await card.hover();
+  await card.locator(".more button").first().click();
+  (await next()).limit();
+  await until2((l) => l.err);
+  await typeOn("a quick question");
+  await card.locator("[data-act=retry]").first().click();
+  (await next()).done("Simple: it can't turn.");
+  await until2((l) => !l.busy);
+  await typeOn("Try again");
+  await card.hover();
+  await card.locator("[data-act=copy]").first().click();
+  await typeOn("Copy");
+  await card.locator("[data-act=pin]").first().click();
+  await wait(300);
+  await typeOn("the pin");
+}
+// ---------- the quick questions in the box ----------
+// Press "Explain simply" and type on: it's your next question. What you had begun to type isn't thrown away either.
+for (const h of ["margin-notes", "margin-page"]) {
+  const { name } = where[h];
+  const quick = () => S(".card:is(.composer, .asking) button", { hasText: "Explain simply" });
+  await open(h);
+  await page.evaluate(() => ((window.keys = []), addEventListener("keydown", (e) => keys.push(e.key))));
+  await askLine(1, null);
+  await quick().click();
+  const q = await next();
+  await page.keyboard.type("so");
+  let l = await look();
+  const lost = await page.evaluate(() => keys.join(""));
+  ok(l && l.busy && l.field === "so" && !lost, `${name}: you press a quick question in the box and type on`, { field: l && l.field, lost });
+  if (q) q.done("The wall holds it.");
+  await until2((l) => !l.busy);
+  await open(h);
+  await askLine(1, null);
+  await page.keyboard.type("and then what");
+  await quick().click();
+  const q2 = await next();
+  l = await look();
+  ok(q2 && !has(q2, "and then what") && l && l.field === "and then what" && l.here, `${name}: ...what you had begun to type waits in the note`, l && l.field);
+  if (q2) q2.done("The wall holds it.");
+  await until2((l) => !l.busy);
+  ok((await look()).field === "and then what", `${name}: ...also once the answer is in`);
+}
+// ---------- Escape in the question box ----------
+// It closes the box. What you had begun to type isn't gone: double-click that line again.
+for (const h of ["margin-notes", "margin-page"]) {
+  const { name } = where[h];
+  await open(h);
+  const box = () => page.evaluate((h) => { const t = document.querySelector(h).shadowRoot.querySelector(".card:is(.composer, .asking) textarea"); return t && t.value; }, h);
+  await askLine(1, null);
+  await page.keyboard.type("why does it bend");
+  await page.keyboard.press("Escape");
+  await wait(300);
+  const shut = (await box()) === null;
+  await askLine(2, null);
+  const other = await box();
+  await page.keyboard.press("Escape");
+  await wait(300);
+  await askLine(1, null);
+  const back = await box();
+  await page.keyboard.type(" there?");
+  ok(shut && other === "" && back === "why does it bend" && (await box()) === "why does it bend there?", `${name}: Escape closes the question box; the same line again brings your words back, another line doesn't`, { shut, other, back });
+  await page.keyboard.press("Enter");
+  const q = await next();
+  if (q) q.done("The wall holds it.");
+  await until2((l) => !l.busy);
+  await askLine(1, null);
+  ok(has(q, "why does it bend there?") && !(await box()), `${name}: ...once asked, they don't come back`, await box());
+  await page.keyboard.type("and here");
+  await S(".card:is(.composer, .asking) [aria-label=Close]").click();
+  await wait(300);
+  const gone = (await box()) === null;
+  await askLine(1, null);
+  ok(gone && (await box()) === "and here", `${name}: ...and the same with its X`, { gone, box: await box() });
+}
+// ---------- a small window ----------
+// You make the window small while you're in a note: it's still there.
+for (const h of ["margin-notes", "margin-page"]) {
+  const { name, lines } = where[h];
+  await open(h);
+  await page.evaluate((s) => [...document.querySelectorAll(s)].filter((p) => p.innerText.length > 40).at(-2).scrollIntoView({ block: "center" }), lines);
+  await wait(400);
+  const at = await page.evaluate((s) => { const b = [...document.querySelectorAll(s)].filter((p) => p.innerText.length > 40).at(-2).getBoundingClientRect(); return { x: b.left + 60, y: b.top + 12 }; }, lines);
+  await page.mouse.dblclick(at.x, at.y);
+  await wait(300);
+  await page.keyboard.type("why");
+  await page.keyboard.press("Enter");
+  const q = await next();
+  if (q) q.done("The wall holds it. ".repeat(6));
+  await until2((l) => !l.busy);
+  const note = () => page.evaluate((h) => { const b = document.querySelector(h).shadowRoot.querySelector(".card:not(.stand)").getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), high: innerHeight }; }, h);
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 640, height: 450 });
+  await wait(700);
+  const small = await note();
+  ok(small.top >= 0 && small.bottom <= small.high, `${name}: you make the window small: the note you're in is still there, all of it`, small);
+  await page.setViewportSize(size);
+  await wait(500);
+}
+// ---------- a formula in your question ----------
+// It looks like one, in the note's title and in the question itself; the rest stays as you typed it.
+for (const h of ["margin-notes", "margin-page"]) {
+  const { name } = where[h];
+  await open(h);
+  await askLine(1, "why is $x^2$ never negative, for 5$?");
+  const q = await next();
+  const title = await page.evaluate((h) => document.querySelector(h).shadowRoot.querySelector(".card.busy .title").textContent.trim(), h);
+  if (q) q.done("A square has no sign.");
+  await until2((l) => !l.busy);
+  await page.keyboard.type("and $\\frac{a}{b}$ or a_b?");
+  await page.keyboard.press("Enter");
+  const q2 = await next();
+  if (q2) q2.done("It can be.");
+  await until2((l) => !l.busy);
+  const l = await page.evaluate((h) => {
+    const c = [...document.querySelector(h).shadowRoot.querySelectorAll(".card")].find((c) => /sign/.test(c.textContent));
+    const q = [...c.querySelectorAll(".turns > .q")].pop();
+    return { drawn: q.querySelectorAll(".katex .mfrac").length, rest: / or a_b\?$/.test(q.textContent), raw: /\$/.test(q.textContent) };
+  }, h);
+  ok(/^why is x² never negative, for 5\$\?$/i.test(title) && l.drawn === 1 && l.rest && !l.raw, `${name}: a formula in your question looks like one`, { title, ...l });
+  ok(has(q2, "$\\frac{a}{b}$ or a_b?"), `${name}: ...and goes to the AI as you typed it`);
 }
 ok(!errors.length, "no errors on any page", errors);
 

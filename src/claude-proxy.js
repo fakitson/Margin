@@ -17,17 +17,20 @@
   // incognito chats, which claude.ai keeps out of your chat list ("_" was the normal one before).
   const SHARED = "sideChats";
   const SPARES = 2;
-  const slotOf = (n) => (n ? `_i~${n}` : "_i");
+  // (a PDF you ask about with your Project: that Project's own side chats, the ones its chats' notes use)
+  const slotOf = (n, project) => `${project || "_i"}${n ? `~${n}` : ""}`;
+  const shut = new Set(); // Projects claude.ai wouldn't make a side chat in
   const making = new Map(); // slot -> promise
-  async function sideChat(n, fresh) {
-    const slot = slotOf(n);
+  async function sideChat(n, fresh, project) {
+    const slot = slotOf(n, project);
     const r = await chrome.storage.local.get(SHARED).catch(() => ({}));
     const all = r[SHARED] || {};
     if (!fresh && all[slot]) return all[slot];
     if (!making.has(slot))
       making.set(slot, (async () => {
         // (a fresh one when the old one is gone; else yours from before, if claude.ai has it)
-        const id = await API.createConversation(n ? `✎ Margin notes ${n + 1}` : "✎ Margin notes", { reuse: !fresh, incognito: true });
+        const { id } = await API.createConversation(n ? `✎ Margin notes ${n + 1}` : "✎ Margin notes", { reuse: !fresh, detail: true, ...(project ? { projectUuid: project, strict: true } : { incognito: true }) });
+        if (!id) return shut.add(project), null;
         const now = (await chrome.storage.local.get(SHARED).catch(() => ({})))[SHARED] || {};
         await chrome.storage.local.set({ [SHARED]: { ...now, [slot]: id } }).catch(() => {});
         return id;
@@ -58,17 +61,19 @@
   }
   // A new question: the first side chat that isn't busy; if all are, it waits for one.
   const PATIENCE = 3 * 60e3;
-  async function askFresh(opts) {
+  async function askFresh(opts, project) {
     for (let round = 0, till = Date.now() + PATIENCE; Date.now() < till; round++) {
       for (let n = 0; n <= SPARES; n++) {
-        let id = await sideChat(n, false);
+        let id = await sideChat(n, false, project);
+        if (!id) return null;
         if (isBusy(id)) continue;
         try {
           return await askIn(id, opts);
         } catch (e) {
           if (e.status === 404 && !e.partial) {
             // that side chat was deleted on claude.ai: make a new one there and ask again
-            id = await sideChat(n, true);
+            id = await sideChat(n, true, project);
+            if (!id) return null;
             return await askIn(id, opts);
           }
           if (e.status !== 409) throw e; // busy (from another tab, say): try the next one
@@ -94,6 +99,35 @@
       if (e.status === 403) refused.add(model);
       return res;
     }
+  }
+
+  // ---------- the Project you have open here, for a PDF you're reading ----------
+  // → { id, name, conv: the chat you have open in it }, or null
+  async function courseHere() {
+    const uuid = "([0-9a-f]{8}-[0-9a-f-]{27})";
+    const page = location.pathname.match(new RegExp(`^/project/${uuid}`, "i"));
+    if (page) return { id: page[1], name: document.title.replace(/\s*[-–|\\/]\s*Claude\s*$/i, "").trim() || null, conv: null };
+    const chat = location.pathname.match(new RegExp(`^/chat/${uuid}`, "i"));
+    const p = chat && (await API.projectOf(chat[1]));
+    return p ? { id: p.uuid, name: p.name, conv: chat[1] } : null;
+  }
+  // What was said in that chat, the end of it: "not on the formula sheet" often stands only there.
+  const CHAT = 12000;
+  async function saidIn(conv) {
+    const shared = (await chrome.storage.local.get(SHARED).catch(() => ({})))[SHARED] || {};
+    if (Object.values(shared).includes(conv)) return ""; // (Margin's own)
+    const msgs = await Promise.race([API.transcript(conv, 60000), sleep(4000)]).catch(() => null);
+    let left = CHAT;
+    const out = [];
+    for (const m of (msgs || []).slice().reverse()) {
+      const t = String(m.text || "").trim();
+      if (!t) continue;
+      const line = `${m.role === "assistant" ? "You" : "Me"}: ${t.length > 3000 ? `${t.slice(0, 3000)}…` : t}`;
+      if (line.length > left) break;
+      left -= line.length;
+      out.unshift(line);
+    }
+    return out.length ? `<my_open_chat>\nThe chat I have open in this project (its end). Use it only where it helps with my question:\n${out.join("\n\n")}\n</my_open_chat>\n\n` : "";
   }
 
   const going = new Set(); // the questions being answered here (sent again, one of them isn't asked twice)
@@ -127,7 +161,13 @@
     const without = picture && m.image.extra && Array.isArray(m.image.swap) ? () => ((left = true), m.fullPrompt.split(m.image.swap[0]).join(m.image.swap[1])) : null;
     try {
       let res;
-      const fresh = () => askFresh({ prompt: m.fullPrompt, parentUuid: null, onText, onStep, ...(picture ? { picture, without } : {}) });
+      const course = m.course && !shut.has(m.course.id) ? m.course : null;
+      const outside = m.course ? m.fullPrompt.split(m.course.say).join("") : m.fullPrompt;
+      const fresh = async () => {
+        const asked = (text) => ({ prompt: text, parentUuid: null, onText, onStep, ...(picture ? { picture, without: without && (() => (without(), text.split(m.image.swap[0]).join(m.image.swap[1]))) } : {}) });
+        const got = course && (await askFresh(asked((course.conv ? await saidIn(course.conv) : "") + m.fullPrompt), course.id));
+        return got || { ...(await askFresh(asked(outside))), outside: !!m.course };
+      };
       if (m.convId && m.parentUuid) {
         // a follow-up continues the note's own branch; if that chat is busy, wait for it a little
         for (let i = 0; ; i++) {
@@ -154,7 +194,7 @@
       // the stream closed without claude.ai saying the answer was done: it broke off (asked once more: pageAsk)
       if (res.cutOff) throw Object.assign(new Error("cut off"), { status: 0, partial: res.text });
       going.delete(m.reqId);
-      post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null, noPicture: left });
+      post({ done: true, text: res.text, convId: res.convId, uuid: res.assistantUuid, model: res.model || null, noPicture: left, outside: !!res.outside });
     } catch (e) {
       going.delete(m.reqId);
       post({ error: String((e && e.message) || e), status: (e && e.status) || 0, ...(e && e.noUpload ? { noUpload: true } : {}), ...(e && e.partial ? { partial: e.partial } : {}) });
@@ -209,6 +249,10 @@
       return true;
     }
     if (m && m.type === "proxy-has") return void reply({ has: going.has(m.reqId) });
+    if (m && m.type === "proxy-course") {
+      courseHere().catch(() => null).then((course) => reply({ course }));
+      return true;
+    }
     if (!m || m.type !== "proxy-ask") return;
     run(m);
     reply({ ok: true });

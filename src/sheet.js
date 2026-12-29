@@ -20,7 +20,7 @@ function noteHtml(n, color, brief, why) {
   if (!turns.length) return "";
   const shown = brief ? turns.slice(0, 1) : turns;
   const long = shown.reduce((sum, t) => sum + String(t.q || "").length + String(t.a || "").length, 0) > LONG;
-  const body = shown.map((t, i) => `${i ? `<div class="fu"${dir(t.q)}>${esc(t.q)}</div>` : ""}<div class="a">${md(t.a)}</div>`).join("");
+  const body = shown.map((t, i) => `${i ? `<div class="fu"${dir(t.q)}>${globalThis.MarginMd.aboutHtml(t.on)}${esc(t.q)}</div>` : ""}<div class="a">${md(t.a)}</div>`).join("");
   const quote = n.quote ? `<div class="q"${dir(n.quote)} style="--c:${color}">${line(n.quote, { max: 260 })}</div>` : "";
   const origin = n.origin ? `<div class="src">${esc(n.origin)}</div>` : "";
   const pic = n.pic && /^data:image\//.test(n.pic.thumb || "") ? `<img class="pic" src="${esc(n.pic.thumb)}" alt="">` : "";

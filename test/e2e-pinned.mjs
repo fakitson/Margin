@@ -134,6 +134,21 @@ async function check(name, url, host, line, foot) {
       return { all, lost };
     });
     ok(lost.all > 100 && !lost.lost, `${name}: the wheel on a note works at any moment`, lost);
+    // (the same as you type in a note whose field is out of sight: it comes into sight)
+    const was = errors.length;
+    const typed = await note.locator("textarea").first().evaluate(async (e) => {
+      const c = document.querySelector(".scroll");
+      const top = c.scrollTop;
+      let all = 0;
+      for (const t0 = performance.now(); performance.now() - t0 < 4000; await new Promise((r) => setTimeout(r, 2))) {
+        c.scrollTo({ top: top - 500, behavior: "instant" });
+        e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true }));
+        all++;
+      }
+      return { all, below: Math.round(e.getBoundingClientRect().bottom - innerHeight) };
+    });
+    ok(typed.all > 100 && errors.length === was, `${name}: ...and so does typing in one that's out of sight`, { ...typed, errors: errors.slice(was, was + 2), times: errors.length - was });
+    await pause(1200);
   }
   for (const [what, sel] of [["answer", ".a"], ["title", ".title"]]) {
     await middle();
@@ -194,6 +209,13 @@ async function check(name, url, host, line, foot) {
   ok(Math.abs(on.y - pinned.y) <= 1, `${name}: ...and stays there as you scroll`, { on, pinned });
   await page.mouse.move(400, 300);
   await pause(400);
+  // (the note stays, its line scrolls: an arrow between them would trail behind)
+  const arrow = () => page.locator(host).evaluate((h) => { const g = h.shadowRoot.querySelector(".wires .far"); return g ? +getComputedStyle(g).opacity : null; }); // prettier-ignore
+  const seenStill = await arrow();
+  let going = 1;
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, i % 2 ? -30 : 30), await pause(35), (going = await arrow());
+  await pause(700);
+  ok(seenStill === 1 && going < 0.2 && (await arrow()) === 1, `${name}: ...its arrow goes while you scroll, and is back when you stop`, { seenStill, going, after: await arrow() });
   const rest = await still();
   await page.mouse.move(rest.x + 60, rest.y + 20, { steps: 3 });
   await pause(400);

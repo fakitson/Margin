@@ -5,7 +5,12 @@ globalThis.MarginNote = {
     // Margin was updated with this page open? The background puts the new copy into it, and the one
     // from before steps aside as soon as it hears this (retire).
     const NEW_COPY = "margin-new-copy";
+    const BOX_OPEN = "margin-box-open"; // (its answer: you were typing a question in there, see unasked)
+    let handed = false;
+    const hears = () => (handed = true);
+    document.addEventListener(BOX_OPEN, hears);
     document.dispatchEvent(new Event(NEW_COPY));
+    document.removeEventListener(BOX_OPEN, hears);
     // What Margin listens to on the page: all of it ends together when this copy steps aside
     const leaving = new AbortController();
     const hear = (where, type, fn, opts) => where.addEventListener(type, fn, { ...(typeof opts === "object" ? opts : { capture: !!opts }), signal: leaving.signal });
@@ -69,6 +74,7 @@ globalThis.MarginNote = {
             for (const t of ends) removeEventListener(t, free, true);
             after();
           };
+          card.addEventListener("keydown", free, true); // (what you type in a note, on a website, only the note hears)
           card.addEventListener("pointermove", (e) => {
             const on = e.target.closest(".hbs, .title, .field");
             if (on === over || !(e.movementX || e.movementY)) return; // (a note that slid under a mouse at rest)
@@ -88,11 +94,51 @@ globalThis.MarginNote = {
       return still;
     };
 
+    const quietly = (fn) => {
+      try {
+        return alive() ? fn().catch(() => null) : Promise.resolve(null);
+      } catch {
+        return Promise.resolve(null); // (Margin was just updated)
+      }
+    };
+    // A short message goes by itself after a while, softly. Not from under your mouse: you may be about to press Undo.
+    function linger(el, ms) {
+      let timer = 0;
+      const arm = (wait) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => (el.classList.add("out"), (timer = setTimeout(() => el.remove(), 220))), wait);
+      };
+      el.addEventListener("mouseenter", () => (clearTimeout(timer), el.classList.remove("out")));
+      el.addEventListener("mouseleave", () => arm(1200));
+      arm(ms);
+    }
+
+    // The page turns dark or light while you're on it: Margin turns with it, in the same frame. (Pages say
+    // so on <html> or <body>, or follow your computer. Some change those all the time: ten looks a second
+    // at most. A page that fades to its new colour: once more when it's there.)
+    function themes(look, signal) {
+      let timer = 0;
+      let last = -Infinity;
+      const now = () => ((timer = 0), (last = performance.now()), look());
+      const soon = () => {
+        if (timer) return;
+        const wait = 100 - (performance.now() - last);
+        if (wait <= 0) now();
+        else timer = setTimeout(now, wait);
+      };
+      const tops = () => [document.documentElement, document.body].filter(Boolean);
+      const watch = new MutationObserver(soon);
+      for (const el of tops()) watch.observe(el, { attributes: true });
+      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", soon, { signal });
+      document.addEventListener("transitionend", (e) => e.propertyName === "background-color" && e.target.clientWidth > innerWidth / 2 && soon(), { signal, capture: true });
+      signal.addEventListener("abort", () => (watch.disconnect(), clearTimeout(timer)));
+    }
+
     // ---------- a half-typed follow-up ----------
     // The browser puts a tab you left to sleep, and loads the page again when you're back. What you
     // were typing in a note is there again. (Gone once it's sent or its note is deleted; after a week
     // in any case: background.js.) may(id): is that note kept at all? put(id, text): into its field.
-    const typing = ({ may, put }) => {
+    const typing = ({ may, put, on = () => "" }) => {
       const keyOf = (id) => `typing:${id}`;
       const cards = new Map();
       const kept = new Map(); // note id -> what's stored
@@ -100,13 +146,6 @@ globalThis.MarginNote = {
       const due = new Set();
       let ask = [];
       let timer = 0;
-      const quietly = (fn) => {
-        try {
-          return alive() ? fn().catch(() => null) : Promise.resolve(null);
-        } catch {
-          return Promise.resolve(null); // (Margin was just updated)
-        }
-      };
       const field = (id) => cards.get(id)?.querySelector(".foot textarea");
       function write() {
         clearTimeout(timer);
@@ -114,9 +153,11 @@ globalThis.MarginNote = {
         for (const id of due) {
           const f = field(id);
           const text = f && may(id) && norm(f.value) ? f.value : "";
-          if (!f || text === (kept.get(id) || "")) continue;
-          kept.set(id, text);
-          quietly(() => (text ? chrome.storage.local.set({ [keyOf(id)]: { text, at: Date.now() } }) : chrome.storage.local.remove(keyOf(id))));
+          const line = text && on(id); // (a line of the note it's about)
+          const now = text && line ? `${text}\0${line}` : text;
+          if (!f || now === (kept.get(id) || "")) continue;
+          kept.set(id, now);
+          quietly(() => (text ? chrome.storage.local.set({ [keyOf(id)]: { text, at: Date.now(), ...(line ? { on: line } : {}) } }) : chrome.storage.local.remove(keyOf(id))));
         }
         due.clear();
       }
@@ -126,10 +167,10 @@ globalThis.MarginNote = {
         ask = [];
         const all = await quietly(() => chrome.storage.local.get(ids.map(keyOf)));
         for (const id of ids) {
-          const { text } = (all || {})[keyOf(id)] || {};
+          const { text, on: line } = (all || {})[keyOf(id)] || {};
           if (!text || kept.has(id) || !may(id)) continue;
-          kept.set(id, text);
-          if (field(id) && !norm(field(id).value)) put(id, text);
+          kept.set(id, line ? `${text}\0${line}` : text);
+          if (field(id) && !norm(field(id).value)) put(id, text, line);
         }
       }
       hear(window, "pagehide", write);
@@ -137,7 +178,7 @@ globalThis.MarginNote = {
         save: write,
         watch(id, card) {
           cards.set(id, card);
-          for (const t of ["input", "click", "keyup"]) card.addEventListener(t, () => soon(id));
+          for (const t of ["input", "click", "dblclick", "keyup"]) card.addEventListener(t, () => soon(id));
           if (looked.has(id)) return void soon(id); // (it's back: Undo)
           looked.add(id);
           if (ask.push(id) === 1) setTimeout(look);
@@ -150,6 +191,65 @@ globalThis.MarginNote = {
         },
       };
     };
+
+    // ---------- a question you haven't asked yet ----------
+    // The same for the question box: loaded again, back from sleep, or Margin updated, its words are there, at its line.
+    // Only then: the same page in another tab, or tomorrow, doesn't open with a box, and one you left
+    // behind on an earlier visit doesn't come up when you load the page again.
+    // box() → what's in it now: { key: its chat or page, text, line: what finds its line again,
+    // more: other boxes you'd typed in, [{ text, line }] (on a website) }, or null
+    const unasked = (box) => {
+      const { type } = performance.getEntriesByType("navigation")[0] || {};
+      const wasOpen = ({ left }) => document.wasDiscarded || type === "back_forward" || (type === "reload" && left > performance.timeOrigin - 2000); // (left: when the page with that box went away)
+      const looked = new Set();
+      let on = null; // where what's stored belongs
+      let text = "";
+      let timer = 0;
+      function write(left) {
+        clearTimeout(timer);
+        timer = 0;
+        const now = box();
+        if (on && (!now || now.key !== on)) {
+          const old = on;
+          on = null;
+          text = "";
+          quietly(() => chrome.storage.local.remove(old));
+        }
+        const more = (now && now.more) || [];
+        const said = now && [now, ...more].map((b) => b.text).join("\0");
+        if (!now || (said === text && !left)) return;
+        on = now.key;
+        text = said;
+        quietly(() => chrome.storage.local.set({ [now.key]: { text: now.text, at: Date.now(), line: now.line, ...(more.length ? { more } : {}), ...(left ? { left } : {}) } }));
+      }
+      hear(window, "pagehide", () => write(Date.now()));
+      // (heard after this copy stepped aside too, once)
+      document.addEventListener(NEW_COPY, function tell() {
+        if (alive()) return;
+        document.removeEventListener(NEW_COPY, tell);
+        if (on) document.dispatchEvent(new Event(BOX_OPEN));
+      });
+      return {
+        save: () => write(),
+        soon: () => (timer = timer || setTimeout(() => write(), 300)),
+        leave: () => (write(), (on = null), (text = "")), // (it waits: you're looking at another chat)
+        async back(key) {
+          if (looked.has(key)) return null;
+          looked.add(key);
+          const was = ((await quietly(() => chrome.storage.local.get(key))) || {})[key];
+          const open = was && (handed || wasOpen(was));
+          handed = false;
+          return open ? was : null;
+        },
+      };
+    };
+    const boxKey = (key) => `typing:box:${key}`;
+    // put(): opens the box with those words. The cursor stays with whatever you're typing in by then.
+    function bringBox(put) {
+      const el = document.activeElement;
+      put();
+      if (el && el !== document.body && el.isConnected && document.activeElement !== el) setTimeout(() => el.focus({ preventScroll: true }), 0);
+    }
 
     // ---------- waiting for an answer ----------
     const CUT_OFF = "The answer was cut off part way. Try again for the rest.";
@@ -186,10 +286,11 @@ globalThis.MarginNote = {
     // A copy of a note comes in (t, saved at that time) that was made before this tab's last save: the
     // questions answered here (n) that it doesn't have yet go back in. Null: it has them all.
     function putBack(n, t, at) {
+      const asks = (t) => (t.on ? `${t.on}\0${t.q}` : t.q); // ("Explain this." about two lines is two questions)
       if (Math.abs((at || Date.now()) - (wrote.get(n.id) || 0)) > 1500) return null;
-      const theirs = t.turns.map((y) => y.q); // (each counts once: "Simpler" twice is two questions)
+      const theirs = t.turns.map((y) => asks(y)); // (each counts once: "Simpler" twice is two questions)
       const more = n.turns.filter((x) => {
-        const i = theirs.indexOf(x.q);
+        const i = theirs.indexOf(asks(x));
         if (i >= 0) theirs.splice(i, 1);
         return x.a && i < 0;
       });
@@ -217,7 +318,7 @@ globalThis.MarginNote = {
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
       calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-      stranded, sign, isOwn, wrote, putBack, firstTap, typing,
+      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
     };
   },
 };

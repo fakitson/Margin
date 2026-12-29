@@ -9,7 +9,7 @@ var __marginMain = () => {
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
-    stranded, sign, isOwn, wrote, putBack, firstTap, typing,
+    stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
@@ -66,7 +66,7 @@ var __marginMain = () => {
   const { site, HERE } = window.MarginSite.create({ gen: () => domGen, again: () => (domGen++, schedule()), here: () => convKey === HERE, BLOCK_SEL, CODE_SEL, LINE_SEL, PROSE_SEL });
   const MORE = ["Simpler", "More detail"]; // one-click follow-ups under an answer
   const QUICK = ["Why?", "Explain simply", "Where's this from?"]; // quick questions in the question box: one short row (in a slim box the first two)
-  const { JUST_ENTER, MEANS_Q, asTyped, newTurn, joined, typedOf, today, wantsMore, splitTitle } = globalThis.MarginWords;
+  const { JUST_ENTER, MEANS_Q, asTyped, newTurn, joined, typedOf, askedOf, today, wantsMore, splitTitle } = globalThis.MarginWords;
   // Typing in Margin's own boxes stays there: the site must not see these events
   // (a paste reaches the page as a paste on <margin-notes>, which it may take for its own chat box).
   const INPUT_EVENTS = ["keypress", "keyup", "input", "beforeinput", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"];
@@ -82,7 +82,7 @@ var __marginMain = () => {
   const uid = () => Math.random().toString(36).slice(2, 10);
 
   // ---------- answers (drawn by src/md.js, the same everywhere) ----------
-  const { dir, wordsIn, bare, composing, copying, copyNote, asCode, codeIn, signed, queue, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll } = window.MarginMd;
+  const { dir, wordsIn, bare, composing, copying, copyNote, asCode, codeIn, signed, queue, aboutHtml, aboutMd, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll } = window.MarginMd;
   const renderMd = (src, live) => window.MarginMd.md(src, { note: true, live });
   const quoteHtml = (q) => window.MarginMd.line(q, { note: true });
 
@@ -300,18 +300,7 @@ var __marginMain = () => {
       t.appendChild(b);
     }
     root.appendChild(t);
-    let timer = 0;
-    const leave = () => {
-      t.classList.add("out");
-      setTimeout(() => t.remove(), 220);
-    };
-    const arm = (wait) => {
-      clearTimeout(timer);
-      timer = setTimeout(leave, wait);
-    };
-    t.addEventListener("mouseenter", () => clearTimeout(timer));
-    t.addEventListener("mouseleave", () => arm(1200));
-    arm(ms);
+    linger(t, ms);
   }
   const onOffToast = (on) => toast(on ? "Margin is on" : "Margin is off · your notes stay", 1800);
 
@@ -917,6 +906,9 @@ var __marginMain = () => {
   // ---------- composer ----------
   // a word or two you picked out (then "what does it mean" says more than "explain")
   const isTerm = (quote) => wordsIn(quote) <= 4 && norm(quote).length <= 40;
+  // You closed the box with a question half typed: double-click that line again and your words are back
+  let leftWords = null; // { at, text }
+  const boxAtLine = (el) => `${convKey} ${lineText(el)}`;
   function closeComposer() {
     if (composer) {
       easeRoom = true;
@@ -925,6 +917,7 @@ var __marginMain = () => {
       along = null; // (asking starts it again, for the new note)
     }
     composer = null;
+    halfAsked.save();
     schedule();
   }
   // What the box's line says, what's around it and where that is in the answer: read while it's in the page, because
@@ -964,8 +957,31 @@ var __marginMain = () => {
   }
   // Another chat, or Margin off: what you're typing waits, here in memory, until you're back.
   const waiting = new Map(); // chat -> its question box
+  const halfAsked = unasked(() => {
+    if (!composerTyped() || !convKey || convKey === HERE) return null;
+    const { card, lineText, near, msgIndex, where, quote, part, more } = composer;
+    return { key: boxKey(convKey), text: card.querySelector("textarea").value, line: { lineText, near, msgIndex, where, quote, part, more } };
+  });
+  // The page loaded again while you were typing: the box is back, once its line is there
+  async function bringTyped(k) {
+    const was = await halfAsked.back(boxKey(k));
+    if (!was) return;
+    const { text, line } = was;
+    const till = performance.now() + 25e3;
+    (function look() {
+      if (retired || convKey !== k || composerTyped() || performance.now() > till) return;
+      const el = !hidden && exactAnywhere({ ...line, id: "box" }, site.assistantMessages());
+      if (!el) return void setTimeout(look, 250);
+      bringBox(() => {
+        openComposer(el, msgOf(el), line.quote, line.part, line.more);
+        const ta = composer.card.querySelector("textarea");
+        ta.value = text;
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    })();
+  }
   function putAway() {
-    if (composerTyped()) waiting.set(convKey, composer);
+    if (composerTyped()) waiting.set(convKey, composer), halfAsked.leave();
     closeComposer();
   }
   function bringBack(typing) {
@@ -974,6 +990,7 @@ var __marginMain = () => {
     waiting.delete(convKey);
     closeComposer();
     composer = Object.assign(c, { gen: -1, was: null });
+    halfAsked.soon();
     clip.append(c.card);
     ro.observe(c.card);
     if (typing && document.activeElement === document.body) c.card.querySelector("textarea").focus({ preventScroll: true });
@@ -1026,16 +1043,17 @@ var __marginMain = () => {
       </div>`;
     const ta = card.querySelector("textarea");
     liveField(ta);
+    ta.addEventListener("input", halfAsked.soon);
     bindLen(card.querySelector(".len"), (v) => {
       len = v;
       ta.focus();
     });
-    // (typing: the cursor goes along into the note, for your next question)
-    const go = (q, typing) => {
+    // (the cursor goes along into the note, for your next question. rest: so does what you had begun to type)
+    const go = (q, rest = "") => {
       q = asTyped(q) || (isTerm(quote) ? MEANS_Q : JUST_ENTER);
       if (boxLine(composer)) readLine(composer); // (it may be another element by now, and its answer all there)
       const { lineEl, msg, lineText, near, msgIndex, where } = composer;
-      const at = { lineEl, msg, lineText, near, msgIndex, where, quote, part, more, typing, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
+      const at = { lineEl, msg, lineText, near, msgIndex, where, quote, part, more, typing: true, rest, box: { high: card.offsetHeight, wide: card.offsetWidth, inline: card.classList.contains("inline") } };
       if (goneForGood(composer)) {
         // the note stays on the screen, where the box is
         const { left, top, bottom } = card.getBoundingClientRect();
@@ -1045,9 +1063,13 @@ var __marginMain = () => {
       closeComposer();
       ask(at, q, accent, len);
     };
-    card.querySelector(".go").onclick = () => go(ta.value, true);
-    card.querySelectorAll(".chips button").forEach((b) => (b.onclick = (e) => go(b.textContent, !e.detail)));
-    card.querySelector('[data-act="cancel"]').onclick = closeComposer;
+    card.querySelector(".go").onclick = () => go(ta.value);
+    card.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => go(b.textContent, norm(ta.value) && ta.value)));
+    const shutBox = () => {
+      if (norm(ta.value)) leftWords = { at: boxAtLine(lineEl), text: ta.value };
+      closeComposer();
+    };
+    card.querySelector('[data-act="cancel"]').onclick = shutBox;
     const mainBtn = card.querySelector('[data-act="main"]');
     if (mainBtn)
       mainBtn.onclick = () => {
@@ -1059,8 +1081,8 @@ var __marginMain = () => {
       if (composing(e)) return;
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        go(ta.value, true);
-      } else if (e.key === "Escape" || readsOn(e)) closeComposer(); // (an empty box never keeps you from reading on)
+        go(ta.value);
+      } else if (e.key === "Escape" || readsOn(e)) shutBox(); // (an empty box never keeps you from reading on)
     });
     INPUT_EVENTS.forEach((t) => ta.addEventListener(t, (e) => e.stopPropagation()));
     // Ctrl+C right after the double-click copies the word you double-clicked, as anywhere else
@@ -1077,6 +1099,11 @@ var __marginMain = () => {
     composer = readLine({ lineEl, msg, quote, part, more, card, accent, gen: domGen });
     along = { id: null };
     ta.focus({ preventScroll: true }); // type at once (focused first: the page is laid out once for both)
+    if (leftWords && leftWords.at === boxAtLine(lineEl)) {
+      ta.value = leftWords.text;
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      leftWords = null;
+    }
     // placed, sized and its line marked right now, so the very next frame shows it all
     // (not a frame later, and not first in the wrong place or at the wrong height)
     easeRoom = true;
@@ -1179,9 +1206,10 @@ var __marginMain = () => {
   // What a note is called: its generated title, or (older notes, or before the first answer)
   // the question as typed, tidied a little.
   function noteTitle(note) {
-    if (note.title) return note.title;
-    const q = String((note.turns[0] && note.turns[0].q) || "").replace(/\s+/g, " ").trim();
-    return q ? q[0].toUpperCase() + q.slice(1) : "Untitled note";
+    const { plain } = window.MarginMd; // (a formula reads as one: x², not $x^2$)
+    if (note.title) return plain(note.title) || note.title;
+    const q = plain((note.turns[0] && note.turns[0].q) || "");
+    return q.replace(/^(?:\p{Ll}(?=\p{L})|a(?= ))/u, (c) => c.toUpperCase()) || "Untitled note"; // (x² stays a small x)
   }
   // (One answer style for every note: the length slider says how long.)
   const followRule = (note, q) => globalThis.MarginWords.followRule(q, { len: lenOf(note), ours: OWN_Q.has(norm(q)) });
@@ -1550,7 +1578,7 @@ var __marginMain = () => {
       if (!calm.matches) glide(rec, at.box.high);
       heights.set(rec.card, rec.card.offsetHeight);
     }
-    if (at.typing) typeIn(note);
+    if (at.typing) typeIn(note, at.rest);
     // the side chat is set up at the same time as the conversation is gathered
     if (site.name === "claude" && API && !viaHelper(note)) ensureSideConversation().catch(() => {});
     const ctx = chat.gather(at.msg, note.lineText).then((conv) => {
@@ -1634,7 +1662,8 @@ var __marginMain = () => {
     return [text];
   }
   // What you type under a "Test me" question is your answer; anywhere else, a follow-up.
-  function answerOrAsk(note, text) {
+  function answerOrAsk(note, text, on) {
+    if (on) return followUp(note, text, { on });
     if (awaitingAnswer(note) && anotherTest(note, text) == null) {
       if (SKIP_TEST.test(norm(text))) return skipTest(note, norm(text));
       const mc = mcOf(lastTurn(note).a);
@@ -1647,14 +1676,16 @@ var __marginMain = () => {
   // What's in a note's field is asked: now, or once the answer that's on its way is here (queue)
   function sendTyped(note) {
     const input = live.get(note.id).card.querySelector(".foot textarea");
-    const q = asTyped(input.value);
+    const q = asTyped(input.value) || (within.has(note) ? JUST_ENTER : "");
     if (!q || (note.busy && lastTurn(note).kind === "quiz")) return; // (a test question is on its way: this is your answer to it)
     fill(input, "");
     typeIn(note);
-    if (!note.busy && (!note.queue || awaitingAnswer(note))) return answerOrAsk(note, q);
-    queue.add(note, q);
-    if (note.busy) showQueue(note);
-    else answerOrAsk(note, queue.take(note)); // (the one before them got no answer: now the first that waits)
+    const on = within.take(note); // (a line of the note itself: it's about that)
+    if (!note.busy && (!note.queue || awaitingAnswer(note))) return answerOrAsk(note, q, on);
+    queue.add(note, q, on);
+    if (note.busy) return on ? renderNote(note) : showQueue(note);
+    const next = queue.take(note); // (the one before them got no answer: now the first that waits)
+    answerOrAsk(note, next.q, next.on);
   }
   // The next question that waits gets its turn. Not while there's no answer to the one before it, nor
   // while a test question waits for yours. You keep your place in the note, unless you're at its end.
@@ -1662,7 +1693,9 @@ var __marginMain = () => {
     if (!note.queue || note.busy || note.error || awaitingAnswer(note)) return false;
     const rec = live.get(note.id);
     if (rec) rec.follow = atEnd(rec.card, growing(rec));
-    const [q, extra] = asksFor(note, queue.take(note));
+    const next = queue.take(note);
+    const [q, extra] = next.on ? [next.q, { on: next.on }] : asksFor(note, next.q);
+    tell.asks(note);
     note.turns.push(newTurn(q, extra));
     countUse(null, "");
     return true;
@@ -1671,6 +1704,7 @@ var __marginMain = () => {
   async function followUp(note, question, extra) {
     countUse(null, "");
     note.reqId = null; // (a new question: not the answer to one that was cut off here before)
+    tell.asks(note);
     note.turns.push(newTurn(question, extra));
     const rec = live.get(note.id);
     if (rec) rec.follow = true;
@@ -1737,7 +1771,7 @@ var __marginMain = () => {
     const ctx = await contextOf(note);
     goesOn(signal);
     // If the helper tab no longer holds this note's chat, it starts over with everything.
-    const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${typedOf(t)}\nYou said: ${t.a}`).join("\n\n");
+    const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${askedOf(t)}\nYou said: ${t.a}`).join("\n\n");
     const turn = note.turns[note.turns.length - 1];
     const onStep = (what) => meanwhile.now(turn, what);
     for (;;) {
@@ -1800,7 +1834,7 @@ var __marginMain = () => {
       note.convId = null;
     }
     const ctx = await contextOf(note);
-    const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${typedOf(t)}\nYou said: ${t.a}`).join("\n\n");
+    const past = note.turns.slice(0, -1).map((t) => `Earlier I asked: ${askedOf(t)}\nYou said: ${t.a}`).join("\n\n");
     const tail = follow == null ? "" : `\n\n${past}\n\nNow: ${follow}`;
     let inline = false; // the conversation in the message itself, not as a file
     let dropped = 0;
@@ -1907,7 +1941,7 @@ var __marginMain = () => {
       const testing = turn.maybeQuiz
         ? `(We were just doing test questions on this part${tapped.length ? "" : prev.kind === "check" && prev.ok != null ? `; I got the last one ${prev.ok ? "right" : "wrong"}` : ""}. Read my message in that light. If I'm asking for another test question, reply with ONLY a new one, different from before: ${QUIZ_FORMAT} No "Note title:" line then.)\n\n`
         : "";
-      const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${testing}${typedOf(turn)}
+      const follow = first ? null : turn.ask ? `${since.text}${told}${turn.ask}` : `${since.text}${told}${testing}${askedOf(turn)}
 
 ${followRule(note, turn.q)}`;
       if (viaHelper(note)) {
@@ -2177,7 +2211,12 @@ ${followRule(note, turn.q)}`;
 
   // (what's in a note's field, changed by Margin itself)
   const fill = (input, text) => (keepSize(input), (input.value = text), input.closest(".field").classList.toggle("has-text", !!norm(text)));
-  const typeIn = (note) => live.get(note.id)?.card.querySelector(".foot textarea").focus({ preventScroll: true });
+  const typeIn = (note, words) => {
+    const field = live.get(note.id)?.card.querySelector(".foot textarea");
+    if (!field) return;
+    if (words) (field.value = words), field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.focus({ preventScroll: true });
+  };
   // The questions that wait, above it
   function showQueue(note) {
     const rec = live.get(note.id);
@@ -2234,11 +2273,26 @@ ${followRule(note, turn.q)}`;
         const shown = asShown(t, last && note.busy);
         const a = (shown && renderMd(shown, last && note.busy)) || (last && note.busy ? meanwhile.html(t) : "");
         const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-        return `<div class="q${tag}"${dir(t.q)}>${esc(typedOf(t))}</div><div class="a${tag}">${a}</div>`;
+        return `<div class="q${tag}"${dir(t.q)}>${askHtml(t)}</div><div class="a${tag}">${a}</div>`;
       })
       .join("");
   }
 
+  const askHtml = (t) => (t.on ? `${aboutHtml(t.on)}${t.q === JUST_ENTER ? "" : `<div>${quoteHtml(typedOf(t))}</div>`}` : quoteHtml(typedOf(t)));
+  // A line of the note itself, double-clicked: your next question is about that (src/within.js)
+  const within = window.MarginWithin.create({
+    hear,
+    leaving,
+    may: (note) => note.turns.length > 0 && !awaitingAnswer(note) && !(note.busy && lastTurn(note).kind === "quiz"),
+    draw(note, focus) {
+      const rec = live.get(note.id);
+      if (!rec) return;
+      rec.follow = false; // (you keep your place in it)
+      if (focus) setFocus(note);
+      renderNote(note);
+      if (focus) typeIn(note);
+    },
+  });
   function recFor(note) {
     let rec = live.get(note.id);
     if (rec) return rec;
@@ -2295,6 +2349,7 @@ ${followRule(note, turn.q)}`;
     card.addEventListener("input", (e) => e.target.closest && e.target.closest(".foot textarea") && showField(card));
     ownScroll(card, () => (rec.follow = false));
     INPUT_EVENTS.forEach((t) => card.addEventListener(t, (e) => e.target.closest && e.target.closest("input, textarea") && e.stopPropagation()));
+    within.watch(card.dataset.id, card, () => byId(card.dataset.id));
     typed.watch(card.dataset.id, card);
     return rec;
   }
@@ -2302,7 +2357,12 @@ ${followRule(note, turn.q)}`;
   const halfTyped = new Map(); // note id -> what you were typing in it when it went (you looked at another chat, deleted it): there again when it's back
   const typed = typing({
     may: (id) => convKey && convKey !== HERE && store.notes.some((n) => n.id === id),
-    put: (id, text) => (fill(live.get(id).card.querySelector(".foot textarea"), text), fitField(live.get(id).card)),
+    on: (id) => within.of(id),
+    put(id, text, on) {
+      if (on && byId(id)) within.put(id, on), renderNote(byId(id));
+      fill(live.get(id).card.querySelector(".foot textarea"), text);
+      fitField(live.get(id).card);
+    },
   });
   function destroyRec(id, gone) {
     const rec = live.get(id);
@@ -2311,13 +2371,14 @@ ${followRule(note, turn.q)}`;
     const { value } = rec.card.querySelector(".foot textarea") || {};
     if (norm(value)) halfTyped.set(id, value);
     typed.leave(id, gone);
+    within.leave(id);
     ro.unobserve(rec.card);
     rec.card.remove();
     rec.pin.remove();
     live.delete(id);
   }
 
-  const shapeOf = (note) => `${note.state}|${!!note.expanded}|${note.turns.length}|${!!note.busy}|${(note.queue || []).length}`;
+  const shapeOf = (note) => `${note.state}|${!!note.expanded}|${note.turns.length}|${!!note.busy}|${(note.queue || []).length}|${within.has(note)}`;
   const growing = (rec) => (rec.glide && rec.glide.playState === "running" ? rec.goal - rec.card.offsetHeight : 0); // (how much higher it's still getting)
   // Folding, unfolding, bigger, smaller, a new question in it: the note glides to its new
   // height instead of snapping. Returns the height to glide from (0: no glide), read before the note changes.
@@ -2346,9 +2407,10 @@ ${followRule(note, turn.q)}`;
     if (Math.abs(to - from) <= 2) return;
     // closing to its title: the note closes over what's in it (it's as high as its title when that's gone)
     const folds = to < from && card.matches(".folded, .tight");
-    rec.glide = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)", fill: folds ? "forwards" : "none" });
+    // (backwards, as every glide: a busy browser starts it a moment late, and shows where it ends until then)
+    rec.glide = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: "cubic-bezier(.22,.8,.24,1)", fill: folds ? "both" : "backwards" });
     const body = card.querySelector(".body");
-    if (body) body.animate({ scrollbarWidth: ["none", "none"], maskImage: ["none", "none"] }, 240); // (what doesn't fit yet will in a moment: no scrollbar for that, and no fade)
+    if (body) body.animate({ scrollbarWidth: ["none", "none"], maskImage: ["none", "none"] }, { duration: 240, fill: "backwards" }); // (what doesn't fit yet will in a moment: no scrollbar for that, and no fade)
     if (!folds) return;
     card.classList.add("folding");
     if (body && !body.scrollTop) body.scrollTop = rec.bodyScroll || 0;
@@ -2473,7 +2535,7 @@ ${followRule(note, turn.q)}`;
       link ? `<a class="icon" data-act="open-chat" href="${esc(link)}" target="_blank" rel="noopener" title="Open this note's chat on ${site.label}" aria-label="Open this note's chat">${ICON.open}</a>` : "",
       last.a ? `<button class="icon" data-act="copy" title="Copy this note" aria-label="Copy this note">${ICON.copy}</button>` : "",
     ].join("");
-    const more = !note.busy && !note.error && (asks || tail) ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${asks}<span class="tail">${tail}</span></div></div></div>` : "";
+    const more = !note.busy && !note.error && !within.has(note) && (asks || tail) ? `<div class="more${fresh}"><div class="more-in"><div class="more-row">${asks}<span class="tail">${tail}</span></div></div></div>` : "";
     const answers = lastTurn(note).kind === "quiz" && !note.error && (note.busy || awaitingAnswer(note)); // (what you type is your answer to the test question)
     card.classList.remove("tight", "short"); // (put back below, once measured)
     const held = card.querySelector("button:focus-visible"); // (pressed with the keyboard: you keep your place, see below)
@@ -2497,7 +2559,8 @@ ${followRule(note, turn.q)}`;
       </div>
       <div class="foot">
         <div class="queue">${queue.html(note)}</div>
-        <div class="field"><textarea rows="1" dir="auto" placeholder="${!answers ? "Follow up…" : !note.busy && mcOf(last.a) ? "Tap an answer, or type your own…" : "Your answer…"}" aria-label="${answers ? "Your answer" : "Follow-up question"}"></textarea><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        ${within.html(note)}
+        <div class="field"><textarea rows="1" dir="auto" placeholder="${within.has(note) ? "Ask, or just press Enter" : !answers ? "Follow up…" : !note.busy && mcOf(last.a) ? "Tap an answer, or type your own…" : "Your answer…"}" aria-label="${answers ? "Your answer" : "Follow-up question"}"></textarea><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
       </div>
       ${more}
       <div class="grip" title="Drag to resize"></div>`);
@@ -2649,8 +2712,11 @@ ${followRule(note, turn.q)}`;
       case "unqueue": {
         // one that waits, back in the field, before what's there
         const input = rec.card.querySelector(".foot textarea");
-        fill(input, joined(queue.take(note, Number(actEl.dataset.i)), asTyped(input.value)));
-        showQueue(note);
+        const back = queue.take(note, Number(actEl.dataset.i));
+        fill(input, joined(back.on && back.q === JUST_ENTER ? "" : back.q, asTyped(input.value)));
+        within.put(note.id, back.on);
+        if (back.on) renderNote(note), saveSoon();
+        else showQueue(note);
         return typeIn(note);
       }
       case "imp": {
@@ -2679,7 +2745,7 @@ ${followRule(note, turn.q)}`;
         followUp(note, "Test me", { kind: "quiz", ask: QUIZ_ASK(note) });
         return typeIn(note);
       case "copy": {
-        copyNote({ ...note, turns: note.turns.map((t) => ({ q: t.q, a: asShown(t) })) }).then((ok) => {
+        copyNote({ ...note, turns: note.turns.map((t) => ({ q: t.q, on: t.on, a: asShown(t) })) }).then((ok) => {
           if (!ok) return toast("Couldn't copy.");
           actEl.innerHTML = ICON.done;
           actEl.classList.add("done");
@@ -2744,7 +2810,7 @@ ${followRule(note, turn.q)}`;
     const idx = store.notes.indexOf(note);
     if (idx < 0) return;
     takeOff(note);
-    if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id);
+    if (viaHelper(note) && window.MarginHelper) window.MarginHelper.forget(note.id), window.MarginHelper.want(note.id, false);
     // (the note itself: an answer from ChatGPT or Gemini that's still on its way ends in it)
     store.trash = [Object.assign(note, { deletedAt: Date.now(), at: idx }), ...(store.trash || []).filter((t) => t.id !== note.id)].slice(0, TRASH_MAX);
     if (note.session && convKey) chrome.runtime.sendMessage({ type: "session-unnote", key: storageKey(convKey), id: note.id }).catch(() => {}); // (out of its session too)
@@ -2799,6 +2865,7 @@ ${followRule(note, turn.q)}`;
         .then((ok) => !ok && note.session === sid && (delete note.session, saveSoon()));
     }
     easeRoom = true;
+    if (viaHelper(note) && window.MarginHelper) window.MarginHelper.want(note.id, true);
     if (note.busy) save(), resume(note, convKey); // (it looks at what's stored)
     else saveSoon();
     renderNote(note);
@@ -3465,12 +3532,17 @@ ${followRule(note, turn.q)}`;
     });
     return out.join("\n").trim();
   }
+  // …and what you asked goes along with your next message there (src/tell.js)
+  let tellOn = true;
+  chrome.storage.local.get("tellChat").then((r) => (tellOn = r.tellChat !== false)).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.tellChat && (tellOn = ch.tellChat.newValue !== false));
+  const tell = window.MarginTell.create({ site, root, clip1, hear, h, notes: () => store.notes, on: () => tellOn && !retired && !!convKey && !inCode(), sent: saveSoon });
   function sendToChat(topic) {
     const list = stuckNotes(topic);
     if (!list.length) return toast(topic ? `Nothing stuck on ${topic}.` : "Nothing you got stuck on yet.");
     if (!putInComposer(sendPrompt(list, topic))) return;
     const now = Date.now();
-    list.forEach((n) => (n.askedAt = now));
+    list.forEach((n) => ((n.askedAt = now), (n.told = n.turns.length)));
     if (bar) bar.close();
     barSoon();
     saveSoon();
@@ -3499,6 +3571,7 @@ ${followRule(note, turn.q)}`;
   function noteMd(n, level) {
     const md = [`${"#".repeat(level)} ${noteTitle(n)}`, "", `> ${String(n.quote || "").replace(/\n/g, "\n> ")}`, ""];
     n.turns.forEach((t, i) => {
+      if (t.on) md.push(...aboutMd(t.on));
       if (i || n.title) md.push(`**${i ? "Then:" : "Q:"}** ${t.q}`, "");
       md.push(t.a ? signed(t.a) : "_(no answer yet)_", "");
     });
@@ -3523,6 +3596,7 @@ ${followRule(note, turn.q)}`;
     if (!raf) raf = requestAnimationFrame(layout);
   }
   const dropCaret = window.MarginMd.caretIn(shadow, hear);
+  window.MarginMd.keepsCursor(shadow);
   const pressing = stillness(schedule); // (nothing moves while the mouse button is down on a note)
   // And it stays there while the mouse is still on it, so a second click never lands on something
   // else: when it folds, or the suggestions of the note above it close, it moves once you leave it.
@@ -3976,6 +4050,9 @@ ${followRule(note, turn.q)}`;
   const chatSeen = (vp, list = bars.text) => LAYER.between({ top: Math.max(0, vp.top), bottom: Math.min(innerHeight, vp.bottom) }, list);
   // You pressed something of the site's: does it open or close a panel? (With one open, any press may close it.)
   for (const t of ["pointerup", "click", "keyup"]) hear(window, t, (e) => e.target !== host && (overNow.length || LAYER.opens(e)) && lookout.pressed(), { capture: true, passive: true });
+  themes(() => {
+    if (!retired && root.classList.contains("dark") !== site.isDark()) root.classList.toggle("dark"), schedule();
+  }, leaving.signal);
   function layout() {
     raf = 0;
     if (retired || pressing.held || pressing.aimed) return;
@@ -4284,7 +4361,7 @@ ${followRule(note, turn.q)}`;
         const rises = still && grew && i <= from && rec.dy - dy > 2; // (another line of its answer, or of the one below it)
         if ((slide || rises || eases) && !it.composer && !dragging && rec.dy != null && Math.abs(rec.dy - dy) > 2 && card.style.display !== "none" && card.animate) {
           const by = rec.dy - dy + wayOf(rec);
-          rec.slid = card.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: slide ? 320 : 220, easing: "cubic-bezier(.22,.8,.24,1)" });
+          rec.slid = card.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: slide ? 320 : 220, easing: "cubic-bezier(.22,.8,.24,1)", fill: "backwards" });
           rec.slidBy = by;
         }
         const firstTime = rec.dy == null;
@@ -4443,7 +4520,7 @@ ${followRule(note, turn.q)}`;
         if (down != null && !busyHere) {
           rec.down = null;
           note.scr.y = y;
-          if (Math.abs(down - y) > 2 && !calm.matches) rec.slid = card.animate([{ transform: `translateY(${Math.round(down - y)}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22,.8,.24,1)" });
+          if (Math.abs(down - y) > 2 && !calm.matches) rec.slid = card.animate([{ transform: `translateY(${Math.round(down - y)}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22,.8,.24,1)", fill: "backwards" });
         }
       } else {
         x = mr.left + note.off.dx;
@@ -4465,6 +4542,8 @@ ${followRule(note, turn.q)}`;
         const y1 = r.top + midOf(r);
         const xr = Math.min(mr.right, r.right) + 8; // the wash's right edge
         const xl = r.left - 8 + 1.25; // its left bar
+        // (a pinned note stays, its line scrolls: the arrow between them is away till you stop)
+        if (note.mode === "pin") svg += `<g class="far">`;
         if (cr.left >= xr - 4) svg += curve(xr, y1, cr.left, cr.top + HEAD_Y, color, strong);
         else if (cr.right <= xl + 4) svg += curve(xl, y1, cr.right, cr.top + HEAD_Y, color, strong);
         else if (cr.top > r.bottom + 3 || cr.top + ch < r.top - 3) {
@@ -4478,6 +4557,7 @@ ${followRule(note, turn.q)}`;
           else svg += elbow(gx, y0, gx, below ? cr.top : cr.top + ch, color, strong);
         }
         // (a note sitting on its own line needs no wire)
+        if (note.mode === "pin") svg += "</g>";
       }
     }
 
@@ -4522,11 +4602,23 @@ ${followRule(note, turn.q)}`;
     return 0;
   }
 
+  let rushing = 0;
+  let wasAt = null;
+  const rush = () => {
+    const at = chatEl && scrolls ? chatEl.scrollTop : scrollY;
+    const far = wasAt != null && Math.abs(at - wasAt) > 3;
+    wasAt = at;
+    if (!far || !root.querySelector(".card.pinned")) return;
+    root.classList.add("rush");
+    clearTimeout(rushing);
+    rushing = setTimeout(() => root.classList.remove("rush"), 130);
+  };
   // keep everything glued to the page while it scrolls, resizes or re-renders
   hear(window,
     "scroll",
     () => {
       hoverBandEl = null; // the site's UI covers a different part of the line now
+      rush();
       lookout.moved();
       schedule();
     },
@@ -4988,6 +5080,7 @@ ${followRule(note, turn.q)}`;
     take(rec);
     easeRoom = false; // (they have their room at once)
     bringBack();
+    if (k !== HERE) bringTyped(k);
     reviseIfAsked(k);
     jumpIfAsked(k);
     if (!document.hidden && site.name === "claude" && API && isChatId(k) && !viaHelper({})) setTimeout(() => !retired && API.getOrgId().catch(() => {}), 800); // (your first question doesn't wait for it)

@@ -5,19 +5,21 @@
   if (globalThis.MarginLayer) return;
 
   // ---------- what paints ----------
+  // (a computed colour can be rgb(), or as new sites write it: oklch(), oklab(), lab(), color(srgb …))
+  const num = (v) => (v === "none" ? 0 : parseFloat(v) / (/%$/.test(v) ? 100 : 1));
   const alphaOf = (bg) => {
     if (!bg || bg === "transparent") return 0;
-    let m = bg.match(/^color\(srgb\s+[\d.]+\s+[\d.]+\s+[\d.]+(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
-    if (m) {
-      if (m[1] === undefined) return 1;
-      return m[1].endsWith("%") ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
-    }
-    m = bg.match(/^rgba?\(([^)]*)\)$/);
-    if (m) {
-      const parts = m[1].split(",").map((s) => s.trim());
-      return parts.length < 4 ? 1 : parseFloat(parts[3]);
-    }
-    return 1; // any other colour is opaque
+    const a = bg.match(/\/\s*([\d.e-]+%?|none)\s*\)$/) || bg.match(/^rgba\((?:[^,]*,){3}\s*([\d.e-]+)\s*\)$/);
+    return a ? num(a[1]) : 1;
+  };
+  // Is this colour dark? (null: it's see-through, or one Margin can't read)
+  const darkOf = (bg) => {
+    const m = alphaOf(bg) > 0.5 && bg.match(/^(rgb|ok|l|color)[a-z]*\((?:(?:srgb|display-p3) )?([^\s,]+)[\s,]+([^\s,]+)[\s,]+([^\s,)]+)/);
+    if (!m) return null;
+    const [x, y, z] = m.slice(2).map(num);
+    if (m[1] === "ok") return x < 0.54; // (lightness, as the eye sees it: the same grey as below)
+    if (m[1] === "l") return x < 46;
+    return (0.2126 * x + 0.7152 * y + 0.0722 * z) / (m[1] === "rgb" ? 255 : 1) < 110 / 255;
   };
   let painted = new WeakMap(); // element -> does it paint (until forget)
   const paints = (el) => {
@@ -63,8 +65,18 @@
   // The browser itself keeps this above everything (a modal dialog, a popover, something in full screen): above Margin too.
   const ON_TOP = [":modal", ":popover-open", ":fullscreen"].filter((s) => CSS.supports(`selector(${s})`)).join();
   const onTop = (el) => !!ON_TOP && !!el.closest(ON_TOP);
-  // …and what of it this is in (null: just in the page)
-  const heldUp = (node, el = node && (node.nodeType === 1 ? node : node.parentElement)) => ((up) => (up && up !== document.documentElement ? up : null))(ON_TOP && el && el.closest(ON_TOP));
+  // A pop-up window a site built itself (Bootstrap, Radix, MUI…). It keeps the cursor inside, too: it says it does, or
+  // the page behind it is closed off.
+  const WINDOW = '[role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+  const closedOff = (win) => getComputedStyle(document.body).pointerEvents === "none" || [...document.body.children].some((b) => b.matches('[inert], [aria-hidden="true"]') && b.clientHeight > 200 && !b.contains(win));
+  const itsOwn = (win) => win.checkVisibility({ visibilityProperty: true }) && (win.getAttribute("aria-modal") === "true" || closedOff(win));
+  // …and what of all these this is in (null: just in the page)
+  function heldUp(node) {
+    for (let el = node && (node.nodeType === 1 ? node : node.parentElement); el; el = el.parentElement) {
+      if ((ON_TOP && el.matches(ON_TOP) && el !== document.documentElement) || (el.matches(WINDOW) && itsOwn(el))) return el;
+    }
+    return null;
+  }
   // Is it laid over the page the text is in (it stays on screen, or sits at a place of its own), rather than part of it?
   function laidOver(el, text, how = /fixed|sticky|absolute/) {
     for (let p = el; p && p !== document.body && !p.contains(text); p = p.parentElement) if (how.test(getComputedStyle(p).position)) return p;
@@ -279,5 +291,5 @@
     for (let p = el && el.closest("details:not([open])"); p; p = p.parentElement && p.parentElement.closest("details:not([open])")) p.open = true;
   }
 
-  globalThis.MarginLayer = { heldUp, shutAway, openUp, surfaceOf, layerOf, laidOver, go, lookout, opens, covers, bars, between, under, forget: () => (painted = new WeakMap()) };
+  globalThis.MarginLayer = { darkOf, heldUp, shutAway, openUp, surfaceOf, layerOf, laidOver, go, lookout, opens, covers, bars, between, under, forget: () => (painted = new WeakMap()) };
 })();

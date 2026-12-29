@@ -41,7 +41,7 @@ window.MarginSite = {
       return id ? `code_${id}` : null;
     }
     // a tinted background (not transparent) in a computed style
-    const visibleBg = (c) => !!c && c !== "transparent" && !/rgba\([^)]*,\s*0(\.0+)?\)$/.test(c);
+    const visibleBg = (c) => !!c && c !== "transparent" && !/[,/]\s*0(\.0+)?%?\s*\)$/.test(c.replace(/^rgb\(.*/, ""));
     // the background the page shows behind an element
     function pageBg(el) {
       for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
@@ -432,11 +432,8 @@ window.MarginSite = {
         try {
           const first = this._msgs && this._msgs.find((m) => m.isConnected);
           for (let n = first || document.body; n && n.nodeType === 1; n = n.parentElement) {
-            const c = getComputedStyle(n).backgroundColor;
-            if (!visibleBg(c)) continue;
-            const [r, g, bl] = (c.match(/[\d.]+/g) || []).map(Number);
-            if (c.startsWith("rgb")) return 0.2126 * r + 0.7152 * g + 0.0722 * bl < 110;
-            break;
+            const dark = globalThis.MarginLayer.darkOf(getComputedStyle(n).backgroundColor);
+            if (dark !== null) return dark;
           }
         } catch {}
         return matchMedia("(prefers-color-scheme: dark)").matches;

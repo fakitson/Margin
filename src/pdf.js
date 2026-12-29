@@ -41,9 +41,11 @@ const OPTIONS = { wasmUrl: `${VENDOR}wasm/`, cMapUrl: `${VENDOR}cmaps/`, cMapPac
 const $ = (id) => document.getElementById(id);
 const mac = /Mac|iP(hone|ad)/.test(navigator.platform || "");
 const PT = 96 / 72; // CSS pixels per PDF point, at 100%
-const NOTE_ROOM = 344; // a note (320 wide) and its gap, kept free right of the pages…
-const NOTE_ROOM_MIN = 222; // …and in a narrow window: a note as narrow as page.js makes them (208)
-const GOOD_WIDTH = 640; // a page keeps this width as long as notes can give way
+const SIDE = 360; // the page is in the middle, with this much beside it: a note (320 wide) and its gaps…
+const SIDE_MIN = 238; // …and in a smaller window: a note as narrow as page.js makes them (208)
+const SIDE_GOOD = 300; // …and this much when the page moves aside for one, if there is
+const GOOD_WIDTH = 820; // a page is this wide before notes get wider
+const SMALL_WIDTH = 760; // narrower than this, it isn't made smaller to have room on both sides: it moves aside for a note
 const MIN_BESIDE = 460; // narrower than this it's hard to read: then the page fills the window, and notes go just under their line
 const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]; // the steps of + and −
 const [ZOOM_MIN, ZOOM_MAX] = [ZOOMS[0] * PT, ZOOMS.at(-1) * PT];
@@ -81,7 +83,9 @@ let loadId = 0; // ...and the ones you've seen
 const pages = $("pages");
 
 // ---------- the bar ----------
-const tidy = (n) => String(n || "").replace(/\.pdf$/i, "").replace(/[_+]+/g, " ").replace(/\s+/g, " ").trim();
+// It's called what its file is called. Nothing cleverer: the title inside a PDF is often last week's (slides
+// made from a copy), and only counts when the file has no name at all.
+const tidy = (n) => String(n || "").replace(/\.pdf$/i, "").replace(/\s+/g, " ").trim();
 function setName(n) {
   name = tidy(n) || "PDF";
   $("name").textContent = name;
@@ -90,8 +94,13 @@ function setName(n) {
 }
 function nameFromUrl(u) {
   try {
-    const seg = decodeURIComponent(new URL(u).pathname.split("/").filter(Boolean).pop() || "");
-    return /[a-z]{2}/i.test(seg) && !/^(download|view|file|files|content|preview|raw|pdf|document|get|open|inline)$/i.test(seg.replace(/\.pdf$/i, "")) ? seg : "";
+    const { pathname, searchParams } = new URL(u);
+    const last = pathname.split("/").filter(Boolean).pop() || "";
+    let seg = last;
+    try {
+      seg = decodeURIComponent(last);
+    } catch {} // (a lone % in a name)
+    return [seg, ...searchParams.values()].map((x) => x.split(/[\\/]/).pop()).find((x) => /.\.pdf$/i.test(x)) || "";
   } catch {
     return "";
   }
@@ -101,9 +110,6 @@ const goodTitle = (t) => {
   t = String(t || "").replace(/\s+/g, " ").trim();
   return t.length > 2 && t.length < 140 && !/^(untitled|about:blank|microsoft (word|powerpoint|excel)\b|powerpoint presentation|presentation\d*|slide ?\d|document\d*|title|unknown|none|\d+)$/i.test(t) && !/\.(docx?|pptx?|tex|dvi|indd|pages|key)$/i.test(t) ? t : "";
 };
-// a name that says nothing about what's in it
-const PLAIN = /^(the|and|for|file|files|download|downloads|view|viewer|attachment|document|doc|pdf|slides?|lectures?|lec|week|wk|chapter|part|handout|final|new|copy|version|ver|export|print|content|index|php|aspx?|html?|scan|untitled)$/i;
-const dull = (n) => /^[\da-f-]{16,}$/i.test(n) || !(n.match(/\p{L}{3,}/gu) || []).some((w) => !PLAIN.test(w));
 $("usualLabel").textContent = `Open in ${browser}'s viewer`;
 $("failUsual").textContent = `Open in ${browser}'s viewer`;
 $("usual").title = `Open this PDF in ${browser}'s own viewer, at this page`;
@@ -267,8 +273,11 @@ async function show(got, url) {
   progress(1);
   window.__marginPdfShown = performance.now(); // (for the tests: when the first page could be read)
   watch();
-  // the name: the PDF's own title if it has a real one, else the file's name
-  doc.getMetadata().then(({ info, contentDispositionFilename }) => setName(goodTitle(info && info.Title) || contentDispositionFilename || name), () => {});
+  // the name: the file's (the one the site gives it, else the one in its address)
+  const { info, contentDispositionFilename: given } = await doc.getMetadata().catch(() => ({}));
+  if (id !== loadId) return;
+  if (given) setName(given);
+  else if (name === "PDF" && !nameFromUrl(url)) setName(goodTitle(info && info.Title));
   if (id !== loadId) return;
   startMargin();
   // then, quietly: every page's own size and words (to select, to find with Ctrl+F, and what Margin reads),
@@ -288,9 +297,6 @@ async function show(got, url) {
   if (id !== loadId) return;
   textReady = true;
   book = null;
-  // ("download.pdf", "8412.pdf": then what's on its first page is the better name.
-  // Not for a file on your computer: that's how you find it again)
-  if (!/^file:/.test(ident) && dull(name)) setName(goodTitle(bookNow().titles[0]) || name);
   contentsOf(got).then((list) => id === loadId && ((contents = list), (book = null)), () => {});
   // a scan: pictures of pages, with no words to highlight
   scan = slots.reduce((sum, s) => sum + s.text.length, 0) < 8 * slots.length;
@@ -634,6 +640,19 @@ function sheetAt(x, y) {
   if (bitsOf(p.s.layer).some(([left, right, top, bottom]) => p.x > left - dx && p.x < right + dx && p.y > top - dy && p.y < bottom + dy)) return null;
   return figure(p.s, [0, 0, 1, 1], { kind: "page", words: p.s.text });
 }
+// …and just beside some words: the nearest spot on them
+function nearWords(x, y) {
+  const p = spotOf(x, y);
+  if (!p || !p.s.layer) return null;
+  const r = p.s.div.getBoundingClientRect();
+  let best = null;
+  for (const [left, right, top, bottom] of bitsOf(p.s.layer)) {
+    const [a, b, c, d] = [r.left + left * r.width, r.left + right * r.width, r.top + top * r.height, r.top + bottom * r.height];
+    const far = Math.hypot(Math.max(a - x, 0, x - b), Math.max(c - y, 0, y - d));
+    if (!best || far < best.far) best = { far, x: Math.max(a + 2, Math.min(x, b - 2)), y: (c + d) / 2 };
+  }
+  return best;
+}
 // Is there room for a button there: no words, and no other figure than el? (a box in the window)
 function roomAt(x1, y1, x2, y2, el) {
   const { s } = el.fig;
@@ -704,18 +723,23 @@ function cut(s, box) {
 }
 
 // ---------- zoom ----------
-// Fits the page beside the room for notes (never bigger than 125%), so answers sit beside their
-// line. In a narrower window notes get narrower first, then the page. Too narrow for both: the
-// page fits the window, and notes go just under their line.
-const SIDES = 32; // the grey left of the page and right of the notes, at least
+// Fits the page in the middle of the window (never bigger than 125%), with room beside it for notes, so
+// answers sit beside their line. In a narrower window notes get narrower first, then the page. Too narrow
+// for both: the page fits the window, and notes go just under their line.
+const EDGE = 16; // the grey left of a page that moved aside, at least
 function fitScale() {
   const vw = document.documentElement.clientWidth;
   const w = Math.max(...slots.slice(0, 3).map((s) => s.w), 300);
-  const beside = vw - SIDES - Math.max(NOTE_ROOM_MIN, Math.min(NOTE_ROOM, vw - SIDES - GOOD_WIDTH));
-  return Math.max(0.3 * PT, Math.min((beside >= MIN_BESIDE ? beside : vw - 48) / w, 1.25 * PT));
+  const aside = vw - EDGE - SIDE_MIN;
+  // (full screen: as big as it gets with room for a note; of slides, a whole one at a time)
+  const tall = Math.max(...slots.slice(0, 3).map((s) => s.h), 200);
+  if (isFull && aside >= MIN_BESIDE) return Math.min(aside / w, w > tall ? (innerHeight - 2 * AIR) / tall : 1.25 * PT, ZOOM_MAX);
+  const wide = Math.max(vw - 2 * clamp((vw - GOOD_WIDTH) / 2, SIDE_MIN, SIDE), Math.min(aside, SMALL_WIDTH));
+  return Math.max(0.3 * PT, Math.min((aside >= MIN_BESIDE ? wide : vw - 48) / w, 1.25 * PT));
 }
 // The pages as one long sheet of paper: where each one starts, how long and how wide it all is, in points.
 const GAP = 12; // points between two pages (the same in pdf.html): the sheet zooms as one
+const AIR = 16; // …in full screen, where there's no bar
 const [OVER, UNDER] = [72, 56]; // CSS pixels above the first page, and under the last (the same in pdf.html)
 let sheet = null;
 function paper() {
@@ -724,16 +748,52 @@ function paper() {
   const at = slots.map((s) => ((y += s.h + GAP), y - s.h - GAP));
   return (sheet = { at, h: Math.max(0, y - GAP), w: Math.max(0, ...slots.map((s) => s.w)) });
 }
-// How far from the left the pages start, at a zoom. Beside them there's room for notes, or there isn't:
-// then they move to the middle, over the next bit of zoom, not in one hop.
-const roomBeside = (k) => document.documentElement.clientWidth - paper().w * k - SIDES;
-function leftAt(k) {
+// How far from the left the pages start, at a zoom: in the middle. Is there a note, and no room for it
+// there? Then they make way for it, as little as they have to; and come back when it's gone.
+let lean = 0; // 0: in the middle, 1: made way
+let leanTo = 0;
+let leaning = 0;
+function leftAt(k, how = lean) {
   const vw = document.documentElement.clientWidth;
   const pw = paper().w * k;
-  const free = roomBeside(k);
-  if (free >= NOTE_ROOM_MIN - 1) return Math.max(SIDES / 2, (vw - Math.min(free, NOTE_ROOM) - pw) / 2);
   const middle = Math.max(24, (vw - pw) / 2);
-  return SIDES / 2 + (middle - SIDES / 2) * Math.min(1, (NOTE_ROOM_MIN - 1 - free) / 60);
+  const aside = vw - pw - clamp(vw - pw - EDGE, SIDE_MIN, SIDE_GOOD); // (less than EDGE: no room for a note at all. Then it's in the middle, over the next bit of zoom, not in one hop)
+  if (aside >= middle) return middle;
+  const made = aside >= EDGE - 1 ? Math.max(EDGE, aside) : EDGE + (middle - EDGE) * Math.min(1, (EDGE - 1 - aside) / 60);
+  return middle + (made - middle) * how;
+}
+// You've zoomed in, and a note would lie over the words? Then the page gets a little smaller, too, till both fit.
+// The note gone: your own zoom is back. (Zoomed in far you're looking at one spot: that stays as it is.)
+let shrunk = null; // { from: your zoom, to: the one that fits }
+let pressY = 0; // how high on the screen you last pressed: that line stays where it is
+addEventListener("pointerdown", (e) => (pressY = e.clientY), true);
+const pressedAt = () => ({ x: middle().x, y: pressY || middle().y });
+function shrink() {
+  const vw = root.clientWidth;
+  const [k, w] = [aim(), paper().w];
+  const pw = Math.max(vw - EDGE - SIDE_GOOD, Math.min(vw - EDGE - SIDE_MIN, 0.72 * w * k));
+  if (vw - w * k >= EDGE + SIDE_MIN - 1 || pw < MIN_BESIDE || pw < 0.72 * w * k - 1) return;
+  shrunk = { from: shrunk && shrunk.to === k ? shrunk.from : k, to: pw / w };
+  zoomTo(shrunk.to, pressedAt());
+}
+function giveWay(is) {
+  clearTimeout(leaning);
+  if (is === !!leanTo) return;
+  const go = () => {
+    leanTo = is ? 1 : 0;
+    if (doc && slots.length) {
+      if (is) shrink();
+      else if (shrunk && Math.abs(aim() - shrunk.to) < 1e-6) zoomTo(shrunk.from, pressedAt());
+      if (!is) shrunk = null;
+    }
+    if (!doc || !slots.length || calm.matches || document.hidden || Math.abs(leftAt(aim(), leanTo) - leftAt(aim())) < 1) {
+      lean = leanTo;
+      if (doc && !view) place(), tell("zoom");
+    } else if (!view) zoomTo(aim(), middle());
+    else view.raf = view.raf || requestAnimationFrame(frame);
+  };
+  if (is) go();
+  else leaning = setTimeout(go, 500); // (you may be on your way to the next line)
 }
 function place() {
   const left = Math.round(leftAt(scale) * devicePixelRatio) / devicePixelRatio; // (whole dots, as the pages)
@@ -770,7 +830,7 @@ function hold(at) {
   const s = slots.find((x) => x.div.getBoundingClientRect().bottom + 4 >= at.y) || slots[slots.length - 1];
   const r = s.div.getBoundingClientRect();
   const { f, tx, ty } = view;
-  Object.assign(view, { at, s, fx: (at.x - r.left) / r.width, fy: (at.y - r.top) / r.height, left: (r.left + scrollX - tx) / f, top: (r.top + scrollY - ty) / f });
+  Object.assign(view, { at, s, fx: (at.x - r.left) / r.width, fy: (at.y - r.top) / r.height, px: (at.x + scrollX - tx) / f, py: (at.y + scrollY - ty) / f });
 }
 // glides: in a few frames instead of one. carries: the point has moved with its spot (two fingers on a screen)
 function zoomTo(k, at, { glides = true, carries = false, wait = 60 } = {}) {
@@ -795,20 +855,21 @@ function frame(now) {
   view.last = now;
   const way = Math.log(view.to / view.k);
   view.k = view.glides && Math.abs(way) > 0.002 ? view.k * Math.exp(way * (1 - Math.exp(-since / 45))) : view.to;
+  lean = Math.abs(leanTo - lean) > 0.004 ? lean + (leanTo - lean) * (1 - Math.exp(-since / 60)) : leanTo;
   stretch();
-  view.raf = view.k === view.to ? 0 : requestAnimationFrame(frame);
+  view.raf = view.k === view.to && lean === leanTo ? 0 : requestAnimationFrame(frame);
   if (!view.raf) (view.last = 0), (settling = setTimeout(settle, view.wait));
 }
 function stretch() {
-  const { k, s, fx, fy, at, left, top } = view;
+  const { k, s, fx, fy, at, px, py } = view;
   const { clientWidth: vw, clientHeight: vh } = document.documentElement;
   const all = paper();
-  const [x, y] = [leftAt(k), OVER + k * all.at[s.n - 1]];
+  const [x, y] = [leftAt(k), over() + k * all.at[s.n - 1]];
   // (how far the window will have scrolled then)
   const sx = all.w * k + 48 <= vw ? 0 : clamp(x + fx * s.w * k - at.x, 0, Math.max(0, x + all.w * k + 24 - vw));
-  const sy = clamp(y + fy * s.h * k - at.y, 0, Math.max(0, OVER + all.h * k + UNDER - vh));
+  const sy = clamp(y + fy * s.h * k - at.y, 0, Math.max(0, over() + all.h * k + UNDER - vh));
   const f = k / scale;
-  Object.assign(view, { f, tx: scrollX + x - sx - f * left, ty: scrollY + y - sy - f * top });
+  Object.assign(view, { f, tx: scrollX + x + fx * s.w * k - sx - f * px, ty: scrollY + y + fy * s.h * k - sy - f * py }); // (the spot itself, not the page's corner: exact)
   pages.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${f})`;
   hint(x - sx + scrollX, k);
   tell("zoom");
@@ -817,6 +878,7 @@ function settle() {
   if (!view) return;
   const { to, s, fx, fy, at, raf } = view;
   view = null;
+  lean = leanTo;
   clearTimeout(settling);
   cancelAnimationFrame(raf);
   pages.style.transform = "";
@@ -834,8 +896,7 @@ function settle() {
 // (at once: the window has another size. The line at the top stays at the top)
 function refit() {
   if (view) settle();
-  zoomTo(fitScale(), { x: middle().x, y: TOP }, { glides: false });
-  view.k = view.to;
+  zoomTo(fitScale(), { x: middle().x, y: topAt() }, { glides: false });
   settle();
 }
 const step = (dir) => {
@@ -910,8 +971,92 @@ addEventListener("resize", resized);
 })();
 if (window.visualViewport) visualViewport.addEventListener("resize", () => ((document.documentElement.style.touchAction = magnified() > 1.01 ? "auto" : ""), clearTimeout(redrawing), (redrawing = setTimeout(drawNear, 140))));
 
+// ---------- full screen: only the PDF ----------
+// The bar goes away. With the mouse at the top it's there again, like a taskbar that hides itself. However you
+// got there: this button, F11, or the green button of a Mac.
+const root = document.documentElement;
+const bar = $("bar");
+let isFull = false;
+let ours = null; // (with the button: how the window was before. Then Esc leads back, too)
+let barTimer = 0;
+const over = () => (isFull ? AIR : OVER);
+const wholeScreen = matchMedia("(display-mode: fullscreen)");
+const showBar = (on, wait = 0) => (clearTimeout(barTimer), wait ? (barTimer = setTimeout(showBar, wait, on)) : bar.classList.toggle("show", on));
+function fullNow() {
+  const is = wholeScreen.matches || !!document.fullscreenElement || (mac && outerHeight >= screen.height && outerWidth >= screen.width);
+  if (is === isFull) return;
+  if (view) settle();
+  const at = doc && scrollY > 2 && spotNow();
+  isFull = is;
+  if (!is) ours = null;
+  root.classList.toggle("full", is);
+  $("full").title = $("full").ariaLabel = is ? "Leave full screen" : "Full screen";
+  showBar(is); // (you see where it goes)
+  if (is) showBar(false, 1400);
+  if (!doc) return;
+  lay(fitting ? fitScale() : scale);
+  if (at) goTo(at.page, at.down);
+  else scrollTo({ top: 0, behavior: "instant" });
+  tell("zoom");
+  drawNear();
+}
+wholeScreen.addEventListener("change", fullNow);
+addEventListener("resize", fullNow);
+addEventListener("fullscreenchange", fullNow);
+async function toggleFull() {
+  const win = await chrome.windows.getCurrent();
+  if (isFull) return void chrome.windows.update(win.id, { state: ours && ours !== "fullscreen" ? ours : "normal" });
+  ours = win.state;
+  chrome.windows.update(win.id, { state: "fullscreen" });
+}
+$("full").onclick = (e) => (e.currentTarget.blur(), toggleFull());
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !isFull || !ours || e.defaultPrevented || document.activeElement !== document.body) return;
+  const notes = document.querySelector("margin-page");
+  if (!(notes && notes.shadowRoot.querySelector(".card.big"))) toggleFull(); // (else Esc is for that note)
+});
+addEventListener("pointermove", (e) => {
+  if (!isFull || e.buttons) return;
+  if (e.clientY < 20 || (bar.classList.contains("show") && e.clientY < 64)) showBar(true);
+  else if (bar.classList.contains("show")) showBar(false, 350);
+}, { passive: true });
+addEventListener("pointerdown", (e) => isFull && e.pointerType === "touch" && showBar(e.clientY < (bar.classList.contains("show") ? 64 : 28)), { passive: true });
+root.addEventListener("pointerleave", () => isFull && showBar(false, 1200));
+
+// ---------- take the page and move it ----------
+// With the mouse, wherever there are no words: hold and drag. (Two fingers on a touchpad scroll every way by themselves.)
+const free = (x, y) => {
+  const el = document.elementFromPoint(x, y);
+  if (!el || !(el === root || el === document.body || pages.contains(el))) return false; // (a note, the bar)
+  return ![[0, 0], [-22, 0], [22, 0], [0, -14], [0, 14]].some(([dx, dy]) => ((at) => at && at.closest(".textLayer span, .links a"))(document.elementFromPoint(x + dx, y + dy)));
+};
+let grip = null; // { x, y: where you took it, sx, sy: how far it was scrolled, on: it moves }
+let handRaf = 0;
+addEventListener("pointermove", (e) => {
+  if (grip) {
+    const [dx, dy] = [e.clientX - grip.x, e.clientY - grip.y];
+    if (!grip.on && Math.hypot(dx, dy) < 4) return;
+    if (!grip.on) {
+      grip.on = true;
+      root.classList.add("moving");
+      root.setPointerCapture(e.pointerId);
+    }
+    return void scrollTo({ left: grip.sx - dx, top: grip.sy - dy, behavior: "instant" });
+  }
+  if (!doc || e.pointerType !== "mouse" || e.buttons || handRaf) return;
+  handRaf = requestAnimationFrame(() => ((handRaf = 0), root.classList.toggle("hand", free(e.clientX, e.clientY))));
+}, { passive: true });
+addEventListener("pointerdown", (e) => {
+  grip = null;
+  if (!doc || e.pointerType !== "mouse" || e.button || e.shiftKey || e.clientX >= root.clientWidth || !free(e.clientX, e.clientY)) return;
+  grip = { x: e.clientX, y: e.clientY, sx: scrollX, sy: scrollY, on: false };
+});
+addEventListener("selectstart", (e) => grip && e.preventDefault());
+for (const t of ["pointerup", "pointercancel", "blur"]) addEventListener(t, () => ((grip = null), root.classList.remove("moving")));
+
 // ---------- where you are ----------
 function currentPage() {
+  if (scrollY > 2 && scrollY + innerHeight >= root.scrollHeight - 2) return slots.length; // (the end: the last page may be too short to come up any further)
   const y = innerHeight * 0.35;
   let best = 1;
   for (const s of slots) {
@@ -935,19 +1080,19 @@ addEventListener(
     })),
   { passive: true }
 );
-const TOP = 64; // (the bar, and a little air)
+const topAt = () => (isFull ? AIR : 64); // (the bar, and a little air)
 // to a page, and how far down it (0 to 1)
 function goTo(n, down = 0) {
   if (view) settle();
   const s = slots[Math.max(1, Math.min(slots.length, n)) - 1];
-  if (s) scrollTo({ top: s.div.offsetTop - TOP + down * s.div.offsetHeight, behavior: "instant" });
+  if (s) scrollTo({ top: s.div.offsetTop - topAt() + down * s.div.offsetHeight, behavior: "instant" });
 }
 // where you are in the PDF, kept with this tab's history: a reload or Back brings you back to it
 let rememberTimer = 0;
 const whose = () => from.split("#")[0] || ident;
 const spotNow = () => {
-  const s = slots.find((x) => x.div.offsetTop + x.div.offsetHeight > scrollY + TOP);
-  return s && { page: s.n, down: Math.max(0, (scrollY + TOP - s.div.offsetTop) / s.div.offsetHeight) };
+  const s = slots.find((x) => x.div.offsetTop + x.div.offsetHeight > scrollY + topAt());
+  return s && { page: s.n, down: Math.max(0, (scrollY + topAt() - s.div.offsetTop) / s.div.offsetHeight) };
 };
 function remember() {
   if (!doc || view) return;
@@ -1316,10 +1461,16 @@ function tint(marks, strong) {
       continue;
     }
     if (!bands.has(range)) {
-      const els = linesIn(range).map((l) => {
+      const els = linesIn(range).map((l, i, all) => {
         const el = document.createElement("div");
         el.className = "band";
-        el.style.cssText = `left:${100 * l.left}%;top:${100 * l.top}%;width:${100 * (l.right - l.left)}%;height:${100 * (l.bottom - l.top)}%`;
+        const up = all[i - 1]; // (lines close together: one tint, no darker stripe where they meet)
+        if (up && up.s === l.s && up.top < l.top && up.bottom > l.top - 3 / l.s.h && up.left < l.right && up.right > l.left) {
+          l = { ...l, top: up.bottom };
+          el.classList.add("joins");
+        }
+        const less = el.className === "band" ? 0 : 3; // (the edge of the line above)
+        el.style.cssText = `left:${100 * l.left}%;top:${100 * l.top}%;width:${100 * (l.right - l.left)}%;height:calc(${100 * (l.bottom - l.top)}% - ${less}px)`;
         l.s.div.append(el);
         return el;
       });
@@ -1483,7 +1634,8 @@ function startMargin() {
     jump,
     pageText: (n) => (slots[n - 1] && slots[n - 1].text) || "",
     pageEl: (n) => (slots[n - 1] && slots[n - 1].div) || null,
-    noted: () => hintOff(), // (a note opened: the first-time line isn't needed any more)
+    giveWay, // (is there a note that wants to be beside its line?)
+    noted: () => (hintOff(), leanTo && shrink()), // (a note opened: the first-time line isn't needed any more)
     pageOf,
     paragraph,
     rects,
@@ -1496,6 +1648,7 @@ function startMargin() {
     drawLine,
     figureAt,
     sheetAt,
+    nearWords,
     roomAt,
     figureOf,
     shotOf,
@@ -1503,7 +1656,7 @@ function startMargin() {
     seenFigure,
   };
   // (one after the other, as on a website)
-  for (const src of ["md.js", "words.js", "note.js", "layer.js", "place.js", "notes-bar.js", "page.js"]) document.body.append(Object.assign(document.createElement("script"), { src, async: false }));
+  for (const src of ["md.js", "words.js", "within.js", "note.js", "layer.js", "place.js", "notes-bar.js", "page.js"]) document.body.append(Object.assign(document.createElement("script"), { src, async: false }));
 }
 
 // ---------- a quiet first-time line in the room for notes ----------
@@ -1517,7 +1670,7 @@ function hint(left, k) {
   h.classList.toggle("scan", scan);
   h.style.left = `${Math.round(right + 28 - scrollX)}px`;
   h.style.width = `${Math.round(Math.min(300, document.documentElement.clientWidth - right - 28 - 12))}px`;
-  h.classList.toggle("on", !!doc && roomBeside(k) >= NOTE_ROOM_MIN - 1 && (scan || hintOn) && !hintGone);
+  h.classList.toggle("on", !!doc && document.documentElement.clientWidth - right >= SIDE_MIN - 1 && (scan || hintOn) && !hintGone);
 }
 function hintOff() {
   if (hintGone) return;
@@ -1526,6 +1679,7 @@ function hintOff() {
 }
 
 // ---------- start ----------
+fullNow();
 if (fileUrl) openUrl(fileUrl);
 else {
   $("empty").hidden = false;

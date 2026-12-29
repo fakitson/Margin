@@ -55,6 +55,7 @@ const MATHS_PAGE = `<!doctype html><title>Pool maths</title><style>${fs.readFile
 const SAID = ["The wall holds the beam, so nothing turns there.", "Doubling the length makes the tip move eight times as far."];
 const NEAR = ["A longer beam bends more.", "Its tip moves eight times as far when you double it."];
 const boxed = (tag, css, said = SAID) => said.join(" ").split(" ").map((w) => `<${tag} style="${css}">${w}</${tag}>`).join("");
+let edited = ""; // a page whose author changes it
 const ALOUD = `<!doctype html><title>Read along</title><style>body{font:17px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 900px 180px}</style><main><h1>Read along</h1><p>Press a word to hear it. The text lights up while it is read to you.</p>
 <p id="row" style="display:flex;flex-wrap:wrap;gap:0 5px">${boxed("span", "")}</p><div id="near" style="margin:30px 0">${boxed("div", "display:inline-block;margin-right:5px", NEAR)}</div>
 <h2 id="moves" style="display:flex;gap:9px">${["Why", "beams", "bend", "down"].map((w) => `<span>${[...w].map((c) => `<i style="display:inline-block;font-style:normal">${c}</i>`).join("")}</span>`).join("")}</h2>
@@ -81,6 +82,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
     if (p.endsWith("/Columns")) return res.writeHead(200, { "content-type": "text/html" }), res.end(COLUMNS);
     if (p.endsWith("/Tips")) return res.writeHead(200, { "content-type": "text/html" }), res.end(TIP);
     if (p.endsWith("/Edge_to_edge")) return res.writeHead(200, { "content-type": "text/html" }), res.end(FULL);
+    if (p.endsWith("/Edited")) return res.writeHead(200, { "content-type": "text/html" }), res.end(edited);
     if (p.endsWith("/Read_along")) return res.writeHead(200, { "content-type": "text/html" }), res.end(ALOUD);
     if (p.endsWith("/Pool_maths")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MATHS_PAGE);
     if (p.endsWith("/Many_pools")) return res.writeHead(200, { "content-type": "text/html" }), res.end(MANY);
@@ -597,6 +599,166 @@ await clearAll();
   const zoomed = await seen();
   ok(Math.abs(zoomed.off) < 40 && zoomed.wide >= 240, "a page zoomed by its own code: the box is beside its line, at its own size", zoomed);
   await page.evaluate(() => (document.documentElement.style.zoom = ""));
+  await clearAll();
+}
+
+// ---------- a site with keyboard shortcuts of its own, that hears every key first ----------
+{
+  await page.evaluate(() => {
+    window.__taken = [];
+    const inField = (e) => /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
+    window.__off = new AbortController();
+    for (const t of ["keydown", "keypress", "keyup"])
+      document.addEventListener(t, (e) => inField(e) || !(e.key.length === 1 || e.key === "Enter") || (window.__taken.push(e.key), e.preventDefault(), e.stopImmediatePropagation()), { capture: true, signal: window.__off.signal });
+  });
+  await dbl("#short", "band");
+  await page.keyboard.type("Why jk?");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("so");
+  await page.keyboard.press("Backspace");
+  const typed = await S(".card textarea").last().inputValue();
+  ok(typed === "Why jk?\ns", "a site with shortcuts of its own: every letter you type is in the box", typed);
+  await page.keyboard.press("Enter");
+  await pause(1500);
+  const read = (await S(".card .turns .a").count()) ? await S(".card .turns .a").last().innerText() : "";
+  const taken = await page.evaluate(() => window.__taken.join(""));
+  ok(/higher a pool/i.test(read) && !taken, "...Enter asks, and the site's shortcuts heard none of it", { read: read.slice(0, 40), taken });
+  await S(".card textarea").last().blur();
+  await page.keyboard.press("j");
+  ok((await page.evaluate(() => window.__taken.join(""))).endsWith("j"), "...outside Margin's boxes its shortcuts work as ever");
+  await page.evaluate(() => window.__off.abort());
+  await clearAll();
+}
+
+// ---------- a site that forbids selecting, copying and pasting, everywhere ----------
+{
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const clip = () => page.evaluate(() => navigator.clipboard.readText());
+  await dbl("#short", "band");
+  await ask("why?");
+  await pause(900);
+  await page.evaluate(() => {
+    window.__off = new AbortController();
+    for (const t of ["mousedown", "selectstart", "copy", "cut", "paste", "contextmenu"])
+      document.addEventListener(t, (e) => /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || (e.preventDefault(), e.stopPropagation()), { capture: true, signal: window.__off.signal });
+    return navigator.clipboard.writeText("old");
+  });
+  const b = await S(".card .turns .a").last().boundingBox();
+  await page.mouse.move(b.x + 4, b.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 150, b.y + 14, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.press("Control+c");
+  await pause(200);
+  const copied = await clip();
+  await page.evaluate(() => navigator.clipboard.writeText("pasted words"));
+  await S(".card textarea").last().click();
+  await page.keyboard.press("Control+v");
+  await pause(200);
+  const field = await S(".card textarea").last().inputValue();
+  ok(/^The higher a pool/.test(copied) && field === "pasted words", "a site that forbids copying: in your note you can select, copy and paste", { copied, field });
+  await S(".card textarea").last().fill("");
+  await page.evaluate(() => window.__off.abort());
+  await clearAll();
+}
+
+// ---------- a site that swallows every click, and scrolls by its own code ----------
+{
+  await dbl("#short", "band");
+  await ask("LONG why?");
+  await pause(1500);
+  await page.evaluate(() => {
+    window.__off = new AbortController();
+    const how = { capture: true, passive: false, signal: window.__off.signal };
+    document.addEventListener("click", (e) => (e.preventDefault(), e.stopImmediatePropagation()), how);
+    document.addEventListener("wheel", (e) => (e.preventDefault(), scrollBy(0, e.deltaY)), how);
+  });
+  const body = S(".card .body").last();
+  const b = await body.boundingBox();
+  await page.mouse.move(b.x + 60, b.y + 60);
+  const was = [await body.evaluate((e) => e.scrollTop), await page.evaluate(() => scrollY)];
+  await page.mouse.wheel(0, 90);
+  await pause(350);
+  const now = [await body.evaluate((e) => e.scrollTop), await page.evaluate(() => scrollY)];
+  ok(now[0] - was[0] > 60 && now[1] === was[1], "a site that scrolls by its own code: the wheel over a note scrolls the note, not the page", { was, now });
+  const count = () => S(".card .turns .a").count();
+  const n = await count();
+  await S('.card .more button:has-text("Simpler")').last().click();
+  await pause(1300);
+  ok((await count()) === n + 1, "a site that swallows every click: the note's buttons work, once per press", { n, now: await count() });
+  await page.evaluate(() => window.__off.abort());
+  await S('.card .more button:has-text("Simpler"), .card .more button:has-text("More detail")').last().click();
+  await pause(1300);
+  ok((await count()) === n + 2, "...and once per press on any other site", { n, now: await count() });
+  await clearAll();
+}
+
+// ---------- a site sets its own style sheets and highlights anew (another theme, its own search) ----------
+{
+  await dbl("#short", "band");
+  await ask("why?");
+  await pause(600);
+  await page.evaluate(() => ((document.adoptedStyleSheets = [new CSSStyleSheet()]), CSS.highlights.clear()));
+  await pause(1700);
+  const tint = await page.evaluate(() => ({ line: [...(CSS.highlights.get("margin-note") || []), ...(CSS.highlights.get("margin-note-on") || [])].map(String)[0], css: document.adoptedStyleSheets.filter((s) => [...s.cssRules].some((r) => /margin-note/.test(r.cssText))).length, all: document.adoptedStyleSheets.length }));
+  ok(/band/.test(tint.line) && tint.css === 1 && tint.all === 2, "a site sets its own styles and highlights anew: your line's tint is back by itself", tint);
+  await clearAll();
+}
+
+// ---------- a pop-up window a site built itself: most of them keep the cursor inside ----------
+// (the ways Bootstrap, Radix and focus-trap do it)
+for (const kit of ["bootstrap", "radix", "trap"]) {
+  await dbl("#short", "band");
+  await ask("why?");
+  await page.evaluate((kit) => {
+    const w = document.createElement("div");
+    w.id = "made";
+    w.innerHTML = `<div style="position:fixed;inset:0;background:#0006;z-index:1000"></div><div id="win" role="dialog" tabindex="-1" style="position:fixed;z-index:1001;left:50%;top:80px;transform:translateX(-50%);width:460px;height:300px;overflow:auto;background:#fff;padding:20px"><input id="fld"><p id="inwin">A limpet returns to its own scar.</p></div>`;
+    document.body.append(w);
+    const d = w.querySelector("#win");
+    let last = w.querySelector("#fld");
+    const gone = new AbortController();
+    const on = (t, f, capture) => document.addEventListener(t, f, { capture, signal: gone.signal });
+    window.__close = () => (gone.abort(), (document.body.style.pointerEvents = ""), kit === "bootstrap" ? (d.removeAttribute("aria-modal"), (w.style.display = d.style.display = "none")) : w.remove());
+    if (kit !== "radix") d.setAttribute("aria-modal", "true");
+    if (kit === "bootstrap") on("focusin", (e) => e.target !== d && !d.contains(e.target) && d.focus());
+    if (kit === "radix") {
+      document.body.style.pointerEvents = "none";
+      d.style.pointerEvents = "auto";
+      on("focusin", (e) => (d.contains(e.target) ? (last = e.target) : last.focus()));
+      on("focusout", (e) => e.relatedTarget && !d.contains(e.relatedTarget) && last.focus());
+      on("pointerdown", (e) => d.contains(e.target) || window.__close());
+      on("keydown", (e) => e.key === "Escape" && !e.defaultPrevented && window.__close(), true);
+    }
+    if (kit === "trap") {
+      on("focusin", (e) => (d.contains(e.target) ? (last = e.target) : (e.stopImmediatePropagation(), last.focus())), true);
+      on("click", (e) => d.contains(e.target) || (e.preventDefault(), e.stopImmediatePropagation()), true);
+    }
+    last.focus();
+  }, kit);
+  await dbl("#inwin", "limpet");
+  await page.keyboard.type("LONG which?");
+  const box = await page.evaluate(() => {
+    const cards = [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")];
+    const [c, l] = [cards.at(-1).getBoundingClientRect(), document.querySelector("#inwin").getBoundingClientRect()];
+    return { cards: cards.map((c) => getComputedStyle(c).visibility + ":" + c.querySelector("textarea").value).join(), off: Math.round(c.top - l.top), gap: Math.round(c.left - document.querySelector("#win").getBoundingClientRect().right), whole: document.elementFromPoint(c.right - 20, c.top + 20)?.localName };
+  });
+  ok(box.cards === "hidden:,visible:LONG which?" && Math.abs(box.off) < 60 && Math.abs(box.gap) < 40 && box.whole === "margin-page", `a pop-up window a site built itself (${kit}): you can type in the question box, beside its line`, box);
+  await page.keyboard.press("Enter");
+  await pause(1500);
+  await S(".card").last().locator('.more button:has-text("Simpler")').click({ timeout: 3000 }).catch(() => {});
+  await pause(1200);
+  const turns = await S(".card").last().locator(".turns .a").allInnerTexts();
+  ok(turns.length === 2 && /Point 1/.test(turns[0]) && (await page.locator("#win").isVisible()), `...its answer comes there, its buttons work, and the window stays open (${kit})`, turns.map((t) => t.slice(0, 40)));
+  await S(".card textarea").last().focus();
+  await page.keyboard.press("Escape");
+  await pause(300);
+  ok((await page.locator("#win").count()) && (await page.locator("#win").isVisible()), `...Esc in the note is about the note: the window stays (${kit})`);
+  await page.evaluate(() => window.__close());
+  await pause(500);
+  const back = await page.evaluate(() => ({ vis: [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => (c.checkVisibility({ visibilityProperty: true }) ? "yes" : "no")).join(), home: document.querySelector("margin-page").parentElement.localName }));
+  ok(/^yes/.test(back.vis) && back.home === "html", `...once it's closed, the page's own note is back (${kit})`, back);
+  await page.evaluate(() => document.querySelector("#made")?.remove());
   await clearAll();
 }
 
@@ -1488,6 +1650,13 @@ await clearAll();
   ok(got.join("|") === "Why it bends|The wall holds one end of it.|All of this is what we call a cantilever", "a button after a line isn't part of it; one that's a word of the sentence is", got);
   const locked = await pick("#locked", "select");
   ok(locked === "Nobody may select this text here, but you can still ask about it.", "a site that lets nobody select its text: a double-click still asks about the line", locked);
+  // (the same, done by a script: song texts, some newspapers)
+  for (const how of ["mousedown", "selectstart"]) {
+    await page.evaluate((how) => ((window.__stop = (e) => e.preventDefault()), document.addEventListener(how, window.__stop), document.querySelector("#locked").parentElement.style.removeProperty("user-select")), how);
+    const got = [await pick("#locked", "select"), await pick("#label", "Zoom"), await pick("#drag", "card")];
+    await page.evaluate((how) => (document.removeEventListener(how, window.__stop), (document.querySelector("#locked").parentElement.style.userSelect = "none")), how);
+    ok(got[0] === locked && !got[1] && !got[2], `...also when a script stops it (${how}): the line, not a label or a card you drag`, got);
+  }
   const apps = [await pick("#label", "Zoom"), await pick("#drag", "card")];
   ok(!apps.join(""), "...but not on a label, or on something you drag", apps);
 }
@@ -1594,6 +1763,117 @@ await clearAll();
   await pause(400);
   const msg = await S(".toast").boundingBox();
   ok(msg && near(msg.x + msg.width / 2, 720, 1), "...in the middle of the window, at the bottom", msg);
+}
+
+// ---------- the page's author changed a word in your line ----------
+{
+  const page0 = (lines) => `<!doctype html><title>Edited</title><style>body{font:17px/1.6 Georgia,serif;margin:0}main{width:640px;margin:40px 0 900px 180px}</style><main><h1>Edited</h1>${lines.map((l, i) => `<p id="l${i}">${l}</p>`).join("")}</main>`;
+  const LINES = [
+    "Limpets cling to the rock with a strong foot when the waves come in.",
+    "Mussels close their shells to keep water inside. Barnacles do the same with small plates.",
+    "Press the red button for 2 seconds to start the pump.",
+    "Press the red button for 9 seconds to stop the pump.",
+    "The highest tides of the year come close to the equinox in March and September, when the sun is over the equator.",
+  ];
+  await clearAll();
+  edited = page0(LINES);
+  await page.goto("https://wiki.example/wiki/Edited");
+  await pause(700);
+  for (const [i, w] of [[0, "cling"], [2, "button"], [4, "highest"]]) await dbl(`#l${i}`, w), await ask("why?");
+  await pause(600);
+  edited = page0([
+    "Limpets hold to the rock with a strong foot when the waves come in.",
+    "Mussels close their shells to keep water inside. Most barnacles do the same with small plates.",
+    LINES[3], // (its line is gone, only the one like it is left)
+    "Something new about the shore.",
+    "Highest of all are the tides that come close to the equinox in March and September, when the sun is over the equator.",
+  ]);
+  await page.goto("https://wiki.example/wiki/Edited");
+  await pause(1500);
+  const lit = await page.evaluate(() => [...CSS.highlights.values()].flatMap((h) => [...h].map((q) => q.toString())));
+  const has = (t) => lit.some((x) => x.replace(/\s+/g, " ").trim() === t);
+  ok(has("Limpets hold to the rock with a strong foot when the waves come in."), "a page's author changed a word in your line: the note is still beside it", lit);
+  ok(has("Highest of all are the tides that come close to the equinox in March and September, when the sun is over the equator."), "...or its start was written anew", lit);
+  ok(!lit.some((x) => /9 seconds/.test(x)), "...but a line with another number is another line", lit);
+  await clearAll();
+}
+
+// ---------- the same line again, with a question half-typed ----------
+{
+  await clearAll();
+  const boxes = () => page.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card.asking textarea")].map((t) => t.value));
+  await dbl("p", "pocket");
+  await page.keyboard.type("why is");
+  await page.mouse.click(5, 300);
+  await dbl("p", "pocket");
+  await page.keyboard.type(" that");
+  const same = await boxes();
+  ok(same.length === 1 && same[0] === "why is that", "double-click a line again: the question you were writing is back, ready to go on", same);
+  await dbl("p + p", "highest");
+  await page.keyboard.type("and here");
+  const other = await boxes();
+  ok(other.length === 2 && other.includes("why is that") && other.includes("and here"), "...and another line gets its own box, beside it", other);
+  await clearAll();
+}
+
+// ---------- a huge page, and thirty notes whose lines are gone from it ----------
+// Looking for lines that say nearly the same doesn't hold the page up. (Compared with short ones, which aren't looked for that way.)
+{
+  await clearAll();
+  const words = "tide pool shore rock water wave salt crab limpet mussel weed storm sand moon pull high low zone spray band".split(" ");
+  let seed = 5;
+  const some = (n) => Array.from({ length: n }, () => words[(seed = (seed * 48271) % 2147483647) % words.length]).join(" ") + ".";
+  edited = `<!doctype html><title>Huge</title><main>${Array.from({ length: 4000 }, () => `<p>${some(14)} ${some(14)} ${some(14)}</p>`).join("")}</main>`;
+  await page.goto("https://wiki.example/wiki/Edited");
+  await pause(1500);
+  await dbl("p", "e");
+  await ask("why?");
+  await pause(600);
+  const busiest = async (length) => {
+    await sw.evaluate(async (quotes) => {
+      const all = await chrome.storage.local.get(null);
+      const k = Object.keys(all).find((k) => /^margin-web:/.test(k) && /Edited/.test(k));
+      const n = all[k].notes[0];
+      await chrome.storage.local.set({ [k]: { ...all[k], notes: quotes.map((quote, i) => ({ ...n, id: `x${i}`, quote, before: "" })) } });
+    }, Array.from({ length: 30 }, () => (length < 3 ? `${some(length).slice(0, 14)} qz` : some(length))));
+    await page.goto("https://wiki.example/wiki/Edited");
+    await page.waitForFunction(() => document.querySelector("margin-page")?.shadowRoot.querySelectorAll(".card").length >= 30, null, { timeout: 8000 });
+    return page.evaluate(
+      () =>
+        new Promise((done) => {
+          const long = [0];
+          new PerformanceObserver((l) => l.getEntries().forEach((e) => long.push(e.duration))).observe({ type: "longtask" });
+          setTimeout(() => done(Math.round(Math.max(...long))), 3200);
+        })
+    );
+  };
+  const easy = await busiest(2);
+  const lost = await busiest(14);
+  ok(lost < Math.max(easy, 60) * 2 + 60, `thirty lost notes on a huge page don't hold it up (${lost} ms at most, ${easy} with easy ones)`);
+  await clearAll();
+}
+
+// ---------- beside a fact box, in a small window ----------
+// The note lies over the fact box, there's nowhere else. It never lies over the words of its own paragraph.
+for (const width of [800, 1000]) {
+  await page.setViewportSize({ width, height: 800 });
+  await open();
+  await dbl("#lead ~ p", "highest");
+  const { over, w } = await page.evaluate(() => {
+    const c = document.querySelector("margin-page").shadowRoot.querySelector(".card.asking").getBoundingClientRect();
+    const r = document.createRange();
+    r.selectNodeContents([...document.querySelectorAll("#lead ~ p")][0]);
+    return { over: [...r.getClientRects()].filter((q) => q.right > c.left + 1 && q.left < c.right && q.bottom > c.top && q.top < c.bottom).length, w: c.width };
+  });
+  ok(!over && w >= 260, `${width} px wide, beside a fact box: the note leaves the words of its paragraph free`, { over, w });
+  await page.keyboard.press("Escape");
+}
+{
+  await dbl("#lead ~ p", "near");
+  const chips = await S(".card.asking .more button").allInnerTexts();
+  ok(chips.length > 1 && !chips.some((c) => /near/.test(c)), "an everyday word isn't offered as one to explain", chips);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 
 await ctx.close();

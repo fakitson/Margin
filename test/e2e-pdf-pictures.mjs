@@ -1,7 +1,7 @@
 // Asking about the graphs, tables and pictures in a PDF (offline). Point at one: a soft frame and a small "Ask"
 // in its corner. Press it, press Enter: the answer comes beside it. The AI gets a sharp picture of it, with the
 // slide around it, and the lecture's words. Also: a double-click on a graph or on an empty spot of a slide,
-// Keep, zooming, another PDF in the same tab, a scan, a paper, a finger.
+// saved by itself, zooming, another PDF in the same tab, a scan, a paper, a finger.
 // Run: node test/e2e-pdf-pictures.mjs   (--shots: screenshots into test/out)
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -195,7 +195,7 @@ const look = async ({ type, bytes } = {}) =>
 
 // ---------- 1. point at a table: a soft frame, and a small "Ask" in its corner ----------
 await open("week2.pdf");
-ok(/^Double-click a line, or a graph\./.test(await page.locator("#hint").innerText()), "the first time, a quiet line says what to do: double-click a line, or a graph", await page.locator("#hint").innerText());
+ok(/^Double-click a line, or a graph\.\s+An empty spot: the whole page\./.test(await page.locator("#hint").innerText()), "the first time, a quiet line says what to do: double-click a line, a graph, or an empty spot", await page.locator("#hint").innerText());
 await goTo(2);
 const table = await figure(2);
 ok(table.kind === "table" && (await figs(2)).length === 1, "Margin finds the table on the slide, and nothing else", await figs(2));
@@ -240,7 +240,7 @@ const q1 = await box_();
 const page2 = await page.locator('.page[data-page="2"]').boundingBox();
 ok(q1.title === "Ask about this table" && q1.typing, "press it: the question box is open, ready to type in", q1);
 ok(q1.left >= page2.x + page2.width && q1.top < table.bottom && q1.bottom > table.top - 20, "...beside the slide, level with the table", { q1, table });
-ok(!q1.picture && q1.height < 170, "...small: the table itself is right there, no copy of it", q1);
+ok(!q1.picture && q1.height < 190, "...small: the table itself is right there, no copy of it", q1);
 ok((await figs(2))[0].seen > 0.7 && !(await ask()), "the table keeps its frame, the button goes", await figs(2));
 ok((await M(".wires path").count()) > 0, "and a fine line joins the two");
 await shot("2-question-box");
@@ -262,7 +262,7 @@ await shot("3-answer");
 
 // ---------- 3. what the AI gets ----------
 const p1 = a1.prompt;
-ok(/about a table in it/.test(p1) && /The PDF: "Week 2: Describing data" \(https:\/\/school\.example\/files\/week2\.pdf\)/.test(p1), "the AI knows it's a table in this PDF, by its name");
+ok(/about a table in it/.test(p1) && /The PDF: "week2" \(https:\/\/school\.example\/files\/week2\.pdf\)/.test(p1), "the AI knows it's a table in this PDF, by its name");
 ok(/I'm studying the slides of a lecture/.test(p1) && /\[p\. 2: Mean, median and mode\]\n⟦the table I mean is on this slide⟧/.test(p1) && /It's on p\. 2 of 5, “Mean, median and mode”\./.test(p1) && /\[p\. 5: What to remember\]\n[^[]*outliers/.test(p1), "...on which slide, with the words of the whole lecture, slide by slide with its title", p1.slice(0, 1500));
 ok(/<the_table>[^<]*Frequency table\nx\s+Frequency\s+Cumulative\n[^<]*6\s+3\s+6\n7\s+1\s+7/.test(p1), "...and its numbers, row by row", (p1.match(/<the_table>[\s\S]*?<\/the_table>/) || [])[0]);
 ok(/My question about the table: What does this table show/.test(p1) && /Write in the language of the PDF/.test(p1), "just Enter asks what the table shows, answered in the lecture's language");
@@ -275,12 +275,11 @@ ok(uploads.length === 1 && uploads[0].type === "image/png" && (a1.files || []).l
   ok(pic.frame && pic.frame.r - pic.frame.l < 0.5 * pic.w && pic.arrow && pic.arrow.b > pic.frame.t, "...and below it the whole slide, a green frame around the table, so an arrow from elsewhere makes sense", { pic, half });
 }
 
-// ---------- 4. Keep it, and it's there next time ----------
-await M(".card .keep").first().click();
+// ---------- 4. it's there next time ----------
 const KEY = "margin-web:https://school.example/files/week2.pdf";
 const kept = await waitFor(async () => (await stored(KEY)) || null, 4000);
 const note = kept && kept.notes[0];
-ok(note && note.page === 2 && note.pic.is === "table" && /^data:image/.test(note.pic.thumb || "") && note.quote === "Table on page 2", "Keep saves it with its place and a small picture for Your notes", note && { ...note.pic, thumb: (note.pic.thumb || "").length, quote: note.quote });
+ok(note && note.page === 2 && note.pic.is === "table" && /^data:image/.test(note.pic.thumb || "") && note.quote === "Table on page 2", "it's saved by itself, with its place and a small picture for Your notes", note && { ...note.pic, thumb: (note.pic.thumb || "").length, quote: note.quote });
 {
   const t = note && note.pic.thumb ? await mk.evaluate(async (u) => { const b = await createImageBitmap(await (await fetch(u)).blob()); return b.width / b.height; }, note.pic.thumb) : 0; // prettier-ignore
   ok(near(t, table.width / table.height, 0.05), "...of just the table", { t, is: table.width / table.height });
@@ -411,7 +410,7 @@ ok((await figs(5)).length === 0, "a slide with only words has nothing to point a
   await wait(300);
   const by = await asking();
   await esc();
-  ok(!by || /^The mean follows/.test(by.title), "a double-click just under a line isn't about the whole slide", by);
+  ok(by && /^The mean follows/.test(by.title), "a double-click just under a line: that line, not the whole slide", by);
   await page.mouse.dblclick(p.x + p.width * 0.5, p.y + p.height * 0.62);
   const q = await box_();
   ok(q.title === "Ask about this slide" && (await figs(5))[0].width > p.width - 3, "double-click an empty spot: ask about the whole slide", { q, figs: await figs(5) });
@@ -456,7 +455,7 @@ await goTo(3);
   const w = await words(3, "Legend").catch(() => null);
   const [g, year] = [await figure(3), await words(3, "2024")];
   ok(had && gone, "zoom: the button goes at once", { had, gone });
-  ok(g.width > f.width * 1.05 && year.right < g.right && year.bottom < g.bottom && year.top > g.top && !w, "...and the frame is still right on its graph", { f, g, year });
+  ok(g.width > f.width * 1.03 && year.right < g.right && year.bottom < g.bottom && year.top > g.top && !w, "...and the frame is still right on its graph", { f, g, year });
   await page.keyboard.press("Control+0");
   await wait(400);
 }

@@ -5,6 +5,7 @@ A Chrome extension (MV3). Edge, Brave and Arc too; Firefox is experimental. No s
 ## How a question travels
 
 - **Claude:** `content.js` → claude.ai's own web API, with your session. It asks in a side chat: incognito, or one per Project ("✎ Margin notes"). Each note is its own branch there (`side-chats.js`). Only Margin's way fails? It asks in a background tab, as below.
+- **PDFs with your project:** `page.js` (`course`) asks `background.js` (`openCourses`) which project is open; `claude-proxy.js` asks in there, ChatGPT in a background tab of it.
 - **ChatGPT, Gemini:** `content.js` → `background.js` → a background tab, where `helper.js` types the question and reads the answer as it comes. The tabs sit in a folded "Margin" group and hold a Web Lock, so Chrome doesn't freeze them. Questions take turns per tab (`queues`).
 - **ChatGPT only takes real key presses.** So Margin presses Enter through `chrome.debugger`, then clicks Send. A question counts as sent once it shows in the chat. No `?q=` links, and no form may load another page.
 - **Websites:** `page.js` → `background.js` → a claude.ai tab (`claude-proxy.js`), or a background tab as above.
@@ -44,8 +45,8 @@ The browser's own viewer is closed to extensions: no text, no idea where you've 
 - **That picture** goes along by itself only with Claude. ChatGPT and Gemini count your pictures: there, only for a formula.
 - **"See p. 7"** in an answer is a link. It goes there, and one press brings you back.
 - A PDF doesn't say where its graphs and tables are, only what to draw where. `figures.js` works it out from that: what's drawn together belongs together. Ask about one, and the AI sees it sharp, with the whole slide under it.
-- Only notes you *Keep* are saved.
-- **Your notes:** the chats' list (`notes-bar.js`), fed by `page.js`. *Create your notes* hands all of them to `sheet.html` in the browser's memory (`storage.session`), so it works for notes you didn't keep, and is gone when the browser closes.
+- Every note is saved, as on websites. In a private window none is.
+- **Your notes:** the chats' list (`notes-bar.js`), fed by `page.js`. *Create your notes* hands all of them to `sheet.html` in the browser's memory (`storage.session`), and is gone when the browser closes.
 - **Files on your computer:** need *Allow access to file URLs*. Without it, and in Firefox, you pick the file yourself.
 
 ## Which chat or page it belongs to

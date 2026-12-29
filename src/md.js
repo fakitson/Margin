@@ -734,8 +734,22 @@
   const outside = (t, f) => t.split(WORDED).map((x, i) => (i % 2 ? x : f(x))).join("");
   // What KaTeX would take as it stands, and get wrong: x^10 is x to the 10, a % doesn't hide the
   // rest, and -> is an arrow
+  // \pmatrix{a & b \cr c & d}, as in plain TeX
+  function envs(t) {
+    for (let m; (m = /\\([pbvBV]?matrix|cases)\s*(?=\{)/.exec(t)); ) {
+      const i = m.index + m[0].length;
+      const end = closing(t, i);
+      if (end < 0) break;
+      t = `${t.slice(0, m.index)}\\begin{${m[1]}}${t.slice(i + 1, end)}\\end{${m[1]}}${t.slice(end + 1)}`;
+    }
+    return t;
+  }
   const tidy = (t) => {
-    t = t
+    if (ROWS.test(t)) {
+      t = t.replace(/(?<!\\)\\[^\S\n]*\n/g, "\\\\\n"); // (the \\ that ends a row, with one \ lost)
+      if (!/\\\\|\\cr(?![a-zA-Z])/.test(t)) t = t.replace(/(&[^&]*[^\\&\s]\s*)\\(?= [^&\\]*\w[^&\\]*&)/g, "$1\\\\");
+    }
+    t = envs(t)
       .replace(/(?<!\\)%/g, "\\%")
       .replace(/[′″‴]+/g, (a) => "'".repeat([...a].reduce((n, c) => n + "′″‴".indexOf(c) + 1, 0)))
       .replace(/\\(left|right|middle)\s*([{}])/g, "\\$1\\$2")
@@ -951,7 +965,7 @@
   // you'd type it. An answer is drawn anew with every word that arrives; its formulas only once.
   const drawn = new Map();
   function tex(t, display, src, mathml) {
-    t = String(t).trim();
+    t = String(t).trim().replace(/&(lt|gt|amp);/g, (_, c) => ({ lt: "<", gt: ">", amp: "&" })[c]); // (written for a web page)
     if (!t) return `<span class="tex-src">${esc(src)}</span>`;
     const words = !display && t.match(/^\\(?:text|textrm|textnormal|mbox)\{([^{}\\$]*\s[^{}\\$]*)\}$/);
     if (words && words[1].length > 14) return esc(words[1].trim()); // (no formula, only words: they go on in the next line)
@@ -1380,6 +1394,22 @@
     return { s: s.replace(/ +/g, " "), sure };
   }
 
+  // x^2, 10^-3, e^(-x²), x_1, H_2O, Ca^2+, typed without a $: small and raised, or lowered. A name
+  // (file_1, a_b) and code stay as they are. up, down: how it's written
+  const LOWER = /(?<=(?<![\p{L}\p{N}_*])(?:\p{L}|log)|[∫∑∏])_(\d{1,2})(?![\d_]|\.\d)/gu; // x_1, log_2, ∫_0
+  const ATOMS = /(?<![\p{L}\p{N}_])(?:(?:H|He|Li|C|N|O|F|Na|Mg|Al|Si|P|S|Cl|K|Ca|Cr|Mn|Fe|Co|Ni|Cu|Zn|Br|Ag|Sn|Ba|Pb)(?:_?\d{1,2})?){2,12}(?![\p{L}\p{N}_])/gu; // CO_2, C_6H_12O_6
+  const HALF = /(?<=[\p{L}\p{N})\]|])(?:\^(?:[-−+]|[({][^(){}\n]{0,30})?|_)$/u; // x^, 10^-, e^(-x: the rest is on its way
+  function small(t, up = (x) => `<sup>${x}</sup>`, down = (x) => `<sub>${x}</sub>`) {
+    if (!/[\^_]/.test(t)) return t;
+    if (t.includes("`")) return t.split(/(`[^`\n]+`)/).map((x, i) => (i % 2 ? x : small(x, up, down))).join(""); // (code)
+    return t
+      .replace(/\^(?<=(?<![\p{L}\p{N}])(?:[A-Z][a-z]?[\d_]{0,4}){1,8}\^)(\d?[+\-−])(?![\p{L}\p{N}(]|\s*\d)/gu, (_, x) => up(x)) // Ca^2+
+      .replace(/(?<=[\p{L}\p{N})\]|∫∑∏])\^(?:([-−+]?\d+(?:\.\d+)?)(?!\d*\^)|\(([^()\n<>&]{1,30})\)|\{([^{}\n<>&]{1,30})\})/gu, (_, a, b, c) => up(a || b || c))
+      .replace(/(?<=(?<![\p{L}\p{N}_])\p{L}|[\p{N})\]|∫∑])\^([\p{L}∞]|[-−](?:\p{L}{1,2}|∞))(?![\p{L}\p{N}_^@]|\.\p{L})/gu, (_, x) => up(x))
+      .replace(ATOMS, (m) => m.replace(/_(\d+)/g, (_, x) => down(x)))
+      .replace(LOWER, (_, x) => down(x));
+  }
+
   // One formula in plain text: as you'd type it, or as it's written (its TeX) where that can't be
   const said = (t, as) => {
     const r = typed(t);
@@ -1414,16 +1444,17 @@
   function plain(s) {
     const code = codeIn(s);
     s = code ?? String(s == null ? "" : s);
+    const low = (t) => (code == null ? small(t, (x) => tiny(SUP, x) || `^${x}`, (x) => tiny(SUB, x) || `_${x}`) : t);
     if (code == null && /[$\\]|[\^_]\{/.test(s)) {
       const done = [];
       const put = (t) => `\u0000${done.push(typed(t, "; ").s) - 1}\u0000`;
       s = eachMath(s.replace(/\u0000/g, ""), put)
-        .replace(/(?<!\\)(?:\$\$?(?=[^\s\d$])|\\[[(])([^\u0000]*)$/, (_, t) => put(t)) // half of one, where the line was cut
-        .replace(/(?<!\\)\$+(?!\d)|\\[[\]()]/g, "") // (a price keeps its $)
+        .replace(/(?<!\\)(?:(?<!\d)\$\$?(?=[^\s\d$])|\\[[(])([^\u0000]*)$/, (_, t) => put(t)) // half of one, where the line was cut
+        .replace(/(?<![\\\d])\$+(?!\d)|\\[[\]()]/g, "") // (a price keeps its $)
         .replace(/\\[A-Za-z]+(?:\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*(?:[_^](?:\{[^{}]*\}|[^\s{}\\]))*/g, (m) => said(m, m)) // TeX on its own
-        .replace(/\\([!-/:-@[-`{-~])/g, "$1")
-        .replace(/\u0000(\d+)\u0000/g, (_, i) => done[+i]);
-    }
+        .replace(/\\([!-/:-@[-`{-~])/g, "$1");
+      s = low(s).replace(/\u0000(\d+)\u0000/g, (_, i) => done[+i]);
+    } else s = low(s);
     return s.replace(/\s+/g, " ").trim();
   }
 
@@ -1603,12 +1634,24 @@
     // One piece of text (a paragraph, a list item, a cell): \* is only a *, then the marks in it
     const text = (t) => {
       const open = t.endsWith(END);
-      t = (open ? t.slice(0, -1) : t).replace(/\\([!-/:-@[-`{-~])/g, (_, c) => keep(esc(c)));
+      if (open)
+        t = t
+          .slice(0, -1)
+          .replace(HALF, "")
+          .replace(/<\/?(?:k(?:bd?)?|u|m(?:a(?:rk?)?)?|s(?:u[bp]?)?)?$|\[\^\d{0,2}$|^\[!\w*$/i, "")
+          .replace(/<(kbd|u|mark|su[bp])>([^<>\n]{1,120})$/, "<$1>$2</$1>")
+          .replace(/<(?:kbd|u|mark|su[bp])>$|(?<![\p{L}\p{N}=])==$/u, "")
+          .replace(/(?<![\p{L}\p{N}=])==(?=[^\s=])([^=\n<>]{0,119}[^=\s<>])=?$/u, "==$1==");
+      t = t.replace(/\\([!-/:-@[-`{-~])/g, (_, c) => keep(esc(c)));
       t = esc(t)
         .replace(/&lt;br\s*\/?&gt;/gi, "<br>") // (how a table cell gets a second line)
         .replace(/&lt;(su[bp])&gt;([^&<>\n]{1,60})&lt;\/\1&gt;/g, "<$1>$2</$1>")
+        .replace(/&lt;(kbd|u|mark)&gt;([^&<>\n]{1,120})&lt;\/\1&gt;/g, (_, tag, x) => (tag === "kbd" ? `<code>${x}</code>` : tag === "u" ? `<u>${x}</u>` : `<strong>${x}</strong>`)) // (a key looks like code)
+        .replace(/(?<![\p{L}\p{N}=])==(?=[^\s=])([^=\n<>]{1,120})(?<=\S)==(?![\p{L}\p{N}=])/gu, "<strong>$1</strong>") // ==marked==
+        .replace(/^\[!(note|tip|important|warning|caution)\]/i, (_, x) => `<strong>${x[0].toUpperCase()}${x.slice(1).toLowerCase()}</strong>`)
+        .replace(/(?<=\S)\[\^(\d{1,2})\](?!:)|^\[\^(\d{1,2})\]:/gm, (_, a, b) => `<sup>${a || b}</sup>`) // footnotes
         .replace(/&amp;(#\d{2,6}|#x[\da-f]{2,6}|[a-z]{2,8}\d?);/gi, "&$1;"); // (&nbsp; and the like: only ever text)
-      return marks(t, open);
+      return marks(small(t), open);
     };
 
     // Links: [words](address), ![picture](address) by its description (nothing is ever loaded from
@@ -1796,7 +1839,7 @@
     const math = [];
     const draw = typeof o.tex === "function" ? o.tex : (t, display, as) => tex(t, display, as, !o.note);
     const t = eachMath(String(q == null ? "" : q).replace(/\u0000/g, ""), (t, _, as) => `\u0000${math.push(draw(t, false, as)) - 1}\u0000`);
-    return uncut(esc(t), (i) => math[+i]).replace(/\u0000(\d+)\u0000/g, (_, i) => math[+i]);
+    return uncut(small(esc(t)), (i) => math[+i]).replace(/\u0000(\d+)\u0000/g, (_, i) => math[+i]);
   }
 
   // Puts an answer's HTML into el, touching only what changed. While an answer arrives, the part
@@ -1813,7 +1856,7 @@
       if (o && o.nodeType === 1 && o.hasAttribute("data-on")) n.setAttribute?.("data-on", ""); // (see ends: it's still too wide)
       if (!o) {
         el.append(n);
-        if (was.length && LINE.test(n.nodeName) && !calm.matches) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease" });
+        if (was.length && LINE.test(n.nodeName) && !calm.matches) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease", fill: "backwards" });
       } else if (o.isEqualNode(n)) return;
       else if (o.nodeType === 3 && n.nodeType === 3) {
         if (n.data.startsWith(o.data)) o.appendData(n.data.slice(o.data.length));
@@ -2174,11 +2217,13 @@
       e.stopImmediatePropagation();
       done = true;
     };
+    globalThis.MarginMd.clipping = true;
     addEventListener("copy", give, true);
     try {
       document.execCommand("copy");
     } catch {}
     removeEventListener("copy", give, true);
+    globalThis.MarginMd.clipping = false;
     return done;
   }
   // Copy this note: the line, what you asked and the answers (and where it's from)
@@ -2187,7 +2232,7 @@
     const o = { note: true };
     box.innerHTML = [
       quote ? `<blockquote${dir(quote)}>${line(quote, o)}</blockquote>` : "",
-      ...turns.map((t) => `<p${dir(t.q)}><strong>${line(t.q, o)}</strong></p>${md(t.a, o)}`),
+      ...turns.map((t) => `${t.on ? `<blockquote${dir(t.on)}>${line(t.on, o)}</blockquote>` : ""}<p${dir(t.q)}><strong>${line(t.q, o)}</strong></p>${md(t.a, o)}`),
       from && WEB.test(from.url) ? `<p>${anchor(from.url, esc(from.title || label(from.url)))}</p>` : "",
     ].join("");
     return clip(written(box, null, { addresses: true }));
@@ -2287,7 +2332,7 @@
 .a .h:not(:first-child) { margin-top: 13px; }
 .a strong { font-weight: 650; }
 .a del { color: var(--muted); }
-.a :is(sub, sup) { font-size: .75em; line-height: 0; }
+sub, sup { font-size: .75em; line-height: 0; }
 .a a { color: color-mix(in srgb, var(--accent, var(--focus)) 76%, var(--ink)); text-decoration: underline 1px color-mix(in srgb, currentColor 36%, transparent); text-underline-offset: 2.5px; border-radius: 3px; transition: text-decoration-color .15s ease; }
 .a a:hover { text-decoration-color: currentColor; }
 .a a:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, transparent); outline-offset: 2px; }
@@ -2401,6 +2446,17 @@ ${swirlPath()}
 /* Your next questions, until it's their turn: faint, just above the field (see queue) */
 .queue { max-height: 100px; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 4px; padding: 0 14px 9px; }
 .queue:empty { display: none; }
+/* a line of the note itself that you ask about: above its field, then above your question */
+.about { border-inline-start: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); padding-inline-start: 9px; color: var(--muted); font-weight: 400; font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.about code { font: .92em ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
+.about :is(.katex, .katex-display) { font-size: 1em; display: inline; margin: 0; }
+.asks-on { display: flex; align-items: center; gap: 6px; padding: 5px 2px 9px 0; }
+.asks-on .about { flex: 1; min-width: 0; }
+.asks-on button { flex: none; width: 22px; height: 22px; margin: -2px 0; border: 0; border-radius: 7px; padding: 0; background: none; color: var(--muted); font: inherit; font-size: 11px; line-height: 1; cursor: pointer; }
+.asks-on button:is(:hover, :focus-visible) { background: var(--chip); color: var(--ink); }
+.q > .about:not(:last-child) { margin-bottom: 5px; }
+.card.big .about { font-size: 14px; line-height: 21px; }
+@media not print { ::highlight(margin-within) { background-color: color-mix(in srgb, #d97757 20%, transparent); } }
 /* your next question: the field grows with it, up to five lines
    (the room above and below is a border: scrolled, the text ends there, not at the field's own edge) */
 .foot textarea { box-sizing: border-box; field-sizing: content; max-height: 106px; resize: none; overflow-wrap: anywhere; scrollbar-width: none; }
@@ -2448,6 +2504,17 @@ ${swirlPath()}
 .card.stand { opacity: 0; pointer-events: none; animation: none; transition: none; }
 `;
 
+  // A button in a note never takes the cursor out of its field: you press Simpler, Copy or the pin, and type on.
+  // (With a finger, the buttons in its corner only show while the cursor is on them: there it goes to them.)
+  function keepsCursor(root) {
+    root.addEventListener("mousedown", (e) => {
+      const at = root.activeElement;
+      const button = e.target.closest && e.target.closest("button");
+      const card = button && button.closest(".card");
+      const finger = !!e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents;
+      if (card && at && at.matches("textarea") && card.contains(at) && !(finger && button.closest(".hbs"))) e.preventDefault();
+    });
+  }
   // ---------- one note, big ----------
   // A note grows out of its place into the middle of the screen, over a soft shade, and goes back into
   // it: by the same button, Esc, or a press beside it. The same in chats and on websites. It's the
@@ -2461,10 +2528,11 @@ ${swirlPath()}
     shade.className = "big-shade";
     const EASE = "cubic-bezier(.22,.8,.24,1)";
     const SOON = 400; // ms: so soon after it opened, a press belongs to the one that opened it
-    let now = null; // { id, card, stand, look: its own styles, y: how far it was scrolled, turns, keyed: opened with the keyboard, at: when }
+    let now = null; // { id, card, stand, look: its own styles, y: how far it was scrolled, turns, keyed: opened with the keyboard, wrote: the cursor was in its field, at: when }
     let gone = 0;
 
     const bodyOf = (card) => card.querySelector(".body");
+    const fieldOf = (card) => [...card.querySelectorAll(".foot textarea")].find((el) => !el.disabled && el.checkVisibility({ visibilityProperty: true }));
     const empty = (card) => {
       const el = card.cloneNode(false);
       el.removeAttribute("data-id");
@@ -2515,8 +2583,8 @@ ${swirlPath()}
       return copy;
     }
     const written = (copy) => Object.assign(copy.style, { background: "none", boxShadow: "none" }); // (only the writing, no paper)
-    const go = (el, frames, duration, more) => el.animate(frames, { duration, easing: EASE, ...more });
-    const last = (copy, frames, duration) => (go(copy, frames, duration, { fill: "forwards" }).onfinish = () => copy.remove());
+    const go = (el, frames, duration, more) => el.animate(frames, { duration, easing: EASE, fill: "backwards", ...more });
+    const last = (copy, frames, duration) => (go(copy, frames, duration, { fill: "both" }).onfinish = () => copy.remove());
     // Where a note is on the screen, how round it is, and how much of it is cut off (with its shadow, 90 px around it)
     const seat = (card) => {
       const { left, top, width, height } = card.getBoundingClientRect();
@@ -2555,6 +2623,12 @@ ${swirlPath()}
         if (at === stops[e.shiftKey ? 0 : stops.length - 1]) stops[e.shiftKey ? stops.length - 1 : 0].focus(), e.preventDefault(); // (round and round in it)
         return;
       }
+      // (you just start typing: that's your next question, wherever the cursor was)
+      if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !at.matches("input, textarea")) {
+        const field = fieldOf(now.card);
+        if (field) field.focus({ preventScroll: true });
+        return;
+      }
       if (readsOn(e)) body.focus({ preventScroll: true });
       else if (!(e.key in DOWN) || at.matches("input, textarea") || (e.key === " " && at.matches("button, a"))) return;
       if (DOWN[e.key] && !e.shiftKey ? body.scrollTop + body.clientHeight >= body.scrollHeight - 1 : body.scrollTop < 1) e.preventDefault();
@@ -2585,6 +2659,7 @@ ${swirlPath()}
       const moves = !still() && r.width > 0;
       const at = card.getRootNode().activeElement;
       const keyed = !!at && card.contains(at) && at.matches("button:focus-visible");
+      const wrote = !!at && card.contains(at) && at.matches(".foot textarea");
       const was = moves && trace(card, r);
       // Where you are in it: the passage at the top of what you see. (At the end of an answer that has
       // just come in, you'll want to read it from its start.)
@@ -2596,7 +2671,7 @@ ${swirlPath()}
       const stand = empty(card);
       stand.classList.add("stand");
       leave(id, stand);
-      now = { id, card, stand, look: card.style.cssText, y, turns: card.querySelectorAll(".turns > *").length, keyed, at: performance.now() };
+      now = { id, card, stand, look: card.style.cssText, y, turns: card.querySelectorAll(".turns > *").length, keyed, wrote, at: performance.now() };
       for (const a of card.getAnimations()) a.cancel();
       for (const k of ["left", "top", "width", "height", "z-index", "visibility", "clip-path", "display"]) card.style.removeProperty(k);
       card.replaceWith(stand);
@@ -2624,7 +2699,7 @@ ${swirlPath()}
       go(card, way(big, r, big, true), 300);
       for (const el of card.children) go(el, [{ opacity: 0, offset: 0 }], 200, { delay: 40, fill: "backwards" });
       written(was);
-      go(was, [{ opacity: 1 }, { opacity: 0 }], 110, { fill: "forwards" });
+      go(was, [{ opacity: 1 }, { opacity: 0 }], 110, { fill: "both" });
       last(was, way(r, r, big), 300);
     }
     // quick: it's going anyway (deleted, another chat) · pressed: by a press, whose second half (of a
@@ -2633,6 +2708,8 @@ ${swirlPath()}
     function close({ quick, pressed, then } = {}) {
       if (!now) return;
       const { id, card, stand, look, y, turns, keyed } = now;
+      const cursor = card.getRootNode().activeElement;
+      const wrote = now.wrote || (!!cursor && card.contains(cursor) && cursor.matches(".foot textarea"));
       const r = seat(card);
       const moves = !quick && !still() && r.width > 0;
       const was = moves && trace(card, r);
@@ -2656,7 +2733,8 @@ ${swirlPath()}
       if (then) then();
       if (quick) return;
       const button = keyed && card.querySelector('[data-act="expand"]');
-      if (button) button.focus({ preventScroll: true });
+      const field = !button && wrote && fieldOf(card);
+      if (button || field) (button || field).focus({ preventScroll: true }); // (the cursor is back where it was: you can type on)
       for (const a of card.getAnimations()) if (a.animationName !== "flash") a.cancel(); // (it was here all along: no second entrance)
       if (!moves) return;
       const to = seat(card);
@@ -2665,7 +2743,7 @@ ${swirlPath()}
       const small = trace(card, to);
       written(small);
       last(was, way(r, r, to, true), 260);
-      for (const el of was.children) go(el, [{ opacity: 0 }], 110, { fill: "forwards" });
+      for (const el of was.children) go(el, [{ opacity: 0 }], 110, { fill: "both" });
       go(small, [{ opacity: 0 }, { opacity: 0, offset: 0.2 }, { opacity: 1, offset: 0.7 }, { opacity: 1 }], 260, { easing: "linear" });
       last(small, way(to, r, to), 260);
       go(card, [{ opacity: 0 }, { opacity: 0 }], 260); // (there when they are)
@@ -2680,6 +2758,11 @@ ${swirlPath()}
       ready,
     };
   }
+  // ---------- a question about a line of the note's own answer (turn.on, src/within.js) ----------
+  const trim = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+  const aboutHtml = (on) => (on ? `<div class="about" title="${esc(plain(on))}"${dir(on)}>${line(on, { note: true }).replace(/`([^`<>]+)`/g, "<code>$1</code>")}</div>` : "");
+  const aboutMd = (on) => (on ? [`> ${String(on).replace(/\n/g, "\n> ")}`, ""] : []);
+
   // ---------- your next question ----------
   // You can ask on while an answer is still coming: the question waits above the field (note.queue)
   // and goes out by itself once the answer is here. Press it to change it. In chats and on websites.
@@ -2689,8 +2772,8 @@ ${swirlPath()}
   const without = (list, ...gone) => (list || []).filter((x) => !gone.some((g) => (g || []).some((y) => (y.id || y) === x.id)));
   const wait = (note, list) => (list.length ? (note.queue = list) : delete note.queue);
   const queue = {
-    add(note, q) {
-      const x = { q, id: Math.random().toString(36).slice(2, 10) };
+    add(note, q, on) {
+      const x = { q, ...(on ? { on } : {}), id: Math.random().toString(36).slice(2, 10) };
       typedHere.add(x);
       note.queue = [...(note.queue || []), x];
     },
@@ -2698,7 +2781,7 @@ ${swirlPath()}
       const x = note.queue[i];
       wait(note, note.queue.filter((y) => y !== x));
       note.took = [...(note.took || []), x.id].slice(-12);
-      return x.q;
+      return x;
     },
     // (from storage: an odd one must never keep the note off the page)
     tidy(note) {
@@ -2725,7 +2808,7 @@ ${swirlPath()}
       return (note.queue || []).map((x) => x.id).join() !== had || without(note.queue, other.queue).some((x) => typedHere.has(x));
     },
     same: (a, b) => [a, b].map((n) => (n.queue || []).map((x) => x.id).join()).every((x, _, all) => x === all[0]),
-    html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
+    html: (note) => (note.queue || []).map(({ q, on }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(on ? `“${trim(plain(on), 60)}” ${q}` : q)}</button>`).join(""),
   };
   function sameLook(o, n) {
     for (const a of [...o.attributes]) if (a.name !== "data-on" && !n.hasAttribute(a.name)) o.removeAttribute(a.name); // (see ends)
@@ -2808,10 +2891,12 @@ ${swirlPath()}
   };
   // Where you are in a note. follow: your last question goes to the top as its answer fills in below,
   // and stays there to read from. Otherwise, and once you scroll yourself (ownScroll), you keep your place.
-  function keepPlace(card, follow, readTo) {
+  // (grows: how much higher the note is still getting. What will fit then needs no scrolling now: it
+  // went up and slid back down)
+  function keepPlace(card, follow, readTo, grows = 0) {
     const body = card.querySelector(".body");
     const q = body && follow && [...body.querySelectorAll(".turns > .q")].pop();
-    if (body) body.scrollTop = q ? q.offsetTop - body.offsetTop - 2 : readTo || 0;
+    if (body) body.scrollTop = Math.min(q ? q.offsetTop - body.offsetTop - 2 : readTo || 0, body.scrollHeight - body.clientHeight - Math.max(0, grows));
   }
   const atEnd = (card, grows = 0) => {
     const body = card.querySelector(".body"); // (grows: how much higher it's still getting)
@@ -2838,5 +2923,5 @@ ${swirlPath()}
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, problem, swirl, waits, queue, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll, ends, wheels, caretIn };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, keepsCursor, problem, swirl, waits, queue, aboutHtml, aboutMd, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll, ends, wheels, caretIn };
 })();

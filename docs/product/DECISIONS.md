@@ -4,6 +4,14 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-29 | **A PDF is called what its file is called.** The title inside it only counts when the file has no name. | The Product Owner: week 3's slides said "week 1". "Name the thing, whatever the actual name of the PDF is." |
+| 2026-12-29 | **Margin is public on GitHub.** | The Product Owner. Tests and releases run for free, and everyone can download it. |
+| 2026-12-29 | **A question about a PDF is asked inside your open Claude or ChatGPT project.** The question box says *With Data Analytics*; ✕ leaves it out, for that PDF. More than one open: the one used last, press for the next. PDFs only, not websites. | The Product Owner: "use information in open chats inside a project". A project holds the course: what's on the formula sheet, what to memorise. In a project the side chat can't be a private one: it stands there as "✎ Margin notes", as for notes in its chats. |
+| 2026-12-29 | **PDFs, dark mode: the viewer is dark, the pages stay white.** | The Product Owner: "the dark mode etc is already working". Graphs and pictures keep their colours. |
+| 2026-12-29 | **What you asked in Margin goes along with your next message in the main chat.** A small line over the chat box says so as you type; ✕ leaves them out. It stands in your message, never secret. On by default, a switch in Settings. Not in Claude Code. | The Product Owner: "Build notes to chat." A friend stays with the main chat, as it remembers. An exception to "no new features". |
+| 2026-12-29 | **PDFs: every note is saved. No *Keep* button.** ✕ takes one off. Replaces "only kept notes are saved" (Dec 24). In a private window nothing is saved. | The Product Owner: "It just adds a bit of friction." "Just keep everything." |
+| 2026-12-29 | **PDFs: the page sits in the middle, and in full screen the bar hides** until the mouse is at the top. A note still goes beside its line: in smaller windows the page makes way for it, and comes back. | The Product Owner: "I want it centered in the middle." "Kind of like a hidden taskbar." |
+| 2026-12-29 | **Double-click a line inside a note** asks about it, in that same note. The one exception to "no new features after the PDF viewer". | The Product Owner: "Do it. I like it." It has to stay tidy: never a note on a note, no new buttons. |
 | 2026-12-27 | **Release v1.5.4** (small laptops, stuck notes on websites). | The Product Owner: "Release whatever you need to. Continue". |
 | 2026-12-26 | **Release v1.5.3** (sixty fixes to the basics). | The Product Owner: "Release". |
 | 2026-12-26 | **Release v1.5.2** (many notes, still quick). Then keep checking the basics. | The Product Owner: "Continue checking what's there to improve and yes release the new version." |

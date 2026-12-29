@@ -57,7 +57,7 @@ Don't trust us? The code is public. Ask your AI to check it.
 
 ## More, if you want it
 
-- **Follow up** in the note: *Simpler*, *More detail*, or your own words.
+- **Follow up** in the note: *Simpler*, *More detail*, or your own words. Or double-click a line of the answer.
 - **Only a few words?** Select them, click **✎ Ask Margin**.
 - **A picture, a graph, a table?** Point at it, press **Ask**. In PDFs and on websites.
 - **All your notes** on one page, in folders, with search.

@@ -310,6 +310,14 @@ const KINDS = [
   ["a * or _ that's only a character", "2*3*4, 2 * 3, x**2 + y**2, snake_case_name, __init__, 5* hotel, a_b", "<p>2*3*4, 2 * 3, x**2 + y**2, snake_case_name, __init__, 5* hotel, a_b</p>"],
   ["tags never cross", "**a *b** c*", "<p><strong>a *b</strong> c*</p>"],
   ["small letters below and above", "H<sub>2</sub>O, x<sup>2</sup>, <b>x</b>", "<p>H<sub>2</sub>O, x<sup>2</sup>, &lt;b&gt;x&lt;/b&gt;</p>"],
+  ["a formula typed without its signs", "x^2 + y^2 = r^2, 10^-3 m/s^2, e^(-x) and 2^n, x_1 and H_2O", "<p>x<sup>2</sup> + y<sup>2</sup> = r<sup>2</sup>, 10<sup>-3</sup> m/s<sup>2</sup>, e<sup>-x</sup> and 2<sup>n</sup>, x<sub>1</sub> and H<sub>2</sub>O</p>"],
+  ["...and what isn't one", "`x^2`, a ^ b, ^_^, file_1, my_x_1, [^a], a^b@c.d, v_1.2, USB_2, PIN_1", "<p><code>x^2</code>, a ^ b, ^_^, file_1, my_x_1, [^a], a^b@c.d, v_1.2, USB_2, PIN_1</p>"],
+  ["...all of it, never half", "x^0.5, x^-1.5, |x|^2, e^-x, e^-kt, log_2(8), ∫_0^1, x^2+y", "<p>x<sup>0.5</sup>, x<sup>-1.5</sup>, |x|<sup>2</sup>, e<sup>-x</sup>, e<sup>-kt</sup>, log<sub>2</sub>(8), ∫<sub>0</sub><sup>1</sup>, x<sup>2</sup>+y</p>"],
+  ["...in chemistry", "CO_2, C_6H_12O_6, Ca^2+, Na^+ and SO_4^2-.", "<p>CO<sub>2</sub>, C<sub>6</sub>H<sub>12</sub>O<sub>6</sub>, Ca<sup>2+</sup>, Na<sup>+</sup> and SO<sub>4</sub><sup>2-</sup>.</p>"],
+  ["keys, underlined, marked", "Press <kbd>Ctrl</kbd>+<kbd>C</kbd>, <u>now</u>, ==this== and <mark>that</mark>", "<p>Press <code>Ctrl</code>+<code>C</code>, <u>now</u>, <strong>this</strong> and <strong>that</strong></p>"],
+  ["...only when it's that", "a == b == c, if x==1 or y==2, `==a==`, <u onclick=x>y</u>", "<p>a == b == c, if x==1 or y==2, <code>==a==</code>, &lt;u onclick=x&gt;y&lt;/u&gt;</p>"],
+  ["footnotes", "It grew.[^1]\n\n[^1]: A report", "<p>It grew.<sup>1</sup></p><p><sup>1</sup> A report</p>"],
+  ["a quote that's a tip", "> [!TIP]\n> Rest well", "<blockquote><p><strong>Tip</strong><br>Rest well</p></blockquote>"],
   ["&nbsp; and the like", "a&nbsp;b &lt;br&gt; AT&T R&D;", "<p>a&nbsp;b &lt;br&gt; AT&amp;T R&amp;D;</p>"],
   // links
   ["a link", "See [Beam theory](https://a.example/b_(c)?x=1&y=2 \"Title\").", `<p>See ${A("https://a.example/b_(c)?x=1&amp;y=2", "Beam theory")}.</p>`],
@@ -335,6 +343,21 @@ const kinds = await page.evaluate((K) => K.map(([, src]) => window.M.renderMd(sr
 KINDS.forEach(([name, , want], i) => ok(kinds[i] === want, `${name}${kinds[i] === want ? "" : `\n      is     ${kinds[i]}\n      wanted ${want}`}`));
 const cleanKinds = (await check(KINDS.map(([, src]) => src))).filter((r) => r.err || r.problems.length);
 ok(!cleanKinds.length, `...every tag opened is closed, every link safe${cleanKinds.length ? `: ${JSON.stringify(cleanKinds[0])}` : ""}`);
+// ...and none of their signs show while the answer arrives
+const half = await page.evaluate(() => {
+  const s = "Press <kbd>Ctrl</kbd> or <u>now</u>, ==this one== and H<sub>2</sub>O.[^1]\n\n> [!TIP]\n> Rest";
+  return [...s].map((_, i) => MarginMd.md(s.slice(0, i + 1), { live: true })).filter((h) => /&lt;|==|\[/.test(h));
+});
+ok(!half.length, `no half-written sign while it arrives${half.length ? `: ${half.slice(0, 4).join("  ")}` : ""}`);
+// small raised letters in a note's quote don't push its lines apart
+const tall = await page.evaluate(() => {
+  const d = document.body.appendChild(document.createElement("div"));
+  d.innerHTML = `<style>${MarginMd.css}</style><div class="quote" style="font: 13px/18px sans-serif">${MarginMd.line("x^2 and H_2O")}</div>`;
+  const h = d.lastChild.getBoundingClientRect().height;
+  d.remove();
+  return h;
+});
+ok(tall === 18, `a quote with x² in it is as tall as any other (${tall})`);
 // Margin's own pages: headings are headings; into a document, formulas go as written
 ok((await page.evaluate(() => MarginMd.md("## A\n### B", { levels: true }) + MarginMd.md("## A"))) === "<h3>A</h3><h4>B</h4><h4>A</h4>", "on Margin's own pages a heading is a heading");
 ok((await page.evaluate(() => MarginMd.md("It costs $5 and $10, $x<y$ \\[z\\]", { tex: true }))) === "<p>It costs $5 and $10, $x&lt;y$ $$z$$</p>", "for a document, formulas stay as written and prices stay prices");

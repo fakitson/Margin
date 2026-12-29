@@ -384,18 +384,33 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
 }
 
 {
+  // flashcards: a line of a note you asked about stands with its question ("Explain this." alone says nothing)
+  const src = `${read("src/md.js")}\nvar window = globalThis;\n${read("src/cards.js").replace("async function allChats() {", "async function allChats() { return given;")}`;
+  const deck = await vm.runInNewContext(`${src}
+    var given = [{ title: "Tides", notes: [{ title: "Pools", quote: "Pools are salty.", turns: [{ q: "Why?", a: "Sun." }, { q: "Explain this.", on: "Salt stays, $x^2$.", a: "Water leaves." }] }] }];
+    MarginCards.create({ noteTitle: (n) => n.title, levelOf: () => 0, levels: () => [], signed: (t) => t, codeIn: () => null, esc: (t) => t, clip1: (t) => t, toastSeen: () => ({}), toast() {} }).exportCards().then(() => made);`,
+    { Blob: class { constructor([t]) { made.text = t; } }, made: (globalThis.made = {}), URL: { createObjectURL: () => "", revokeObjectURL() {} }, setTimeout() {}, document: { createElement: () => ({ click() {}, remove() {} }), documentElement: { appendChild() {} } } }); // prettier-ignore
+  ok(/<i>Salt stays, \\\(x\^2\\\)\.<\/i><br><b>Explain this\.<\/b><br>Water leaves\./.test(deck.text), "flashcards: a line of a note you asked about stands with its question", deck.text);
+}
+
+{
   // two computers save at once: a question the other copy doesn't have yet goes back in, each time you asked it
   const putBack = vm.runInNewContext(`const wrote = new Map([["n", 1000]]);\n${cut("putBack", read("src/note.js"))}\nputBack`);
   const T = (l) => l.split(" ").filter(Boolean).map((x) => ({ q: x.split("=")[0], a: x.split("=")[1] || "" }));
   const both = (mine, theirs) => { const r = putBack({ id: "n", turns: T(mine) }, { turns: T(theirs) }, 1001); return r && r.map((t) => `${t.q}=${t.a}`).join(" "); }; // prettier-ignore
   ok(both("Why=a Simpler=b Simpler=c", "Why=a Simpler=b") === "Why=a Simpler=b Simpler=c", "two computers: Simpler pressed twice: both answers stay", both("Why=a Simpler=b Simpler=c", "Why=a Simpler=b"));
+  {
+    const on = (l) => l.map(([q, on, a]) => ({ q, on, a }));
+    const r = putBack({ id: "n", turns: on([["Why", undefined, "a"], ["Explain this.", "one", "b"]]) }, { turns: on([["Why", undefined, "a"], ["Explain this.", "two", "c"]]) }, 1001);
+    ok(r && r.length === 3, "...two lines of a note explained at once: both answers stay", r);
+  }
   ok(both("Why=a How=half", "Why=a How") === null && both("Why=a How=b", "Why=a When") === "Why=a How=b When=", "...a question that's asked again isn't there twice, and one that waits stays the last");
 }
 
 // The sentence you double-click in a long paragraph on a website (src/page.js): each list is a
 // paragraph, one string per sentence, and it has to be split exactly there.
 {
-  const sentenceEnds = vm.runInNewContext(`${cut("sentenceEnds", read("src/page.js"))}\nsentenceEnds`);
+  const sentenceEnds = vm.runInNewContext(`${cut("sentenceEnds", read("src/words.js"))}\nsentenceEnds`);
   const split = (t) => sentenceEnds(t).map((end, i, all) => t.slice(i ? all[i - 1] : 0, end).trim());
   for (const [what, ...want] of [
     ["plain sentences", "The tide went out.", "Was it cold?", "Very!", "We stayed until dark."],
@@ -575,7 +590,7 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
     const n = {};
     for (const q of ["one", "two <b>", "three"]) queue.add(n, q);
     const html = queue.html(n);
-    ok(queue.take(n, 1) === "two <b>" && n.queue.map((x) => x.q).join() === "one,three" && /two &lt;b&gt;/.test(html), "the next questions: taken out by their place, and shown as plain text", { n, html });
+    ok(queue.take(n, 1).q === "two <b>" && n.queue.map((x) => x.q).join() === "one,three" && /two &lt;b&gt;/.test(html), "the next questions: taken out by their place, and shown as plain text", { n, html });
     const was = queue.of(n);
     const t = { queue: [{ ...n.queue[0] }, { q: "from the other tab", id: "o" }] };
     queue.keep(t, was);
@@ -586,7 +601,7 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
     const other = { queue: t.queue.slice(0, 2), took: [t.queue[2].id] };
     queue.join(t, other);
     ok(t.queue.map((x) => x.q).join() === "one,from the other tab" && !queue.join(t, other), "...one you took back in another tab goes here too", t);
-    ok(queue.take(n) === "one" && queue.take(n) === "three" && !("queue" in n), "...none left: the note is as it was before", n);
+    ok(queue.take(n).q === "one" && queue.take(n).q === "three" && !("queue" in n), "...none left: the note is as it was before", n);
     ok([null, {}, [], [{}], [null], "x"].every((q) => !("queue" in queue.tidy({ queue: q }))) && queue.tidy({ queue: [{ q: "ok" }, 5] }).queue.length === 1, "...odd ones in storage never keep a note off the page");
   }
   const html = MarginMd.md("# A\n## B\n### C", { levels: true });
@@ -913,4 +928,18 @@ const { claudeKey, mcOf, quizShown } = vm.runInContext("({ claudeKey, mcOf, quiz
   ok(again === "answered: once" && asks === 1, "websites: a question sent again while Claude is at it isn't asked twice", { again, asks });
   const dead = await askOnce({ dead: true }, 8);
   ok(dead === "no: timeout", "websites: a claude.ai tab that gives no sign of life isn't waited for", dead);
+}
+
+// ---------- animations ----------
+// A busy browser starts an animation a moment late. Until then it has to show where it begins, or what
+// glides jumps to its end for one frame and back (seen in 1 of 10 questions on a slow computer).
+{
+  const bare = [];
+  for (const f of fs.readdirSync(path.join(here, "../src")).filter((f) => f.endsWith(".js"))) {
+    const s = read(`src/${f}`);
+    for (const m of s.matchAll(/\.animate\(.*/g)) if (!/fill: [^}]*"(backwards|both)"/.test(m[0])) bare.push(`${f}: ${m[0].slice(0, 90)}`);
+    for (const m of s.matchAll(/fill: "forwards"/g)) bare.push(`${f}: ${m[0]}`);
+    for (const m of s.matchAll(/animation: (?:chip|pop|compose-in|settle|up|drop|fade|box-in|ask-in|dot-in|card-in|toast-in) [^;]*;/g)) if (!/ (backwards|both);/.test(m[0])) bare.push(`${f}: ${m[0]}`);
+  }
+  ok(!bare.length, "what glides or fades in shows where it begins until it starts", bare);
 }

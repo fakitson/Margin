@@ -31,7 +31,7 @@ const waitFor = async (fn, ms = 6000) => {
 // ---------- a lecture of 40 slides, made here by the browser ----------
 const maker = await chromium.launch();
 const mk = await maker.newPage();
-const slide = (i) => `<section><h1>${i}. The normal distribution</h1><p>Line ${i} says how far the values lie from their mean.</p><p>About two in three values are within one deviation of it.</p><svg width="420" height="190" viewBox="0 0 420 190"><path d="M0 180 C120 180 150 20 210 20 S300 180 420 180" fill="none" stroke="#c22" stroke-width="3"/><path d="M0 180H420" stroke="#333"/></svg></section>`;
+const slide = (i) => `<section><h1>${i}. The normal distribution</h1><p>Line ${i} says how far the values lie from their mean.</p><p>About two in three values are within one deviation of it.</p>${i === 40 ? `<p style="width:700px;line-height:1.05">Close lines meet here, one right under the other, as they often do on a slide.</p>` : ""}<svg width="420" height="190" viewBox="0 0 420 190"><path d="M0 180 C120 180 150 20 210 20 S300 180 420 180" fill="none" stroke="#c22" stroke-width="3"/><path d="M0 180H420" stroke="#333"/></svg></section>`;
 await mk.setContent(`<html><head><title>Week 2</title><style>body{margin:0;font:30px/1.4 sans-serif}section{height:720px;padding:50px 70px;box-sizing:border-box;break-after:page}h1{font-size:44px;margin:0 0 20px}</style></head><body>${Array.from({ length: 40 }, (_, i) => slide(i + 1)).join("")}</body></html>`);
 const PDF = await mk.pdf({ width: "1280px", height: "720px" });
 await maker.close();
@@ -77,6 +77,8 @@ const sharp = () =>
 const isSharp = async (ms) => !!(await waitFor(async () => (await sharp()).every((k) => Math.abs(k - 1) < 0.004), ms));
 const goTo = async (n) => (await page.evaluate((n) => scrollTo(0, document.querySelector(`.page[data-page="${n}"]`).offsetTop - 64), n), await wait(150));
 const press = async (id, n = 1) => { for (let i = 0; i < n; i++) await page.evaluate((id) => (document.getElementById(id).click(), new Promise((r) => requestAnimationFrame(r))), id); }; // prettier-ignore
+
+const line = (n = 1) => page.evaluate((n) => { const r = [...document.querySelectorAll(`.page[data-page="${n}"] .textLayer span`)].find((s) => /^Line/.test(s.textContent)).getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; }, n); // prettier-ignore
 
 // ---------- 1. two fingers before the PDF has even arrived ----------
 slow = 1500;
@@ -207,7 +209,7 @@ for (const steps of [0, 3]) {
   await press("zoomIn", steps);
   await isSharp(3000);
   await wait(300);
-  const at = { x: 400, y: 160, width: 480, height: 320 };
+  const at = await page.evaluate(() => { const r = [...document.querySelectorAll('.page[data-page="9"] .textLayer span')].find((s) => /^Line/.test(s.textContent)).getBoundingClientRect(); const whole = (v) => 4 * Math.round(v / 4); return { x: Math.max(40, whole(r.left - 20)), y: Math.max(60, whole(r.top - 60)), width: 480, height: 320 }; }); // prettier-ignore
   const shot = (await page.screenshot({ clip: at })).toString("base64");
   const odd = await page.evaluate(
     async ([shot, at]) => {
@@ -252,6 +254,173 @@ for (let n = 1; n < 40; n += 3) await goTo(n);
 await isSharp(3000);
 const dots = await page.evaluate(() => [...document.querySelectorAll("canvas")].reduce((n, c) => n + c.width * c.height, 0) / 1e6);
 ok(dots < 50, "after a walk through all 40 slides the drawings stay light (under 200 MB)", dots);
+
+// ---------- 7. in the middle of the window ----------
+{
+await page.goto(viewer.replace("week2.pdf", "week3.pdf")); // (no notes on this one)
+await ready();
+const spot = () => page.evaluate(() => {
+  const r = document.querySelector(".page").getBoundingClientRect();
+  const c = document.querySelector("margin-page").shadowRoot.querySelector(".card");
+  const vw = document.documentElement.clientWidth;
+  return { left: Math.round(r.left), right: Math.round(vw - r.right), w: Math.round(r.width), note: c ? Math.round(c.getBoundingClientRect().left - r.right) : null };
+});
+for (const w of [1900, 1440, 1100, 900]) {
+  await page.setViewportSize({ width: w, height: 800 });
+  await wait(400);
+  const rest = await spot();
+  await page.mouse.dblclick(...(await line()));
+  await wait(700);
+  const asked = await spot();
+  ok(Math.abs(rest.left - rest.right) <= 1 && asked.w === rest.w && asked.note > 12 && asked.note < 40 && (w < 1200 || asked.left === rest.left), `${w} wide: the page is in the middle, and a note fits beside it${w < 1200 ? " (the page makes way a little)" : ", without moving it"}`, { rest, asked });
+  await page.keyboard.press("Escape");
+  await wait(1100);
+  const after = await spot();
+  ok(after.note === null && after.left === rest.left, "...and the note gone, it's in the middle again", after);
+}
+await page.setViewportSize({ width: 1440, height: 800 });
+await wait(400);
+
+// ---------- 8. moving the page around ----------
+await pinch(720, 400, 2.6);
+await wait(500);
+const seenAt = () => page.evaluate(() => [Math.round(scrollX), Math.round(scrollY)]);
+const [a0, wide] = [await seenAt(), await spot()];
+ok(wide.w > 1440 && a0[0] > 100, "two fingers in the middle: bigger than the window, and still about the middle", { a0, wide });
+await page.mouse.move(700, 400);
+await page.mouse.wheel(120, 90);
+await wait(300);
+const a1 = await seenAt();
+ok(Math.abs(a1[0] - a0[0] - 120) < 2 && Math.abs(a1[1] - a0[1] - 90) < 2, "two fingers that slide move the page every way", { a0, a1 });
+const blank = await page.evaluate(() => { for (let y = 120; y < innerHeight - 160; y += 20) for (let x = 300; x < innerWidth - 300; x += 40) if (document.elementFromPoint(x, y).closest(".page") && ![-60, 0, 60].some((d) => [-40, 0, 40].some((e) => document.elementFromPoint(x + d, y + e).closest(".textLayer span")))) return [x, y]; }); // prettier-ignore
+await page.mouse.move(...blank);
+await wait(80);
+const hand = await page.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, blank);
+await page.mouse.down();
+await page.mouse.move(blank[0] + 70, blank[1] + 50, { steps: 5 });
+const grabbed = await page.evaluate(() => document.documentElement.classList.contains("moving"));
+await page.mouse.up();
+const a2 = await seenAt();
+ok(hand === "grab" && grabbed && Math.abs(a1[0] - a2[0] - 70) < 2 && Math.abs(a1[1] - a2[1] - 50) < 2, "with the mouse: take the page where there are no words, and move it", { hand, grabbed, a1, a2 });
+ok((await page.evaluate(() => String(getSelection()))) === "", "...nothing gets selected by that");
+await page.click("#zoomLevel");
+await wait(500);
+const [lx, ly] = await line();
+await page.mouse.move(lx, ly);
+await page.mouse.down();
+await page.mouse.move(lx + 150, ly, { steps: 5 });
+await page.mouse.up();
+ok((await page.evaluate(() => String(getSelection()))).length > 4, "...and on words you still select them");
+await page.mouse.click(20, 500);
+
+// ---------- 9. full screen: only the PDF ----------
+const barAt = () => page.evaluate(() => Math.round(document.getElementById("bar").getBoundingClientRect().bottom));
+const state = () => sw.evaluate(async () => (await chrome.windows.getLastFocused()).state);
+await page.keyboard.press("ArrowRight");
+await wait(200);
+await page.click("#full");
+await waitFor(() => page.evaluate(() => document.documentElement.classList.contains("full")));
+await page.mouse.move(700, 500);
+await waitFor(async () => (await barAt()) <= 0, 4000);
+const f = await page.evaluate(() => { const r = document.querySelector('.page[data-page="2"]').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(innerHeight - r.bottom), left: Math.round(r.left), right: Math.round(document.documentElement.clientWidth - r.right), w: Math.round(r.width) }; }); // prettier-ignore
+ok((await state()) === "fullscreen" && (await barAt()) <= 0, "full screen: the bar is gone", [await state(), await barAt()]);
+ok(f.w > 1050 && f.top >= 0 && f.bottom >= 0 && Math.abs(f.left - f.right) <= 1, "...the slide you were at fills it, whole, in the middle", f);
+await page.mouse.move(700, 100);
+await wait(400);
+const near = await barAt();
+await page.mouse.move(700, 4);
+await wait(400);
+const shown = await barAt();
+await page.click("#zoomIn");
+await wait(300);
+ok(near <= 0 && shown === 48 && (await barAt()) === 48, "the mouse at the top: the bar is there, and stays while you use it", { near, shown });
+await page.click("#zoomLevel");
+await page.mouse.move(700, 400);
+await wait(900);
+ok((await barAt()) <= 0, "...and goes when you leave it", await barAt());
+await page.mouse.dblclick(...(await line(2)));
+await wait(700);
+const inFull = await spot();
+ok(inFull.note > 12 && inFull.note < 40, "...a note is beside its line there too", inFull);
+await page.keyboard.press("Escape");
+await wait(300);
+ok((await state()) === "fullscreen", "Esc closes the note first");
+await page.keyboard.press("Escape");
+await waitFor(async () => (await state()) !== "fullscreen");
+await wait(500);
+ok((await state()) !== "fullscreen" && (await barAt()) === 48, "...then it leads out of full screen, and the bar is back", [await state(), await barAt()]);
+}
+
+// ---------- 10. your system is dark: so is the viewer ----------
+{
+  const light = (c) => c.match(/[\d.]+/g).slice(0, 3).reduce((a, b) => a + +b, 0) / 3;
+  const look = async () => (await page.evaluate(() => [document.documentElement, document.getElementById("bar"), document.querySelector("margin-page").shadowRoot.querySelector(".card")].map((e) => getComputedStyle(e).backgroundColor))).map(light); // prettier-ignore
+  const words = await page.evaluate(() => { const r = [...document.querySelectorAll(".textLayer span")].map((s) => [s, s.getBoundingClientRect()]).find(([s, r]) => /^Line/.test(s.textContent) && r.top > 60 && r.bottom < innerHeight - 40)[1]; return [r.left + 60, r.top + r.height / 2]; }); // prettier-ignore
+  await page.mouse.dblclick(...words);
+  await M(".card").first().waitFor();
+  const day = await look();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await wait(600);
+  const night = await look();
+  ok(day.every((v) => v > 200) && night.every((v) => v < 60), "the system turns dark: around the page, the bar and the note turn with it, at once", { day, night });
+  await page.reload();
+  await ready();
+  ok(light(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)) < 60, "...and it opens dark");
+  await page.emulateMedia({ colorScheme: null });
+}
+
+// ---------- 11. zoomed in, and a note needs room ----------
+{
+  await page.setViewportSize({ width: 1890, height: 960 });
+  await wait(400);
+  const at = () => page.evaluate(() => {
+    const r = document.querySelector('.page[data-page="2"]').getBoundingClientRect();
+    const c = document.querySelector("margin-page").shadowRoot.querySelector(".card");
+    const l = [...document.querySelectorAll('.page[data-page="2"] .textLayer span')].find((s) => /^Line/.test(s.textContent)).getBoundingClientRect();
+    const n = c && c.getBoundingClientRect();
+    return { w: Math.round(r.width), left: Math.round(r.left), line: Math.round(l.top + l.height / 2), note: n && [Math.round(n.left - r.right), Math.round(n.width)], sx: scrollX };
+  }); // prettier-ignore
+  const zoomTo = async (wide) => {
+    await page.click("#zoomLevel");
+    await wait(400);
+    const w = (await at()).w;
+    await page.mouse.move(900, 400);
+    for (let left = Math.log(wide / w); Math.abs(left) > 1e-6; left -= Math.sign(left) * Math.min(Math.abs(left), 0.3)) await page.evaluate((d) => document.body.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 * d, ctrlKey: true, clientX: 900, clientY: 400, bubbles: true, cancelable: true })), Math.sign(left) * Math.min(Math.abs(left), 0.3)); // prettier-ignore
+    await wait(600);
+    await goTo(2);
+  };
+  await zoomTo(1820);
+  const before = await at();
+  await page.mouse.dblclick(...(await line(2)));
+  await wait(900);
+  const open = await at();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/room.png` });
+  ok(before.w > 1800 && open.note && open.note[0] > 8 && open.note[1] > 240 && open.left >= 0 && open.w > 1400, "zoomed in, page as wide as the window: it gets a little smaller, and the note is beside it, not over the words", { before, open });
+  ok(Math.abs(open.line - before.line) < 6, "...the line you asked about stays where it was", { before, open });
+  await page.keyboard.press("Escape");
+  await wait(1300);
+  const after = await at();
+  ok(!after.note && Math.abs(after.w - before.w) <= 1, "...the note gone: your own zoom is back", { before, after });
+  await zoomTo(4000);
+  const far = await at();
+  const [x, y] = await line(2);
+  await page.mouse.dblclick(Math.max(60, x), y);
+  await wait(900);
+  ok((await at()).w === far.w, "zoomed in far: your zoom is left alone", { far, now: await at() });
+  await page.keyboard.press("Escape");
+}
+
+// ---------- 12. two lines close together: one even tint ----------
+{
+  await page.click("#zoomLevel");
+  await wait(400);
+  await goTo(40);
+  await wait(300);
+  await page.mouse.dblclick(...(await page.evaluate(() => { const r = [...document.querySelectorAll('.page[data-page="40"] .textLayer span')].find((s) => /^Close lines/.test(s.textContent)).getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; }))); // prettier-ignore
+  await wait(700);
+  const b = await page.evaluate(() => [...document.querySelectorAll(".band.on")].map((x) => x.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  ok(b.length === 2 && b[0][1] - b[1][0] < 0.6 && b[1][0] - b[0][1] < 3, "two lines close together have one even tint: no darker stripe where they meet", b);
+}
 
 await ctx.close();
 server.close();

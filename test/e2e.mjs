@@ -187,6 +187,21 @@ if (welcomeTab) {
   const answer = await T(".card .a").first().innerText();
   ok(near.beside && near.level < 4 && near.wire && answer.length > 40 && answer.length < 220, `...Enter answers it: a short note beside the line, with a line to it (${answer.length} characters)`, JSON.stringify(near));
   ok(waits.there === 1 && (await demo()).line === boxed.line, "...as in a chat: the box becomes the note without a blink, and nothing on the page moves", JSON.stringify([boxed, waits, await demo()]));
+  // a line of the answer itself, as everywhere (src/within.js)
+  ok(/Double-click a line in the answer/.test(await w.locator("#firstSays").innerText()), "...then it says once: a line in the answer can be double-clicked too");
+  await T(".card .a p").first().dblclick({ position: { x: 40, y: 8 } });
+  await w.waitForTimeout(350);
+  const lineIn = await T(".asks-on .about").innerText().catch(() => "");
+  ok(lineIn.length > 10 && !(await T(".more button").first().isVisible().catch(() => false)) && (await T(".foot textarea").evaluate((e) => e.getRootNode().activeElement === e && e.placeholder)) === "Ask, or just press Enter", "...try it: that line sits above the note's own field", lineIn);
+  if (process.env.SHOT) await w.screenshot({ path: `${process.env.SHOT}/welcome-1.png` });
+  await w.keyboard.press("Escape");
+  await w.waitForTimeout(350);
+  ok(!(await T(".asks-on").count()) && (await T(".more button").first().isVisible()), "...Esc takes it away");
+  await T(".card .a p").first().dblclick({ position: { x: 40, y: 8 } });
+  await w.keyboard.press("Enter");
+  await T(".more button").first().waitFor().catch(() => {});
+  ok((await T(".card").count()) === 1 && (await T(".turns > .q .about").innerText().catch(() => "")) === lineIn && !(await T(".asks-on").count()) && (await T(".card .a").last().innerText()).length > 20, "...Enter: the answer comes in the same note, under that line");
+  if (process.env.SHOT) await w.screenshot({ path: `${process.env.SHOT}/welcome-2.png` });
   await T('.more button:has-text("More detail")').click();
   await T(".more button").first().waitFor().catch(() => {});
   ok((await T(".card .a").last().innerText()).length > answer.length * 1.5, "...More detail says more");

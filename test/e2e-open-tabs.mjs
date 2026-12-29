@@ -222,6 +222,30 @@ await ask(claude, "and here?");
 const second = await until(claude, (l) => l.answers.filter((a) => /clamps the beam\.$/.test(a)).length === 2);
 ok(second.notes === 2 && asked.length === 2, "...the question goes out once, and is answered", { notes: second.notes, asked: asked.length });
 
+// ...in the middle of typing a question
+const typed = (page) => page.evaluate(() => [...document.querySelectorAll("margin-notes, margin-page")].flatMap((e) => [...e.shadowRoot.querySelectorAll(".card.composer textarea, .card.asking textarea")]).map((t) => t.value));
+const halfTyped = async (page, line, name, manifest) => {
+  await dbl(page, line);
+  await until(page, (l) => l.boxes === 1, 2000);
+  await page.keyboard.type("What if the");
+  await pause(700);
+  await reload(manifest);
+  await pause(300);
+  const back = await until(page, (l) => l.copies === 1 && l.boxes === 1, 5000);
+  await pause(1200);
+  const l = await look(page);
+  ok(back.boxes === 1 && l.copies === 1 && l.boxes === 1 && (await typed(page)).join() === "What if the", `${name}: updated while you're typing a question: the box is still there, with your words`, { boxes: l.boxes, copies: l.copies, typed: await typed(page) });
+  await page.locator("margin-notes, margin-page").locator(".card.composer textarea, .card.asking textarea").first().click({ timeout: 2000 }).catch(() => {});
+  await page.keyboard.press("Escape");
+  await pause(500);
+  await reload(manifest);
+  await pause(300);
+  await until(page, (l) => l.copies === 1, 5000);
+  await pause(1200);
+  ok(!(await typed(page)).length, `${name}: ...closed, it doesn't come back with the next update`, await typed(page));
+};
+await halfTyped(claude, claude.locator(".font-claude-response p").nth(1), "chat");
+
 // ...in the middle of an answer
 hold = 2500;
 await dbl(claude, claude.locator(".font-claude-response p").nth(1));
@@ -384,6 +408,7 @@ await until(wiki, (l) => l.boxes > 0, 2000);
 await pause(300);
 ok((await look(wiki)).boxes === 1, "...a double-click opens one question box", await look(wiki));
 await wiki.keyboard.press("Escape");
+await halfTyped(wiki, wiki.locator("#lead ~ p").nth(1), "website");
 ok(await sameLoad(wiki), "...all without loading it again");
 // ...the page goes away in the middle of an answer
 await inMargin(() => chrome.storage.local.set({ pageEngine: "claude" }));

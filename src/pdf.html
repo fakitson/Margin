@@ -25,7 +25,7 @@
     }
   }
   * { box-sizing: border-box; }
-  html { background: var(--canvas); overflow-y: scroll; touch-action: pan-x pan-y; } /* (two fingers zoom the PDF: src/pdf.js) */
+  html { background: var(--canvas); overflow-y: scroll; touch-action: pan-x pan-y; overscroll-behavior-x: none; } /* (two fingers zoom the PDF: src/pdf.js) */
   body {
     margin: 0; color: var(--ink); min-height: 100vh;
     font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -78,11 +78,24 @@
 
   .progress { position: fixed; top: 48px; left: 0; height: 2px; width: 0; z-index: 21; background: var(--focus); transition: width .2s ease, opacity .4s ease; }
 
-  /* the pages. --left keeps a margin on the right for Margin's notes when the window is wide */
+  /* full screen: only the PDF. The bar comes with the mouse at the top */
+  .bar { transition: transform .24s cubic-bezier(.3,.7,.2,1); }
+  .full { --over: 16px; }
+  .full .bar:not(.show, :has(:focus-visible)) { transform: translateY(-102%); }
+  .full .progress { top: 0; }
+  #full .in, .full #full .out { display: none; }
+  .full #full .in { display: block; }
+  @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
+
+  /* where there are no words, you take the page and move it */
+  .hand, .hand #pages * { cursor: grab; }
+  .moving, .moving * { cursor: grabbing !important; user-select: none !important; }
+
+  /* the pages. --left: in the middle, or a little aside for a note */
   #pages {
     --dot: 1px; --scale-round-x: var(--dot); --scale-round-y: var(--dot); --total-scale-factor: 1; /* (a dot of your screen, and the zoom: src/pdf.js) */
     display: flex; flex-direction: column; align-items: flex-start; gap: round(var(--total-scale-factor) * 12px, var(--dot));
-    padding: 72px 0 56px; width: max-content; min-width: 100%; transform-origin: 0 0;
+    padding: var(--over, 72px) 0 56px; width: max-content; min-width: 100%; transform-origin: 0 0;
   }
   #pages:empty { display: none; }
   .extent { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
@@ -110,6 +123,7 @@
     position: absolute; margin: -1px -2px -2px; padding: 1px 2px 2px; box-sizing: content-box; pointer-events: none; border-radius: 2px 2px 0 0;
     mix-blend-mode: multiply; background: rgba(217,119,87,.13); box-shadow: 0 1px rgba(217,119,87,.4); transition: background-color .2s ease, box-shadow .2s ease;
   }
+  .band.joins { margin-top: 3px; padding-top: 0; }
   .band.on { background: rgba(217,119,87,.22); box-shadow: 0 1px rgba(217,119,87,.6); }
 
   /* a graph, a table, a picture: a soft frame while you point at it, and while it has a note */
@@ -195,12 +209,13 @@
   <div class="right" id="right" hidden>
     <button class="ib" id="download" title="Download" aria-label="Download"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.8 7.6 8 10.8l3.2-3.2M3 13.5h10"/></svg></button>
     <button class="ib" id="printBtn" title="Print" aria-label="Print"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4.5 6V2.5h7V6M4.5 11.5H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1h-1.5"/><path d="M4.5 9.5h7v4h-7z"/></svg></button>
+    <button class="ib" id="full" title="Full screen" aria-label="Full screen"><svg class="out" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M13.5 2.5l-4.2 4.2M6.5 13.5h-4v-4M2.5 13.5l4.2-4.2"/></svg><svg class="in" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.3 6.7h-4v-4M9.3 6.7l4.2-4.2M2.7 9.3h4v4M6.7 9.3l-4.2 4.2"/></svg></button>
     <button class="switch" id="usual" title="Open this PDF in your browser's own viewer"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h-3v9h9v-3M9 2.5h4.5V7M13.5 2.5 7.5 8.5"/></svg><span id="usualLabel">Open in Chrome's viewer</span></button>
   </div>
 </header>
 <div class="progress" id="progress"></div>
 <main id="pages" aria-label="Pages"></main>
-<div class="hint" id="hint" data-margin-skip><div class="ask"><b>Double-click a line, or a graph.</b><br>The answer appears here.<br><b>Keep</b> the ones you want.</div><div class="how"><b>This PDF is a scan.</b><br>Double-click a page to ask about it.</div></div>
+<div class="hint" id="hint" data-margin-skip><div class="ask"><b>Double-click a line, or a graph.</b><br>An empty spot: the whole page.<br>The answer appears here.</div><div class="how"><b>This PDF is a scan.</b><br>Double-click a page to ask about it.</div></div>
 <section class="center" id="empty" hidden data-margin-skip>
   <div class="card">
     <img src="../icons/128.png" alt="">

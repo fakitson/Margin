@@ -184,6 +184,12 @@ chrome.storage.local.get("saveGptHistory").then(({ saveGptHistory }) => {
   $("saveGptHistory").onchange = () => chrome.storage.local.set({ saveGptHistory: $("saveGptHistory").checked });
 });
 
+// What you asked in your notes goes along with your next message in the chat
+chrome.storage.local.get("tellChat").then(({ tellChat }) => {
+  $("tellChat").checked = tellChat !== false;
+  $("tellChat").onchange = () => chrome.storage.local.set({ tellChat: $("tellChat").checked });
+});
+
 // ---------- Keep your notes: sync and the backup folder ----------
 const hasPicker = typeof window.showDirectoryPicker === "function"; // not in Firefox
 const ago = (t) => {

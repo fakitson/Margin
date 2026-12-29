@@ -77,7 +77,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/Week_3.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES, "/files/again.pdf": LINES, "/files/within.pdf": LINES, "/files/asleep.pdf": LINES, "/files/pinned.pdf": LINES };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -121,23 +121,28 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 const ours = (w) => /\/src\/background\.js$/.test(w.url());
-const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-pdfnotes-")), {
-  ...(process.env.MARGIN_BROWSER ? { executablePath: process.env.MARGIN_BROWSER } : { channel: "chromium" }),
-  headless: true,
-  viewport: { width: 1440, height: 860 },
-  ...(shots ? { deviceScaleFactor: 2 } : {}),
-  ...(process.env.DARK ? { colorScheme: "dark" } : {}),
-  ignoreHTTPSErrors: true,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP school.example:443 127.0.0.1:${port},MAP * ~NOTFOUND`, "--ignore-certificate-errors", "--disable-features=DisableLoadExtensionCommandLineSwitch"],
-});
-const sw = ctx.serviceWorkers().find(ours) || (await ctx.waitForEvent("serviceworker", { predicate: ours }));
-const extId = sw.url().split("/")[2];
-await waitFor(async () => ctx.pages().some((p) => /welcome|popup/.test(p.url())), 4000);
-const page = await ctx.newPage();
-for (const p of ctx.pages()) if (p !== page) await p.close();
-await sw.evaluate(() => chrome.storage.local.set({ web: true, onboarded: true, pageEngine: "claude" }));
-page.on("pageerror", (e) => ok(false, "no errors on the page", e.message));
-page.on("console", (m) => m.type() === "error" && !/favicon|ERR_|net::|status of/.test(m.text()) && ok(false, "no errors in the console", m.text()));
+let ctx, sw, extId, page;
+async function start(more) {
+  ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-pdfnotes-")), {
+    ...(process.env.MARGIN_BROWSER ? { executablePath: process.env.MARGIN_BROWSER } : { channel: "chromium" }),
+    headless: true,
+    ...more,
+    viewport: { width: 1440, height: 860 },
+    ...(shots ? { deviceScaleFactor: 2 } : {}),
+    ...(process.env.DARK ? { colorScheme: "dark" } : {}),
+    ignoreHTTPSErrors: true,
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", `--host-resolver-rules=MAP claude.ai:443 127.0.0.1:${port},MAP school.example:443 127.0.0.1:${port},MAP * ~NOTFOUND`, "--ignore-certificate-errors", "--disable-features=DisableLoadExtensionCommandLineSwitch"],
+  });
+  sw = ctx.serviceWorkers().find(ours) || (await ctx.waitForEvent("serviceworker", { predicate: ours }));
+  extId = sw.url().split("/")[2];
+  await waitFor(async () => ctx.pages().some((p) => /welcome|popup/.test(p.url())), 4000);
+  page = await ctx.newPage();
+  for (const p of ctx.pages()) if (p !== page) await p.close();
+  await sw.evaluate(() => chrome.storage.local.set({ web: true, onboarded: true, pageEngine: "claude" }));
+  page.on("pageerror", (e) => ok(false, "no errors on the page", e.message));
+  page.on("console", (m) => m.type() === "error" && !/favicon|ERR_|net::|status of/.test(m.text()) && ok(false, "no errors in the console", m.text()));
+}
+await start();
 const stored = (k) => sw.evaluate((key) => chrome.storage.local.get(key).then((r) => r[key]), k);
 const shot = async (name) => shots && (await wait(450), await page.screenshot({ path: path.join(shots, `pdfnotes-${name}.png`) }));
 
@@ -264,7 +269,8 @@ ok(at.page === 3, "...and ↑ the one before", at);
   await step(".mb-nextn");
   const f = M(".card.on .foot textarea");
   await page.mouse.move(400, 300);
-  const home = await pill().boundingBox();
+  let home = null;
+  for (let was = null; !home; was = await pill().boundingBox(), await wait(250)) if (was && Math.abs(was.x - (await pill().boundingBox()).x) < 0.5) home = was; // (once it stands still)
   const b = await f.boundingBox();
   // (the window ends just below the note's field)
   await page.setViewportSize({ width: 1440, height: Math.round(b.y + b.height + 14) });
@@ -272,7 +278,7 @@ ok(at.page === 3, "...and ↑ the one before", at);
   await wait(1400);
   const on = await page.evaluate(() => {
     const r = document.querySelector("margin-page").shadowRoot;
-    const hits = [...r.querySelectorAll(".card.on .foot textarea, .card.on .foot [data-act=keep]")].map((e) => {
+    const hits = [...r.querySelectorAll(".card.on .foot textarea")].map((e) => {
       const q = e.getBoundingClientRect();
       const under = r.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
       return q.width && q.bottom < innerHeight ? [e.dataset.act || e.tagName, e.contains(under), under && under.className] : null;
@@ -281,7 +287,7 @@ ok(at.page === 3, "...and ↑ the one before", at);
     return { hits, pill: [p.left, p.right, p.top].map(Math.round), row: [n.left, n.right].map(Math.round), card: [c.left, c.right, c.top, c.bottom].map(Math.round), high: innerHeight };
   });
   await shot("3-small-window");
-  ok(on.hits.length > 1 && on.hits.every((x) => x[1]), "a small window: Margin's own button doesn't lie on your note's field and Keep", on);
+  ok(on.hits.length > 0 && on.hits.every((x) => x[1]), "a small window: Margin's own button doesn't lie on your note's field", on);
   ok(on.row[1] <= on.card[0] && on.row[0] > 0, "...it waits beside the note", on);
   await pill().click();
   ok(await waitFor(() => M(".mb-open").count(), 2000), "...and works there");
@@ -300,13 +306,13 @@ const make = async () => {
   await waitFor(async () => (await tab.locator(".note").count()) > 0, 5000);
   return tab;
 };
-ok(!(await stored("margin-web:https://school.example/files/week2.pdf")), "(none of them is kept)");
+ok((await stored("margin-web:https://school.example/files/week2.pdf")).notes.length === 3, "all of them are saved, without a word");
 {
   const tab = await make();
   const got = await tab.evaluate(() => ({ title: document.getElementById("title").textContent, heads: [...document.querySelectorAll("h2")].map((h) => h.innerText.replace(/\s+/g, " ").trim()), text: document.body.innerText, pics: [...document.querySelectorAll("img.pic")].map((i) => i.naturalWidth) }));
-  ok(got.title === "Your notes · Week 2: Describing data", "Create your notes: one page, named after the lecture", got.title);
+  ok(got.title === "Your notes · week2", "Create your notes: one page, named after the PDF", got.title);
   ok(got.heads.join("|") === "Slide 2 Mean, median and mode|Slide 3 Sales and costs|Slide 5 What to remember", "...slide by slide, with each slide's title", got.heads);
-  ok(/Why do outliers matter\?/.test(got.text) && /How do I find it\?/.test(got.text) && /Costs peak in 2022/.test(got.text), "...what you asked and what you learned, also what you didn't Keep");
+  ok(/Why do outliers matter\?/.test(got.text) && /How do I find it\?/.test(got.text) && /Costs peak in 2022/.test(got.text), "...what you asked and what you learned");
   ok(got.pics.length === 1 && got.pics[0] > 50, "...with the graph you asked about", got.pics);
   ok(/3 notes/.test(got.text) && /5 slides/.test(got.text), "...and how much there is", got.text.slice(0, 200));
   if (shots) await tab.screenshot({ path: path.join(shots, "pdfnotes-3-created.png"), fullPage: true });
@@ -359,9 +365,18 @@ ok(await waitFor(async () => !(await M(".mb-pill:visible").count()), 3000), "ano
 // ---------- 7. a PDF whose name says nothing ----------
 const called = () => page.locator("#name").innerText();
 await open("8412.pdf");
-ok((await called()) === "Week 2: Describing data" && (await page.title()) === "Week 2: Describing data", "\"8412.pdf\", without a title: it's called what its first slide says", await called());
+ok((await called()) === "8412" && (await page.title()) === "8412", "a PDF is called what its file is called", await called());
 await open("Mean%20and%20median.pdf");
-ok((await called()) === "Mean and median", "a file name that says something stays", await called());
+ok((await called()) === "Mean and median", "...spaces and all", await called());
+// last week's slides, reused: inside, this one still says it's week 2. And you have notes on it from when Margin believed that
+{
+  const url = "https://school.example/files/Week_3.pdf";
+  await sw.evaluate((url) => chrome.storage.local.set({ [`margin-web:${url}`]: { title: "Week 2: Describing data", url, pdf: true, updated: 1, by: "x", notes: [{ id: "w3", url, at: "", page: 1, pageTitle: "Week 2: Describing data", quote: "The mean, the median and the mode, and when to trust which.", before: "", title: "Which one", created: 1e12, turns: [{ q: "Why?", a: "It depends." }] }] } }), url);
+  await open("Week_3.pdf");
+  ok((await called()) === "Week_3" && (await page.title()) === "Week_3", "the title inside it is last week's: the file's name counts", [await called(), await page.title()]);
+  const rec = await waitFor(async () => { const r = await stored(`margin-web:${url}`); return r.title === "Week_3" && r; }, 5000);
+  ok(rec && rec.notes.length === 1 && rec.notes[0].pageTitle === "Week_3" && rec.notes[0].turns[0].a === "It depends.", "...and notes you already had there get the right name too", rec || (await stored(`margin-web:${url}`)));
+}
 
 await maker.close();
 // ---------- many open notes, close together ----------
@@ -395,6 +410,119 @@ await maker.close();
   });
   ok(now && now.title === "Note 13" && near(now.top, at.y, 60) && (await wires()).on === 1, "...press a line: its note comes beside it, arrow and all", { now, at, w: await wires() });
   await shot("many-open");
+}
+// ---------- the tab loads again: nothing you asked or typed is gone ----------
+{
+  await open("again.pdf");
+  await askLine(1, "beam 1.", "Why is that?");
+  await askLine(1, "beam 3.", "And this?");
+  await M(".card .foot textarea").last().fill("one more th");
+  const w = await words(1, "beam 5.");
+  await page.mouse.dblclick(w.x, w.y);
+  await box_();
+  await page.keyboard.type("half a quest");
+  const now = () => page.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => [c.querySelector(".a")?.textContent.trim().slice(0, 20) || "", c.querySelector(".field textarea").value, c.matches(".asking")]));
+  const was = await now();
+  await page.reload();
+  await ready();
+  await waitFor(async () => (await M(".card").count()) === 3, 6000);
+  await wait(400);
+  const got = await now();
+  ok(got.length === 3 && JSON.stringify(got) === JSON.stringify(was) && got.some(([, t]) => t === "one more th") && got.some(([, t, a]) => a && t === "half a quest"), "the tab loads again: your answers are there, and what you were typing", { was, got });
+  await page.reload(); // (at once, once more)
+  await ready();
+  await waitFor(async () => (await M(".card").count()) === 3, 6000);
+  ok((await now()).length === 3, "...and once more", await now());
+  await wait(500);
+  ok((await stored("margin-web:https://school.example/files/again.pdf"))?.notes.length === 2, "...the two answers are saved, the box you haven't sent isn't");
+  await page.goto("about:blank");
+  await open("again.pdf");
+  await wait(1500);
+  ok((await M(".card").count()) === 2, "closed and opened again: every answer is back", await now());
+  await goTo(1);
+  const v = await words(1, "beam 2.");
+  await page.mouse.dblclick(v.x, v.y);
+  await box_();
+  await page.keyboard.type("Still coming?");
+  await page.keyboard.press("Enter");
+  await wait(60); // (its answer takes longer)
+  await page.reload();
+  await ready();
+  ok(await waitFor(async () => (await now()).some(([a]) => a) && !(await M(".card.busy").count()), 15000), "loaded again while an answer is on its way: it still comes", await now());
+}
+
+// ---------- double-click a line inside a note: asked about in the same note ----------
+{
+  await open("within.pdf");
+  await askLine(1, "beam 1.", "Why is that?");
+  const p = await page.evaluate(() => {
+    const a = document.querySelector("margin-page").shadowRoot.querySelector(".card .turns > .a");
+    const w = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+    let t = w.nextNode();
+    while (t && !/\p{L}{3}/u.test(t.data)) t = w.nextNode();
+    const r = document.createRange();
+    r.setStart(t, 0), r.setEnd(t, 3);
+    const b = r.getClientRects()[0];
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  });
+  await page.mouse.dblclick(p.x, p.y);
+  await wait(400);
+  const line = await M(".card .asks-on .about").innerText().catch(() => "");
+  ok(line && (await M(".card").count()) === 1 && (await page.evaluate(() => document.querySelector("margin-page").shadowRoot.activeElement?.matches(".foot textarea"))), "double-click a line in a note: it's above that note's own field", line);
+  const had = bodies.length;
+  await page.keyboard.press("Enter");
+  await waitFor(async () => bodies.length > had && !(await M(".card.busy").count()), 15000);
+  ok(/About this part of your answer: /.test(bodies.at(-1).prompt) && (await M(".card").count()) === 1 && (await M(".card .turns > .q .about").innerText()) === line, "...Enter: the answer comes in the same note, under that line", bodies.at(-1).prompt.slice(-400));
+}
+
+// ---------- a pinned note stays, its line scrolls: the arrow between them goes while you scroll ----------
+{
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await open("pinned.pdf");
+  await askLine(1, "beam 2.", "Why is that?");
+  await M(".card [data-act=pin]").first().evaluate((b) => b.click());
+  await wait(500);
+  const seen = () => page.evaluate(() => { const g = document.querySelector("margin-page").shadowRoot.querySelector(".wires .far"); return g ? +getComputedStyle(g).opacity : null; });
+  const still = await seen();
+  await page.mouse.move(300, 500);
+  let during = 1;
+  for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, i % 2 ? -40 : 40); await wait(35); during = await seen(); } // prettier-ignore
+  await wait(600);
+  const after = await seen();
+  ok(still === 1 && during < 0.2 && after === 1, "a pinned note: its arrow goes while you scroll (it never trails behind), and is back when you stop", { still, during, after });
+  await page.evaluate(() => scrollBy(0, 3000));
+  await wait(500);
+  ok((await seen()) === null && (await M(".card.pinned").count()) === 1, "...and there is none once its line has left the screen", await seen());
+}
+
+// ---------- the browser puts the tab to sleep, really ----------
+// (a fresh browser, without a switch only test browsers get: with it, Chrome 153 crashes on every tab put to sleep)
+{
+  await ctx.close();
+  await start({ ignoreDefaultArgs: ["--disable-field-trial-config"] });
+  await open("asleep.pdf");
+  await askLine(1, "beam 1.", "Why is that?");
+  await M(".card .foot textarea").last().click();
+  await page.keyboard.type("one more th");
+  await wait(500);
+  const tabId = await page.evaluate(async () => (await chrome.tabs.getCurrent()).id); // (its address may be hidden from the background)
+  const front = await ctx.newPage();
+  await front.bringToFront();
+  const slept = await sw.evaluate(async (id) => {
+    const s = await chrome.tabs.discard(id);
+    if (!s) return null;
+    await new Promise((r) => setTimeout(r, 500));
+    await chrome.tabs.update(s.id, { active: true });
+    return s.discarded;
+  }, tabId);
+  const back = await waitFor(async () => {
+    for (const p of ctx.pages()) {
+      if (!/asleep\.pdf/.test(p.url())) continue;
+      const got = await Promise.race([p.evaluate(() => document.wasDiscarded && [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => [!!c.querySelector(".a")?.textContent.trim(), c.querySelector(".foot textarea").value])), wait(1500)]);
+      if (got && got.length) return got;
+    }
+  }, 12000);
+  ok(slept === true && JSON.stringify(back) === '[[true,"one more th"]]', "put to sleep by the browser and woken up: your answer is there, and what you were typing", { slept, back });
 }
 await ctx.close();
 server.close();

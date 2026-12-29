@@ -44,6 +44,8 @@ svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: v
 /* lines with notes and the wires to their notes: quiet unless it's the note you're on */
 svg.wires path.w { fill: none; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: .38; }
 svg.wires path.w.on { opacity: .7; }
+svg.wires .far { transition: opacity .22s var(--ease); }
+.rush svg.wires .far { opacity: 0; transition-duration: .05s; }
 /* the noted text: an airy tint that deepens softly to a hairline at its foot (Apple Books-like);
    a touch brighter under the mouse, a little more for the note you're on */
 svg.wires .mk rect { transition: opacity .22s var(--ease); }
@@ -88,12 +90,19 @@ svg.wires .mk.on .u { opacity: .56; }
   display: inline-flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; border-radius: 999px;
   background: #c96442; color: #fff; font-size: 12.5px; font-weight: 600; letter-spacing: -.005em; line-height: 1; white-space: nowrap;
   box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.08), 0 6px 16px rgba(201,100,66,.28); user-select: none;
-  animation: chip .22s var(--spring); transition: left .18s var(--ease), top .18s var(--ease), background .15s ease, box-shadow .15s ease;
+  animation: chip .22s var(--spring) backwards; transition: left .18s var(--ease), top .18s var(--ease), background .15s ease, box-shadow .15s ease;
 }
 .sel-chip .ic { font-size: 12px; opacity: .92; }
 @keyframes chip { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
 .sel-chip:hover { background: #b5532f; box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 2px 4px rgba(0,0,0,.1), 0 8px 20px rgba(201,100,66,.36); }
 .sel-chip:active { transform: scale(.96); }
+/* "2 notes go along", over the chat box while you type */
+.tell { position: absolute; z-index: 4; pointer-events: auto; display: inline-flex; align-items: center; height: 26px; border-radius: 999px; background: var(--paper); box-shadow: var(--ring), 0 2px 10px rgba(0,0,0,.08); animation: chip .22s var(--spring) backwards; }
+.tell button { border: 0; background: none; height: 100%; font: inherit; font-size: 12px; line-height: 1; color: var(--muted); cursor: pointer; border-radius: 999px; white-space: nowrap; transition: color .15s ease; }
+.tell .tell-go { display: inline-flex; align-items: center; gap: 5px; padding: 0 2px 0 10px; }
+.tell .ic { color: var(--focus); }
+.tell .tell-x { padding: 0 9px 0 6px; font-size: 10px; }
+.tell button:hover { color: var(--ink); }
 .root.dark .sel-chip { box-shadow: 0 0 0 .5px rgba(255,255,255,.12), 0 6px 16px rgba(0,0,0,.4); }
 
 /* ---------- notes ---------- */
@@ -108,7 +117,7 @@ svg.wires .mk.on .u { opacity: .56; }
   --card-bg: var(--paper);
   background: var(--card-bg);
   border-radius: 18px; box-shadow: var(--shadow); border: 0;
-  animation: pop .32s var(--ease); transform-origin: 0 0;
+  animation: pop .32s var(--ease) backwards; transform-origin: 0 0;
   transition: box-shadow .25s var(--ease);
   box-sizing: border-box; /* sizes are measured with getBoundingClientRect and saved as is */
   contain: layout paint style; will-change: transform; /* each note paints once and then just moves */
@@ -119,13 +128,13 @@ svg.wires .mk.on .u { opacity: .56; }
 .card.composer { background: var(--glass); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); }
 .card.composer.over:not(.inline) { background: var(--card-bg); } /* (it waits over the text: that mustn't shine through) */
 /* the question box is there the moment you double-click: a quick settle, never a slow fade-in */
-.card.composer { animation: compose-in .1s var(--ease); }
+.card.composer { animation: compose-in .1s var(--ease) backwards; }
 @keyframes compose-in { from { opacity: .6; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
 .card.pinned { box-shadow: var(--shadow-lift); }
 .card.seen { animation: none; }
 .card.dragging { cursor: grabbing; box-shadow: var(--shadow-lift); animation: none; transition: none; }
 .card.dragging, .card.resizing { user-select: none; }
-.card.settle { animation: settle .28s var(--ease); }
+.card.settle { animation: settle .28s var(--ease) backwards; }
 @keyframes settle { from { transform: scale(1.012); } to { transform: none; } }
 .card.flash { animation: flash 1.2s var(--ease); }
 @keyframes flash { 0%, 55% { box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 70%, transparent), var(--shadow); } 100% { box-shadow: var(--shadow); } }
@@ -192,7 +201,7 @@ svg.wires .mk.on .u { opacity: .56; }
   transition: color .15s ease;
 }
 .quote b { display: none; }
-.quote .katex { font-size: 1em; }
+:is(.quote, .q) .katex { font-size: 1em; }
 .body .quote { margin: 1px 0 12px; }
 .body .quote:hover { color: var(--ink); }
 .grip {
@@ -386,8 +395,6 @@ ${window.MarginMd.css}
 .card:hover .icon { color: var(--muted); }
 .icon:hover, .card:hover .icon:hover { background: var(--chip); color: var(--ink); }
 .icon.done, .card:hover .icon.done { color: #2f9e6e; }
-.keep { white-space: nowrap; font-size: 12px; }
-.keep.on { color: var(--accent); font-weight: 600; }
 .send {
   border: 0; background: var(--focus); color: #fff; font: inherit; font-weight: 600; font-size: 13px;
   border-radius: 999px; padding: 6px 14px; cursor: pointer; transition: filter .15s ease, transform .15s var(--spring);
@@ -519,7 +526,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 .palette {
   position: absolute; pointer-events: auto; display: grid; grid-template-columns: repeat(4, 22px); gap: 8px; padding: 10px;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-radius: 16px; box-shadow: var(--shadow-lift); z-index: 2147483000; animation: pop .22s var(--ease); transform-origin: 21px 0;
+  border-radius: 16px; box-shadow: var(--shadow-lift); z-index: 2147483000; animation: pop .22s var(--ease) backwards; transform-origin: 21px 0;
 }
 .palette.up { transform-origin: 21px 100%; }
 .root.dark .palette { background: rgba(56,55,52,.96); } /* a step lighter than the note under it */
@@ -544,7 +551,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 .welcome {
   position: absolute; right: 16px; bottom: 58px; width: max-content; max-width: min(360px, calc(100vw - 32px)); box-sizing: border-box; pointer-events: auto;
   background: var(--glass-strong); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-radius: 18px; box-shadow: var(--shadow-lift); padding: 14px 16px 12px; font-size: 13px; animation: up .45s var(--spring); transform-origin: 90% 100%;
+  border-radius: 18px; box-shadow: var(--shadow-lift); padding: 14px 16px 12px; font-size: 13px; animation: up .45s var(--spring) backwards; transform-origin: 90% 100%;
 }
 @keyframes up { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
 .welcome > b { display: block; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
@@ -559,15 +566,15 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
   position: absolute; top: 14px; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: min(460px, calc(100vw - 32px)); box-sizing: border-box; pointer-events: auto;
   background: color-mix(in srgb, var(--ink) 90%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   color: var(--bg); padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 500; line-height: 1.4; box-shadow: var(--shadow-lift);
-  display: flex; gap: 12px; align-items: center; z-index: 2147483001; animation: drop .32s var(--spring);
+  display: flex; gap: 12px; align-items: center; z-index: 2147483001; animation: drop .32s var(--spring) backwards;
   transition: opacity .2s ease, transform .2s ease;
 }
 .toast.out { opacity: 0; transform: translateY(-6px); }
 /* the share card: shown at a proud moment, or from 🔥 in your notes */
-.mcard-wrap { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.28); pointer-events: auto; z-index: 2147483002; animation: fade .2s ease; transition: opacity .18s ease; }
+.mcard-wrap { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.28); pointer-events: auto; z-index: 2147483002; animation: fade .2s ease backwards; transition: opacity .18s ease; }
 .mcard-wrap.out { opacity: 0; }
 @keyframes fade { from { opacity: 0; } }
-.mcard { width: min(560px, calc(100vw - 32px)); box-sizing: border-box; background: var(--paper); color: var(--ink); border-radius: 18px; padding: 14px; box-shadow: var(--shadow-lift); animation: drop .32s var(--spring); }
+.mcard { width: min(560px, calc(100vw - 32px)); box-sizing: border-box; background: var(--paper); color: var(--ink); border-radius: 18px; padding: 14px; box-shadow: var(--shadow-lift); animation: drop .32s var(--spring) backwards; }
 .mcard-pic { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 .5px var(--line); }
 .mcard-note { margin: 10px 4px 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .mcard-acts { display: flex; gap: 8px; margin-top: 12px; }
@@ -581,7 +588,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 .dark .toast-act { color: #b4532f; }
 
 @media (prefers-reduced-motion: reduce) {
-  .card, .palette, .welcome, .toast, .sel-chip, .card.settle { animation: none !important; }
+  .card, .palette, .welcome, .toast, .sel-chip, .tell, .card.settle { animation: none !important; }
   .hover-mark, .go, .hb, .dot, .sw, .pin, .toast, svg.wires .mk rect { transition: none; }
 }
 `;

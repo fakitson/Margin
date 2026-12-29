@@ -313,6 +313,7 @@
     // Worth one more try in a fresh chat: a hiccup, not your limits or your login.
     const TRANSIENT = /went wrong|network|error|timed? ?out|connection|failed|unavailable|try again/i;
     const NOT_TRANSIENT = /limit|too many|unusual|upgrade|log ?in|sign ?in|quota|capacity|plan/i;
+    const isHiccup = (says) => !!says && TRANSIENT.test(says) && !NOT_TRANSIENT.test(says);
     // A login wall: no chat box, but "Log in" / "Sign in" on screen.
     const LOGIN = /^(log ?in|sign ?in|login|anmelden|se connecter|connexion|iniciar sesión|acceder|accedi|entrar|inloggen|zaloguj się|войти|ログイン|登录|登入|로그인)$/i;
     const loginWall = () =>
@@ -378,7 +379,7 @@
       const seen = pageProblem();
       const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice();
       if (limit) return post({ id, error: limitMsg(limit), step: "limit" });
-      const transient = !!seen && TRANSIENT.test(seen) && !NOT_TRANSIENT.test(seen);
+      const transient = isHiccup(seen);
       post({ id, error: seen ? `${NAME} says: ${quote(seen)}` : says, step: "failed", transient });
     };
 
@@ -924,6 +925,8 @@
       if (typed === LONG || (got && prompt.length > 2000 && got < 0.8 * squash(prompt).length)) return tooMuch(id);
       if (!boxText(box)) return fail(id, NOT_SENT, `typing: ${typed}`);
       const head = squash(prompt).slice(0, 24);
+      if (chatNow()) homeIs(id, chatNow(), lastAsked()); // (a follow-up)
+      else homes.delete(id);
       // everything on the page now is "before": the answer will be new
       const old = new WeakSet(document.body.querySelectorAll("*"));
       for (const m of messages(`${SITE.users}, ${SITE.replies}`)) had.add(idOf(m));
@@ -1038,7 +1041,7 @@
       askedHere = true;
       post({ id, sent: true });
       if (document.activeElement === box) box.blur();
-      return readReply(id, wantUrl, head, old, up);
+      return readReply(id, wantUrl, head, old, up, prompt);
     }
 
     const chatUrlNow = () => (/\/(c|chat|app)\/[0-9a-z-]{8,}/i.test(location.pathname) ? location.origin + location.pathname : null);
@@ -1061,7 +1064,33 @@
     // TeX that the page hasn't typeset (yet), the first of it: in a fresh tab the part that does it
     // comes late. "" if there is none.
     const rawTex = (t) => (t.replace(/```[^]*?```|`[^`\n]*`|\$\$[^]*?\$\$|\$[^$\n]*\$/g, (m) => " ".repeat(m.length)).match(/^[^]*?\\[A-Za-z]{2}/) || [""])[0];
-    async function readReply(id, wantUrl, head, old, up = goUp(head, old)) {
+    // Is this the chat your question went to? You may open another one in this tab: its answers aren't
+    // yours. By the id in its address, once it has one (homes: reqId -> id); a temporary chat has none:
+    // then your question has to be in it (its first words, and yours: Margin's questions all start the
+    // same).
+    const homes = new Map();
+    const homeIs = (id, here, last) => homes.get(id) === here || (homes.set(id, here), post({ id, home: here, last })); // (Margin's background part knows it too, if the page goes)
+    const chatNow = () => (chatUrlNow() || "").split("/").pop();
+    const bare = (s) => String(s || "").replace(/[^\p{L}\p{N}]/gu, ""); // (a site may show **bold** or `code` as such)
+    const holds = (prompt, closely) => {
+      const [, own] = String(prompt || "").split("My question about that part:");
+      const says = [bare(prompt).slice(0, 24), closely ? bare(own).slice(0, 40) : ""];
+      return !says[0] || messages(SITE.users).some((m) => ((t) => says.every((x) => t.includes(x)))(bare(m.textContent)));
+    };
+    const lastAsked = () => bare((lastOf(messages(SITE.users)) || {}).textContent).slice(0, 5000); // the newest question in the chat (all of it: Margin's own words can come first)
+    let doubt = 0; // since when it doesn't seem to be (nothing is read meanwhile)
+    const strayed = (id, prompt, wantUrl) => {
+      const here = chatNow();
+      doubt = here && here !== homes.get(id) ? doubt : 0;
+      if (!here || here === homes.get(id)) return false;
+      if (homes.has(id)) return true;
+      const own = wantUrl || /temporary|incognito/.test(location.search); // (one that has an address)
+      if (userMsgs() > 0 && !holds(prompt, !own)) return Date.now() - (doubt = doubt || Date.now()) > 1000;
+      doubt = 0;
+      if (own) homeIs(id, here);
+      return false;
+    };
+    async function readReply(id, wantUrl, head, old, up = goUp(head, old), prompt = "") {
       // your question in the chat: the one message of yours that's new (if you asked the same
       // before, the last one with its words)
       const question = () => {
@@ -1114,6 +1143,8 @@
       let limitSince = 0;
       const askedAt = Date.now();
       const started = await waitFor(() => {
+        if (strayed(id, prompt, wantUrl)) return "elsewhere";
+        if (doubt) return null;
         if (targets().length) return "ok";
         if (saysTooLong()) return "problem";
         up.look();
@@ -1132,6 +1163,7 @@
         return null;
       }, READ_MS);
       if (started === "login") return post({ id, error: LOGIN_MSG, step: "login" });
+      if (started === "elsewhere") return post({ id, elsewhere: true });
       if (started !== "ok") return fail(id);
       up.back();
 
@@ -1146,6 +1178,7 @@
       problemSince = 0;
       limitSince = 0;
       let cutOff = false; // stopped part way: you get what arrived, marked unfinished
+      let hiccup = false; // ...by an error of the site's that may be gone in a moment
       let raw = "";
       let rawSince = 0;
       let doneAt = 0;
@@ -1187,6 +1220,11 @@
       };
       for (;;) {
         frame();
+        if (strayed(id, prompt, wantUrl)) return post({ id, elsewhere: true });
+        if (doubt) {
+          await nextWake(250);
+          continue;
+        }
         const ts = targets();
         const now = Date.now();
         lastRead = now;
@@ -1249,6 +1287,7 @@
           if (now - problemSince > 1500 && quiet > 1500) {
             if (last) {
               cutOff = true; // keep what arrived, said to be unfinished
+              hiccup = isHiccup(pageProblem()) && !limitNotice() && !loginAsked();
               break;
             }
             return fail(id);
@@ -1281,12 +1320,12 @@
       if (!last) return fail(id);
       // The site moves a new saved chat to its own address (…/c/<id>, /chat/<id>, /app/<id>) once it starts.
       const chatUrl = wantUrl ? url || chatUrlNow() || (await waitFor(chatUrlNow, 1500)) : null;
-      post({ id, text: last, done: true, chatUrl, cutOff });
+      post({ id, text: last, done: true, chatUrl, cutOff, transient: hiccup });
     }
 
     // The question went out and the site moved the new chat to its own address (a fresh page):
     // read the answer there.
-    async function waitOnly(id, wantUrl, prompt) {
+    async function waitOnly(id, wantUrl, prompt, home, seen, last) {
       asking = norm(prompt);
       await clearBlockers();
       const old = new WeakSet();
@@ -1296,9 +1335,18 @@
       const box = !ok && composer();
       if (box && boxText(box) && realKeysFirst) ok = (await realKeys(box)) === "real keys" && (await waitFor(went, 8000));
       if (!ok) return fail(id, NOT_SENT, "the question didn't show up in the chat");
+      // Another chat, that you opened in this tab? Its answers aren't yours: not read. (Your own words
+      // count only if you're looking at this tab (seen): the site may show them differently.)
+      // The chat fills in bit by bit: before your question is there, the last answer is an older one.
+      // As long as the one before yours still is the newest, yours isn't there (a long one may be cut short).
+      const older = () => ((now) => !!last && !!now && (now.startsWith(last) || last.startsWith(now)))(lastAsked());
+      const there = (!home || chatNow() === home) && (await waitFor(() => holds(prompt, !home && seen) && !older(), 8000));
+      if (home ? chatNow() !== home : !there && userMsgs() > 0) return post({ id, elsewhere: true });
+      if (!there && older()) return post({ id, lost: true }); // (the page went before the site had kept yours)
+      if (chatNow()) homeIs(id, chatNow());
       askedHere = true;
       post({ id, sent: true });
-      return readReply(id, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old);
+      return readReply(id, wantUrl, prompt ? squash(prompt).slice(0, 24) : null, old, undefined, prompt);
     }
 
     const run = (reqId, job) => {
@@ -1306,12 +1354,12 @@
       busy = busy
         .then(job)
         .catch((err) => fail(reqId, NOT_SENT, String((err && err.stack) || err)))
-        .finally(() => working.delete(reqId));
+        .finally(() => (working.delete(reqId), homes.delete(reqId), (doubt = 0)));
     };
     chrome.runtime.onMessage.addListener((m, _sender, reply) => {
       if (!m || window.__marginRetiredWorker) return;
       if (m.type === "gpt-do-ask") run(m.reqId, () => ask(m.reqId, m.prompt, !!m.wantUrl, m.image || null));
-      else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt));
+      else if (m.type === "gpt-do-wait") run(m.reqId, () => waitOnly(m.reqId, !!m.wantUrl, m.prompt, m.home, !!m.seen, m.last));
       else if (m.type === "gpt-tick") {
         // Margin's background part checks this tab still has the question, and wakes it up
         frame();
@@ -1432,11 +1480,13 @@
   }
   const show = (project = gptProject()) => chrome.runtime.sendMessage({ type: "gpt-show", project }).then((r) => !!(r && r.shown)).catch(() => false);
   const forget = (key) => chrome.runtime.sendMessage({ type: "gpt-forget", key }).catch(() => {});
+  // the note is deleted (false), or back (true): its question isn't asked a second time meanwhile
+  const want = (key, yes) => chrome.runtime.sendMessage({ type: "note-want", key, yes }).catch(() => {});
 
   // soft: only if no note's chat is held there (pointing at a line, not opening the question box)
   const warm = (project = gptProject(), soft = false) => chrome.runtime.sendMessage({ type: "gpt-warm", project: project || null, soft: !!soft }).catch(() => {});
 
-  window.MarginHelper = { send, show, forget, warm };
+  window.MarginHelper = { send, show, forget, want, warm };
   role.then((isWorker) => {
     if (!isWorker) return;
     startWorker();

@@ -100,6 +100,52 @@
 ## After v1.5.3
 
 - **Tests on the release:** ours 72 of 72. GitHub's had reds; it went out before they ended, on the Product Owner's word.
-- **One led to a real bug:** a follow-up could vanish with two computers. Fixed, not released yet.
+- **One led to a real bug:** a follow-up could vanish with two computers. In v1.5.4.
 - **The others were the tests' own fault.** Fixed.
-- **The welcome page** missed a very quick first double-click. Fixed, not released yet.
+- **The welcome page** missed a very quick first double-click. In v1.5.4.
+- **Nothing jumps when the answer comes in,** on a busy computer too. Fixed, not released yet.
+- **A half-typed first question survives a reload** a tab that went to sleep, or an update of Margin. Not released yet.
+- **GitHub stopped running our tests** on Dec 28: billing, says GitHub. Full runs happen here until that's sorted.
+- **Undo waits for your mouse** on websites and in PDFs too. Not released yet.
+- **Websites, small window:** a note beside a fact box leaves its paragraph free. Not released yet.
+- **Dark mode:** a page turns dark, the notes turn with it, at once. Not released yet.
+- **Big notes:** just start typing, and the cursor comes back when you close it. Not released yet.
+- **Type on, always:** a button in a note no longer takes the cursor away. Not released yet.
+- **Quick questions in the box:** what you'd begun to type stays, and so does the cursor. Not released yet.
+- **Close the question box (Esc or ✕):** your words come back when you double-click that line again. Not released yet.
+- **Small window on a website:** the note you're in stays on the screen. Printing, big text and snapping to half were fine already. Not released yet.
+- **Formulas:** about 110 awkward ones tried, a handful looked wrong, now right: rows that lost a backslash, `&lt;`, `\pmatrix`, plain x^2 and H_2O. Not released yet.
+- **Formulas, second look:** plain ones also in titles and quotes, and chemistry (CO_2, Ca^2+). Not released yet.
+- **Formulas, third look:** a plain one no longer shows half (`10^-`) while the answer arrives, and very long nonsense text can't slow a page down. Not released yet.
+- **Stray signs:** 52 kinds of answer text tried; keys, underlined, marked, tips and footnotes showed their signs, now drawn. Not released yet.
+- **Your own questions:** a formula in one is drawn now, in the title as well. Not released yet.
+- **Websites that get edited:** a note keeps its line when a word in it changes. Not released yet.
+- **Checked, all fine:** copying, 200 % zoom, 24 shapes of text on websites, ten languages. Looking for a changed line no longer slows a huge page (0.27 s, never released; now as before). Not released yet.
+- **Chats:** a footnote's little number no longer ends up in your line ("down1"). 26 shapes of text in an answer checked. Not released yet.
+- **Websites:** double-click a line again and your half-typed question is back. Found by a script that uses Margin at random (16 short runs in a Claude and a Gemini chat, on a website and in the PDF viewer: no errors, no notes lost, no question without an answer). Not released yet.
+- **Websites:** several half-typed questions all survive a reload, not just the last. ChatGPT chats used at random too: nothing broken. Not released yet.
+- **PDFs:** answers you didn't *Keep* went on every reload, also when the browser had put the tab to sleep. Now only when you close the PDF, as Margin says. Checked with a tab the browser really put to sleep: the first try wrote too late for that. Not released yet.
+- **Tabs put to sleep, for real:** chats and websites checked too. Your answers, what you were typing and an answer on its way are all there. Nothing to fix; new check in `e2e-next-question`.
+- **The browser restarts and brings your tabs back:** answers and half-typed words are there, in chats, on websites and in PDFs. After a crash too, in the chat; in the other two runs the test browser didn't bring the tab back. Tried by hand, nothing to fix.
+- **New, asked for by the Product Owner: double-click a line inside a note.** It sits above that note's field; Enter explains it; the answer comes in the same note, under that line. Chats, websites, PDFs. One shared file (`src/within.js`). Checks in `e2e-next-question`, `e2e-pdf-notes` and `unit-pure`. Not released yet.
+- **Both halves of v1.5.5 are one now:** "never the wrong answer" (the other session, [pull request 77](https://github.com/fakitson/margin/pull/77)) is in this branch too. Tested together: 73 suites, 4,571 checks, all pass. No release yet: GitHub runs no jobs until billing is sorted.
+- **Tidy under random use:** eleven random-use runs with the new double-click (chats and websites). No tint left behind, no question without its line, no note lost.
+- **Websites: a follow-up in a short note no longer makes the answer hop** (30 px up, then back). Measured frame by frame: the line you double-click in a note doesn't move a pixel either.
+- **The welcome page teaches the new double-click.** After your first answer it says: "Still stuck? Double-click a line in the answer too." And it works there, in the practice note.
+- **The new double-click when things go wrong:** the answer breaks off, you reload half-way, delete and undo, fold: the line is always still with its question. Fixed: a triple-click selects the whole paragraph to copy (also with formulas), and Esc takes the line away wherever the cursor is.
+- **Dark notes on every dark page.** Newer sites write their colours in a new way; Margin gave them white notes. Fixed. Also looked at, all fine: the new double-click in Arabic, in tables, code and lists, in dark, and several in a row on ChatGPT and Gemini.
+- **Habits of modern websites, one by one** (zoomed, own scrolling, translated, right to left…): the box opens beside the line on 25 of 30. One gap, fixed: sites that block copying with a script. Left on purpose: a site that uses the double-click itself keeps it. Two weren't really tested (the line was out of sight), nor was a site that grabs the cursor back.
+- **Pop-up windows that keep the cursor inside:** you couldn't type in Margin's box there. Now it stands in the window, as it already did in the browser's own kind. The note is right beside the window, also a tiny one. Tried on copies of how four common toolkits do it, not on real sites. Left: a page where one field grabs the cursor back all the time, without a window. Rare.
+- **Sites with keyboard shortcuts:** six ways of listening tried. In five, letters or your Enter went missing. All fixed, as long as the site doesn't listen at the very top before Margin loads.
+- **What a site does after you've asked:** nine things tried (page swapped, rewritten, redrawn every moment, own scrolling…). The note stayed beside its line in all nine. In two the tint went; fixed.
+- **Sites that block copying, again:** you couldn't copy from Margin's own note on the stricter ones, nor paste into its box. Fixed.
+- **Using a note on stubborn sites:** scroll, Simpler, pin, big, type, on six kinds of site. Four were fine. Fixed: sites that swallow every click, and sites that scroll by their own code.
+- **PDF viewer, as the Product Owner asked:** the page in the middle at every window size, drag to move, full screen with a bar that hides. Touchpad zoom already worked in the tests (made-up fingers), and still does. Not tried on a real touchpad.
+- **PDFs zoomed in:** a note lay over the text. Now the page makes room, and goes back after.
+- **PDFs: no *Keep* any more.** Every note is saved, ✕ takes one off (the Product Owner's wish). A half-typed follow-up still survives a sleeping tab.
+- **A pinned note's arrow** fades while you scroll. It trailed up to 340 px behind on a busy page, filmed frame by frame.
+- **Notes to chat** (the Product Owner's yes): what you asked in Margin goes along with your next message in the main chat, where you see it (`src/tell.js`). Checked offline with the real editors of Claude, ChatGPT and Gemini; not on the real sites.
+- **The whole slide:** a double-click on an empty spot did that already. Now the first-time line says so.
+- **PDFs know your course** (the Product Owner's wish): asked inside the Claude or ChatGPT project you have open. Checked offline; not on the real sites.
+- **PDFs have their file's name** (the Product Owner's bug: week 3 was called week 1). Notes from before get it too.
+- **Tests: the "tab put to sleep" checks crashed Chrome 153 on GitHub.** The cause: `--disable-field-trial-config`, a switch only test browsers get. They run without it now.

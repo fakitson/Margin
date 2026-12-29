@@ -1,6 +1,6 @@
 # Try Margin on the real sites
 
-Ten minutes, on **v1.5.4**. Our tests run on copies of the sites. Only you can try the real ones, logged in.
+Ten minutes, on **v1.5.5**. Our tests run on copies of the sites. Only you can try the real ones, logged in.
 
 **Install:** [margin.zip](https://github.com/fakitson/Margin/releases/latest), unzip over your old folder. On `chrome://extensions`, press ↻ on Margin. Open chats get it by themselves.
 
