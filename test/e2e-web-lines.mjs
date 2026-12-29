@@ -1490,6 +1490,13 @@ await clearAll();
   ok(got.join("|") === "Why it bends|The wall holds one end of it.|All of this is what we call a cantilever", "a button after a line isn't part of it; one that's a word of the sentence is", got);
   const locked = await pick("#locked", "select");
   ok(locked === "Nobody may select this text here, but you can still ask about it.", "a site that lets nobody select its text: a double-click still asks about the line", locked);
+  // (the same, done by a script: song texts, some newspapers)
+  for (const how of ["mousedown", "selectstart"]) {
+    await page.evaluate((how) => ((window.__stop = (e) => e.preventDefault()), document.addEventListener(how, window.__stop), document.querySelector("#locked").parentElement.style.removeProperty("user-select")), how);
+    const got = [await pick("#locked", "select"), await pick("#label", "Zoom"), await pick("#drag", "card")];
+    await page.evaluate((how) => (document.removeEventListener(how, window.__stop), (document.querySelector("#locked").parentElement.style.userSelect = "none")), how);
+    ok(got[0] === locked && !got[1] && !got[2], `...also when a script stops it (${how}): the line, not a label or a card you drag`, got);
+  }
   const apps = [await pick("#label", "Zoom"), await pick("#drag", "card")];
   ok(!apps.join(""), "...but not on a label, or on something you drag", apps);
 }

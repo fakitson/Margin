@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Sites that block copying (song texts, some newspapers): the double-click did nothing** (found Dec 29) | Fixed. Next release | Margin asked the browser which word you picked. Those sites stop that. | Margin looks under your mouse itself. Labels, buttons and things you drag stay the site's. New check in `e2e-web-lines`. |
 | **Dark websites: a glaring white note on some of the newer ones** (found Dec 29) | Fixed. Next release | New sites write their colours in a new way (`oklch`). Margin only read the old one. | Margin reads them all now, in chats too. New check in `e2e-next-question`. |
 | **Notes: triple-click a paragraph with a formula, and you copy only half of it** (found Dec 29) | Fixed. Next release | The browser stops at the first formula. | Margin selects the whole paragraph. New check in `e2e-next-question`. |
 | **Websites: ask on in a short note, and the answer hops up and slides back** (found Dec 29, measured frame by frame) | Fixed. Next release | The note scrolled to your question while it was still growing. A moment later there was room, and it slid back. | It counts the room that's coming. New check in `e2e-next-question`. |

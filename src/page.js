@@ -987,7 +987,7 @@ ${globalThis.MarginMd.css}
     const f = formulaOf(el);
     if (!f && (el instanceof SVGElement || getComputedStyle(el).cursor === "pointer")) return null;
     const sel = getSelection();
-    const locked = !f && !PDF && getComputedStyle(el).userSelect === "none"; // the site lets nobody select its text
+    const locked = !f && !PDF && (sel.isCollapsed || getComputedStyle(el).userSelect === "none"); // the site lets nobody select its text (or a script of its own stops it)
     if (locked && !/^(auto|text|default)$/.test(getComputedStyle(el).cursor)) return null;
     const r = locked ? wordUnder(e) : sel.rangeCount ? sel.getRangeAt(0) : null;
     const picked = norm(locked ? r : sel);
