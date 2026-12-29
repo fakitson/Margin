@@ -2,7 +2,7 @@
 // viewer as always, with a small "Open with Margin" button in its corner; Margin's viewer opens it
 // fast; double-click a line, press Enter, and the answer arrives beside it from a stand-in
 // claude.ai. Also: which line you get (two columns, lists, tables, formulas), what the AI is sent,
-// Keep (only kept notes are saved and come back), switching back to the browser's viewer, the
+// every note is saved and comes back (the X takes it off), switching back to the browser's viewer, the
 // button's ✕, Margin off, Your notes, a PDF from your computer, PDFs that can't be opened,
 // right-click → Ask Margin in the browser's viewer, links, zoom, download, print, narrow windows.
 // Run: node test/e2e-pdf.mjs   (--shots: screenshots into test/out)
@@ -380,9 +380,7 @@ ok(true, "the answer arrives in a note");
 const card = await M(".card").boundingBox();
 ok(card && card.x >= pg1.x + pg1.width && near(card.y, first.at.top, 60), "beside its line", { card, line: first.at });
 ok((await M(".card .title").innerText()) === "The steady-flow energy equation", "with a title of its own");
-ok((await M(".card .keep").textContent()).trim() === "Keep", "and a Keep button");
-await M(".toast").waitFor({ timeout: 4000 }).catch(() => {});
-ok(/^Keep the notes you want/.test(await M(".toast").innerText().catch(() => "")), "once, a word on Keep: the rest go when you close the PDF");
+ok((await M(".card .foot button").count()) === 1 && !/keep/i.test(await M(".card").innerText()), "nothing to decide: no Keep button", await M(".card").innerText());
 await shot(page, "5-note-beside-line");
 
 // ---------- 4. what the AI got ----------
@@ -394,22 +392,16 @@ ok(/Make the answer fit this text, not the subject in general/.test(asked.prompt
 ok(!/chrome-extension|Open in|Double-click a line|Keep this note/.test(asked.prompt), "nothing of the viewer's own buttons or Margin's notes gets in");
 ok(!(asked.files || []).length, "a line of words goes without a picture");
 
-// ---------- 5. Keep: only kept notes are saved, and come back ----------
+// ---------- 5. every note is saved, and comes back ----------
 const KEY = "margin-web:https://school.example/files/lecture.pdf";
-await page.waitForTimeout(500);
-ok((await stored(KEY)) === undefined, "a note you don't keep isn't saved anywhere");
+const x = (card) => card.locator('[data-act="del"]').evaluate((b) => b.click());
+const saved = await waitFor(async () => (await stored(KEY)) || null, 4000);
+ok(saved && saved.pdf === true && saved.notes.length === 1 && saved.notes[0].page === 1 && saved.title === "ME 201 Lecture Notes", "it's saved by itself, with the PDF and its page", saved && { title: saved.title, n: saved.notes.length, page: (saved.notes[0] || {}).page });
 const halfTyped = () => sw.evaluate(() => chrome.storage.local.get(null).then((all) => Object.entries(all).filter(([k]) => k.startsWith("typing:")).map(([, v]) => v.text)));
 await M(".card .foot textarea").fill("And half");
-await page.waitForTimeout(600);
-ok(!(await halfTyped()).length, "...nor what you half typed in it", await halfTyped());
-await M(".card .keep").click();
-await page.waitForTimeout(500);
-ok((await halfTyped()).join() === "And half", "...only once you keep it", await halfTyped());
+ok(await waitFor(async () => (await halfTyped()).join() === "And half", 3000), "...and what you half typed in it", await halfTyped());
 await M(".card .foot textarea").fill("");
-const kept = await stored(KEY);
-ok(kept && kept.pdf === true && kept.notes.length === 1 && kept.notes[0].keep === true && kept.notes[0].page === 1 && kept.title === "ME 201 Lecture Notes", "Keep saves it with the PDF, and its page", kept && { title: kept.title, n: kept.notes.length, page: (kept.notes[0] || {}).page });
-ok((await M(".card .keep").textContent()).includes("Kept"), "and the button says Kept");
-// a second note, not kept; asked by dragging over a few words, as on any website
+// a second note; asked by dragging over a few words, as on any website
 {
   const a = await spot(page, 2, "A control volume exchanges");
   await page.mouse.move(a.left + 1, a.y);
@@ -425,11 +417,10 @@ await enter(page, "Why is that?");
 await M('.card .a:has-text("nothing piles up")').waitFor({ timeout: 30000 });
 ok(/<my_earlier_notes>[^<]*- p\. 1, "In steady flow the stored energy does not change\."\. I asked: What does this mean\? You said: It's the first law for a steady flow[^<]*<\/my_earlier_notes>/.test(bodies.at(-1).prompt), "the next question goes with what you asked before, and what you were told", (bodies.at(-1).prompt.match(/<my_earlier_notes>[^<]*/) || [])[0]);
 await page.waitForTimeout(500);
-ok((await stored(KEY)).notes.length === 1, "a second note you don't keep stays out of storage");
+ok((await stored(KEY)).notes.length === 2, "a second note: saved too");
 await page.reload();
 await ready(page);
-ok(await waitFor(async () => (await M(".card").count()) === 2), "the tab loads again (or was asleep): both are there, also the one you didn't keep", await M(".card").count());
-ok((await stored(KEY)).notes.length === 1, "...and it's still not stored");
+ok(await waitFor(async () => (await M(".card").count()) === 2), "the tab loads again (or was asleep): both are there", await M(".card").count());
 {
   const at = page.url(); // (closed, and opened again)
   await page.goto("about:blank");
@@ -438,7 +429,9 @@ ok((await stored(KEY)).notes.length === 1, "...and it's still not stored");
 await ready(page);
 await M(".card").first().waitFor({ timeout: 8000 }).catch(() => {});
 await page.waitForTimeout(600);
-ok((await M(".card").count()) === 1, "close the PDF and open it again: the kept note is back, the other is gone", await M(".card").count());
+ok((await M(".card").count()) === 2, "close the PDF and open it again: both are back", await M(".card").count());
+await x(M('.card:has-text("nothing piles up")'));
+ok(await waitFor(async () => (await stored(KEY)).notes.length === 1 && (await M(".card").count()) === 1), "✕ takes one off, for good", [(await stored(KEY)).notes.length, await M(".card").count()]);
 {
   const line = await spot(page, 1, "steady flow the stored");
   await page.waitForTimeout(300);
@@ -478,16 +471,15 @@ ok((await M(".card").count()) === 1, "close the PDF and open it again: the kept 
   await two.goto(viewer({ file: LECTURE_URL }));
   await ready(two);
   const cards = (pg) => pg.locator("margin-page").locator(".card");
-  ok(await waitFor(async () => (await cards(two).count()) === 1), "the same PDF in a second tab: the kept note is there too");
+  ok(await waitFor(async () => (await cards(two).count()) === 1), "the same PDF in a second tab: the note is there too");
   await dbl(two, 2, "exchanges mass");
   await enter(two, "As chemistry, please");
-  await cards(two).filter({ hasText: "turns to steam" }).locator(".keep").click();
   await cards(two).locator(".katex").first().waitFor({ timeout: 6000 }).catch(() => {});
   const chem = await cards(two).filter({ hasText: "turns to steam" }).evaluate((e) => [!!e.querySelector(".a .katex"), !!e.querySelector(".katex-error"), e.querySelector(".a").textContent.includes("\\ce")]);
   ok(chem[0] && !chem[1] && !chem[2], "chemistry in an answer is drawn as chemistry", chem);
-  ok(await waitFor(async () => (await stored(KEY)).notes.length === 2 && (await cards(page).count()) === 2), "keep one there: both are saved, and it comes up in the first tab", [(await stored(KEY)).notes.length, await cards(page).count()]);
-  await cards(two).filter({ hasText: "turns to steam" }).locator(".keep").click();
-  ok(await waitFor(async () => (await stored(KEY)).notes.length === 1 && (await cards(page).count()) === 1), "take it back there: it goes in both", [(await stored(KEY)).notes.length, await cards(page).count()]);
+  ok(await waitFor(async () => (await stored(KEY)).notes.length === 2 && (await cards(page).count()) === 2), "ask there: both are saved, and it comes up in the first tab", [(await stored(KEY)).notes.length, await cards(page).count()]);
+  await x(cards(two).filter({ hasText: "turns to steam" }));
+  ok(await waitFor(async () => (await stored(KEY)).notes.length === 1 && (await cards(page).count()) === 1), "✕ there: it goes in both", [(await stored(KEY)).notes.length, await cards(page).count()]);
   await two.close();
 }
 
@@ -515,15 +507,7 @@ await M(".card .katex").first().waitFor({ timeout: 6000 }).catch(() => {});
 ok(await M(".card .katex").count(), "the answer's maths is typeset");
 await shot(page, "6-formula");
 
-// ---------- 7. Un-keep ----------
-await M('.card:has-text("never goes down") .keep').click();
-await page.waitForTimeout(500);
-ok((await stored(KEY)).notes.length === 2, "two notes kept on this PDF");
-await M('.card:has-text("never goes down") .keep.on').click();
-await page.waitForTimeout(500);
-ok((await stored(KEY)).notes.length === 1, "click Kept again: it's no longer saved");
-await M('.card:has-text("never goes down") .keep').click();
-await page.waitForTimeout(500);
+ok(await waitFor(async () => (await stored(KEY)).notes.length === 2), "two notes on this PDF, both saved");
 
 // ---------- 8. moving around: page number, arrow keys, links, zoom ----------
 const pageNow = () => page.locator("#pageIn").inputValue();
@@ -573,7 +557,7 @@ await page.waitForTimeout(300);
   await dbl(page, 5, "exchanges mass");
   await enter(page, "Where else does this come up?");
   const its = M('.card:has-text("Every power plant")');
-  await its.locator(".keep").waitFor({ timeout: 30000 });
+  await its.locator(".more").waitFor({ timeout: 30000 });
   const links = await its.locator(".a a").evaluateAll((all) => all.map((a) => a.textContent));
   const text = norm(await its.locator(".a").innerText());
   ok(JSON.stringify(links) === '["p. 30","p. 1","2"]' && /laws p\. 1, 2, not on p\. 99\./.test(text), "a page the answer sends you to is a small link; one that isn't there is just words", { links, text });
@@ -605,8 +589,8 @@ await page.waitForTimeout(300);
 const dl = page.waitForEvent("download");
 await page.click("#download");
 const file = await dl;
-const saved = await file.path();
-ok(file.suggestedFilename() === "ME 201 Lecture Notes.pdf" && fs.statSync(saved).size === LECTURE.length, "Download saves the PDF itself", file.suggestedFilename());
+const savedAs = await file.path();
+ok(file.suggestedFilename() === "ME 201 Lecture Notes.pdf" && fs.statSync(savedAs).size === LECTURE.length, "Download saves the PDF itself", file.suggestedFilename());
 // (Chrome's own PDF engine prints it, from a frame you don't see; here only the call is watched)
 await page.evaluate(() => {
   const real = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
@@ -631,13 +615,13 @@ await waitFor(async () => page.url().startsWith(LECTURE_URL));
 ok(page.url() === `${LECTURE_URL}#page=5`, "the way back opens the browser's viewer at the page you were on", page.url());
 await btn(page).waitFor({ state: "attached", timeout: 8000 }).catch(() => {});
 await page.waitForTimeout(700);
-ok((await btn(page).locator(".n").textContent().catch(() => "")) === "2", "its button shows the 2 notes you kept on this PDF");
+ok((await btn(page).locator(".n").textContent().catch(() => "")) === "2", "its button shows the 2 notes you have on this PDF");
 ok((await btn(page).locator(".b").boundingBox()).width <= 70, "and it's just the small pen now: you know it already", await btn(page).locator(".b").boundingBox());
 await btn(page).locator(".go").click();
 await waitFor(async () => inViewer(page));
 await ready(page);
 await page.waitForTimeout(500);
-ok((await M(".card").count()) === 2, "one click brings you back, with your kept notes");
+ok((await M(".card").count()) === 2, "one click brings you back, with your notes");
 ok((await pageNow()) === "5", "at the page in the PDF's address", await pageNow());
 await page.goBack();
 await waitFor(async () => page.url().startsWith(LECTURE_URL));
@@ -834,12 +818,11 @@ await ready(local);
 const slide = await dbl(local, 2, "between two");
 ok(slide.line === "No engine between two temperatures beats the Carnot efficiency.", "double-click a line on a slide", slide.line);
 await enter(local);
-await local.locator("margin-page").locator(".card .keep").waitFor({ timeout: 30000 });
-await local.locator("margin-page").locator(".card .keep").click();
+await local.locator("margin-page").locator(".card .more").waitFor({ timeout: 30000 });
 await local.waitForTimeout(500);
 const fileKey = await sw.evaluate(async () => Object.keys(await chrome.storage.local.get(null)).find((k) => k.startsWith("margin-web:file:")));
 const lk = fileKey && (await stored(fileKey));
-ok(lk && lk.notes.length === 1 && lk.pdf && /Week 2 slides/.test(decodeURIComponent(fileKey)), "a kept note on it is saved under the file's name", fileKey);
+ok(lk && lk.notes.length === 1 && lk.pdf && /Week 2 slides/.test(decodeURIComponent(fileKey)), "a note on it is saved under the file's name", fileKey);
 ok(/The PDF: "Week 2 slides", a file on my computer, 2 slides\./.test(bodies.at(-1).prompt) && /I'm studying the slides of a lecture/.test(bodies.at(-1).prompt), "the AI hears it's from your computer (no address to send), and that it's a lecture's slides", bodies.at(-1).prompt.slice(0, 700));
 await local.close();
 await menu.close();
@@ -886,14 +869,14 @@ await ready(page);
   const got = await dbl(page, 1, "It is not a wall");
   ok(/The membrane keeps|It is not a wall/.test(got.line), "double-click a line of it", got.line);
   await enter(page);
-  await M(".card .keep").first().waitFor({ timeout: 30000 }).catch(() => {});
+  await M(".card .more").first().waitFor({ timeout: 30000 }).catch(() => {});
   const [note] = await page.evaluate(() => [...document.querySelector("margin-page").shadowRoot.querySelectorAll(".card")].map((c) => ({ y: c.getBoundingClientRect().top, x: c.getBoundingClientRect().left, text: c.querySelector(".a") ? c.querySelector(".a").innerText : "" })));
   const line = await spot(page, 1, "It is not a wall");
   const pg = await page.locator('.page[data-page="1"]').boundingBox();
   ok(note && /first law/.test(note.text) && note.x >= pg.x + pg.width && near(note.y, line.top, 60), "...and the answer is beside it", { note, line });
   const said = bodies.at(-1).prompt;
   ok(/", a file on my computer, /.test(said) && !/Jane|file:|Vorlesung%20/.test(said), "the AI hears it's from your computer, never in which folder", (said.match(/.{0,40}(Jane|file:|%20).{0,40}/) || [])[0]);
-  await M(".card .keep").first().click();
+  await M(".card .more").first().waitFor({ timeout: 30000 });
   await page.waitForTimeout(600);
   const keys = (await sw.evaluate(async () => Object.keys(await chrome.storage.local.get(null)))).filter((k) => /^margin-web:file:/.test(k) && /Vorlesung/.test(decodeURIComponent(k)));
   ok(keys.length === 1 && !/Jane/.test(decodeURIComponent(keys[0])) && !/Jane/.test(JSON.stringify(await stored(keys[0]))), "kept under the file's name (the folder isn't written down)", keys);
@@ -1038,12 +1021,12 @@ ok(await page.evaluate(() => window.__marginPdf.url === "https://school.example/
   await ready(page);
   await dbl(page, 2, "exchanges mass");
   await enter(page, "Why is that?");
-  await M('.card:has-text("nothing piles up") .keep').click();
+  await M('.card:has-text("nothing piles up") .more').waitFor({ timeout: 30000 });
   await page.waitForTimeout(500);
   await page.goto(viewer({ file: "https://school.example/files/get?id=2" }));
   await ready(page);
   await page.waitForTimeout(700);
-  ok((await page.locator(".page").count()) === 2 && (await M(".card").count()) === 0, "PDFs told apart by \"?id=\" alone: a note you kept on one doesn't show on the other", await M(".card").count());
+  ok((await page.locator(".page").count()) === 2 && (await M(".card").count()) === 0, "PDFs told apart by \"?id=\" alone: a note on one doesn't show on the other", await M(".card").count());
   await page.goto(viewer({ file: one }));
   await ready(page);
   await page.waitForTimeout(700);
@@ -1085,7 +1068,7 @@ ok(await page.evaluate(() => window.__marginPdf.url === "https://school.example/
   ok((await page.locator("#name").textContent()) === "Week 4 handout" && (await M(".card").count()) === 0 && (await page.locator("#usual").isHidden()), "drop another PDF: it opens in its place, without the first one's notes", [await page.locator("#name").textContent(), await M(".card").count()]);
   const got = await dbl(page, 1, "decides what");
   await enter(page);
-  await M(".card .keep").first().waitFor({ timeout: 30000 }).catch(() => {});
+  await M(".card .more").first().waitFor({ timeout: 30000 }).catch(() => {});
   ok(/It is not a wall/.test(got.line) && /", a file on my computer, /.test(bodies.at(-1).prompt) && !/school\.example/.test(bodies.at(-1).prompt), "...and you can ask about it right away (the AI hears it's from your computer)", got.line);
 }
 

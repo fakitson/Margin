@@ -43,6 +43,7 @@ const mac = /Mac|iP(hone|ad)/.test(navigator.platform || "");
 const PT = 96 / 72; // CSS pixels per PDF point, at 100%
 const SIDE = 360; // the page is in the middle, with this much beside it: a note (320 wide) and its gaps…
 const SIDE_MIN = 238; // …and in a smaller window: a note as narrow as page.js makes them (208)
+const SIDE_GOOD = 300; // …and this much when the page moves aside for one, if there is
 const GOOD_WIDTH = 820; // a page is this wide before notes get wider
 const SMALL_WIDTH = 760; // narrower than this, it isn't made smaller to have room on both sides: it moves aside for a note
 const MIN_BESIDE = 460; // narrower than this it's hard to read: then the page fills the window, and notes go just under their line
@@ -739,20 +740,40 @@ function leftAt(k, how = lean) {
   const vw = document.documentElement.clientWidth;
   const pw = paper().w * k;
   const middle = Math.max(24, (vw - pw) / 2);
-  const aside = vw - pw - SIDE_MIN; // (less than EDGE: no room for a note at all. Then it's in the middle, over the next bit of zoom, not in one hop)
+  const aside = vw - pw - clamp(vw - pw - EDGE, SIDE_MIN, SIDE_GOOD); // (less than EDGE: no room for a note at all. Then it's in the middle, over the next bit of zoom, not in one hop)
   if (aside >= middle) return middle;
   const made = aside >= EDGE - 1 ? Math.max(EDGE, aside) : EDGE + (middle - EDGE) * Math.min(1, (EDGE - 1 - aside) / 60);
   return middle + (made - middle) * how;
+}
+// You've zoomed in, and a note would lie over the words? Then the page gets a little smaller, too, till both fit.
+// The note gone: your own zoom is back. (Zoomed in far you're looking at one spot: that stays as it is.)
+let shrunk = null; // { from: your zoom, to: the one that fits }
+let pressY = 0; // how high on the screen you last pressed: that line stays where it is
+addEventListener("pointerdown", (e) => (pressY = e.clientY), true);
+const pressedAt = () => ({ x: middle().x, y: pressY || middle().y });
+function shrink() {
+  const vw = root.clientWidth;
+  const [k, w] = [aim(), paper().w];
+  const pw = Math.max(vw - EDGE - SIDE_GOOD, Math.min(vw - EDGE - SIDE_MIN, 0.72 * w * k));
+  if (vw - w * k >= EDGE + SIDE_MIN - 1 || pw < MIN_BESIDE || pw < 0.72 * w * k - 1) return;
+  shrunk = { from: shrunk && shrunk.to === k ? shrunk.from : k, to: pw / w };
+  zoomTo(shrunk.to, pressedAt());
 }
 function giveWay(is) {
   clearTimeout(leaning);
   if (is === !!leanTo) return;
   const go = () => {
     leanTo = is ? 1 : 0;
+    if (doc && slots.length) {
+      if (is) shrink();
+      else if (shrunk && Math.abs(aim() - shrunk.to) < 1e-6) zoomTo(shrunk.from, pressedAt());
+      if (!is) shrunk = null;
+    }
     if (!doc || !slots.length || calm.matches || document.hidden || Math.abs(leftAt(aim(), leanTo) - leftAt(aim())) < 1) {
       lean = leanTo;
       if (doc && !view) place(), tell("zoom");
-    } else zoomTo(aim(), view ? view.at : middle());
+    } else if (!view) zoomTo(aim(), middle());
+    else view.raf = view.raf || requestAnimationFrame(frame);
   };
   if (is) go();
   else leaning = setTimeout(go, 500); // (you may be on your way to the next line)
@@ -1423,10 +1444,16 @@ function tint(marks, strong) {
       continue;
     }
     if (!bands.has(range)) {
-      const els = linesIn(range).map((l) => {
+      const els = linesIn(range).map((l, i, all) => {
         const el = document.createElement("div");
         el.className = "band";
-        el.style.cssText = `left:${100 * l.left}%;top:${100 * l.top}%;width:${100 * (l.right - l.left)}%;height:${100 * (l.bottom - l.top)}%`;
+        const up = all[i - 1]; // (lines close together: one tint, no darker stripe where they meet)
+        if (up && up.s === l.s && up.top < l.top && up.bottom > l.top - 3 / l.s.h && up.left < l.right && up.right > l.left) {
+          l = { ...l, top: up.bottom };
+          el.classList.add("joins");
+        }
+        const less = el.className === "band" ? 0 : 3; // (the edge of the line above)
+        el.style.cssText = `left:${100 * l.left}%;top:${100 * l.top}%;width:${100 * (l.right - l.left)}%;height:calc(${100 * (l.bottom - l.top)}% - ${less}px)`;
         l.s.div.append(el);
         return el;
       });
@@ -1591,7 +1618,7 @@ function startMargin() {
     pageText: (n) => (slots[n - 1] && slots[n - 1].text) || "",
     pageEl: (n) => (slots[n - 1] && slots[n - 1].div) || null,
     giveWay, // (is there a note that wants to be beside its line?)
-    noted: () => hintOff(), // (a note opened: the first-time line isn't needed any more)
+    noted: () => (hintOff(), leanTo && shrink()), // (a note opened: the first-time line isn't needed any more)
     pageOf,
     paragraph,
     rects,

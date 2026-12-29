@@ -44,8 +44,8 @@ The browser's own viewer is closed to extensions: no text, no idea where you've 
 - **That picture** goes along by itself only with Claude. ChatGPT and Gemini count your pictures: there, only for a formula.
 - **"See p. 7"** in an answer is a link. It goes there, and one press brings you back.
 - A PDF doesn't say where its graphs and tables are, only what to draw where. `figures.js` works it out from that: what's drawn together belongs together. Ask about one, and the AI sees it sharp, with the whole slide under it.
-- Only notes you *Keep* are saved.
-- **Your notes:** the chats' list (`notes-bar.js`), fed by `page.js`. *Create your notes* hands all of them to `sheet.html` in the browser's memory (`storage.session`), so it works for notes you didn't keep, and is gone when the browser closes.
+- Every note is saved, as on websites. In a private window none is.
+- **Your notes:** the chats' list (`notes-bar.js`), fed by `page.js`. *Create your notes* hands all of them to `sheet.html` in the browser's memory (`storage.session`), and is gone when the browser closes.
 - **Files on your computer:** need *Allow access to file URLs*. Without it, and in Firefox, you pick the file yourself.
 
 ## Which chat or page it belongs to

@@ -209,6 +209,13 @@ async function check(name, url, host, line, foot) {
   ok(Math.abs(on.y - pinned.y) <= 1, `${name}: ...and stays there as you scroll`, { on, pinned });
   await page.mouse.move(400, 300);
   await pause(400);
+  // (the note stays, its line scrolls: an arrow between them would trail behind)
+  const arrow = () => page.locator(host).evaluate((h) => { const g = h.shadowRoot.querySelector(".wires .far"); return g ? +getComputedStyle(g).opacity : null; }); // prettier-ignore
+  const seenStill = await arrow();
+  let going = 1;
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, i % 2 ? -30 : 30), await pause(35), (going = await arrow());
+  await pause(700);
+  ok(seenStill === 1 && going < 0.2 && (await arrow()) === 1, `${name}: ...its arrow goes while you scroll, and is back when you stop`, { seenStill, going, after: await arrow() });
   const rest = await still();
   await page.mouse.move(rest.x + 60, rest.y + 20, { steps: 3 });
   await pause(400);

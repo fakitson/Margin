@@ -6,13 +6,15 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 - **A line in the answer you don't get? Double-click it.** Enter explains it, right there in the same note. Or type your question. Chats, websites, PDFs.
 - **PDFs: the page is in the middle.** Your note still fits beside its line.
+- **PDFs, zoomed in: a note no longer lies over the words.** The page gets a little smaller to fit both. Close the note, your zoom is back.
 - **PDFs, full screen: only your PDF.** The bar hides. Mouse to the top, it's back. New button in the bar, or F11.
 - **PDFs: move the page around.** Two fingers, every way. Or take the page where it's empty, and drag.
 - **ChatGPT and Gemini: an answer that breaks off half-way is asked again by itself.** What you already have stays.
 - **Never the wrong answer in your note.** That could happen when you opened another chat in Margin's own tab, or when that tab reloaded.
 - **Websites: type in a note that's out of sight, and the page always goes there.**
 - **A half-typed question survives a reload, and an update of Margin.** The box is back at its line, with your words. On a website, all your boxes.
-- **PDFs: your answers stay until you close the PDF.** Also when the browser put the tab to sleep, or you reload it.
+- **PDFs: every note is saved.** No *Keep* button any more. Don't want one? ✕.
+- **The arrow of a pinned note no longer trails behind as you scroll.** It fades, and is back when you stop.
 - **Nothing jumps when the answer comes in.** On a busy computer, a note could flicker for a blink. And on websites, a follow-up made a short note hop.
 - **Websites and PDFs: Undo waits for your mouse.** It no longer disappears as you reach for it.
 - **Websites, small window:** a note beside a fact box no longer covers the ends of your lines. And the note you're in stays on the screen.

@@ -77,7 +77,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES, "/files/again.pdf": LINES, "/files/within.pdf": LINES, "/files/asleep.pdf": LINES };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES, "/files/again.pdf": LINES, "/files/within.pdf": LINES, "/files/asleep.pdf": LINES, "/files/pinned.pdf": LINES };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -272,7 +272,7 @@ ok(at.page === 3, "...and ↑ the one before", at);
   await wait(1400);
   const on = await page.evaluate(() => {
     const r = document.querySelector("margin-page").shadowRoot;
-    const hits = [...r.querySelectorAll(".card.on .foot textarea, .card.on .foot [data-act=keep]")].map((e) => {
+    const hits = [...r.querySelectorAll(".card.on .foot textarea")].map((e) => {
       const q = e.getBoundingClientRect();
       const under = r.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
       return q.width && q.bottom < innerHeight ? [e.dataset.act || e.tagName, e.contains(under), under && under.className] : null;
@@ -281,7 +281,7 @@ ok(at.page === 3, "...and ↑ the one before", at);
     return { hits, pill: [p.left, p.right, p.top].map(Math.round), row: [n.left, n.right].map(Math.round), card: [c.left, c.right, c.top, c.bottom].map(Math.round), high: innerHeight };
   });
   await shot("3-small-window");
-  ok(on.hits.length > 1 && on.hits.every((x) => x[1]), "a small window: Margin's own button doesn't lie on your note's field and Keep", on);
+  ok(on.hits.length > 0 && on.hits.every((x) => x[1]), "a small window: Margin's own button doesn't lie on your note's field", on);
   ok(on.row[1] <= on.card[0] && on.row[0] > 0, "...it waits beside the note", on);
   await pill().click();
   ok(await waitFor(() => M(".mb-open").count(), 2000), "...and works there");
@@ -300,13 +300,13 @@ const make = async () => {
   await waitFor(async () => (await tab.locator(".note").count()) > 0, 5000);
   return tab;
 };
-ok(!(await stored("margin-web:https://school.example/files/week2.pdf")), "(none of them is kept)");
+ok((await stored("margin-web:https://school.example/files/week2.pdf")).notes.length === 3, "all of them are saved, without a word");
 {
   const tab = await make();
   const got = await tab.evaluate(() => ({ title: document.getElementById("title").textContent, heads: [...document.querySelectorAll("h2")].map((h) => h.innerText.replace(/\s+/g, " ").trim()), text: document.body.innerText, pics: [...document.querySelectorAll("img.pic")].map((i) => i.naturalWidth) }));
   ok(got.title === "Your notes · Week 2: Describing data", "Create your notes: one page, named after the lecture", got.title);
   ok(got.heads.join("|") === "Slide 2 Mean, median and mode|Slide 3 Sales and costs|Slide 5 What to remember", "...slide by slide, with each slide's title", got.heads);
-  ok(/Why do outliers matter\?/.test(got.text) && /How do I find it\?/.test(got.text) && /Costs peak in 2022/.test(got.text), "...what you asked and what you learned, also what you didn't Keep");
+  ok(/Why do outliers matter\?/.test(got.text) && /How do I find it\?/.test(got.text) && /Costs peak in 2022/.test(got.text), "...what you asked and what you learned");
   ok(got.pics.length === 1 && got.pics[0] > 50, "...with the graph you asked about", got.pics);
   ok(/3 notes/.test(got.text) && /5 slides/.test(got.text), "...and how much there is", got.text.slice(0, 200));
   if (shots) await tab.screenshot({ path: path.join(shots, "pdfnotes-3-created.png"), fullPage: true });
@@ -419,11 +419,11 @@ await maker.close();
   await waitFor(async () => (await M(".card").count()) === 3, 6000);
   ok((await now()).length === 3, "...and once more", await now());
   await wait(500);
-  ok(!(await sw.evaluate(async () => Object.keys(await chrome.storage.local.get(null)))).some((k) => /again/.test(k)), "...without Margin storing any of it");
+  ok((await stored("margin-web:https://school.example/files/again.pdf"))?.notes.length === 2, "...the two answers are saved, the box you haven't sent isn't");
   await page.goto("about:blank");
   await open("again.pdf");
   await wait(1500);
-  ok((await M(".card").count()) === 0, "closed and opened again: what you didn't Keep is gone, as promised", await now());
+  ok((await M(".card").count()) === 2, "closed and opened again: every answer is back", await now());
   await goTo(1);
   const v = await words(1, "beam 2.");
   await page.mouse.dblclick(v.x, v.y);
@@ -458,6 +458,26 @@ await maker.close();
   await page.keyboard.press("Enter");
   await waitFor(async () => bodies.length > had && !(await M(".card.busy").count()), 15000);
   ok(/About this part of your answer: /.test(bodies.at(-1).prompt) && (await M(".card").count()) === 1 && (await M(".card .turns > .q .about").innerText()) === line, "...Enter: the answer comes in the same note, under that line", bodies.at(-1).prompt.slice(-400));
+}
+
+// ---------- a pinned note stays, its line scrolls: the arrow between them goes while you scroll ----------
+{
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await open("pinned.pdf");
+  await askLine(1, "beam 2.", "Why is that?");
+  await M(".card [data-act=pin]").first().evaluate((b) => b.click());
+  await wait(500);
+  const seen = () => page.evaluate(() => { const g = document.querySelector("margin-page").shadowRoot.querySelector(".wires .far"); return g ? +getComputedStyle(g).opacity : null; });
+  const still = await seen();
+  await page.mouse.move(300, 500);
+  let during = 1;
+  for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, i % 2 ? -40 : 40); await wait(35); during = await seen(); } // prettier-ignore
+  await wait(600);
+  const after = await seen();
+  ok(still === 1 && during < 0.2 && after === 1, "a pinned note: its arrow goes while you scroll (it never trails behind), and is back when you stop", { still, during, after });
+  await page.evaluate(() => scrollBy(0, 3000));
+  await wait(500);
+  ok((await seen()) === null && (await M(".card.pinned").count()) === 1, "...and there is none once its line has left the screen", await seen());
 }
 
 // ---------- the browser puts the tab to sleep, really ----------

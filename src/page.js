@@ -51,7 +51,7 @@
   let shownAt = placeNow();
   const keyOf = (note) => `margin-web:${note.url}`;
   // In a private window nothing is written down: its notes live in this page, and go with it.
-  const PRIVATE = !PDF && !!chrome.extension && chrome.extension.inIncognitoContext === true;
+  const PRIVATE = !!chrome.extension && chrome.extension.inIncognitoContext === true;
   const inHand = new Map();
   const disk = !PRIVATE
     ? chrome.storage.local
@@ -322,6 +322,8 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--focus) 70%, t
 .wires circle { fill: var(--accent); opacity: .6; }
 .wires .on path { opacity: .7; }
 .wires .on circle { opacity: 1; }
+.wires .far { transition: opacity .22s ease; }
+.rush .wires .far { opacity: 0; transition-duration: .05s; }
 .wires .sum { fill: rgba(217,119,87,.13); } .wires .sum.foot { fill: rgba(217,119,87,.4); }
 .wires .sum.now { fill: rgba(217,119,87,.217); } .wires .sum.foot.now { fill: rgba(217,119,87,.58); }
 .dark .wires .sum { fill: rgba(240,160,126,.17); } .dark .wires .sum.foot { fill: rgba(240,160,126,.42); }
@@ -428,18 +430,11 @@ ${globalThis.MarginMd.css}
 .err [data-act="retry"] { color: var(--focus); font-weight: 600; }
 .err :is(button, a):hover { text-decoration: underline; }
 .foot { flex: none; padding: 0 16px 14px; }
-.foot:has(> .keep) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 6px; }
-.foot:has(> .keep) .queue { grid-column: 1 / -1; }
 .field { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 6px; min-height: 34px; border-radius: 17px; background: var(--chip); padding: 0 5px 0 14px; transition: box-shadow .2s ease, background .2s ease; }
 .field:focus-within, .asking .field:focus-within { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent); }
 .field textarea { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 18px; padding: 0; border-block: 8px solid transparent; outline: none; }
 .field textarea::placeholder { color: var(--quiet); }
 /* on a PDF: whether this note stays when you close it */
-.keep { flex: none; display: flex; align-items: center; gap: 5px; height: 34px; padding: 0 13px; border-radius: 17px; font-size: 12.5px; font-weight: 600; color: var(--muted); background: var(--chip); transition: background .15s ease, color .15s ease; }
-.keep:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
-.keep.on { color: var(--focus); background: color-mix(in srgb, var(--focus) 12%, transparent); padding-left: 10px; }
-.slim .keep { padding: 0 11px; }
-.slim .keep.on { padding: 0 10px 0 8px; }
 .slim:not(.asking) .field textarea:placeholder-shown + .go { display: none; }
 .go { transition: opacity .18s ease, visibility .18s, filter .15s ease; width: 24px; height: 24px; margin-bottom: 5px; border-radius: 50%; display: grid; place-items: center; background: #c96442; color: #fff; flex: none; } /* (the same orange on dark pages: the paler one there hides the white arrow) */
 .go:hover { filter: brightness(1.06); }
@@ -447,7 +442,7 @@ ${globalThis.MarginMd.css}
 .card:not(.asking) .field textarea:placeholder-shown + .go { opacity: 0; visibility: hidden; }
 .more { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 14px; }
 /* a button's words sit exactly in its middle, whatever the font (older browsers: a hair too high) */
-.more button, .keep span { text-box: trim-both cap alphabetic; }
+.more button { text-box: trim-both cap alphabetic; }
 .more button { max-width: 100%; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--chip); font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
 .more button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 /* a picture you asked about: its thumbnail sits at the top of the note */
@@ -1521,7 +1516,7 @@ ${globalThis.MarginMd.css}
   async function run(note, q, extra, best = "", letGo = hold(note.id)) {
     running.set(note.id, note);
     const first = note.turns.length === 0;
-    if (first && !note.session && !PDF) joinSession(note); // (on a PDF: when you Keep it)
+    if (first && !note.session) joinSession(note);
     note.turns.push(newTurn(q, extra));
     if (first) halfAsked.save();
     const turn = note.turns[note.turns.length - 1];
@@ -1629,20 +1624,12 @@ ${globalThis.MarginMd.css}
       }).catch(() => null));
     return linePics.get(note.id);
   }
-  // The first answers in a PDF: once, a word on Keep (and the viewer's hint goes).
-  let toldKeep = false;
+  // The first answer in a PDF: the viewer's hint goes for good.
+  let toldPdf = false;
   function pdfTold() {
-    if (toldKeep) return;
-    toldKeep = true;
-    chrome.storage.local
-      .get(["pdfAsked", "pdfKeepTold"])
-      .then((r) => {
-        if (!r.pdfAsked) chrome.storage.local.set({ pdfAsked: true });
-        if (r.pdfKeepTold || notes.some((n) => n.keep)) return;
-        chrome.storage.local.set({ pdfKeepTold: true });
-        toast("Keep the notes you want. The rest go when you close the PDF.", 6500);
-      })
-      .catch(() => {});
+    if (toldPdf) return;
+    toldPdf = true;
+    chrome.storage.local.set({ pdfAsked: true }).catch(() => {});
   }
   const file = (note) => (notes.includes(note) ? write() : dropped.has(note) ? null : saveApart(note)); // (deleted: it doesn't come back with its answer)
   function goOn(note) {
@@ -1800,7 +1787,7 @@ ${globalThis.MarginMd.css}
         ${note.error ? errorHtml(note) : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">The picture couldn't be sent. This answer comes from the words in it and around it.</div>` : ""}
       </div>`}
-      <div class="foot"><div class="queue">${queue.html(note)}</div>${within.html(note)}<div class="field"><textarea rows="1" dir="auto" data-wide="${asking || within.has(note) ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking || within.has(note) ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div>${PDF && !asking && note.turns[0].a ? `<button class="keep${note.keep ? " on" : ""}" data-act="keep" title="${note.keep ? "Kept with this PDF and in Your notes. Click to let it go." : "Keep this note: it's here next time you open this PDF, and in Your notes"}" aria-pressed="${!!note.keep}">${note.keep ? `${ICON.check}<span>Kept</span>` : "<span>Keep</span>"}</button>` : ""}</div>
+      <div class="foot"><div class="queue">${queue.html(note)}</div>${within.html(note)}<div class="field"><textarea rows="1" dir="auto" data-wide="${asking || within.has(note) ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking || within.has(note) ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div></div>
       ${
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
@@ -1934,18 +1921,6 @@ ${globalThis.MarginMd.css}
         save();
       }
       if (act === "del") remove(note);
-      if (act === "keep") {
-        note.keep = !note.keep;
-        if (note.keep && !note.session) joinSession(note);
-        if (!note.keep && note.session) {
-          chrome.runtime.sendMessage({ type: "session-unnote", key: keyOf(note), id: note.id }).catch(() => {});
-          delete note.session;
-        }
-        if (!note.keep && filed) filed.delete(note.id);
-        render(note);
-        save();
-        toast(note.keep ? "Kept. It's here when you come back." : "Not kept. It goes when you close the PDF.", 3200);
-      }
       if (act === "pin") {
         if (note.pin) delete note.pin;
         else {
@@ -2133,7 +2108,7 @@ ${globalThis.MarginMd.css}
   }
   const halfTyped = new Map(); // note id -> what you were typing in it when it went (you deleted it): there again when it's back
   const typed = typing({
-    may: (id) => !PRIVATE && notes.some((n) => n.id === id && n.turns.length && (!PDF || n.keep)),
+    may: (id) => !PRIVATE && notes.some((n) => n.id === id && n.turns.length),
     on: (id) => within.of(id),
     put(id, text, on) {
       const { card } = cards.get(id);
@@ -2402,8 +2377,8 @@ ${globalThis.MarginMd.css}
     saveTimer = setTimeout(write, 200);
     tabSoon();
   }
-  // A PDF's notes you didn't Keep go when you close it. Not when the tab loads again, or the browser
-  // put it to sleep: until it's closed they're in the tab's own memory, with what you were typing.
+  // A PDF's question boxes you haven't sent go when you close it. Not when the tab loads again, or the browser
+  // put it to sleep: until it's closed they're in the tab's own memory. (In a private window: the notes, too)
   const tabKey = () => `margin-pdf:${shownFor}`;
   const fieldOf = (n) => cards.get(n.id)?.card?.querySelector(".field textarea");
   let tabRead = !PDF; // (not before they're read)
@@ -2415,7 +2390,8 @@ ${globalThis.MarginMd.css}
     if (!PDF || retired || !tabRead) return;
     const all = notes.flatMap((n) => {
       const typed = fieldOf(n)?.value || "";
-      if (n.keep || n.url !== shownFor || !(n.turns.length ? n.turns[0].a || n.unfinished : norm(typed))) return [];
+      if (n.url === shownFor && worth(n) && !PRIVATE) return norm(typed) ? [{ id: n.id, typed, on: within.of(n.id) }] : []; // (it's saved: only your next question)
+      if (n.url !== shownFor || !(n.turns.length ? n.turns[0].a || n.unfinished : norm(typed))) return [];
       return [{ ...kept(n), typed, on: typed && within.of(n.id) }];
     });
     try {
@@ -2433,7 +2409,12 @@ ${globalThis.MarginMd.css}
       else sessionStorage.removeItem(tabKey());
     } catch {}
     for (const { typed: words, on, ...n } of all) {
-      if (cards.has(n.id)) continue;
+      if (cards.has(n.id)) {
+        const f = norm(words) && fieldOf(n);
+        if (f && !f.value) within.put(n.id, on), render(notes.find((x) => x.id === n.id)), (fieldOf(n).value = words), fitField(cards.get(n.id).card);
+        continue;
+      }
+      if (!n.turns) continue;
       within.put(n.id, on);
       if (n.turns.length) bringOne(n);
       else {
@@ -2444,6 +2425,7 @@ ${globalThis.MarginMd.css}
       const f = norm(words) && fieldOf(n);
       if (f) (f.value = words), fitField(cards.get(n.id).card);
     }
+    if (all.some((n) => n.turns && n.turns.length)) save(); // (from before every note was saved)
     if (all.length) layoutSoon();
   }
   if (PDF) hear(window, "pagehide", toTab);
@@ -2480,7 +2462,7 @@ ${globalThis.MarginMd.css}
     if (shut && webOn) await loadNotes(3); // (they come first, then they're saved with this: take)
     for (const n of all) if (!here.includes(n) && !(filed && n.url === shownFor)) await saveApart(n, "back");
   }
-  const worth = (n) => (!PDF || n.keep) && n.turns.length && (n.turns[0].a || n.unfinished); // (in a PDF: only what you Keep)
+  const worth = (n) => n.turns.length && (n.turns[0].a || n.unfinished);
   const kept = ({ busy, error, ...n }) => (n.kind === "summary" ? { ...n, context: undefined } : n);
   // A note of another page than the one you're on now: only that note changes there. (gone: you
   // deleted it; back: it may not be there yet)
@@ -2573,7 +2555,7 @@ ${globalThis.MarginMd.css}
     for (const [id, was] of filed || []) {
       if (cards.has(id)) continue;
       const on = running.get(id); // (you're back while its answer is still arriving: it goes on)
-      const n = on || { ...was, url: shownFor, ...(PDF ? { keep: true } : {}) };
+      const n = on || { ...was, url: shownFor };
       if (!ownPage(n) && !alsoHere(n)) continue;
       bringOne(n, on);
     }
@@ -3411,11 +3393,15 @@ ${globalThis.MarginMd.css}
       // (many open notes: one that ended up far below its line. You'd never see both ends of its arrow, and
       // all of those together are a thick bar down the page)
       if (!strong && Math.abs(y2 - y1) > innerHeight) continue;
+      // (a pinned note stays, its line scrolls: there's one between them only while you see both)
+      if (n.pin && (it.last.bottom < sy + textSeen().top || it.first.top > sy + textSeen().bottom)) continue;
+      if (n.pin) svg += `<g class="far">`;
       const behind = it.cover ? [] : n.kind === "picture" && it.edge != null ? behindIt(it, y1) : rec.behind;
       if (it.side === "right") svg += curve(it.from, y1, it.x, y2, strong, it.edge, behind);
       else if (it.side === "left") svg += curve(it.from, y1, it.x + it.w, y2, strong, it.edge, behind);
       else if (it.side === "under") svg += it.up ? elbow(it.first.left + 1, it.first.top - 3, it.x, it.y + it.h - HEAD_Y, strong) : elbow(it.last.left + 1, it.last.bottom + 3, it.x, it.y + HEAD_Y, strong);
       else svg += freeWire(it, y1, y2, strong);
+      if (n.pin) svg += "</g>";
     }
     dropCaret();
     if (wires.kept !== svg) wires.innerHTML = wires.kept = svg;
@@ -3689,6 +3675,18 @@ ${globalThis.MarginMd.css}
     if (now.top < 0 || now.bottom > high) rec.card.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, { passive: true });
   // a box on the page that scrolls, or a note that stays on screen: keep up in the same frame
+  // …but the arrow of a pinned one can't: its one end scrolls, its other doesn't. Till you stop it's away
+  let rushing = 0;
+  let [wasX, wasY] = [scrollX, scrollY];
+  hear(window, "scroll", (e) => {
+    const far = e.target !== document || Math.abs(scrollY - wasY) + Math.abs(scrollX - wasX) > 3;
+    [wasX, wasY] = [scrollX, scrollY];
+    const { range } = (far && notes.map((n) => n.pin && cards.get(n.id)).find((r) => r && r.range && e.target.contains(r.range.startContainer))) || {}; // (not for a box somewhere else)
+    if (!range) return;
+    root.classList.add("rush");
+    clearTimeout(rushing);
+    rushing = setTimeout(() => (root.classList.remove("rush"), layoutSoon()), 130);
+  }, { capture: true, passive: true });
   hear(window, "scroll", (e) => notes.length && (follows || e.target !== document) && layoutSoon(), { capture: true, passive: true });
   // the page grew or shrank (a picture loaded, a section opened): keep notes beside their text
   const pageSize = new ResizeObserver(() => notes.length && layoutSoon());

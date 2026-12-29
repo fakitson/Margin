@@ -141,3 +141,6 @@
 - **Sites that block copying, again:** you couldn't copy from Margin's own note on the stricter ones, nor paste into its box. Fixed.
 - **Using a note on stubborn sites:** scroll, Simpler, pin, big, type, on six kinds of site. Four were fine. Fixed: sites that swallow every click, and sites that scroll by their own code.
 - **PDF viewer, as the Product Owner asked:** the page in the middle at every window size, drag to move, full screen with a bar that hides. Touchpad zoom already worked in the tests (made-up fingers), and still does. Not tried on a real touchpad.
+- **PDFs zoomed in:** a note lay over the text. Now the page makes room, and goes back after.
+- **PDFs: no *Keep* any more.** Every note is saved, ✕ takes one off (the Product Owner's wish). A half-typed follow-up still survives a sleeping tab.
+- **A pinned note's arrow** fades while you scroll. It trailed up to 340 px behind on a busy page, filmed frame by frame.

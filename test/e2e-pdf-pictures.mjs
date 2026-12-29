@@ -1,7 +1,7 @@
 // Asking about the graphs, tables and pictures in a PDF (offline). Point at one: a soft frame and a small "Ask"
 // in its corner. Press it, press Enter: the answer comes beside it. The AI gets a sharp picture of it, with the
 // slide around it, and the lecture's words. Also: a double-click on a graph or on an empty spot of a slide,
-// Keep, zooming, another PDF in the same tab, a scan, a paper, a finger.
+// saved by itself, zooming, another PDF in the same tab, a scan, a paper, a finger.
 // Run: node test/e2e-pdf-pictures.mjs   (--shots: screenshots into test/out)
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -275,12 +275,11 @@ ok(uploads.length === 1 && uploads[0].type === "image/png" && (a1.files || []).l
   ok(pic.frame && pic.frame.r - pic.frame.l < 0.5 * pic.w && pic.arrow && pic.arrow.b > pic.frame.t, "...and below it the whole slide, a green frame around the table, so an arrow from elsewhere makes sense", { pic, half });
 }
 
-// ---------- 4. Keep it, and it's there next time ----------
-await M(".card .keep").first().click();
+// ---------- 4. it's there next time ----------
 const KEY = "margin-web:https://school.example/files/week2.pdf";
 const kept = await waitFor(async () => (await stored(KEY)) || null, 4000);
 const note = kept && kept.notes[0];
-ok(note && note.page === 2 && note.pic.is === "table" && /^data:image/.test(note.pic.thumb || "") && note.quote === "Table on page 2", "Keep saves it with its place and a small picture for Your notes", note && { ...note.pic, thumb: (note.pic.thumb || "").length, quote: note.quote });
+ok(note && note.page === 2 && note.pic.is === "table" && /^data:image/.test(note.pic.thumb || "") && note.quote === "Table on page 2", "it's saved by itself, with its place and a small picture for Your notes", note && { ...note.pic, thumb: (note.pic.thumb || "").length, quote: note.quote });
 {
   const t = note && note.pic.thumb ? await mk.evaluate(async (u) => { const b = await createImageBitmap(await (await fetch(u)).blob()); return b.width / b.height; }, note.pic.thumb) : 0; // prettier-ignore
   ok(near(t, table.width / table.height, 0.05), "...of just the table", { t, is: table.width / table.height });

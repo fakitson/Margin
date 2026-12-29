@@ -31,7 +31,7 @@ const waitFor = async (fn, ms = 6000) => {
 // ---------- a lecture of 40 slides, made here by the browser ----------
 const maker = await chromium.launch();
 const mk = await maker.newPage();
-const slide = (i) => `<section><h1>${i}. The normal distribution</h1><p>Line ${i} says how far the values lie from their mean.</p><p>About two in three values are within one deviation of it.</p><svg width="420" height="190" viewBox="0 0 420 190"><path d="M0 180 C120 180 150 20 210 20 S300 180 420 180" fill="none" stroke="#c22" stroke-width="3"/><path d="M0 180H420" stroke="#333"/></svg></section>`;
+const slide = (i) => `<section><h1>${i}. The normal distribution</h1><p>Line ${i} says how far the values lie from their mean.</p><p>About two in three values are within one deviation of it.</p>${i === 40 ? `<p style="width:700px;line-height:1.05">Close lines meet here, one right under the other, as they often do on a slide.</p>` : ""}<svg width="420" height="190" viewBox="0 0 420 190"><path d="M0 180 C120 180 150 20 210 20 S300 180 420 180" fill="none" stroke="#c22" stroke-width="3"/><path d="M0 180H420" stroke="#333"/></svg></section>`;
 await mk.setContent(`<html><head><title>Week 2</title><style>body{margin:0;font:30px/1.4 sans-serif}section{height:720px;padding:50px 70px;box-sizing:border-box;break-after:page}h1{font-size:44px;margin:0 0 20px}</style></head><body>${Array.from({ length: 40 }, (_, i) => slide(i + 1)).join("")}</body></html>`);
 const PDF = await mk.pdf({ width: "1280px", height: "720px" });
 await maker.close();
@@ -77,6 +77,8 @@ const sharp = () =>
 const isSharp = async (ms) => !!(await waitFor(async () => (await sharp()).every((k) => Math.abs(k - 1) < 0.004), ms));
 const goTo = async (n) => (await page.evaluate((n) => scrollTo(0, document.querySelector(`.page[data-page="${n}"]`).offsetTop - 64), n), await wait(150));
 const press = async (id, n = 1) => { for (let i = 0; i < n; i++) await page.evaluate((id) => (document.getElementById(id).click(), new Promise((r) => requestAnimationFrame(r))), id); }; // prettier-ignore
+
+const line = (n = 1) => page.evaluate((n) => { const r = [...document.querySelectorAll(`.page[data-page="${n}"] .textLayer span`)].find((s) => /^Line/.test(s.textContent)).getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; }, n); // prettier-ignore
 
 // ---------- 1. two fingers before the PDF has even arrived ----------
 slow = 1500;
@@ -263,7 +265,6 @@ const spot = () => page.evaluate(() => {
   const vw = document.documentElement.clientWidth;
   return { left: Math.round(r.left), right: Math.round(vw - r.right), w: Math.round(r.width), note: c ? Math.round(c.getBoundingClientRect().left - r.right) : null };
 });
-const line = (n = 1) => page.evaluate((n) => { const r = [...document.querySelectorAll(`.page[data-page="${n}"] .textLayer span`)].find((s) => /^Line/.test(s.textContent)).getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; }, n); // prettier-ignore
 for (const w of [1900, 1440, 1100, 900]) {
   await page.setViewportSize({ width: w, height: 800 });
   await wait(400);
@@ -366,6 +367,59 @@ ok((await state()) !== "fullscreen" && (await barAt()) === 48, "...then it leads
   await ready();
   ok(light(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)) < 60, "...and it opens dark");
   await page.emulateMedia({ colorScheme: null });
+}
+
+// ---------- 11. zoomed in, and a note needs room ----------
+{
+  await page.setViewportSize({ width: 1890, height: 960 });
+  await wait(400);
+  const at = () => page.evaluate(() => {
+    const r = document.querySelector('.page[data-page="2"]').getBoundingClientRect();
+    const c = document.querySelector("margin-page").shadowRoot.querySelector(".card");
+    const l = [...document.querySelectorAll('.page[data-page="2"] .textLayer span')].find((s) => /^Line/.test(s.textContent)).getBoundingClientRect();
+    const n = c && c.getBoundingClientRect();
+    return { w: Math.round(r.width), left: Math.round(r.left), line: Math.round(l.top + l.height / 2), note: n && [Math.round(n.left - r.right), Math.round(n.width)], sx: scrollX };
+  }); // prettier-ignore
+  const zoomTo = async (wide) => {
+    await page.click("#zoomLevel");
+    await wait(400);
+    const w = (await at()).w;
+    await page.mouse.move(900, 400);
+    for (let left = Math.log(wide / w); Math.abs(left) > 1e-6; left -= Math.sign(left) * Math.min(Math.abs(left), 0.3)) await page.evaluate((d) => document.body.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 * d, ctrlKey: true, clientX: 900, clientY: 400, bubbles: true, cancelable: true })), Math.sign(left) * Math.min(Math.abs(left), 0.3)); // prettier-ignore
+    await wait(600);
+    await goTo(2);
+  };
+  await zoomTo(1820);
+  const before = await at();
+  await page.mouse.dblclick(...(await line(2)));
+  await wait(900);
+  const open = await at();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/room.png` });
+  ok(before.w > 1800 && open.note && open.note[0] > 8 && open.note[1] > 240 && open.left >= 0 && open.w > 1400, "zoomed in, page as wide as the window: it gets a little smaller, and the note is beside it, not over the words", { before, open });
+  ok(Math.abs(open.line - before.line) < 6, "...the line you asked about stays where it was", { before, open });
+  await page.keyboard.press("Escape");
+  await wait(1300);
+  const after = await at();
+  ok(!after.note && Math.abs(after.w - before.w) <= 1, "...the note gone: your own zoom is back", { before, after });
+  await zoomTo(4000);
+  const far = await at();
+  const [x, y] = await line(2);
+  await page.mouse.dblclick(Math.max(60, x), y);
+  await wait(900);
+  ok((await at()).w === far.w, "zoomed in far: your zoom is left alone", { far, now: await at() });
+  await page.keyboard.press("Escape");
+}
+
+// ---------- 12. two lines close together: one even tint ----------
+{
+  await page.click("#zoomLevel");
+  await wait(400);
+  await goTo(40);
+  await wait(300);
+  await page.mouse.dblclick(...(await page.evaluate(() => { const r = [...document.querySelectorAll('.page[data-page="40"] .textLayer span')].find((s) => /^Close lines/.test(s.textContent)).getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; }))); // prettier-ignore
+  await wait(700);
+  const b = await page.evaluate(() => [...document.querySelectorAll(".band.on")].map((x) => x.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  ok(b.length === 2 && b[0][1] - b[1][0] < 0.6 && b[1][0] - b[0][1] < 3, "two lines close together have one even tint: no darker stripe where they meet", b);
 }
 
 await ctx.close();

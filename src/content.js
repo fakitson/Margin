@@ -4535,6 +4535,8 @@ ${followRule(note, turn.q)}`;
         const y1 = r.top + midOf(r);
         const xr = Math.min(mr.right, r.right) + 8; // the wash's right edge
         const xl = r.left - 8 + 1.25; // its left bar
+        // (a pinned note stays, its line scrolls: the arrow between them is away till you stop)
+        if (note.mode === "pin") svg += `<g class="far">`;
         if (cr.left >= xr - 4) svg += curve(xr, y1, cr.left, cr.top + HEAD_Y, color, strong);
         else if (cr.right <= xl + 4) svg += curve(xl, y1, cr.right, cr.top + HEAD_Y, color, strong);
         else if (cr.top > r.bottom + 3 || cr.top + ch < r.top - 3) {
@@ -4548,6 +4550,7 @@ ${followRule(note, turn.q)}`;
           else svg += elbow(gx, y0, gx, below ? cr.top : cr.top + ch, color, strong);
         }
         // (a note sitting on its own line needs no wire)
+        if (note.mode === "pin") svg += "</g>";
       }
     }
 
@@ -4592,11 +4595,23 @@ ${followRule(note, turn.q)}`;
     return 0;
   }
 
+  let rushing = 0;
+  let wasAt = null;
+  const rush = () => {
+    const at = chatEl && scrolls ? chatEl.scrollTop : scrollY;
+    const far = wasAt != null && Math.abs(at - wasAt) > 3;
+    wasAt = at;
+    if (!far || !root.querySelector(".card.pinned")) return;
+    root.classList.add("rush");
+    clearTimeout(rushing);
+    rushing = setTimeout(() => root.classList.remove("rush"), 130);
+  };
   // keep everything glued to the page while it scrolls, resizes or re-renders
   hear(window,
     "scroll",
     () => {
       hoverBandEl = null; // the site's UI covers a different part of the line now
+      rush();
       lookout.moved();
       schedule();
     },

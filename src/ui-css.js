@@ -44,6 +44,8 @@ svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: v
 /* lines with notes and the wires to their notes: quiet unless it's the note you're on */
 svg.wires path.w { fill: none; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: .38; }
 svg.wires path.w.on { opacity: .7; }
+svg.wires .far { transition: opacity .22s var(--ease); }
+.rush svg.wires .far { opacity: 0; transition-duration: .05s; }
 /* the noted text: an airy tint that deepens softly to a hairline at its foot (Apple Books-like);
    a touch brighter under the mouse, a little more for the note you're on */
 svg.wires .mk rect { transition: opacity .22s var(--ease); }
@@ -386,8 +388,6 @@ ${window.MarginMd.css}
 .card:hover .icon { color: var(--muted); }
 .icon:hover, .card:hover .icon:hover { background: var(--chip); color: var(--ink); }
 .icon.done, .card:hover .icon.done { color: #2f9e6e; }
-.keep { white-space: nowrap; font-size: 12px; }
-.keep.on { color: var(--accent); font-weight: 600; }
 .send {
   border: 0; background: var(--focus); color: #fff; font: inherit; font-weight: 600; font-size: 13px;
   border-radius: 999px; padding: 6px 14px; cursor: pointer; transition: filter .15s ease, transform .15s var(--spring);
