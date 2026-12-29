@@ -74,6 +74,7 @@ globalThis.MarginNote = {
             for (const t of ends) removeEventListener(t, free, true);
             after();
           };
+          card.addEventListener("keydown", free, true); // (what you type in a note, on a website, only the note hears)
           card.addEventListener("pointermove", (e) => {
             const on = e.target.closest(".hbs, .title, .field");
             if (on === over || !(e.movementX || e.movementY)) return; // (a note that slid under a mouse at rest)

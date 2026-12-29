@@ -602,6 +602,34 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- a site with keyboard shortcuts of its own, that hears every key first ----------
+{
+  await page.evaluate(() => {
+    window.__taken = [];
+    const inField = (e) => /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
+    window.__off = new AbortController();
+    for (const t of ["keydown", "keypress", "keyup"])
+      document.addEventListener(t, (e) => inField(e) || !(e.key.length === 1 || e.key === "Enter") || (window.__taken.push(e.key), e.preventDefault(), e.stopImmediatePropagation()), { capture: true, signal: window.__off.signal });
+  });
+  await dbl("#short", "band");
+  await page.keyboard.type("Why jk?");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("so");
+  await page.keyboard.press("Backspace");
+  const typed = await S(".card textarea").last().inputValue();
+  ok(typed === "Why jk?\ns", "a site with shortcuts of its own: every letter you type is in the box", typed);
+  await page.keyboard.press("Enter");
+  await pause(1500);
+  const read = (await S(".card .turns .a").count()) ? await S(".card .turns .a").last().innerText() : "";
+  const taken = await page.evaluate(() => window.__taken.join(""));
+  ok(/higher a pool/i.test(read) && !taken, "...Enter asks, and the site's shortcuts heard none of it", { read: read.slice(0, 40), taken });
+  await S(".card textarea").last().blur();
+  await page.keyboard.press("j");
+  ok((await page.evaluate(() => window.__taken.join(""))).endsWith("j"), "...outside Margin's boxes its shortcuts work as ever");
+  await page.evaluate(() => window.__off.abort());
+  await clearAll();
+}
+
 // ---------- a pop-up window a site built itself: most of them keep the cursor inside ----------
 // (the ways Bootstrap, Radix and focus-trap do it)
 for (const kit of ["bootstrap", "radix", "trap"]) {

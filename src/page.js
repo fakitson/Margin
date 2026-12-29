@@ -181,6 +181,17 @@
   const older = () => [...document.querySelectorAll("margin-page")].filter((e) => e !== host).map((e) => e.remove()).length;
   if (older()) new MutationObserver(older).observe(document.documentElement, { childList: true });
   // Typing in Margin's boxes stays there: the page's own shortcuts mustn't fire.
+  // (Some sites listen on the way down, before Margin's box hears a key: they'd take your letters, or your Enter.
+  // So the box gets it first, alone. Esc and Ctrl+… go their usual way.)
+  if (!PDF)
+    for (const t of ["keydown", "keypress", "keyup"])
+      hear(window, t, (e) => {
+        const at = e.target === host && e.composedPath()[0];
+        if (!at || !at.matches("input, textarea") || /^(Escape|Control|Meta|Alt|AltGraph|Shift)$/.test(e.key) || ((e.ctrlKey || e.metaKey) && !e.getModifierState("AltGraph"))) return;
+        e.stopImmediatePropagation();
+        const { key, code, location, repeat, isComposing, shiftKey, altKey, ctrlKey, metaKey, keyCode, charCode } = e;
+        if (!at.dispatchEvent(new KeyboardEvent(t, { key, code, location, repeat, isComposing, shiftKey, altKey, ctrlKey, metaKey, keyCode, charCode, bubbles: true, cancelable: true }))) e.preventDefault(); // (not composed: it never leaves Margin)
+      }, true);
   for (const t of ["keydown", "keypress", "keyup", "input", "beforeinput", "paste", "copy", "cut", "mousedown", "mouseup", "pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"])
     host.addEventListener(t, (e) => e.stopPropagation());
 
