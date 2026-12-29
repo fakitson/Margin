@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-29 | **Double-click a line inside a note** asks about it, in that same note. The one exception to "no new features after the PDF viewer". | The Product Owner: "Do it. I like it." It has to stay tidy: never a note on a note, no new buttons. |
 | 2026-12-27 | **Release v1.5.4** (small laptops, stuck notes on websites). | The Product Owner: "Release whatever you need to. Continue". |
 | 2026-12-26 | **Release v1.5.3** (sixty fixes to the basics). | The Product Owner: "Release". |
 | 2026-12-26 | **Release v1.5.2** (many notes, still quick). Then keep checking the basics. | The Product Owner: "Continue checking what's there to improve and yes release the new version." |

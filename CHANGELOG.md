@@ -4,6 +4,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 ## Next release
 
+- **A line in the answer you don't get? Double-click it.** Enter explains it, right there in the same note. Or type your question. Chats, websites, PDFs.
 - **A half-typed question survives a reload, and an update of Margin.** The box is back at its line, with your words. On a website, all your boxes.
 - **PDFs: your answers stay until you close the PDF.** Also when the browser put the tab to sleep, or you reload it.
 - **Nothing jumps when the answer comes in.** On a busy computer, a note could flicker for a blink.

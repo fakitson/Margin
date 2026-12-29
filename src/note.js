@@ -137,7 +137,7 @@ globalThis.MarginNote = {
     // The browser puts a tab you left to sleep, and loads the page again when you're back. What you
     // were typing in a note is there again. (Gone once it's sent or its note is deleted; after a week
     // in any case: background.js.) may(id): is that note kept at all? put(id, text): into its field.
-    const typing = ({ may, put }) => {
+    const typing = ({ may, put, on = () => "" }) => {
       const keyOf = (id) => `typing:${id}`;
       const cards = new Map();
       const kept = new Map(); // note id -> what's stored
@@ -152,9 +152,11 @@ globalThis.MarginNote = {
         for (const id of due) {
           const f = field(id);
           const text = f && may(id) && norm(f.value) ? f.value : "";
-          if (!f || text === (kept.get(id) || "")) continue;
-          kept.set(id, text);
-          quietly(() => (text ? chrome.storage.local.set({ [keyOf(id)]: { text, at: Date.now() } }) : chrome.storage.local.remove(keyOf(id))));
+          const line = text && on(id); // (a line of the note it's about)
+          const now = text && line ? `${text}\0${line}` : text;
+          if (!f || now === (kept.get(id) || "")) continue;
+          kept.set(id, now);
+          quietly(() => (text ? chrome.storage.local.set({ [keyOf(id)]: { text, at: Date.now(), ...(line ? { on: line } : {}) } }) : chrome.storage.local.remove(keyOf(id))));
         }
         due.clear();
       }
@@ -164,10 +166,10 @@ globalThis.MarginNote = {
         ask = [];
         const all = await quietly(() => chrome.storage.local.get(ids.map(keyOf)));
         for (const id of ids) {
-          const { text } = (all || {})[keyOf(id)] || {};
+          const { text, on: line } = (all || {})[keyOf(id)] || {};
           if (!text || kept.has(id) || !may(id)) continue;
-          kept.set(id, text);
-          if (field(id) && !norm(field(id).value)) put(id, text);
+          kept.set(id, line ? `${text}\0${line}` : text);
+          if (field(id) && !norm(field(id).value)) put(id, text, line);
         }
       }
       hear(window, "pagehide", write);
@@ -175,7 +177,7 @@ globalThis.MarginNote = {
         save: write,
         watch(id, card) {
           cards.set(id, card);
-          for (const t of ["input", "click", "keyup"]) card.addEventListener(t, () => soon(id));
+          for (const t of ["input", "click", "dblclick", "keyup"]) card.addEventListener(t, () => soon(id));
           if (looked.has(id)) return void soon(id); // (it's back: Undo)
           looked.add(id);
           if (ask.push(id) === 1) setTimeout(look);
@@ -283,10 +285,11 @@ globalThis.MarginNote = {
     // A copy of a note comes in (t, saved at that time) that was made before this tab's last save: the
     // questions answered here (n) that it doesn't have yet go back in. Null: it has them all.
     function putBack(n, t, at) {
+      const asks = (t) => (t.on ? `${t.on}\0${t.q}` : t.q); // ("Explain this." about two lines is two questions)
       if (Math.abs((at || Date.now()) - (wrote.get(n.id) || 0)) > 1500) return null;
-      const theirs = t.turns.map((y) => y.q); // (each counts once: "Simpler" twice is two questions)
+      const theirs = t.turns.map((y) => asks(y)); // (each counts once: "Simpler" twice is two questions)
       const more = n.turns.filter((x) => {
-        const i = theirs.indexOf(x.q);
+        const i = theirs.indexOf(asks(x));
         if (i >= 0) theirs.splice(i, 1);
         return x.a && i < 0;
       });

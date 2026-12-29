@@ -29,6 +29,7 @@ window.MarginStored = {
       if (!Array.isArray(n.turns) || !n.turns.length || !n.turns.every((t) => t && plain(t)))
         n.turns = things(n.turns).map((t) => (plain(t) ? t : { ...t, q: typeof t.q === "string" ? t.q : "?", a: typeof t.a === "string" ? t.a : "" }));
       if (!n.turns.length) n.turns = [{ q: "?", a: "" }];
+      for (const t of n.turns) if (t.on !== undefined && typeof t.on !== "string") delete t.on;
       if (n.tests && things(n.tests).length !== n.tests.length) n.tests = things(n.tests);
       queue.tidy(n);
       const odd = Object.keys({ ...was, ...n }).filter((k) => was[k] !== n[k]);

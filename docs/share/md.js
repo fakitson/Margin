@@ -2230,7 +2230,7 @@
     const o = { note: true };
     box.innerHTML = [
       quote ? `<blockquote${dir(quote)}>${line(quote, o)}</blockquote>` : "",
-      ...turns.map((t) => `<p${dir(t.q)}><strong>${line(t.q, o)}</strong></p>${md(t.a, o)}`),
+      ...turns.map((t) => `${t.on ? `<blockquote${dir(t.on)}>${line(t.on, o)}</blockquote>` : ""}<p${dir(t.q)}><strong>${line(t.q, o)}</strong></p>${md(t.a, o)}`),
       from && WEB.test(from.url) ? `<p>${anchor(from.url, esc(from.title || label(from.url)))}</p>` : "",
     ].join("");
     return clip(written(box, null, { addresses: true }));
@@ -2444,6 +2444,17 @@ ${swirlPath()}
 /* Your next questions, until it's their turn: faint, just above the field (see queue) */
 .queue { max-height: 100px; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 4px; padding: 0 14px 9px; }
 .queue:empty { display: none; }
+/* a line of the note itself that you ask about: above its field, then above your question */
+.about { border-inline-start: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); padding-inline-start: 9px; color: var(--muted); font-weight: 400; font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.about code { font: .92em ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
+.about :is(.katex, .katex-display) { font-size: 1em; display: inline; margin: 0; }
+.asks-on { display: flex; align-items: center; gap: 6px; padding: 5px 2px 9px; }
+.asks-on .about { flex: 1; min-width: 0; }
+.asks-on button { flex: none; width: 22px; height: 22px; margin: -2px 0; border: 0; border-radius: 7px; padding: 0; background: none; color: var(--muted); font: inherit; font-size: 11px; line-height: 1; cursor: pointer; }
+.asks-on button:is(:hover, :focus-visible) { background: var(--chip); color: var(--ink); }
+.q > .about:not(:last-child) { margin-bottom: 5px; }
+.card.big .about { font-size: 14px; line-height: 21px; }
+@media not print { ::highlight(margin-within) { background-color: color-mix(in srgb, #d97757 20%, transparent); } }
 /* your next question: the field grows with it, up to five lines
    (the room above and below is a border: scrolled, the text ends there, not at the field's own edge) */
 .foot textarea { box-sizing: border-box; field-sizing: content; max-height: 106px; resize: none; overflow-wrap: anywhere; scrollbar-width: none; }
@@ -2745,6 +2756,11 @@ ${swirlPath()}
       ready,
     };
   }
+  // ---------- a question about a line of the note's own answer (turn.on, src/within.js) ----------
+  const trim = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+  const aboutHtml = (on) => (on ? `<div class="about" title="${esc(plain(on))}"${dir(on)}>${line(on, { note: true }).replace(/`([^`<>]+)`/g, "<code>$1</code>")}</div>` : "");
+  const aboutMd = (on) => (on ? [`> ${String(on).replace(/\n/g, "\n> ")}`, ""] : []);
+
   // ---------- your next question ----------
   // You can ask on while an answer is still coming: the question waits above the field (note.queue)
   // and goes out by itself once the answer is here. Press it to change it. In chats and on websites.
@@ -2754,8 +2770,8 @@ ${swirlPath()}
   const without = (list, ...gone) => (list || []).filter((x) => !gone.some((g) => (g || []).some((y) => (y.id || y) === x.id)));
   const wait = (note, list) => (list.length ? (note.queue = list) : delete note.queue);
   const queue = {
-    add(note, q) {
-      const x = { q, id: Math.random().toString(36).slice(2, 10) };
+    add(note, q, on) {
+      const x = { q, ...(on ? { on } : {}), id: Math.random().toString(36).slice(2, 10) };
       typedHere.add(x);
       note.queue = [...(note.queue || []), x];
     },
@@ -2763,7 +2779,7 @@ ${swirlPath()}
       const x = note.queue[i];
       wait(note, note.queue.filter((y) => y !== x));
       note.took = [...(note.took || []), x.id].slice(-12);
-      return x.q;
+      return x;
     },
     // (from storage: an odd one must never keep the note off the page)
     tidy(note) {
@@ -2790,7 +2806,7 @@ ${swirlPath()}
       return (note.queue || []).map((x) => x.id).join() !== had || without(note.queue, other.queue).some((x) => typedHere.has(x));
     },
     same: (a, b) => [a, b].map((n) => (n.queue || []).map((x) => x.id).join()).every((x, _, all) => x === all[0]),
-    html: (note) => (note.queue || []).map(({ q }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(q)}</button>`).join(""),
+    html: (note) => (note.queue || []).map(({ q, on }, i) => `<button data-act="unqueue" data-i="${i}" title="Asked next. Click to change it."${dir(q)}>${esc(on ? `“${trim(plain(on), 60)}” ${q}` : q)}</button>`).join(""),
   };
   function sameLook(o, n) {
     for (const a of [...o.attributes]) if (a.name !== "data-on" && !n.hasAttribute(a.name)) o.removeAttribute(a.name); // (see ends)
@@ -2903,5 +2919,5 @@ ${swirlPath()}
       .replace(/(?:[,;]?\s+(?:then|or|and))?\s*\btry again\.?\s*$/i, "")
       .replace(/([^\s.!?…:"”)])\s*$/, "$1.");
 
-  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, keepsCursor, problem, swirl, waits, queue, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll, ends, wheels, caretIn };
+  globalThis.MarginMd = { esc, tex, md, line, plain, inWords, signed, asCode, codeIn, dir, wordsIn, lengthOf, bare, composing, show, copying, copyNote, css, dress, bigNote, keepsCursor, problem, swirl, waits, queue, aboutHtml, aboutMd, redraw, fitField, keepSize, readsOn, keepPlace, atEnd, ownScroll, ends, wheels, caretIn };
 })();

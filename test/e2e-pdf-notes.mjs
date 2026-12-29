@@ -77,7 +77,7 @@ const sse = (text) => {
 const bodies = []; // every question claude.ai got
 const uploads = []; // every picture: { type, bytes }
 let uploadsWork = true;
-const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES, "/files/again.pdf": LINES, "/files/asleep.pdf": LINES };
+const FILES = { "/files/week2.pdf": SLIDES, "/files/8412.pdf": UNNAMED, "/files/Mean%20and%20median.pdf": UNNAMED, "/files/paper.pdf": PAPER, "/files/scan.pdf": SCAN, "/files/points.pdf": LINES, "/files/again.pdf": LINES, "/files/within.pdf": LINES, "/files/asleep.pdf": LINES };
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://x").pathname;
   const json = (code, obj) => (res.writeHead(code, { "content-type": "application/json" }), res.end(JSON.stringify(obj)));
@@ -434,6 +434,30 @@ await maker.close();
   await page.reload();
   await ready();
   ok(await waitFor(async () => (await now()).some(([a]) => a) && !(await M(".card.busy").count()), 15000), "loaded again while an answer is on its way: it still comes", await now());
+}
+
+// ---------- double-click a line inside a note: asked about in the same note ----------
+{
+  await open("within.pdf");
+  await askLine(1, "beam 1.", "Why is that?");
+  const p = await page.evaluate(() => {
+    const a = document.querySelector("margin-page").shadowRoot.querySelector(".card .turns > .a");
+    const w = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+    let t = w.nextNode();
+    while (t && !/\p{L}{3}/u.test(t.data)) t = w.nextNode();
+    const r = document.createRange();
+    r.setStart(t, 0), r.setEnd(t, 3);
+    const b = r.getClientRects()[0];
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  });
+  await page.mouse.dblclick(p.x, p.y);
+  await wait(400);
+  const line = await M(".card .asks-on .about").innerText().catch(() => "");
+  ok(line && (await M(".card").count()) === 1 && (await page.evaluate(() => document.querySelector("margin-page").shadowRoot.activeElement?.matches(".foot textarea"))), "double-click a line in a note: it's above that note's own field", line);
+  const had = bodies.length;
+  await page.keyboard.press("Enter");
+  await waitFor(async () => bodies.length > had && !(await M(".card.busy").count()), 15000);
+  ok(/About this part of your answer: /.test(bodies.at(-1).prompt) && (await M(".card").count()) === 1 && (await M(".card .turns > .q .about").innerText()) === line, "...Enter: the answer comes in the same note, under that line", bodies.at(-1).prompt.slice(-400));
 }
 
 // ---------- the browser puts the tab to sleep, really ----------

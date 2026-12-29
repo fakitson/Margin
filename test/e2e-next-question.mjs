@@ -1072,6 +1072,105 @@ for (const h of ["margin-notes", "margin-page"]) {
   seen = asked.length;
   await front.close();
 }
+// Double-click a line inside a note: it sits above the note's own field, and the answer comes in the same note.
+for (const h of ["margin-notes", "margin-page"]) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = await open(h);
+  const box = () => page.evaluate((h) => {
+    const c = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns)");
+    const f = c.querySelector(".foot textarea");
+    return {
+      line: c.querySelector(".asks-on .about")?.textContent || "", here: c.getRootNode().activeElement === f, field: f.value, says: f.placeholder,
+      chips: !!c.querySelector(".more button:not(.icon)"), lit: [...(CSS.highlights.get("margin-within") || [])].map(String),
+      turns: [...c.querySelectorAll(".turns > .q")].map((q) => [q.querySelector(".about")?.textContent || "", [...q.childNodes].filter((n) => !n.matches?.(".about")).map((n) => n.textContent).join("")]),
+      queue: [...c.querySelectorAll(".queue > button")].map((b) => b.textContent), cards: document.querySelector(h).shadowRoot.querySelectorAll(".card:not(.stand)").length,
+      sel: String(getSelection()),
+    };
+  }, h);
+  const at = (text, n = 0) => page.evaluate(([h, text, n]) => {
+    const c = document.querySelector(h).shadowRoot.querySelector(".card:has(.turns)");
+    const w = document.createTreeWalker(c.querySelectorAll(".turns > .a")[n], NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode(); t; t = w.nextNode()) {
+      const i = t.data.indexOf(text);
+      if (i < 0) continue;
+      const r = document.createRange();
+      r.setStart(t, i), r.setEnd(t, i + text.length);
+      const b = r.getClientRects()[0];
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    }
+  }, [h, text, n]);
+  const dbl = async (text, n) => { const p = await at(text, n); await page.mouse.dblclick(p.x, p.y); await wait(350); return box(); };
+  await askLine(1, "Why there?");
+  (await next()).done("The rock forms a **bowl**. The sun makes the water saltier, since $E = mc^2$ holds. It cools at night.\n\n- One point. With two sentences.\n- Two point");
+  await wait(900);
+  const sun = "The sun makes the water saltier, since $E = mc^2$ holds.";
+  let b = await dbl("water");
+  ok(b.line.startsWith("The sun makes the water saltier") && b.line.endsWith("holds.") && b.here && !b.chips && b.cards === 1 && !b.sel, `${name}: double-click a line in a note: it's above that note's own field, with the cursor there`, b);
+  ok(/^Ask, or (just )?press Enter$/.test(b.says) && b.lit.length === 1 && b.lit[0].startsWith("The sun") && b.lit[0].endsWith("holds."), `${name}: ...lit up in the answer, and Enter is enough`, b);
+  await page.keyboard.press("Escape");
+  await wait(350);
+  b = await box();
+  ok(!b.line && b.here && b.chips && !b.lit.length && b.cards === 1, `${name}: ...Esc takes the line away, and only that`, b);
+  await dbl("water");
+  b = await dbl("cools");
+  ok(b.line === "It cools at night." && b.lit.length === 1, `${name}: ...another line takes its place`, b);
+  await S('.asks-on [data-within="off"]').click();
+  await wait(350);
+  b = await box();
+  ok(!b.line && b.here, `${name}: ...so does its ✕`, b);
+  await dbl("cools");
+  await page.mouse.click(700, 890);
+  await wait(400);
+  ok(!(await box()).line, `${name}: ...and going on with something else`, await box());
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin });
+  await dbl("saltier");
+  await page.keyboard.press("Control+c");
+  await wait(350);
+  ok((await page.evaluate(() => navigator.clipboard.readText())) === "saltier" && !(await box()).line, `${name}: ...Ctrl+C right after it still copies the word`, await box());
+  await S('.hb[data-act="expand"]').first().click({ force: true });
+  await wait(700);
+  await dbl("cools");
+  await page.keyboard.press("Escape");
+  await wait(400);
+  b = await box();
+  ok(!b.line && (await S(".card.big").count()) === 1, `${name}: ...in the big note, Esc takes the line away first`, b);
+  await page.keyboard.press("Escape");
+  await wait(800);
+  ok((await S(".card.big").count()) === 0, `${name}: ...and then closes it`);
+  await dbl("water");
+  await page.keyboard.press("Enter");
+  let it = await next();
+  ok(it.prompt.includes(`About this part of your answer: "${sun}"`) && /Explain this\./.test(it.prompt), `${name}: ...Enter explains it: the AI gets that very line, formula and all`, it.prompt.slice(0, 400));
+  b = await box();
+  ok(b.turns.length === 2 && b.turns[1][0].startsWith("The sun makes") && !b.turns[1][1].trim() && !b.line && !b.lit.length, `${name}: ...it stands above its answer, in the same note`, b);
+  // (while that answer is on its way: another one waits its turn)
+  b = await dbl("cools");
+  ok(b.line === "It cools at night.", `${name}: ...a line can be picked while an answer is on its way`, b);
+  await page.keyboard.type("Why at night?");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  b = await box();
+  ok(b.queue.length === 1 && b.queue[0] === "“It cools at night.” Why at night?" && !b.line, `${name}: ...and its question waits`, b);
+  await S(".queue > button").click();
+  await wait(300);
+  b = await box();
+  ok(!b.queue.length && b.line === "It cools at night." && b.field === "Why at night?", `${name}: ...pressed, it's back with its line`, b);
+  await page.keyboard.press("Enter");
+  it.done("Salt stays behind.");
+  it = await next();
+  ok(/About this part of your answer: "It cools at night\."\n\nWhy at night\?/.test(it.prompt), `${name}: ...then it goes out by itself, with its line`, it.prompt.slice(0, 300));
+  it.done("No sun then.");
+  await wait(900);
+  b = await dbl("two sentences");
+  ok(b.line === "With two sentences.", `${name}: ...also in a list`, b);
+  await page.keyboard.type("Which on");
+  await wait(600);
+  await page.reload();
+  await page.waitForFunction((h) => document.querySelector(h)?.shadowRoot?.querySelector(".card:has(.turns) .asks-on"), h, { timeout: 8000 }).catch(() => {});
+  await wait(500);
+  b = await box();
+  ok(b.line === "With two sentences." && b.field === "Which on" && b.turns.length === 3 && b.turns[2][0] === "It cools at night." && b.turns[2][1] === "Why at night?", `${name}: the page loads again: line, words and answers are all there`, b);
+}
 // Deleted by mistake: Undo doesn't go away under your mouse, and leaves softly once you've moved on.
 for (const h of ["margin-notes", "margin-page"]) {
   const name = await open(h);

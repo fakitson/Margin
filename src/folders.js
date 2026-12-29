@@ -216,7 +216,7 @@
     if (!ws.length) return [];
     return items.filter((it) => {
       const n = it.note;
-      const text = fold([n.title, n.quote, it.folder, it.topic, it.chat.title, ...n.turns.flatMap((t) => [t && t.q, t && t.a])].join(" \n "));
+      const text = fold([n.title, n.quote, it.folder, it.topic, it.chat.title, ...n.turns.flatMap((t) => [t && t.on, t && t.q, t && t.a])].join(" \n "));
       return ws.every((w) => text.includes(w));
     });
   }

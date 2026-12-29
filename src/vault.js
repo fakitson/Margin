@@ -182,8 +182,8 @@
   // question and its answer once. Half an answer makes way for the whole one.
   function bothSaid(first, last) {
     const end = (v) => v.turns[v.turns.length - 1];
-    const same = (t) => (x) => x.q === t.q && x.a === t.a;
-    const answered = (v, t) => v.turns.some((x) => x.q === t.q && x.a !== t.a);
+    const same = (t) => (x) => x.q === t.q && x.on === t.on && x.a === t.a;
+    const answered = (v, t) => v.turns.some((x) => x.q === t.q && x.on === t.on && x.a !== t.a);
     let a = first.turns;
     let b = last.turns;
     if (first.unfinished && answered(last, end(first))) a = a.slice(0, -1);
@@ -251,7 +251,7 @@
       const rest = !m || later(t2, p2, s2, q2) ? their : mine;
       const looks = i < 0 || (newer && !web) ? their : mine;
       // (a question of yours that got no answer stays with its note here)
-      const asked = m ? mine.turns.slice(m.turns.length).filter((x) => !said.turns.some((y) => y.q === x.q)) : [];
+      const asked = m ? mine.turns.slice(m.turns.length).filter((x) => !said.turns.some((y) => y.q === x.q && y.on === x.on)) : [];
       const note = { ...restOf(rest), ...only(looks, (f) => LOOKS.includes(f)), ...said };
       if (asked.length) Object.assign(note, { turns: [...said.turns, ...asked], unfinished: mine.unfinished });
       if (mine.queue) note.queue = mine.queue; if (mine.took) note.took = mine.took;
@@ -476,6 +476,7 @@
     md.push(`_${where}${/^https?:/.test(chat.url || "") ? ` · [open](${chat.url})` : ""}_`, "");
     if (n.quote) md.push(`> ${String(n.quote).trim().replace(/\n/g, "\n> ")}`, "");
     n.turns.forEach((t, i) => {
+      if (t.on) md.push(...globalThis.MarginMd.aboutMd(t.on));
       if (i || n.title) md.push(`**${i ? "Then:" : "Q:"}** ${plain(t.q)}`, "");
       md.push(t.a ? globalThis.MarginMd.signed(t.a).trim() : "_(no answer yet)_", "");
     });

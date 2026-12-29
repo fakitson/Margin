@@ -200,7 +200,7 @@ function noteHtml(it, o = {}) {
   if (!first) return "";
   const ref = refOf(it);
   const quote = note.quote && note.kind !== "summary" ? `<blockquote class="q"${dir(note.quote)}>${line(note.quote, { max: 400 })}</blockquote>` : "";
-  const turn = (t) => `<div class="ask"${dir(t.q)}>${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
+  const turn = (t) => `<div class="ask"${dir(t.q)}>${globalThis.MarginMd.aboutHtml(t.on)}${esc(t.q)}</div><div class="a">${mdc(t.a)}</div>`;
   // (a note without a title of its own shows its question as one: not twice)
   const firstTurn = `${isTitle(note, first.q) ? "" : `<div class="ask"${dir(first.q)}>${esc(first.q)}</div>`}<div class="a${opened.has(ref) ? "" : " clamp"}">${mdc(first.a)}</div><button class="rm" type="button" hidden>Read more</button>`;
   const more = rest.length ? `<details class="more"${openedMore.has(ref) ? " open" : ""}><summary>${plural(rest.length, "more question")}</summary>${rest.map(turn).join("")}</details>` : "";
@@ -781,7 +781,7 @@ function noteMd(out, it, h) {
   const note = it.note;
   out.push(`${h} ${titleOf(note)}`, "", `_${it.chat.site === "web" ? hostOf(it.chat.url) : AI[it.chat.site]} · ${it.chat.title}_`, "");
   if (note.quote && note.kind !== "summary") out.push(`> ${String(note.quote).replace(/\n/g, "\n> ")}`, "");
-  said(note).forEach((t, i) => out.push(...(!i && isTitle(note, t.q) ? [] : [`**${t.q}**`, ""]), signed(t.a).trim(), ""));
+  said(note).forEach((t, i) => out.push(...(!i && isTitle(note, t.q) ? [] : [...globalThis.MarginMd.aboutMd(t.on), `**${t.q}**`, ""]), signed(t.a).trim(), ""));
 }
 const tidy = (out) => out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 // A folder: its name, then its notes by topic
@@ -814,7 +814,7 @@ function sessionMarkdown(s, groups) {
       const note = it.note;
       out.push(`### ${titleOf(note)}`, "");
       if (note.quote && note.kind !== "summary") out.push(`> ${String(note.quote).replace(/\n/g, "\n> ")}`, "");
-      said(note).forEach((t, i) => out.push(...(!i && isTitle(note, t.q) ? [] : [`**${t.q}**`, ""]), signed(t.a).trim(), ""));
+      said(note).forEach((t, i) => out.push(...(!i && isTitle(note, t.q) ? [] : [...globalThis.MarginMd.aboutMd(t.on), `**${t.q}**`, ""]), signed(t.a).trim(), ""));
     }
   }
   return tidy(out);

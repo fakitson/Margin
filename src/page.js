@@ -513,7 +513,7 @@ ${globalThis.MarginMd.css}
         for (const n of notes) if (FORMULAS.test(n.quote || "") || n.turns.some((t) => FORMULAS.test(t.a || ""))) render(n);
       });
   }
-  const { JUST_ENTER, MEANS_Q, asTyped, newTurn, joined, typedOf, today, wantsMore } = globalThis.MarginWords;
+  const { JUST_ENTER, MEANS_Q, asTyped, newTurn, joined, typedOf, askedOf, today, wantsMore, sentenceEnds } = globalThis.MarginWords;
   const splitTitle = (text, streaming) => globalThis.MarginWords.splitTitle(text, streaming, false);
 
   // ---------- what the question is about ----------
@@ -846,41 +846,6 @@ ${globalThis.MarginMd.css}
     if (el.closest("pre, code")) return true;
     const cs = getComputedStyle(el);
     return /^(pre|break)/.test(cs.whiteSpaceCollapse || cs.whiteSpace) && /mono|menlo|consolas|courier/i.test(cs.fontFamily);
-  }
-  // Where each sentence ends. (The browser's own splitter stops after "Dr." and "c. 1931", and
-  // gives a footnote's [1] to the sentence after it.)
-  function sentenceEnds(text) {
-    const TITLE = /(?:^|[\s("'“‘[])(?:Dr|Mrs?|Ms|Mx|Prof|St|Ste|Mt|Ft|Gen|Col|Lt|Sgt|Capt|Maj|Rev|Hon|Gov|Sen|Rep|Pres|Hr|Fr)$/;
-    const SHORT = /(?:^|[\s("'“‘[])(?:vs|etc|cf|ca|al|approx|est|inc|ltd|co|corp|bros|jr|sr|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|bzw|usw|ggf|vgl|evtl|inkl|dept|univ|eds?|trans|incl|max|min)$/i;
-    const NUMBERED = /(?:^|[\s("'“‘[])(?:nos?|figs?|eqs?|vols?|pp?|ch|chap|secs?|art|nr|abs|op|refs?|tab)$/i;
-    const LETTER = /(?:^|[^\p{L}\p{M}\p{N}°])\p{L}$/u; // an initial, or the end of "e.g", "U.S", "c"
-    const STARTS = /^(?:The|It|In|He|She|They|We|This|That|These|Those|But|However|After|When|A|An|As|At|On|For|If|Its|His|Her|Their|There|By|To|From|With|Then|Both|Some|Most|Many|All|You|What|Why|How|Here|Now|So|And|Der|Die|Das|Es|Er|Sie|Im)\s/;
-    const MONTH = /^(?:Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez|Jahrh)/; // "am 3. Oktober"
-    const LABEL = /^\s*(?:\d[\d.]*\)?\s+)?\p{L}[\p{L}\p{M}'’-]*\.?(?:(?:\s+\p{L}[\p{L}\p{M}'’-]*)?\s+(?:\d[\d.]*\p{L}?|[IVX]+|\p{Lu}))?(?:\s+\([^()]{1,60}\))?$/u; // "Theorem 3.2", "Step 1", "Proof"
-    const SPACED = /[.!?…؟۔।॥]+(?:["'”’»)\]]| »)*(?:\[[^[\]]{1,24}\])*(?:(?<=\p{Ll}{2}[.!?…])\d{1,3}(?:[,–-]\d{1,3})*)?(?=\s|$)|[。！？]+["'”’」』）)]*(?:\[[^[\]]{1,24}\])*/u;
-    // "It warms up.The tide returns": the site forgot the space
-    const GLUED = new RegExp(`(?<=\\p{Ll}{2})[.!?…]+(?:[”’»]+(?=\\p{Lu}\\p{Ll}*\\s)|(?:\\[[^[\\]]{1,24}\\])*(?=${STARTS.source.slice(1)}))`, "u").source;
-    const END = new RegExp(`${SPACED.source}|${GLUED}`, "gu");
-    const ends = [];
-    for (const m of text.matchAll(END)) {
-      const end = m.index + m[0].length;
-      const rest = text.slice(end, end + 40).trimStart();
-      const before = text.slice(Math.max(0, m.index - 16), m.index);
-      if (rest) {
-        if (/^\p{Ll}(?!\p{Lu}\p{Ll})/u.test(rest) && !/^[。！？]/.test(m[0])) continue; // it goes on in small letters ("iPads" starts one)
-        if (/^[.,;:)\]]/.test(rest)) continue; // "Z1, . . . , Zn": LaTeX spaces its dots
-        if (/\.\s+$/.test(before) && m[0] === "." && !STARTS.test(rest)) continue; // "a1 + . . . + an"
-        if (/^\.(?!\.)/.test(m[0])) {
-          if (!ends.length && m.index < 90 && LABEL.test(text.slice(0, m.index))) continue; // it goes with the sentence after it
-          if (TITLE.test(before) || (NUMBERED.test(before) && /^[\d(]/.test(rest))) continue;
-          if ((SHORT.test(before) || LETTER.test(before)) && !STARTS.test(rest)) continue;
-          if (/(?:^|\s)\d{1,2}$/.test(before) && (MONTH.test(rest) || !/\S/.test(text.slice(ends[ends.length - 1] || 0, m.index).replace(/\d+$/, "")))) continue; // "3." that starts a line
-        }
-      }
-      ends.push(end);
-    }
-    if (ends[ends.length - 1] !== text.length) ends.push(text.length);
-    return ends;
   }
   // Text wrapped by hand (a .txt file, an RFC, old course notes): its lines break where the next word
   // didn't fit, in the middle of a sentence. From where to where the lines around a..b run on in one
@@ -1541,12 +1506,12 @@ ${globalThis.MarginMd.css}
       ? firstPrompt(asked)
       : `${firstPrompt({ ...asked, turns: note.turns.slice(0, 1) })}\n\n${note.turns
           .slice(0, -1)
-          .map((t) => `Earlier I asked: ${typedOf(t)}\nYou said: ${t.a}`)
-          .join("\n\n")}\n\nNow: ${turn.ask || `${q}\n\n${followRule(note, q)}`}`;
+          .map((t) => `Earlier I asked: ${askedOf(t)}\nYou said: ${t.a}`)
+          .join("\n\n")}\n\nNow: ${turn.ask || `${askedOf(turn)}\n\n${followRule(note, q)}`}`;
     try {
       if (offline()) throw new Error("You were offline.");
       const res = await send(
-        { reqId: note.reqId, key: note.id, prompt: first ? full : turn.ask || `${q}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
+        { reqId: note.reqId, key: note.id, prompt: first ? full : turn.ask || `${askedOf(turn)}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}) },
         (t) => {
           turn.a = splitTitle(t, true).body;
           if (turn.a.length > best.length) best = turn.a;
@@ -1592,7 +1557,8 @@ ${globalThis.MarginMd.css}
     if (note.queue && !note.error && !dropped.has(note)) {
       const rec = cards.get(note.id);
       if (rec) rec.follow = atEnd(rec.card, growing(rec));
-      return run(note, queue.take(note), undefined, "", letGo);
+      const next = queue.take(note);
+      return run(note, next.q, next.on && { on: next.on }, "", letGo);
     }
     running.delete(note.id);
     render(note);
@@ -1632,12 +1598,16 @@ ${globalThis.MarginMd.css}
       .catch(() => {});
   }
   const file = (note) => (notes.includes(note) ? write() : dropped.has(note) ? null : saveApart(note)); // (deleted: it doesn't come back with its answer)
-  const goOn = (note) => note.queue && !note.busy && !note.error && run(note, queue.take(note));
+  function goOn(note) {
+    if (!note.queue || note.busy || note.error) return;
+    const next = queue.take(note);
+    run(note, next.q, next.on && { on: next.on });
+  }
   // (had: what had arrived of the answer before, kept if this doesn't work either)
   function askAgain(note, had) {
     const t = note.turns.pop();
     note.error = null;
-    return run(note, t ? typedOf(t) : JUST_ENTER, t && (t.kind || t.ask) ? { kind: t.kind, ask: t.ask } : undefined, had || (t && t.a) || "");
+    return run(note, t ? typedOf(t) : JUST_ENTER, t && (t.kind || t.ask || t.on) ? { kind: t.kind, ask: t.ask, ...(t.on ? { on: t.on } : {}) } : undefined, had || (t && t.a) || "");
   }
   // You left this page while an answer was on its way (or reloaded it, or Margin was updated): as
   // in the chats, it still comes when you're back. A note being answered holds a lock with its
@@ -1712,6 +1682,20 @@ ${globalThis.MarginMd.css}
     return `<button class="hb" data-act="expand" title="${says}" aria-label="${says}">${icon}</button>`;
   };
 
+  const askHtml = (t) => (t.on ? `${globalThis.MarginMd.aboutHtml(t.on)}${t.q === JUST_ENTER ? "" : `<div>${quoteHtml(typedOf(t))}</div>`}` : quoteHtml(typedOf(t)));
+  // A line of the note itself, double-clicked: your next question is about that (src/within.js)
+  const within = globalThis.MarginWithin.create({
+    hear,
+    may: (note) => note.turns.length > 0,
+    draw(note, focus) {
+      const rec = cards.get(note.id);
+      if (!rec || !rec.card) return;
+      rec.follow = false; // (you keep your place in it)
+      if (focus) focusOn(note);
+      render(note);
+      if (focus) rec.card.querySelector(".foot textarea").focus({ preventScroll: true });
+    },
+  });
   function render(note, streamingOnly) {
     // closed while it was still answering: the rest of the answer mustn't bring it back
     if (!notes.includes(note)) return;
@@ -1762,17 +1746,17 @@ ${globalThis.MarginMd.css}
         <div class="turns">${note.turns
           .map((t, i) => {
             const tag = t.kind === "quiz" ? " quiz" : t.kind === "check" ? ` check${t.ok === true ? " ok" : t.ok === false ? " no" : ""}` : "";
-            return `<div class="q"${dir(t.q)}>${quoteHtml(typedOf(t))}</div><div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? meanwhile.html(t) : "")}</div>`;
+            return `<div class="q"${dir(t.q)}>${askHtml(t)}</div><div class="a${tag}">${(t.a && renderMd(t.a, note.busy && i === note.turns.length - 1)) || (note.busy && i === note.turns.length - 1 ? meanwhile.html(t) : "")}</div>`;
           })
           .join("")}</div>
         ${note.error ? errorHtml(note) : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">The picture couldn't be sent. This answer comes from the words in it and around it.</div>` : ""}
       </div>`}
-      <div class="foot"><div class="queue">${queue.html(note)}</div><div class="field"><textarea rows="1" dir="auto" data-wide="${asking ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div>${PDF && !asking && note.turns[0].a ? `<button class="keep${note.keep ? " on" : ""}" data-act="keep" title="${note.keep ? "Kept with this PDF and in Your notes. Click to let it go." : "Keep this note: it's here next time you open this PDF, and in Your notes"}" aria-pressed="${!!note.keep}">${note.keep ? `${ICON.check}<span>Kept</span>` : "<span>Keep</span>"}</button>` : ""}</div>
+      <div class="foot"><div class="queue">${queue.html(note)}</div>${within.html(note)}<div class="field"><textarea rows="1" dir="auto" data-wide="${asking || within.has(note) ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking || within.has(note) ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div>${PDF && !asking && note.turns[0].a ? `<button class="keep${note.keep ? " on" : ""}" data-act="keep" title="${note.keep ? "Kept with this PDF and in Your notes. Click to let it go." : "Keep this note: it's here next time you open this PDF, and in Your notes"}" aria-pressed="${!!note.keep}">${note.keep ? `${ICON.check}<span>Kept</span>` : "<span>Keep</span>"}</button>` : ""}</div>
       ${
         asking
           ? `<div class="more">${word ? `<button data-word="1">What does “${esc(word)}” mean?</button>` : ""}${asksOf(note, word).map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
-          : !note.busy && !note.error && last.a
+          : !note.busy && !note.error && !within.has(note) && last.a
             ? `<div class="more">${[["Simpler", "Simpler"], note.turns.some((t) => wantsMore(t.q)) || lenNow() === 2 ? [BACKGROUND_Q, "Background"] : ["More detail", "More detail"], pic && !PDF ? [READ_Q, "Read the text"] : [FACT_Q, "Is that true?"]].map(([q, l]) => `<button data-q="${esc(q)}">${l}</button>`).join("")}</div>`
             : ""
       }`;
@@ -1845,26 +1829,26 @@ ${globalThis.MarginMd.css}
     const { card } = rec;
     const field = () => card.querySelector(".field textarea");
     // asked now, or once the answer that's on its way is here (queue)
-    const ask = (q) => {
-      q = asTyped(q);
+    const ask = (q, on) => {
+      q = asTyped(q) || (on ? JUST_ENTER : "");
       const first = !note.turns.length;
       if (!q && !first) return;
       if (first) keepSize(field()); // (what you had begun to type stays: your next question)
       if (note.busy || note.queue) {
-        queue.add(note, q);
-        if (note.busy) return showQueue(note);
-        q = queue.take(note); // (the one before them got no answer: now the first that waits)
+        queue.add(note, q, on);
+        if (note.busy) return on ? (render(note), void write()) : showQueue(note);
+        ({ q, on } = queue.take(note)); // (the one before them got no answer: now the first that waits)
       }
       focusOn(note, true);
       rec.follow = true;
       delete note.reqId; // (a new question: not the answer to one that was cut off here before)
-      run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : JUST_ENTER));
+      run(note, q || (note.kind === "picture" ? pictureQ(note) : isTerm(note) ? MEANS_Q : JUST_ENTER), on && { on });
     };
     const askTyped = () => {
       const q = field().value;
       keepSize(field());
       field().value = "";
-      ask(q);
+      ask(q, within.take(note)); // (a line of the note itself: it's about that)
       field().focus({ preventScroll: true }); // (you can type the next one right away)
     };
     card.addEventListener("click", (e) => {
@@ -1885,8 +1869,11 @@ ${globalThis.MarginMd.css}
       if (act === "unqueue") {
         // one that waits, back in the field, before what's there
         keepSize(field());
-        field().value = joined(queue.take(note, Number(b.dataset.i)), asTyped(field().value));
-        showQueue(note);
+        const back = queue.take(note, Number(b.dataset.i));
+        field().value = joined(back.on && back.q === JUST_ENTER ? "" : back.q, asTyped(field().value));
+        within.put(note.id, back.on);
+        if (back.on) render(note), write();
+        else showQueue(note);
         return field().focus({ preventScroll: true });
       }
       if (act === "expand") return note.id === big.id ? big.press() : big.open(note.id, card);
@@ -1934,6 +1921,7 @@ ${globalThis.MarginMd.css}
     // you're writing, or resting on a quick question (not just passing over it): you're about to ask
     let rest = 0;
     card.addEventListener("input", () => (getReady(true), showField(card)));
+    within.watch(note.id, card, () => notes.find((n) => n.id === note.id));
     typed.watch(note.id, card);
     card.addEventListener("input", () => (tabSoon(), note.turns.length || halfAsked.soon()));
     card.addEventListener("pointerover", (e) => (clearTimeout(rest), (rest = e.target.closest("[data-q], [data-word]") ? setTimeout(getReady, 120, true) : 0)));
@@ -2098,8 +2086,10 @@ ${globalThis.MarginMd.css}
   const halfTyped = new Map(); // note id -> what you were typing in it when it went (you deleted it): there again when it's back
   const typed = typing({
     may: (id) => !PRIVATE && notes.some((n) => n.id === id && n.turns.length && (!PDF || n.keep)),
-    put(id, text) {
+    on: (id) => within.of(id),
+    put(id, text, on) {
       const { card } = cards.get(id);
+      if (on) within.put(id, on), render(notes.find((n) => n.id === id));
       card.querySelector(".field textarea").value = text;
       const note = notes.find((n) => n.id === id);
       if (note.folded) (note.folded = false), render(note), layoutSoon(); // (notes come back folded: this one you're in the middle of)
@@ -2148,6 +2138,7 @@ ${globalThis.MarginMd.css}
     const { value } = cards.get(note.id)?.card?.querySelector(".field textarea") || {};
     if (note.turns.length && norm(value)) halfTyped.set(note.id, value);
     typed.leave(note.id, gone);
+    within.leave(note.id);
     notes.splice(notes.indexOf(note), 1);
     const rec = cards.get(note.id);
     if (rec) {
@@ -2319,7 +2310,7 @@ ${globalThis.MarginMd.css}
         foldAll: () => foldAll(true),
         unfoldAll: () => foldAll(false),
         exportMarkdown: () =>
-          [`# ${pageTitle()}`, ...inOrder().filter((n) => n.turns.some((t) => t.a)).map((n) => [`## ${noteName(n)}${n.page ? ` (p. ${n.page})` : ""}`, `> ${norm(n.quote)}`, ...n.turns.filter((t) => t.a).flatMap((t, i) => (i ? [`**${norm(t.q)}**`, t.a] : [t.a]))].join("\n\n"))].join("\n\n") + "\n",
+          [`# ${pageTitle()}`, ...inOrder().filter((n) => n.turns.some((t) => t.a)).map((n) => [`## ${noteName(n)}${n.page ? ` (p. ${n.page})` : ""}`, `> ${norm(n.quote)}`, ...n.turns.filter((t) => t.a).flatMap((t, i) => (i ? [...(t.on ? [`> ${t.on.replace(/\n/g, "\n> ")}`] : []), `**${norm(t.q)}**`, t.a] : [t.a]))].join("\n\n"))].join("\n\n") + "\n",
       },
     });
   }
@@ -2374,7 +2365,7 @@ ${globalThis.MarginMd.css}
     const all = notes.flatMap((n) => {
       const typed = fieldOf(n)?.value || "";
       if (n.keep || n.url !== shownFor || !(n.turns.length ? n.turns[0].a || n.unfinished : norm(typed))) return [];
-      return [{ ...kept(n), typed }];
+      return [{ ...kept(n), typed, on: typed && within.of(n.id) }];
     });
     try {
       if (all.length) sessionStorage.setItem(tabKey(), JSON.stringify(all));
@@ -2390,8 +2381,9 @@ ${globalThis.MarginMd.css}
       if (document.wasDiscarded || type === "reload" || type === "back_forward") all = JSON.parse(sessionStorage.getItem(tabKey())) || [];
       else sessionStorage.removeItem(tabKey());
     } catch {}
-    for (const { typed: words, ...n } of all) {
+    for (const { typed: words, on, ...n } of all) {
       if (cards.has(n.id)) continue;
+      within.put(n.id, on);
       if (n.turns.length) bringOne(n);
       else {
         notes.push(n);

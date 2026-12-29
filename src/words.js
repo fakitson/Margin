@@ -14,8 +14,45 @@ globalThis.MarginWords = (() => {
   const newTurn = (q, extra) => ({ q: norm(q), a: "", ...(q.includes("\n") ? { typed: q } : {}), ...extra });
   const joined = (a, b) => [a, b].filter(Boolean).join(/\n/.test(a + b) ? "\n" : " ");
   const typedOf = (t) => (typeof t.typed === "string" && t.typed) || t.q;
+  // One about a line of the note's own answer (turn.on, src/within.js): that goes with it
+  const askedOf = (t) => (t.on ? `About this part of your answer: ${/^`/.test(t.on) ? t.on : `"${t.on}"`}\n\n${typedOf(t)}` : typedOf(t));
   const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
+  // Where each sentence ends. (The browser's own splitter stops after "Dr." and "c. 1931", and
+  // gives a footnote's [1] to the sentence after it.)
+  function sentenceEnds(text) {
+    const TITLE = /(?:^|[\s("'“‘[])(?:Dr|Mrs?|Ms|Mx|Prof|St|Ste|Mt|Ft|Gen|Col|Lt|Sgt|Capt|Maj|Rev|Hon|Gov|Sen|Rep|Pres|Hr|Fr)$/;
+    const SHORT = /(?:^|[\s("'“‘[])(?:vs|etc|cf|ca|al|approx|est|inc|ltd|co|corp|bros|jr|sr|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|bzw|usw|ggf|vgl|evtl|inkl|dept|univ|eds?|trans|incl|max|min)$/i;
+    const NUMBERED = /(?:^|[\s("'“‘[])(?:nos?|figs?|eqs?|vols?|pp?|ch|chap|secs?|art|nr|abs|op|refs?|tab)$/i;
+    const LETTER = /(?:^|[^\p{L}\p{M}\p{N}°])\p{L}$/u; // an initial, or the end of "e.g", "U.S", "c"
+    const STARTS = /^(?:The|It|In|He|She|They|We|This|That|These|Those|But|However|After|When|A|An|As|At|On|For|If|Its|His|Her|Their|There|By|To|From|With|Then|Both|Some|Most|Many|All|You|What|Why|How|Here|Now|So|And|Der|Die|Das|Es|Er|Sie|Im)\s/;
+    const MONTH = /^(?:Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez|Jahrh)/; // "am 3. Oktober"
+    const LABEL = /^\s*(?:\d[\d.]*\)?\s+)?\p{L}[\p{L}\p{M}'’-]*\.?(?:(?:\s+\p{L}[\p{L}\p{M}'’-]*)?\s+(?:\d[\d.]*\p{L}?|[IVX]+|\p{Lu}))?(?:\s+\([^()]{1,60}\))?$/u; // "Theorem 3.2", "Step 1", "Proof"
+    const SPACED = /[.!?…؟۔।॥]+(?:["'”’»)\]]| »)*(?:\[[^[\]]{1,24}\])*(?:(?<=\p{Ll}{2}[.!?…])\d{1,3}(?:[,–-]\d{1,3})*)?(?=\s|$)|[。！？]+["'”’」』）)]*(?:\[[^[\]]{1,24}\])*/u;
+    // "It warms up.The tide returns": the site forgot the space
+    const GLUED = new RegExp(`(?<=\\p{Ll}{2})[.!?…]+(?:[”’»]+(?=\\p{Lu}\\p{Ll}*\\s)|(?:\\[[^[\\]]{1,24}\\])*(?=${STARTS.source.slice(1)}))`, "u").source;
+    const END = new RegExp(`${SPACED.source}|${GLUED}`, "gu");
+    const ends = [];
+    for (const m of text.matchAll(END)) {
+      const end = m.index + m[0].length;
+      const rest = text.slice(end, end + 40).trimStart();
+      const before = text.slice(Math.max(0, m.index - 16), m.index);
+      if (rest) {
+        if (/^\p{Ll}(?!\p{Lu}\p{Ll})/u.test(rest) && !/^[。！？]/.test(m[0])) continue; // it goes on in small letters ("iPads" starts one)
+        if (/^[.,;:)\]]/.test(rest)) continue; // "Z1, . . . , Zn": LaTeX spaces its dots
+        if (/\.\s+$/.test(before) && m[0] === "." && !STARTS.test(rest)) continue; // "a1 + . . . + an"
+        if (/^\.(?!\.)/.test(m[0])) {
+          if (!ends.length && m.index < 90 && LABEL.test(text.slice(0, m.index))) continue; // it goes with the sentence after it
+          if (TITLE.test(before) || (NUMBERED.test(before) && /^[\d(]/.test(rest))) continue;
+          if ((SHORT.test(before) || LETTER.test(before)) && !STARTS.test(rest)) continue;
+          if (/(?:^|\s)\d{1,2}$/.test(before) && (MONTH.test(rest) || !/\S/.test(text.slice(ends[ends.length - 1] || 0, m.index).replace(/\d+$/, "")))) continue; // "3." that starts a line
+        }
+      }
+      ends.push(end);
+    }
+    if (ends[ends.length - 1] !== text.length) ends.push(text.length);
+    return ends;
+  }
   // ---------- follow-ups ----------
   // How long an answer should be: Brief (unless you say otherwise), Normal, Detailed
   const FOLLOW_BY_LEN = ["One or two sentences (a few short lines for a step in a derivation, proof or calculation), unless I'm asking for more.", "As short as this question allows.", "Explain it thoroughly, step by step."];
@@ -114,5 +151,5 @@ globalThis.MarginWords = (() => {
     return { body: cut ? lines.join("\n") : String(text || ""), title, subject, importance, topic };
   }
 
-  return { JUST_ENTER, MEANS_Q, asTyped, newTurn, joined, typedOf, today, FOLLOW_BY_LEN, MORE_BY_LEN, wantsMore, followRule, splitTitle };
+  return { JUST_ENTER, MEANS_Q, asTyped, newTurn, joined, typedOf, askedOf, sentenceEnds, today, FOLLOW_BY_LEN, MORE_BY_LEN, wantsMore, followRule, splitTitle };
 })();
