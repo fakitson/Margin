@@ -490,9 +490,18 @@ await maker.close();
   const front = await ctx.newPage();
   await front.bringToFront();
   const slept = await sw.evaluate(async () => {
-    const t = (await chrome.tabs.query({})).find((t) => /asleep\.pdf/.test(t.url || ""));
+    const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+    let tabs = [];
+    let t = null;
+    for (let i = 0; i < 50 && !t; i++) {
+      if (i) await nap(100);
+      tabs = await chrome.tabs.query({});
+      t = tabs.find((t) => /asleep\.pdf/.test(t.url || t.pendingUrl || ""));
+    }
+    if (!t) return { noTab: tabs.map((t) => [t.id, t.url, t.pendingUrl, t.status, t.discarded, t.title]) };
     const s = await chrome.tabs.discard(t.id);
-    await new Promise((r) => setTimeout(r, 500));
+    if (!s) return { notSlept: t };
+    await nap(500);
     await chrome.tabs.update(s.id, { active: true });
     return s.discarded;
   });
@@ -503,7 +512,7 @@ await maker.close();
       if (got && got.length) return got;
     }
   }, 12000);
-  ok(slept && JSON.stringify(back) === '[[true,"one more th"]]', "put to sleep by the browser and woken up: your answer is there, and what you were typing", { slept, back });
+  ok(slept === true && JSON.stringify(back) === '[[true,"one more th"]]', "put to sleep by the browser and woken up: your answer is there, and what you were typing", { slept, back });
 }
 await ctx.close();
 server.close();
