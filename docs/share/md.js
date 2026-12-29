@@ -2448,7 +2448,7 @@ ${swirlPath()}
 .about { border-inline-start: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); padding-inline-start: 9px; color: var(--muted); font-weight: 400; font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .about code { font: .92em ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
 .about :is(.katex, .katex-display) { font-size: 1em; display: inline; margin: 0; }
-.asks-on { display: flex; align-items: center; gap: 6px; padding: 5px 2px 9px; }
+.asks-on { display: flex; align-items: center; gap: 6px; padding: 5px 2px 9px 0; }
 .asks-on .about { flex: 1; min-width: 0; }
 .asks-on button { flex: none; width: 22px; height: 22px; margin: -2px 0; border: 0; border-radius: 7px; padding: 0; background: none; color: var(--muted); font: inherit; font-size: 11px; line-height: 1; cursor: pointer; }
 .asks-on button:is(:hover, :focus-visible) { background: var(--chip); color: var(--ink); }

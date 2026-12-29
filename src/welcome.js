@@ -4,7 +4,7 @@
 (async () => {
   const box = document.getElementById("try");
   if (!box) return;
-  for (const src of ["md.js", "ui-css.js"])
+  for (const src of ["md.js", "words.js", "within.js", "ui-css.js"])
     await new Promise((ok) => document.head.append(Object.assign(document.createElement("script"), { src, onload: ok, onerror: ok })));
   const QUICK = ["Why?", "Explain simply", "Where's this from?"];
   // One for each line: [title, answer] for just Enter and the quick questions, and the two follow-ups
@@ -36,12 +36,14 @@
   ];
   const HERE = "In a chat, your AI answers exactly what you ask. This page only shows how it feels. ";
 
+  const { JUST_ENTER } = window.MarginWords;
+
   const icon = (d, s = 14, w = 1.5) => `<svg viewBox="0 0 16 16" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const CLOSE = icon('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>');
   const UP = icon('<path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25"/>', 13, 1.9);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const md = (s) => window.MarginMd.md(s, { note: true });
-  const { dir, composing, copying, waits } = window.MarginMd;
+  const { dir, composing, copying, waits, aboutHtml, fitField } = window.MarginMd;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const night = matchMedia("(prefers-color-scheme: dark)");
 
@@ -53,6 +55,7 @@
     .root { position: absolute; contain: none; z-index: 1; --accent: var(--focus); }
     .card { pointer-events: auto; }
     circle { fill: var(--focus); }
+    .more[hidden] { display: none; }
   </style><div class="root nocolors noquiz nocards"><svg class="wires" aria-hidden="true"></svg></div>`;
   const root = shadow.querySelector(".root");
   const meanwhile = waits(() => shadow);
@@ -120,6 +123,7 @@
     const card = notes.get(ln);
     if (!card) return;
     sizes.unobserve(card);
+    if (card.told) within.take(card.told), within.leave(card.told.id);
     card.remove();
     notes.delete(ln);
     ln.classList.remove("noted");
@@ -147,6 +151,23 @@
     sizes.observe(card);
     window.MarginMd.ends(card);
     return card;
+  }
+  // A line of the answer itself, double-clicked: asked about in the same note, as everywhere (within.js)
+  const within = window.MarginWithin.create({
+    hear: (where, type, fn, opts) => where.addEventListener(type, fn, opts),
+    leaving: new AbortController(),
+    may: () => true,
+    draw: (told, focus) => redraw(told, focus),
+  });
+  function redraw({ card, field }, focus) {
+    change(card, () => {
+      card.querySelector(".asks-on")?.remove();
+      field.parentElement.insertAdjacentHTML("beforebegin", within.html(card.told));
+      const picked = within.has(card.told);
+      card.querySelector(".more")?.toggleAttribute("hidden", picked);
+      field.placeholder = picked ? "Ask, or just press Enter" : "Follow up…";
+    });
+    if (focus) field.focus({ preventScroll: true });
   }
   // The question box: ask, or just press Enter
   function ask(ln) {
@@ -192,38 +213,47 @@
     const card = show(ln, "", `
       <div class="head"><div class="title"><b>${esc(q && !say[q] ? q : title)}</b></div><div class="hbs"><button class="hb" title="Close" aria-label="Close">${CLOSE}</button></div></div>
       <div class="body"><div class="turns"><div class="a"></div></div></div>
-      <div class="foot"><div class="field"><input placeholder="Follow up…" aria-label="Follow up"><button class="go" title="Ask (Enter)" aria-label="Ask">${UP}</button></div></div>`);
+      <div class="foot"><div class="field"><textarea rows="1" placeholder="Follow up…" aria-label="Follow up"></textarea><button class="go" title="Ask (Enter)" aria-label="Ask">${UP}</button></div></div>`);
     card.querySelector(".hb").onclick = () => close(ln);
     const turns = card.querySelector(".turns");
-    const input = card.querySelector("input");
+    const input = card.querySelector(".foot textarea");
+    card.told = { id: String(lines.indexOf(ln)), card, field: input };
+    within.watch(card.told.id, card, () => card.told);
     let busy = false;
-    const reply = async (text, asked) => {
+    const used = new Set();
+    const reply = async (text, asked, on) => {
       if (busy) return;
       busy = true;
+      used.add(asked);
       change(card, () => {
         const more = card.querySelector(".more");
         if (more) more.remove();
-        if (asked) turns.insertAdjacentHTML("beforeend", `<div class="q"${dir(asked)}>${esc(asked)}</div><div class="a"></div>`);
+        if (asked) turns.insertAdjacentHTML("beforeend", `<div class="q"${dir(asked)}>${on ? aboutHtml(on) + (asked === JUST_ENTER ? "" : `<div>${esc(asked)}</div>`) : esc(asked)}</div><div class="a"></div>`);
       });
       await type(turns.lastElementChild, text);
       busy = false;
-      const left = ["Simpler", "More detail"].filter((f) => ![...turns.querySelectorAll(".q")].some((x) => x.textContent === f));
+      const left = ["Simpler", "More detail"].filter((f) => !used.has(f));
       if (left.length) {
-        change(card, () => card.insertAdjacentHTML("beforeend", `<div class="more"><div class="more-in"><div class="more-row">${left.map((f) => `<button>${f}</button>`).join("")}</div></div></div>`));
+        change(card, () => card.insertAdjacentHTML("beforeend", `<div class="more"${within.has(card.told) ? " hidden" : ""}><div class="more-in"><div class="more-row">${left.map((f) => `<button>${f}</button>`).join("")}</div></div></div>`));
         card.querySelectorAll(".more button").forEach((b) => (b.onclick = () => reply(say[b.textContent], b.textContent)));
       }
     };
     const follow = () => {
-      const t = input.value.trim();
+      const t = input.value.trim() || (within.has(card.told) ? JUST_ENTER : "");
       if (!t || busy) return;
+      const on = within.take(card.told);
       input.value = "";
-      reply(say[t] || `${HERE}${say["More detail"]}`, t);
+      if (on) redraw(card.told);
+      const easy = on && !used.has("Simpler") ? "Simpler" : "More detail"; // (what this page can say about a line)
+      if (on) used.add(easy);
+      reply(on ? (t === JUST_ENTER ? say[easy] : HERE + say[easy]) : say[t] || `${HERE}${say["More detail"]}`, t, on);
     };
-    input.onkeydown = (e) => e.key === "Enter" && !composing(e) && follow();
+    input.oninput = () => fitField(card);
+    input.onkeydown = (e) => e.key === "Enter" && !e.shiftKey && !composing(e) && (e.preventDefault(), follow());
     card.querySelector(".foot .go").onclick = follow;
     await reply(q && !say[q] ? HERE + answer : answer);
     document.getElementById("firstTitle").textContent = "That's all there is to it.";
-    document.getElementById("firstSays").textContent = "The answer stays beside its line. No more scrolling back.";
+    document.getElementById("firstSays").textContent = "Still stuck? Double-click a line in the answer too.";
   }
 
   for (const ln of lines) {

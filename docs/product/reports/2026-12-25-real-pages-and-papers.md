@@ -131,3 +131,4 @@
 - **Both halves of v1.5.5 are one now:** "never the wrong answer" (the other session, [pull request 77](https://github.com/fakitson/margin/pull/77)) is in this branch too. Tested together: 73 suites, 4,571 checks, all pass. No release yet: GitHub runs no jobs until billing is sorted.
 - **Tidy under random use:** eleven random-use runs with the new double-click (chats and websites). No tint left behind, no question without its line, no note lost.
 - **Websites: a follow-up in a short note no longer makes the answer hop** (30 px up, then back). Measured frame by frame: the line you double-click in a note doesn't move a pixel either.
+- **The welcome page teaches the new double-click.** After your first answer it says: "Still stuck? Double-click a line in the answer too." And it works there, in the practice note.
