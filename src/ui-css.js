@@ -97,7 +97,7 @@ svg.wires .mk.on .u { opacity: .56; }
 .sel-chip:hover { background: #b5532f; box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 2px 4px rgba(0,0,0,.1), 0 8px 20px rgba(201,100,66,.36); }
 .sel-chip:active { transform: scale(.96); }
 /* "2 notes go along", over the chat box while you type */
-.tell { position: absolute; z-index: 4; pointer-events: auto; display: inline-flex; align-items: center; height: 26px; border-radius: 999px; background: var(--glass-strong); box-shadow: var(--ring), 0 2px 10px rgba(0,0,0,.08); animation: chip .22s var(--spring) backwards; }
+.tell { position: absolute; z-index: 4; pointer-events: auto; display: inline-flex; align-items: center; height: 26px; border-radius: 999px; background: var(--paper); box-shadow: var(--ring), 0 2px 10px rgba(0,0,0,.08); animation: chip .22s var(--spring) backwards; }
 .tell button { border: 0; background: none; height: 100%; font: inherit; font-size: 12px; line-height: 1; color: var(--muted); cursor: pointer; border-radius: 999px; white-space: nowrap; transition: color .15s ease; }
 .tell .tell-go { display: inline-flex; align-items: center; gap: 5px; padding: 0 2px 0 10px; }
 .tell .ic { color: var(--focus); }

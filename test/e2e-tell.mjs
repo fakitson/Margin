@@ -155,6 +155,17 @@ for (const k of process.env.BOXES ? process.env.BOXES.split(",") : ["plain", "te
   ok(/^Too soon, now\s+✎/.test((await sent())[0]), `${k}: ...and go with it when it does`, await sent());
 }
 
+// ---------- a small window: it lies over a note there ----------
+await page.setViewportSize({ width: 520, height: 700 });
+await open("plain");
+await page.addStyleTag({ content: ".col, .frame { width: auto !important; margin-left: 16px !important; margin-right: 16px !important; }" });
+await page.keyboard.type("Hello");
+await S(".tell").waitFor();
+await wait(400);
+const bg = await S(".tell").evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).opacity]);
+ok(!/rgba|\//.test(bg[0]) && bg[1] === "1", "small window: no words of a note shine through the line", bg);
+await page.setViewportSize({ width: 1440, height: 860 });
+
 // ---------- when they don't ----------
 await open("plain");
 await page.evaluate(() => { const l = document.createElement("div"); l.setAttribute("role", "listbox"); l.textContent = "@file"; document.body.append(l); window.mode = "newline"; }); // prettier-ignore
