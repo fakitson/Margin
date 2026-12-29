@@ -4,33 +4,17 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 ## v1.5.5
 
-- **A line in the answer you don't get? Double-click it.** Enter explains it, right there in the same note. Or type your question. Chats, websites, PDFs.
+- **A line in the answer you don't get? Double-click it.** Enter explains it, right there in the same note. Chats, websites, PDFs.
 - **Your main chat now knows what you asked in Margin.** Your new notes go along with your next message. You see them first, ✕ leaves them out.
 - **PDFs know your course.** Keep it in a Claude or ChatGPT project? Leave a chat of it open, and your PDF questions are asked in there: *is this on the formula sheet?* ✕ leaves it out.
-- **PDFs: a whole slide you don't get?** Double-click an empty spot, ask about all of it. And between two lines, a double-click now takes the nearer one.
-- **PDFs: the page is in the middle.** Your note still fits beside its line.
-- **PDFs, zoomed in: a note no longer lies over the words.** The page gets a little smaller to fit both. Close the note, your zoom is back.
-- **PDFs, full screen: only your PDF.** The bar hides. Mouse to the top, it's back. New button in the bar, or F11.
-- **PDFs: move the page around.** Two fingers, every way. Or take the page where it's empty, and drag.
-- **ChatGPT and Gemini: an answer that breaks off half-way is asked again by itself.** What you already have stays.
-- **Never the wrong answer in your note.** That could happen when you opened another chat in Margin's own tab, or when that tab reloaded.
-- **Websites: type in a note that's out of sight, and the page always goes there.**
-- **A half-typed question survives a reload, and an update of Margin.** The box is back at its line, with your words. On a website, all your boxes.
+- **PDFs: a whole slide you don't get?** Double-click an empty spot, ask about all of it.
+- **PDFs: calmer.** The page is in the middle. Full screen shows only your PDF. Two fingers move it, every way. Zoomed in, a note makes room for itself.
 - **PDFs: every note is saved.** No *Keep* button any more. Don't want one? ✕.
-- **The arrow of a pinned note no longer trails behind as you scroll.** It fades, and is back when you stop.
-- **Nothing jumps when the answer comes in.** On a busy computer, a note could flicker for a blink. And on websites, a follow-up made a short note hop.
-- **Websites and PDFs: Undo waits for your mouse.** It no longer disappears as you reach for it.
-- **Websites, small window:** a note beside a fact box no longer covers the ends of your lines. And the note you're in stays on the screen.
-- **Dark mode:** when a page turns dark, your notes turn with it. At once. And they're dark on newer dark sites too.
-- **Type on, always.** Press Simpler, Copy or the pin, or make a note big: the cursor stays in your note. Words you'd begun to type stay too. Closed the box? Double-click that line again, they're back.
-- **Formulas: a few more the AI writes wrong now look right.** And a plain x^2 or CO_2 is a real x² or CO₂. In your own questions too.
-- **Websites: a page gets edited, your note stays with its line.**
-- **Websites that block copying:** the double-click works there now too. And you can copy from your notes.
-- **Websites that grab every click or scroll:** a note's buttons and its scrolling work there too.
-- **Websites that change their look:** your line keeps its soft tint.
-- **Websites with keyboard shortcuts:** they no longer take the letters you type in Margin's box, or your Enter.
-- **A website's own pop-up windows:** now you can type in Margin's box there.
-- **No stray signs in answers.** Keys, underlined and marked words, footnotes and tips look like what they are.
+- **Never the wrong answer in your note.** That could happen when you used Margin's own tab. And an answer that breaks off is asked again by itself.
+- **Your words stay.** A half-typed question survives a reload, an update, a closed box.
+- **Smoother.** Nothing jumps when an answer comes in. A pinned note's arrow no longer trails behind. Notes turn dark with the page.
+- **Formulas:** a few more the AI writes wrong now look right.
+- **Websites: works on more of them.** Also where copying is blocked, or the site grabs your keys and clicks.
 
 ## v1.5.4
 
