@@ -636,6 +636,19 @@ function sheetAt(x, y) {
   if (bitsOf(p.s.layer).some(([left, right, top, bottom]) => p.x > left - dx && p.x < right + dx && p.y > top - dy && p.y < bottom + dy)) return null;
   return figure(p.s, [0, 0, 1, 1], { kind: "page", words: p.s.text });
 }
+// …and just beside some words: the nearest spot on them
+function nearWords(x, y) {
+  const p = spotOf(x, y);
+  if (!p || !p.s.layer) return null;
+  const r = p.s.div.getBoundingClientRect();
+  let best = null;
+  for (const [left, right, top, bottom] of bitsOf(p.s.layer)) {
+    const [a, b, c, d] = [r.left + left * r.width, r.left + right * r.width, r.top + top * r.height, r.top + bottom * r.height];
+    const far = Math.hypot(Math.max(a - x, 0, x - b), Math.max(c - y, 0, y - d));
+    if (!best || far < best.far) best = { far, x: Math.max(a + 2, Math.min(x, b - 2)), y: (c + d) / 2 };
+  }
+  return best;
+}
 // Is there room for a button there: no words, and no other figure than el? (a box in the window)
 function roomAt(x1, y1, x2, y2, el) {
   const { s } = el.fig;
@@ -1631,6 +1644,7 @@ function startMargin() {
     drawLine,
     figureAt,
     sheetAt,
+    nearWords,
     roomAt,
     figureOf,
     shotOf,

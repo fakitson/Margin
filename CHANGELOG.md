@@ -5,6 +5,8 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 ## v1.5.5
 
 - **A line in the answer you don't get? Double-click it.** Enter explains it, right there in the same note. Or type your question. Chats, websites, PDFs.
+- **Your main chat now knows what you asked in Margin.** Your new notes go along with your next message. You see them first, ✕ leaves them out.
+- **PDFs: a whole slide you don't get?** Double-click an empty spot, ask about all of it. And between two lines, a double-click now takes the nearer one.
 - **PDFs: the page is in the middle.** Your note still fits beside its line.
 - **PDFs, zoomed in: a note no longer lies over the words.** The page gets a little smaller to fit both. Close the note, your zoom is back.
 - **PDFs, full screen: only your PDF.** The bar hides. Mouse to the top, it's back. New button in the bar, or F11.

@@ -195,7 +195,7 @@ const look = async ({ type, bytes } = {}) =>
 
 // ---------- 1. point at a table: a soft frame, and a small "Ask" in its corner ----------
 await open("week2.pdf");
-ok(/^Double-click a line, or a graph\./.test(await page.locator("#hint").innerText()), "the first time, a quiet line says what to do: double-click a line, or a graph", await page.locator("#hint").innerText());
+ok(/^Double-click a line, or a graph\.\s+An empty spot: the whole page\./.test(await page.locator("#hint").innerText()), "the first time, a quiet line says what to do: double-click a line, a graph, or an empty spot", await page.locator("#hint").innerText());
 await goTo(2);
 const table = await figure(2);
 ok(table.kind === "table" && (await figs(2)).length === 1, "Margin finds the table on the slide, and nothing else", await figs(2));
@@ -410,7 +410,7 @@ ok((await figs(5)).length === 0, "a slide with only words has nothing to point a
   await wait(300);
   const by = await asking();
   await esc();
-  ok(!by || /^The mean follows/.test(by.title), "a double-click just under a line isn't about the whole slide", by);
+  ok(by && /^The mean follows/.test(by.title), "a double-click just under a line: that line, not the whole slide", by);
   await page.mouse.dblclick(p.x + p.width * 0.5, p.y + p.height * 0.62);
   const q = await box_();
   ok(q.title === "Ask about this slide" && (await figs(5))[0].width > p.width - 3, "double-click an empty spot: ask about the whole slide", { q, figs: await figs(5) });

@@ -1695,6 +1695,7 @@ var __marginMain = () => {
     if (rec) rec.follow = atEnd(rec.card, growing(rec));
     const next = queue.take(note);
     const [q, extra] = next.on ? [next.q, { on: next.on }] : asksFor(note, next.q);
+    tell.asks(note);
     note.turns.push(newTurn(q, extra));
     countUse(null, "");
     return true;
@@ -1703,6 +1704,7 @@ var __marginMain = () => {
   async function followUp(note, question, extra) {
     countUse(null, "");
     note.reqId = null; // (a new question: not the answer to one that was cut off here before)
+    tell.asks(note);
     note.turns.push(newTurn(question, extra));
     const rec = live.get(note.id);
     if (rec) rec.follow = true;
@@ -3530,12 +3532,17 @@ ${followRule(note, turn.q)}`;
     });
     return out.join("\n").trim();
   }
+  // …and what you asked goes along with your next message there (src/tell.js)
+  let tellOn = true;
+  chrome.storage.local.get("tellChat").then((r) => (tellOn = r.tellChat !== false)).catch(() => {});
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.tellChat && (tellOn = ch.tellChat.newValue !== false));
+  const tell = window.MarginTell.create({ site, root, clip1, hear, h, notes: () => store.notes, on: () => tellOn && !retired && !!convKey && !inCode(), sent: saveSoon });
   function sendToChat(topic) {
     const list = stuckNotes(topic);
     if (!list.length) return toast(topic ? `Nothing stuck on ${topic}.` : "Nothing you got stuck on yet.");
     if (!putInComposer(sendPrompt(list, topic))) return;
     const now = Date.now();
-    list.forEach((n) => (n.askedAt = now));
+    list.forEach((n) => ((n.askedAt = now), (n.told = n.turns.length)));
     if (bar) bar.close();
     barSoon();
     saveSoon();

@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **PDFs: a double-click between two lines does nothing** (found Dec 29) | Fixed. Next release | Too near the words for "the whole slide", not on them for a line. | It takes the nearer line. |
 | **A pinned note's arrow trails behind when you scroll fast** (the Product Owner, Dec 29, in a PDF) | Fixed. Next release | The note stays on the screen, its line scrolls away. The browser scrolls first, Margin redraws the arrow after: on a busy page it was up to 340 px off. | It fades as you scroll, and is back when you stop. Chats, websites, PDFs. Other notes scroll with the page, arrow and all. |
 | **PDFs, zoomed in: the note covered the ends of the lines** (Product Owner's screenshot, Dec 29) | Fixed. Next release | The page was as wide as the window: no room left beside it. | The page gets a little smaller and moves aside while a note is open. Zoomed in very far, it stays as it is. Also gone: a darker stripe where two tinted lines met. New checks in `e2e-pdf-zoom`. |
 | **Sites that grab every click, or scroll by their own code: a note's buttons did nothing, and the wheel moved the page instead of the note** (found Dec 29) | Fixed. Next release | The site heard the click or the wheel first and kept it. | A swallowed press is given to the button after all. The wheel over a note belongs to the note. New checks in `e2e-web-lines`. |

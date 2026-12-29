@@ -96,6 +96,13 @@ svg.wires .mk.on .u { opacity: .56; }
 @keyframes chip { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
 .sel-chip:hover { background: #b5532f; box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 2px 4px rgba(0,0,0,.1), 0 8px 20px rgba(201,100,66,.36); }
 .sel-chip:active { transform: scale(.96); }
+/* "2 notes go along", over the chat box while you type */
+.tell { position: absolute; z-index: 4; pointer-events: auto; display: inline-flex; align-items: center; height: 26px; border-radius: 999px; background: var(--glass-strong); box-shadow: var(--ring), 0 2px 10px rgba(0,0,0,.08); animation: chip .22s var(--spring) backwards; }
+.tell button { border: 0; background: none; height: 100%; font: inherit; font-size: 12px; line-height: 1; color: var(--muted); cursor: pointer; border-radius: 999px; white-space: nowrap; transition: color .15s ease; }
+.tell .tell-go { display: inline-flex; align-items: center; gap: 5px; padding: 0 2px 0 10px; }
+.tell .ic { color: var(--focus); }
+.tell .tell-x { padding: 0 9px 0 6px; font-size: 10px; }
+.tell button:hover { color: var(--ink); }
 .root.dark .sel-chip { box-shadow: 0 0 0 .5px rgba(255,255,255,.12), 0 6px 16px rgba(0,0,0,.4); }
 
 /* ---------- notes ---------- */
@@ -581,7 +588,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; padding: 0 4px; border-
 .dark .toast-act { color: #b4532f; }
 
 @media (prefers-reduced-motion: reduce) {
-  .card, .palette, .welcome, .toast, .sel-chip, .card.settle { animation: none !important; }
+  .card, .palette, .welcome, .toast, .sel-chip, .tell, .card.settle { animation: none !important; }
   .hover-mark, .go, .hb, .dot, .sw, .pin, .toast, svg.wires .mk rect { transition: none; }
 }
 `;

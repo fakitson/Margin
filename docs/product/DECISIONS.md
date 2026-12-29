@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-29 | **What you asked in Margin goes along with your next message in the main chat.** A small line over the chat box says so as you type; ✕ leaves them out. It stands in your message, never secret. On by default, a switch in Settings. Not in Claude Code. | The Product Owner: "Build notes to chat." A friend stays with the main chat, as it remembers. An exception to "no new features". |
 | 2026-12-29 | **PDFs: every note is saved. No *Keep* button.** ✕ takes one off. Replaces "only kept notes are saved" (Dec 24). In a private window nothing is saved. | The Product Owner: "It just adds a bit of friction." "Just keep everything." |
 | 2026-12-29 | **PDFs: the page sits in the middle, and in full screen the bar hides** until the mouse is at the top. A note still goes beside its line: in smaller windows the page makes way for it, and comes back. | The Product Owner: "I want it centered in the middle." "Kind of like a hidden taskbar." |
 | 2026-12-29 | **Double-click a line inside a note** asks about it, in that same note. The one exception to "no new features after the PDF viewer". | The Product Owner: "Do it. I like it." It has to stay tidy: never a note on a note, no new buttons. |

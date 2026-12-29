@@ -1,0 +1,180 @@
+// Your main chat hears what you asked in your notes: they go along with your next message, where you
+// can see them. Checked with a plain chat box and a <textarea>; with LAB=<folder of unpacked npm
+// packages> also with the real editors of Claude and ChatGPT (ProseMirror) and Gemini (Quill).
+// (Offline.) Run: node test/e2e-tell.mjs [BOXES=plain,textarea,prosemirror,quill]
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ext = path.resolve(here, "..");
+const LAB = process.env.LAB || "";
+const CONV = "11111111-2222-4333-8444-555555555555";
+let bad = 0;
+const ok = (cond, msg, extra) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${msg}${!cond && extra !== undefined ? "  -> " + JSON.stringify(extra).slice(0, 700) : ""}`);
+  if (!cond) bad++;
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 5000) => {
+  for (const end = Date.now() + ms; ; await wait(50)) {
+    const v = await Promise.resolve(f()).catch(() => null);
+    if (v || Date.now() > end) return v;
+  }
+};
+
+// The box: what it holds is read the way that editor's site does, and sent by Enter or by the button
+const BOX = {
+  plain: `box.contentEditable = "true"; box.className = "ProseMirror"; read = () => box.innerText; clear = () => (box.textContent = "");`,
+  textarea: `const t = document.createElement("textarea"); t.id = "prompt-textarea"; t.rows = 2; t.style.width = "100%"; box.append(t); let v = ""; t.addEventListener("input", () => (v = t.value)); read = () => v; clear = () => (t.value = v = "");`,
+  prosemirror: `const { EditorState } = await import("prosemirror-state"); const { EditorView } = await import("prosemirror-view"); const { schema } = await import("prosemirror-schema-basic"); const { keymap } = await import("prosemirror-keymap"); const { baseKeymap } = await import("prosemirror-commands");
+    const fresh = () => EditorState.create({ schema, plugins: [keymap({ Enter: () => (window.mode === "newline" ? false : (send(), true)) }), keymap(baseKeymap)] });
+    const view = new EditorView(box, { state: fresh() }); read = () => view.state.doc.textBetween(0, view.state.doc.content.size, "\\n", "\\n"); clear = () => view.updateState(fresh()); own = true;`,
+  quill: `await new Promise((r) => { const s = document.createElement("script"); s.src = "/lab/quill/package/dist/quill.js"; s.onload = r; document.head.append(s); }); const q = new Quill(box, { modules: { keyboard: { bindings: { enter: { key: "Enter", handler: () => (send(), false) } } } } }); q.root.setAttribute("role", "textbox"); read = () => q.getText(); clear = () => q.setText(""); own = true;`,
+};
+const MODS = ["model", "state", "view", "transform", "keymap", "commands", "schema-basic"].map((m) => `prosemirror-${m}`).concat("orderedmap", "w3c-keyname", "rope-sequence");
+const pageOf = (kind) => `<!doctype html><html data-mode="light"><head><meta charset="utf-8"><title>Beams - Claude</title>
+<script type="importmap">${JSON.stringify({ imports: Object.fromEntries(MODS.map((m) => [m, `/lab/${m}/package/${m === "w3c-keyname" ? "" : "dist/"}index.js`])) })}</script>
+<style>html,body{margin:0;height:100%;font:16px/1.6 Georgia;background:#faf9f5}.app{display:flex;flex-direction:column;height:100%}.scroll{flex:1;overflow:auto}.col{width:680px;margin:0 auto;padding:28px 0 90px}.frame{width:680px;box-sizing:border-box;margin:0 auto 16px;background:#fff;border:1px solid #ddd8ca;border-radius:18px;padding:12px 16px}#box{min-height:24px}[contenteditable]{outline:none;white-space:pre-wrap}[contenteditable] p{margin:0}</style></head><body><div class="app"><div class="scroll"><div class="col" id="col">
+<div data-margin-user>Why does a beam bend?</div><div data-is-streaming="false"><div class="font-claude-response"><p>The top fibres get shorter and the bottom ones get longer.</p><p>The neutral axis is where neither happens.</p><p>Stress grows with the distance from it.</p></div></div>
+</div></div><form class="frame"><div id="box"></div><button type="button" aria-label="Send message" id="send">↑</button></form></div>
+<script type="module">let read, clear, own = false; const box = document.getElementById("box"); window.sent = [];
+const send = () => { const t = read().trim(); if (!t || window.mode === "busy") return; window.sent.push(t); clear(); const u = document.createElement("div"); u.setAttribute("data-margin-user", ""); u.textContent = t; document.getElementById("col").append(u); };
+${BOX[kind]}
+if (!own) box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && window.mode !== "newline") e.preventDefault(), send(); });
+document.getElementById("send").onclick = send; window.ready = true;</script></body></html>`;
+
+let kind = "plain";
+const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "margin-tell-")), {
+  channel: "chromium",
+  headless: true,
+  viewport: { width: 1440, height: 860 },
+  deviceScaleFactor: process.env.SHOT ? 2 : 1,
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+});
+await ctx.route("https://claude.ai/**", (route) => {
+  const p = new URL(route.request().url()).pathname;
+  if (LAB && p.startsWith("/lab/")) return route.fulfill({ contentType: "text/javascript", body: fs.readFileSync(path.join(LAB, path.normalize(p.slice(5)))) });
+  if (p === "/api/organizations") return route.fulfill({ json: [{ uuid: "org-1", capabilities: ["chat"] }] });
+  if (p.startsWith("/api/")) return route.fulfill({ json: {} });
+  return route.fulfill({ contentType: "text/html", body: pageOf(kind) });
+});
+const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+await wait(800);
+for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
+const KEY = `margin:claude:${CONV}`;
+const note = (id, quote, q, a, more = {}) => ({ id, quote, state: "open", mode: "dock", createdAt: Date.now(), turns: [{ q, a }], ...more });
+const NOTES = () => [
+  note("a", "The neutral axis is where neither happens.", "Why there?", "It's in the **middle** because both sides balance. There's more to it."),
+  note("b", "Stress grows with the distance from it.", "How fast?", "Linearly, so $\\sigma = \\frac{My}{I}$ and the outer fibre gets the most of it whatever the shape of the cross section may be, as long as it's elastic."),
+  note("old", "The top fibres get shorter and the bottom ones get longer.", "An old one?", "From last week.", { createdAt: Date.now() - 7 * 864e5 }),
+];
+const page = await ctx.newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+const S = (sel) => page.locator("margin-notes").locator(sel);
+const sent = () => page.evaluate(() => window.sent);
+const inBox = () => page.evaluate(() => { const t = document.querySelector("#box textarea"); return t ? t.value : document.getElementById("box").innerText; }); // prettier-ignore
+const told = async (id) => (await sw.evaluate((k) => chrome.storage.local.get(k), KEY))[KEY].notes.find((n) => n.id === id)?.told;
+const INTRO = "✎ My Margin notes, just so you know (no need to answer them):";
+async function open(k, notes = NOTES(), more = {}) {
+  kind = k;
+  await page.goto("about:blank");
+  await wait(400);
+  await sw.evaluate((v) => chrome.storage.local.set(v), { [KEY]: { notes }, welcomed: true, tellChat: true, studyMode: false, ...more });
+  await page.goto(`https://claude.ai/chat/${CONV}`);
+  await page.waitForFunction(() => window.ready);
+  await until(async () => (await S(".card").count()) >= notes.length);
+  await wait(500);
+  await page.locator("#box textarea, #box[contenteditable=true], #box [contenteditable=true]").first().click();
+}
+
+for (const k of process.env.BOXES ? process.env.BOXES.split(",") : ["plain", "textarea", ...(LAB ? ["prosemirror", "quill"] : [])]) {
+  await open(k);
+  ok(!(await S(".tell").isVisible()), `${k}: nothing over the chat box until you type`);
+  await page.keyboard.type("And a steel one?");
+  await until(() => S(".tell").isVisible());
+  await wait(350);
+  const at = await page.evaluate(() => { const a = document.querySelector("margin-notes").shadowRoot.querySelector(".tell").getBoundingClientRect(); const b = document.querySelector(".frame").getBoundingClientRect(); return [Math.round(b.top - a.bottom), Math.round(a.left - b.left)]; }); // prettier-ignore
+  ok((await S(".tell-n").innerText()) === "2 notes go along" && at[0] >= 4 && at[0] <= 14 && at[1] === 10, `${k}: you type: "2 notes go along" over the box (today's, not last week's)`, { at, says: await S(".tell-n").innerText() });
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, `tell-${k}.png`) });
+  await page.keyboard.press("Enter");
+  await until(async () => (await sent()).length);
+  const [m] = await sent();
+  ok(m.startsWith("And a steel one?") && m.includes(INTRO) && /1\. On "The neutral axis is where neither happens\.": I asked "Why there\?" and was told: It's in the middle because both sides balance\./.test(m) && /2\. On "Stress grows/.test(m), `${k}: Enter: your message first, then what you asked`, m);
+  ok((m.match(/\$/g) || []).length % 2 === 0 && !/last week|more to it/.test(m), `${k}: ...short, and never half a formula`, m);
+  ok((await until(async () => (await told("a")) === 1 && (await told("b")) === 1)) && !(await inBox()).trim() && !(await S(".tell").isVisible()), `${k}: ...sent: the box is empty, the line is gone`, [await told("a"), await inBox()]);
+  await page.keyboard.type("Thanks");
+  await wait(600);
+  ok(!(await S(".tell").isVisible()), `${k}: ...and they never go twice`);
+  await page.keyboard.press("Enter");
+  await until(async () => (await sent()).length > 1);
+  ok((await sent())[1] === "Thanks", `${k}: ...the next message is just yours`, await sent());
+  // the button; ✕; a look first
+  await open(k);
+  await page.keyboard.type("With the button");
+  await S(".tell").waitFor();
+  await page.locator("#send").click();
+  await until(async () => (await sent()).length);
+  ok((await sent()).length === 1 && (await sent())[0].startsWith("With the button") && (await sent())[0].includes(INTRO), `${k}: the send button: the same`, await sent());
+  await open(k);
+  await page.keyboard.type("Without");
+  await S(".tell").waitFor();
+  await S(".tell-x").click();
+  await page.keyboard.type(" them");
+  await wait(500);
+  ok(!(await S(".tell").isVisible()), `${k}: ✕: they stay out`);
+  await page.keyboard.press("Enter");
+  await until(async () => (await sent()).length);
+  ok((await sent())[0] === "Without them", `${k}: ...and you just type on`, await sent());
+  await open(k);
+  await page.keyboard.type("Let me see");
+  await S(".tell").waitFor();
+  await S(".tell-go").click();
+  await wait(300);
+  ok((await inBox()).includes(INTRO) && !(await sent()).length, `${k}: press the line: there they are in your box, nothing sent`, await inBox());
+  await page.locator("#send").click();
+  await until(async () => (await sent()).length);
+  ok((await sent())[0].split(INTRO).length === 2, `${k}: ...and they go once`, await sent());
+  // not sent after all
+  await open(k);
+  await page.evaluate(() => (window.mode = "busy"));
+  await page.keyboard.type("Too soon");
+  await S(".tell").waitFor();
+  await page.locator("#send").click();
+  await wait(3200);
+  ok((await inBox()).trim() === "Too soon" && !(await sent()).length && !(await told("a")), `${k}: the site didn't take it: your words stay, the notes are out again`, [await inBox(), await told("a")]);
+  await page.evaluate(() => (window.mode = ""));
+  await page.keyboard.type(", now");
+  await S(".tell").waitFor({ timeout: 3000 }).catch(() => {});
+  await page.locator("#send").click();
+  await until(async () => (await sent()).length);
+  ok(/^Too soon, now\s+✎/.test((await sent())[0]), `${k}: ...and go with it when it does`, await sent());
+}
+
+// ---------- when they don't ----------
+await open("plain");
+await page.evaluate(() => { const l = document.createElement("div"); l.setAttribute("role", "listbox"); l.textContent = "@file"; document.body.append(l); window.mode = "newline"; }); // prettier-ignore
+await page.keyboard.type("@fi");
+await S(".tell").waitFor();
+await page.keyboard.press("Enter");
+await wait(300);
+ok(!(await inBox()).includes(INTRO), "the site's own list is open: Enter picks from it, nothing else");
+await open("plain", NOTES(), { tellChat: false });
+await page.keyboard.type("Hello");
+await wait(600);
+ok(!(await S(".tell").isVisible()), "switched off in Settings: no line");
+await page.keyboard.press("Enter");
+await until(async () => (await sent()).length);
+ok((await sent())[0] === "Hello", "...and nothing goes along", await sent());
+await open("plain", [note("e", "Stress grows with the distance from it.", "Why?", "", { error: "x" }), NOTES()[2]]);
+await page.keyboard.type("Hello");
+await wait(600);
+ok(!(await S(".tell").isVisible()), "nothing new, or no answer yet: no line");
+ok(!errors.length, "no errors on any page", errors);
+await ctx.close();
+console.log(bad ? `\n${bad} failed` : "\nall good");
+process.exit(bad ? 1 : 0);

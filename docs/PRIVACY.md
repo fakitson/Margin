@@ -19,6 +19,8 @@
 
 ChatGPT and Gemini answer in a background tab next to yours.
 
+**Your main chat:** your new notes go along with your next message there. You see it before you send, ✕ leaves them out, and Settings can switch it off.
+
 **Long chats:** the page holds only a part of them. So on Claude and ChatGPT, Margin reads the chat from the site itself, the way the page does, with your own login. That login is never saved and never sent anywhere else.
 
 ## Where your notes go

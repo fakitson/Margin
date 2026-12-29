@@ -3912,10 +3912,21 @@ ${globalThis.MarginMd.css}
       getSelection().removeAllRanges();
       return pic.tagName === "IMG" && forReading(pic) ? composePicture(pic) : offerAsk(pic);
     }
-    if (!info) return;
+    const near = info || (PDF && el instanceof Element && el.closest(".page") && !el.closest(NOT_A_LINE) && lineNear(e));
+    if (!near) return;
     hidePill();
-    compose(info);
+    compose(near);
   });
+  // …between two lines: the nearer one
+  function lineNear(e) {
+    const to = PDF.nearWords(e.clientX, e.clientY);
+    const c = to && document.caretPositionFromPoint?.(to.x, to.y);
+    const old = !c && to && document.caretRangeFromPoint?.(to.x, to.y);
+    const [n, i] = c ? [c.offsetNode, c.offset] : old ? [old.startContainer, old.startOffset] : [];
+    if (!n || n.nodeType !== 3) return null;
+    getSelection().collapse(n, i);
+    return lineAt({ composedPath: () => [n.parentElement], target: n.parentElement, clientX: to.x, clientY: to.y });
+  }
   // In a PDF, double-clicked beside the words: the graph, table or picture there, else the whole page. (A number
   // on a graph's axis: you mean the graph.)
   function figureFor(e, info) {

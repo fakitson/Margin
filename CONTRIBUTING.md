@@ -20,6 +20,7 @@ Double-click a line, get a short answer beside it. Margin stays that small on pu
 | `lines.js` | What a line of an answer is, and what it says |
 | `marks.js` | The tint on a noted line, and the line to its note |
 | `quiz.js`, `cards.js` | *Test me*: the questions and how they're read. Flashcards |
+| `tell.js` | What you asked goes along with your next message in the main chat |
 | `note.js`, `words.js` | What chats and websites share: how a note behaves, what an AI is told |
 | `within.js` | Double-click a line inside a note: asked about in that same note |
 | `models.js` | The Claude models you can pick: a new version goes here |

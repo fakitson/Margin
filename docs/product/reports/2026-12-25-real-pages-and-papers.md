@@ -144,3 +144,5 @@
 - **PDFs zoomed in:** a note lay over the text. Now the page makes room, and goes back after.
 - **PDFs: no *Keep* any more.** Every note is saved, ✕ takes one off (the Product Owner's wish). A half-typed follow-up still survives a sleeping tab.
 - **A pinned note's arrow** fades while you scroll. It trailed up to 340 px behind on a busy page, filmed frame by frame.
+- **Notes to chat** (the Product Owner's yes): what you asked in Margin goes along with your next message in the main chat, where you see it (`src/tell.js`). Checked offline with the real editors of Claude, ChatGPT and Gemini; not on the real sites.
+- **The whole slide:** a double-click on an empty spot did that already. Now the first-time line says so.
