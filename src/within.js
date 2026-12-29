@@ -80,6 +80,7 @@ globalThis.MarginWithin = (() => {
     }
     const light = () => {
       if (!lit) return;
+      if (CSS.highlights.get("margin-within") !== lit) CSS.highlights.set("margin-within", lit); // (a site may clear them all)
       lit.clear();
       for (const { range } of lines.values()) if (range) lit.add(range);
     };

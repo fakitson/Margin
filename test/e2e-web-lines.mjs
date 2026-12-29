@@ -630,6 +630,18 @@ await clearAll();
   await clearAll();
 }
 
+// ---------- a site sets its own style sheets and highlights anew (another theme, its own search) ----------
+{
+  await dbl("#short", "band");
+  await ask("why?");
+  await pause(600);
+  await page.evaluate(() => ((document.adoptedStyleSheets = [new CSSStyleSheet()]), CSS.highlights.clear()));
+  await pause(1700);
+  const tint = await page.evaluate(() => ({ line: [...(CSS.highlights.get("margin-note") || []), ...(CSS.highlights.get("margin-note-on") || [])].map(String)[0], css: document.adoptedStyleSheets.filter((s) => [...s.cssRules].some((r) => /margin-note/.test(r.cssText))).length, all: document.adoptedStyleSheets.length }));
+  ok(/band/.test(tint.line) && tint.css === 1 && tint.all === 2, "a site sets its own styles and highlights anew: your line's tint is back by itself", tint);
+  await clearAll();
+}
+
 // ---------- a pop-up window a site built itself: most of them keep the cursor inside ----------
 // (the ways Bootstrap, Radix and focus-trap do it)
 for (const kit of ["bootstrap", "radix", "trap"]) {

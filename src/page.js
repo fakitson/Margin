@@ -139,11 +139,16 @@
   const canMark = !PDF && typeof Highlight === "function" && !!CSS.highlights;
   const marks = PDF ? new Set() : canMark ? new Highlight() : null; // (in a PDF the viewer draws it: PDF.tint)
   const markOn = PDF ? new Set() : canMark ? new Highlight() : null;
-  if (canMark) {
-    markOn.priority = 1;
-    CSS.highlights.set("margin-note", marks);
-    CSS.highlights.set("margin-note-on", markOn);
+  if (canMark) markOn.priority = 1;
+  // (looked at again now and then: a site may set its own style sheets, or its own highlights, anew)
+  function keepTint() {
+    if (!canMark) return;
+    for (const [name, h] of [["margin-note", marks], ["margin-note-on", markOn]]) if (CSS.highlights.get(name) !== h) CSS.highlights.set(name, h);
+    try {
+      if (!document.adoptedStyleSheets.includes(pageSheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, pageSheet];
+    } catch {}
   }
+  keepTint();
   const mount = () => {
     if (!host.isConnected && !retired) stand(null);
   };
@@ -3664,6 +3669,7 @@ ${globalThis.MarginMd.css}
     if (!alive()) return retire();
     moved();
     if (!notes.length) return;
+    if (webOn) keepTint();
     paint();
     for (const n of notes) {
       const rec = cards.get(n.id);
