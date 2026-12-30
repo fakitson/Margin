@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **PDFs: you close a note, scroll, and the page pulls you back** (found Dec 29; also in v1.5.5) | Fixed. Next release | Zoomed in, the page gets its own zoom back when the note closes. While it did, scrolling with the bar at the side or a flick on a touchscreen was undone. | Now it follows you. Check in `test/e2e-pdf-zoom.mjs`. It first looked like a test that sometimes fails. |
 | **A PDF gets the wrong name** (the Product Owner, Dec 29: week 3's slides were called week 1) | Fixed in v1.5.5 | Margin took the title inside the PDF first. Slides made from a copy still have last week's. | The file's name, always. Notes from before get it too. |
 | **PDFs: a double-click between two lines does nothing** (found Dec 29) | Fixed in v1.5.5 | Too near the words for "the whole slide", not on them for a line. | It takes the nearer line. |
 | **A pinned note's arrow trails behind when you scroll fast** (the Product Owner, Dec 29, in a PDF) | Fixed in v1.5.5 | The note stays on the screen, its line scrolls away. The browser scrolls first, Margin redraws the arrow after: on a busy page it was up to 340 px off. | It fades as you scroll, and is back when you stop. Chats, websites, PDFs. Other notes scroll with the page, arrow and all. |

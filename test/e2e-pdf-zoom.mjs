@@ -410,7 +410,34 @@ ok((await state()) !== "fullscreen" && (await barAt()) === 48, "...then it leads
   await page.keyboard.press("Escape");
 }
 
-// ---------- 12. two lines close together: one even tint ----------
+// ---------- 12. you scroll (the bar at the side, a flick) while the page gets its own zoom back ----------
+{
+  const spot = () => page.evaluate(() => { for (const p of document.querySelectorAll(".page")) { const r = p.getBoundingClientRect(); if (r.bottom >= innerHeight / 2) return +(+p.dataset.page + Math.max(0, (innerHeight / 2 - r.top) / r.height)).toFixed(2); } }); // prettier-ignore
+  await page.click("#zoomLevel");
+  await wait(600);
+  await page.mouse.move(900, 400);
+  for (let i = 0; i < 4; i++) await page.evaluate(() => document.body.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, clientX: 900, clientY: 400, bubbles: true, cancelable: true })));
+  await wait(600);
+  await goTo(2);
+  await page.mouse.dblclick(...(await line(2)));
+  await wait(900);
+  const small = await zoom();
+  const was = await spot();
+  // (from the first moment of the glide: a flick over a few pages)
+  const flick = page.evaluate(() => new Promise((done) => {
+    const pages = document.querySelector(".page").parentElement;
+    let n = 0;
+    (function each() { if (n || pages.style.transform) { if (n++ === 12) return done(true); scrollBy({ top: 200, behavior: "instant" }); } requestAnimationFrame(each); })();
+  })); // prettier-ignore
+  await page.keyboard.press("Escape");
+  await Promise.race([flick, wait(5000)]);
+  const there = await spot();
+  await wait(900);
+  const [after, own] = [await spot(), await zoom()];
+  ok(own > small && there > was + 1 && Math.abs(after - there) < 0.35, "a note closes, and you scroll while the page gets its own zoom back: you stay where you went", { was, there, after, small, own });
+}
+
+// ---------- 13. two lines close together: one even tint ----------
 {
   await page.click("#zoomLevel");
   await wait(400);

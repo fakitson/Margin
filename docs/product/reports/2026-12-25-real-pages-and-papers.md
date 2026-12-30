@@ -150,3 +150,4 @@
 - **PDFs have their file's name** (the Product Owner's bug: week 3 was called week 1). Notes from before get it too.
 - **Tests: the "tab put to sleep" checks crashed Chrome 153 on GitHub.** The cause: `--disable-field-trial-config`, a switch only test browsers get. They run without it now.
 - **v1.5.5 is out** (Dec 29, [#78](https://github.com/fakitson/Margin/pull/78)). Margin is public, so anyone can download it. The website went off while Margin was private: GitHub Pages has to be switched on again.
+- **PDFs: close a note, scroll right away, and you stay there.** The other session saw a test fail once; it was a real bug, in v1.5.5 too.

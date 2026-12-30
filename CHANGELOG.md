@@ -2,6 +2,10 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## Next release
+
+- **PDFs: scroll right after closing a note** and you stay where you went. Zoomed in, the page could pull you back.
+
 ## v1.5.5
 
 - **A line in the answer you don't get? Double-click it.** Enter explains it, right there in the same note. Chats, websites, PDFs.
