@@ -6,6 +6,7 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **Your notes landed in the middle of your own message** (found Dec 30, in v1.5.5): on all three AIs | Fixed, next release | You press Enter while the AI still answers: the site doesn't take it. Margin left its notes in the box for 2.5 s, and you typed on behind them. From then on Enter took no notes along, though the line said so. And where Enter makes a new line, the first one was lost. | The moment you type or click there, the notes are out again and you are where you were. Checked with the real editors (ProseMirror, Quill) too: `LAB=` in `e2e-tell`. |
 | **A PDF gets the wrong name** (the Product Owner, Dec 29: week 3's slides were called week 1) | Fixed. Next release | Margin took the title inside the PDF first. Slides made from a copy still have last week's. | The file's name, always. Notes from before get it too. |
 | **PDFs: a double-click between two lines does nothing** (found Dec 29) | Fixed. Next release | Too near the words for "the whole slide", not on them for a line. | It takes the nearer line. |
 | **A pinned note's arrow trails behind when you scroll fast** (the Product Owner, Dec 29, in a PDF) | Fixed. Next release | The note stays on the screen, its line scrolls away. The browser scrolls first, Margin redraws the arrow after: on a busy page it was up to 340 px off. | It fades as you scroll, and is back when you stop. Chats, websites, PDFs. Other notes scroll with the page, arrow and all. |

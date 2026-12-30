@@ -158,6 +158,32 @@ for (const k of process.env.BOXES ? process.env.BOXES.split(",") : ["plain", "te
   await page.locator("#send").click();
   await until(async () => (await sent()).length);
   ok(/^Too soon, now\s+✎/.test((await sent())[0]), `${k}: ...and go with it when it does`, await sent());
+  // the site doesn't take it (the AI is still answering), and you go on before the notes are out again
+  const trim = (t) => t.replace(/\n+/g, "\n").trim();
+  const mode = (m) => page.evaluate((m) => (window.mode = m), m);
+  await open(k);
+  await mode("busy");
+  await page.keyboard.type("Wait");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  await page.keyboard.type("s, i", { delay: 40 });
+  ok(trim(await inBox()) === "Wais, it", `${k}: not taken, and you type on: your words stay together, where you were`, await inBox());
+  await mode("");
+  await page.keyboard.press("Enter");
+  await until(async () => (await sent()).length);
+  ok(/^Wais, it\n/.test((await sent())[0]) && (await sent())[0].includes(INTRO), `${k}: ...Enter again: taken, and your notes go along`, await sent());
+  // Enter makes a new line for you
+  if (k !== "quill") {
+    await open(k);
+    await mode("newline");
+    await page.keyboard.type("OneTwo");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    await wait(300);
+    await page.keyboard.type("x");
+    ok(trim(await inBox()) === "One\nxTwo", `${k}: Enter makes a new line there: you get it, where you were`, await inBox());
+  }
 }
 
 // ---------- a small window: it lies over a note there ----------

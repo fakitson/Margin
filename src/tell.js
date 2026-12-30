@@ -105,21 +105,42 @@ window.MarginTell = {
       }
       return words(box).includes(INTRO);
     }
-    // It wasn't sent after all (Enter only makes a new line for you, or the site was busy): out again
-    function takeOut(box, list) {
-      if (!bare(words(box)).endsWith(bare(textOf(list)))) return; // (you typed on: it's yours now)
+    // Where you were in your text, and back there (an editor may have made its text anew: then so many
+    // letters in)
+    const texts = (box) => ((w, all) => { for (let t; (t = w.nextNode()); ) all.push(t); return all; })(document.createTreeWalker(box, NodeFilter.SHOW_TEXT), []); // prettier-ignore
+    const caret = (box) => {
+      if (box.tagName === "TEXTAREA") return ((a, b) => () => box.setSelectionRange(a, b))(box.selectionStart, box.selectionEnd);
+      const sel = getSelection();
+      if (!sel.rangeCount || !box.contains(sel.focusNode)) return () => {};
+      const [node, at] = [sel.focusNode, sel.focusOffset];
+      const upTo = document.createRange();
+      upTo.setStart(box, 0);
+      upTo.setEnd(node, at);
+      const letters = upTo.toString().length;
+      return () => {
+        if (box.contains(node) && at <= (node.data ?? node.childNodes).length) return sel.collapse(node, at);
+        let left = letters;
+        for (const t of texts(box)) {
+          if (left <= t.data.length) return sel.collapse(t, left);
+          left -= t.data.length;
+        }
+      };
+    };
+    // It wasn't sent after all: out again
+    function takeOut(box, text) {
+      if (!bare(words(box)).endsWith(bare(text))) return false; // (you changed something there: it's yours now)
       if (box.tagName === "TEXTAREA") {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, box.value.slice(0, box.value.lastIndexOf(INTRO)).trimEnd());
-        return box.dispatchEvent(new Event("input", { bubbles: true }));
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
       }
-      const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
       let at = null;
       let before = null;
-      for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      for (const t of texts(box)) {
         if (t.data.includes(INTRO)) at = [t, t.data.lastIndexOf(INTRO)];
         else if (!at && t.data.trim()) before = [t, t.data.trimEnd().length];
       }
-      if (!at) return;
+      if (!at) return false;
       if (!at[0].data.slice(0, at[1]).trim() && before) at = before;
       const r = document.createRange();
       r.setStart(...at);
@@ -127,34 +148,82 @@ window.MarginTell = {
       getSelection().removeAllRanges();
       getSelection().addRange(r);
       document.execCommand("delete");
+      return true;
     }
-    let going = false;
+    let going = null; // on its way with your message: it's in the box, and the site hasn't taken it yet
     let enterSends = true;
+    // The site didn't take it (it's still answering, or Enter makes a new line for you)
+    function back() {
+      const { text, place } = going;
+      const box = site.composer();
+      going.out = true;
+      if (box && takeOut(box, text)) place();
+      return box;
+    }
     function along(byEnter) {
-      const box = on() && !going && site.composer();
+      const box = on() && !(going && !going.out) && site.composer();
       if (!box || !words(box).trim() || words(box).includes(INTRO)) return;
       const list = due();
-      if (!list.length || !add(box, list)) return;
-      going = true;
+      if (!list.length) return;
+      const own = bare(words(box));
+      const text = textOf(list);
+      const place = caret(box);
+      if (!add(box, list)) return;
+      const told = list.map((n) => [n, n.turns.length]);
+      const it = (going = { text, place, out: false });
       hide();
-      const till = performance.now() + 2500;
-      (function gone() {
+      const long = words(box).length;
+      const isSent = () => {
+        going = null;
+        for (const [n, k] of told) n.told = k;
+        sent();
+      };
+      // (still answering: it won't take it, or at once)
+      const till = performance.now() + (stopping(box) ? 700 : 2500);
+      (function gone(first) {
+        if (first) return setTimeout(gone, 0);
+        if (going !== it) return;
         const now = site.composer();
-        if (!now || !words(now).includes(INTRO)) return (going = false), mark(list);
+        const has = now ? words(now) : "";
+        // (you typed on before the site had emptied its box: what you wrote before is gone from it now)
+        if (it.out ? !bare(has).startsWith(own.slice(0, 1)) : !has.includes(INTRO)) return isSent();
+        if (!it.out && byEnter && has.length > long && bare(has).endsWith(bare(text))) {
+          enterSends = false; // (a new line it is: yours, where you were)
+          back().tagName === "TEXTAREA" ? newLine(now) : document.execCommand("insertParagraph");
+          return (going = null);
+        }
         if (performance.now() < till) return setTimeout(gone, 100);
-        going = false;
-        if (byEnter) enterSends = false;
-        takeOut(now, list);
-      })();
+        if (!it.out) back();
+        going = null;
+      })(true);
+    }
+    const newLine = (t) => {
+      const at = t.selectionStart;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, `${t.value.slice(0, at)}\n${t.value.slice(t.selectionEnd)}`);
+      t.setSelectionRange(at + 1, at + 1);
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    // The chat box's own Stop button: the AI is answering
+    function stopping(box) {
+      for (let e = box.parentElement, i = 0; e && i < 7 && e !== document.body; e = e.parentElement, i++)
+        if ([...e.querySelectorAll("button")].some((b) => /stop/i.test(`${b.getAttribute("aria-label") || ""} ${b.dataset.testid || ""}`) && b.getClientRects().length)) return true;
+      return false;
     }
     // (a list the site opened over its box, for @ or /: there Enter picks something)
     const picking = (box) =>
       box.getAttribute("aria-expanded") === "true" || !!box.getAttribute("aria-activedescendant") ||
       [...document.querySelectorAll('[role="listbox"], [role="menu"]')].some((e) => !e.closest("nav, aside") && e.getClientRects().length);
+    const inIt = (e) => ((box) => box && e.target instanceof Node && box.contains(e.target) && box)(site.composer());
+    // You type on, or click in the box, before the site took it: Margin's words are out first
+    const yours = (e) => e.isTrusted && going && !going.out && inIt(e) && back();
+    hear(window, "pointerdown", yours, true);
     hear(window, "keydown", (e) => {
-      if (!e.isTrusted || !enterSends || e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
-      const box = site.composer();
-      if (box && (box === e.target || box.contains(e.target)) && !picking(box)) along(true);
+      if (/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) return;
+      yours(e);
+      const cmd = e.ctrlKey || e.metaKey; // (sends too, for those whose Enter makes a new line)
+      if (!e.isTrusted || !(enterSends || cmd) || e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat || e.shiftKey || e.altKey) return;
+      const box = inIt(e);
+      if (box && !picking(box)) along(!cmd);
     }, true);
     hear(window, "click", (e) => {
       const b = e.isTrusted && e.target instanceof Element && e.target.closest('button, [role="button"]');
