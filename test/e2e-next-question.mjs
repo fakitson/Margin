@@ -590,6 +590,29 @@ for (const h of ["margin-notes", "margin-page"]) {
   if (b) b.done("Yes.");
   await until2((l) => !l.busy);
 }
+// The internet drops, and you ask on: both questions wait, and go out in turn once you're back.
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  (await next()).done("Because the wall holds it.");
+  await until2((l) => !l.busy);
+  await ctx.setOffline(true);
+  await S(".card:has(.turns) .foot :is(input, textarea)").first().click();
+  await page.keyboard.type("Is that sure?");
+  await page.keyboard.press("Enter");
+  await until2((l) => l.err);
+  await page.keyboard.type("And without a wall?");
+  await page.keyboard.press("Enter");
+  await wait(500);
+  const off = await look();
+  await ctx.setOffline(false);
+  const one = await next(8000);
+  if (one) one.done("Quite sure.");
+  const two = await next(8000);
+  if (two) two.done("Then it falls.");
+  const l = await until2((l) => !l.busy && l.turns.length === 3 && l.turns.every((t) => t[1]));
+  ok(/offline/.test(off.err) && off.waits.length === 1 && has(one, "Is that sure?") && has(two, "And without a wall?") && l.turns.map((t) => t[1]).join("|") === "Because the wall holds it.|Quite sure.|Then it falls." && !l.waits.length, `${name}: offline, you ask twice: both are answered, in turn, once you're back`, { off, l }); // prettier-ignore
+}
 // You delete a note while you're writing in it, and Undo: it's back as it was, with what you had typed.
 for (const h of ["margin-notes", "margin-page"]) {
   const name = await open(h);

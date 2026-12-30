@@ -1681,9 +1681,14 @@ var __marginMain = () => {
     fill(input, "");
     typeIn(note);
     const on = within.take(note); // (a line of the note itself: it's about that)
-    if (!note.busy && (!note.queue || awaitingAnswer(note))) return answerOrAsk(note, q, on);
+    const comes = stranded.has(note.id); // (you're offline: the question before it still goes out by itself, and this one after it)
+    if (!note.busy && !comes && (!note.queue || awaitingAnswer(note))) return answerOrAsk(note, q, on);
     queue.add(note, q, on);
-    if (note.busy) return on ? renderNote(note) : showQueue(note);
+    if (note.busy || comes) {
+      if (on) renderNote(note);
+      else showQueue(note);
+      return comes ? (saveSoon(), void (offline() || askAgain(note))) : undefined;
+    }
     const next = queue.take(note); // (the one before them got no answer: now the first that waits)
     answerOrAsk(note, next.q, next.on);
   }

@@ -4,7 +4,8 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 
 ## Next release
 
-- **Your message stays yours.** Press Enter while the AI is still answering, then type on: Margin's notes no longer end up in the middle of it.
+- **Your message stays yours.** Margin's notes only go into it when it's really sent. AI still answering? They wait for your next one.
+- **No question gets forgotten.** Ask two while you're offline: both are answered once you're back. Delete a note by mistake: after Undo, your next question still goes out.
 
 ## v1.5.5
 

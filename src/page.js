@@ -1937,9 +1937,14 @@ ${globalThis.MarginMd.css}
       const first = !note.turns.length;
       if (!q && !first) return;
       if (first) keepSize(field()); // (what you had begun to type stays: your next question)
-      if (note.busy || note.queue) {
+      const comes = stranded.has(note.id); // (you're offline: the question before it still goes out by itself, and this one after it)
+      if (note.busy || note.queue || comes) {
         queue.add(note, q, on);
-        if (note.busy) return on ? (render(note), void write()) : showQueue(note);
+        if (note.busy || comes) {
+          if (on) render(note), write();
+          else showQueue(note);
+          return void (comes && !offline() && askAgain(note));
+        }
         ({ q, on } = queue.take(note)); // (the one before them got no answer: now the first that waits)
       }
       focusOn(note, true);

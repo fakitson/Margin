@@ -465,7 +465,8 @@ if (timingOnly) {
       let there = false;
       for (let i = 0; i < 100 && !(there = await came()); i++) await page.waitForTimeout(100);
       await undo.click();
-      const next = await card.locator(".turns > .a", { hasText: /Simply|Because/ }).nth(1).waitFor({ timeout: 10000 }).then(() => true, () => false);
+      // (attached: with this many notes it may show only its title)
+      const next = await card.locator(".turns > .a", { hasText: /Simply|Because/ }).nth(1).waitFor({ state: "attached", timeout: 15000 }).then(() => true, () => false);
       ok(waits === 1 && there && next, `...its answer came while it was deleted: after Undo your next question is asked ${JSON.stringify([waits, there, next])}`);
     }
     // (Margin read the last answer of the chat you opened there, and put it in your note)
