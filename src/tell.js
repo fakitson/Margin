@@ -58,14 +58,14 @@ window.MarginTell = {
       const typed = box && words(box);
       const list = typed && typed.trim() && !typed.includes(INTRO) ? due() : [];
       if (!list.length) return hide();
+      timer = timer || setInterval(look, 400); // (the box grows, moves, or is emptied without a word)
       const r = frameOf(box);
-      if (r.top < 40) return hide(); // (no room over it)
+      if (r.top < 40 || !fits(box)) return void (shown && ((chip.style.display = "none"), (shown = false))); // (no room over it)
       go.lastChild.textContent = `${list.length} note${list.length === 1 ? " goes" : "s go"} along`;
       go.title = `Your chat then knows what you asked in ${list.length === 1 ? "this note" : "these notes"}. Press to see it in the box first.`;
       chip.style.left = `${Math.round(Math.max(8, r.left + 10))}px`;
       chip.style.top = `${Math.round(r.top - 34)}px`;
       if (!shown) (chip.style.display = ""), (shown = true);
-      timer = timer || setInterval(look, 400); // (the box grows, moves, or is emptied without a word)
     }
     const mark = (list) => {
       for (const n of list) n.told = n.turns.length;
@@ -105,28 +105,48 @@ window.MarginTell = {
       }
       return words(box).includes(INTRO);
     }
-    // Where you were in your text, and back there (an editor may have made its text anew: then so many
-    // letters in)
+    // The buttons around the box, as far as you see them
+    function buttons(box) {
+      for (let e = box.parentElement, i = 0; e && i < 7 && e !== document.body; e = e.parentElement, i++) {
+        const all = [...e.querySelectorAll("button")].filter((b) => b.getClientRects().length).map((b) => [b, `${b.getAttribute("aria-label") || ""} ${b.dataset.testid || ""}`]);
+        if (all.some(([, says]) => /stop/i.test(says) || (SENDISH.test(says) && !NOT_SEND.test(says)))) return all;
+      }
+      return [];
+    }
+    const off = (b) => b.disabled || b.getAttribute("aria-disabled") === "true";
+    // Can they go along now? Not while the AI is answering (the site doesn't take your message then), nor
+    // behind a code block or a list (they'd be in it). Then they go with your next message.
+    const fits = (box) => !buttons(box).some(([, says]) => /stop/i.test(says)) && !(box.tagName !== "TEXTAREA" && box.lastElementChild?.matches("pre, ul, ol, blockquote"));
+    // ...nor while Send is off (a file is still on its way there)
+    const sendOff = (box) => ((all) => all.length > 0 && all.every(([b]) => off(b)))(buttons(box).filter(([, says]) => SENDISH.test(says) && !NOT_SEND.test(says)));
+
+    // Where you were in your text, or what you had selected, and back there (an editor may have made its
+    // text anew: then so many letters in)
     const texts = (box) => ((w, all) => { for (let t; (t = w.nextNode()); ) all.push(t); return all; })(document.createTreeWalker(box, NodeFilter.SHOW_TEXT), []); // prettier-ignore
-    const caret = (box) => {
-      if (box.tagName === "TEXTAREA") return ((a, b) => () => box.setSelectionRange(a, b))(box.selectionStart, box.selectionEnd);
-      const sel = getSelection();
-      if (!sel.rangeCount || !box.contains(sel.focusNode)) return () => {};
-      const [node, at] = [sel.focusNode, sel.focusOffset];
+    function spot(box, node, at) {
       const upTo = document.createRange();
       upTo.setStart(box, 0);
       upTo.setEnd(node, at);
       const letters = upTo.toString().length;
       return () => {
-        if (box.contains(node) && at <= (node.data ?? node.childNodes).length) return sel.collapse(node, at);
+        if (box.contains(node) && at <= (node.data ?? node.childNodes).length) return [node, at];
         let left = letters;
         for (const t of texts(box)) {
-          if (left <= t.data.length) return sel.collapse(t, left);
+          if (left <= t.data.length) return [t, left];
           left -= t.data.length;
         }
+        return [box, box.childNodes.length];
       };
+    }
+    const caret = (box) => {
+      if (box.tagName === "TEXTAREA") return ((a, b) => () => box.setSelectionRange(a, b))(box.selectionStart, box.selectionEnd);
+      const sel = getSelection();
+      if (!sel.rangeCount || !box.contains(sel.anchorNode) || !box.contains(sel.focusNode)) return () => {};
+      const [a, b] = [spot(box, sel.anchorNode, sel.anchorOffset), spot(box, sel.focusNode, sel.focusOffset)];
+      return () => sel.setBaseAndExtent(...a(), ...b());
     };
     // It wasn't sent after all: out again
+    const THING = "img, picture, video, canvas, svg, [contenteditable=false]"; // (a picture, a mention: no letters to go by)
     function takeOut(box, text) {
       if (!bare(words(box)).endsWith(bare(text))) return false; // (you changed something there: it's yours now)
       if (box.tagName === "TEXTAREA") {
@@ -134,59 +154,62 @@ window.MarginTell = {
         box.dispatchEvent(new Event("input", { bubbles: true }));
         return true;
       }
-      let at = null;
-      let before = null;
-      for (const t of texts(box)) {
-        if (t.data.includes(INTRO)) at = [t, t.data.lastIndexOf(INTRO)];
-        else if (!at && t.data.trim()) before = [t, t.data.trimEnd().length];
-      }
-      if (!at) return false;
-      if (!at[0].data.slice(0, at[1]).trim() && before) at = before;
+      const intro = texts(box).findLast((t) => t.data.includes(INTRO));
+      if (!intro) return false;
       const r = document.createRange();
-      r.setStart(...at);
+      r.setStart(intro, intro.data.lastIndexOf(INTRO));
+      if (!intro.data.slice(0, r.startOffset).trim()) {
+        // (from the end of the last thing that's yours)
+        const mine = texts(box).findLast((t) => t.data.trim() && t !== intro && t.compareDocumentPosition(intro) & 4 && !t.parentElement.closest(THING));
+        const thing = [...box.querySelectorAll(THING)].findLast((e) => e.compareDocumentPosition(intro) & 4 && !e.parentElement.closest(THING) && (!mine || mine.compareDocumentPosition(e) & 4));
+        if (thing) r.setStartAfter(thing);
+        else if (mine) r.setStart(mine, mine.data.trimEnd().length);
+      }
       r.setEnd(box, box.childNodes.length);
       getSelection().removeAllRanges();
       getSelection().addRange(r);
       document.execCommand("delete");
       return true;
     }
-    let going = null; // on its way with your message: it's in the box, and the site hasn't taken it yet
+    // On its way with your message: it's in the box, and the site hasn't taken it yet. (out: you did
+    // something there first, so it's out again; the site may still take what it saw. has: what the box says
+    // since you last touched it: if that changes, it was the site, and your message is sent)
+    let going = null;
     let enterSends = true;
-    // The site didn't take it (it's still answering, or Enter makes a new line for you)
+    const says = (box) => (box ? bare(words(box)) : "");
     function back() {
       const { text, place } = going;
       const box = site.composer();
+      const here = root.getRootNode().activeElement || document.activeElement;
       going.out = true;
       if (box && takeOut(box, text)) place();
+      if (box && here && here !== document.body && !box.contains(here)) here.focus({ preventScroll: true }); // (you're typing somewhere else by now)
+      going.has = says(box);
       return box;
     }
     function along(byEnter) {
-      const box = on() && !(going && !going.out) && site.composer();
-      if (!box || !words(box).trim() || words(box).includes(INTRO)) return;
+      const box = on() && shown && !going && site.composer();
+      if (!box || !words(box).trim() || words(box).includes(INTRO) || !fits(box) || sendOff(box)) return;
       const list = due();
       if (!list.length) return;
-      const own = bare(words(box));
       const text = textOf(list);
       const place = caret(box);
       if (!add(box, list)) return;
       const told = list.map((n) => [n, n.turns.length]);
-      const it = (going = { text, place, out: false });
-      hide();
       const long = words(box).length;
-      const isSent = () => {
+      hide();
+      const it = (going = { text, place, out: false, has: "", touched: false });
+      it.sent = () => {
         going = null;
         for (const [n, k] of told) n.told = k;
         sent();
       };
-      // (still answering: it won't take it, or at once)
-      const till = performance.now() + (stopping(box) ? 700 : 2500);
-      (function gone(first) {
-        if (first) return setTimeout(gone, 0);
+      const till = performance.now() + 5000;
+      setTimeout(function gone() {
         if (going !== it) return;
         const now = site.composer();
         const has = now ? words(now) : "";
-        // (you typed on before the site had emptied its box: what you wrote before is gone from it now)
-        if (it.out ? !bare(has).startsWith(own.slice(0, 1)) : !has.includes(INTRO)) return isSent();
+        if (it.out ? !it.touched && says(now) !== it.has : !has.includes(INTRO)) return it.sent();
         if (!it.out && byEnter && has.length > long && bare(has).endsWith(bare(text))) {
           enterSends = false; // (a new line it is: yours, where you were)
           back().tagName === "TEXTAREA" ? newLine(now) : document.execCommand("insertParagraph");
@@ -195,7 +218,7 @@ window.MarginTell = {
         if (performance.now() < till) return setTimeout(gone, 100);
         if (!it.out) back();
         going = null;
-      })(true);
+      });
     }
     const newLine = (t) => {
       const at = t.selectionStart;
@@ -203,36 +226,42 @@ window.MarginTell = {
       t.setSelectionRange(at + 1, at + 1);
       t.dispatchEvent(new Event("input", { bubbles: true }));
     };
-    // The chat box's own Stop button: the AI is answering
-    function stopping(box) {
-      for (let e = box.parentElement, i = 0; e && i < 7 && e !== document.body; e = e.parentElement, i++)
-        if ([...e.querySelectorAll("button")].some((b) => /stop/i.test(`${b.getAttribute("aria-label") || ""} ${b.dataset.testid || ""}`) && b.getClientRects().length)) return true;
-      return false;
-    }
     // (a list the site opened over its box, for @ or /: there Enter picks something)
     const picking = (box) =>
       box.getAttribute("aria-expanded") === "true" || !!box.getAttribute("aria-activedescendant") ||
       [...document.querySelectorAll('[role="listbox"], [role="menu"]')].some((e) => !e.closest("nav, aside") && e.getClientRects().length);
     const inIt = (e) => ((box) => box && e.target instanceof Node && box.contains(e.target) && box)(site.composer());
     // You type on, or click in the box, before the site took it: Margin's words are out first
-    const yours = (e) => e.isTrusted && going && !going.out && inIt(e) && back();
-    hear(window, "pointerdown", yours, true);
+    function yours(e) {
+      const it = going;
+      const box = it && e.isTrusted && inIt(e);
+      if (!box) return;
+      if (!it.out) back();
+      else if (!it.touched && says(box) !== it.has) return it.sent();
+      it.touched = true;
+      setTimeout(() => ((it.touched = false), (it.has = says(site.composer()))));
+    }
+    for (const what of ["pointerdown", "beforeinput", "paste", "cut", "drop"]) hear(window, what, yours, true);
     hear(window, "keydown", (e) => {
       if (/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) return;
       yours(e);
       const cmd = e.ctrlKey || e.metaKey; // (sends too, for those whose Enter makes a new line)
-      if (!e.isTrusted || !(enterSends || cmd) || e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat || e.shiftKey || e.altKey) return;
+      if (!e.isTrusted || e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat || e.shiftKey || e.altKey) return;
       const box = inIt(e);
-      if (box && !picking(box)) along(!cmd);
+      if (!box) return;
+      going = null; // (sent once more)
+      const at = getSelection().focusNode;
+      const inCode = at && box.contains(at) && (at.closest ? at : at.parentElement).closest("pre, li"); // (there Enter is a new line)
+      if ((enterSends || cmd) && !inCode && !picking(box)) along(!cmd);
     }, true);
     hear(window, "click", (e) => {
       const b = e.isTrusted && e.target instanceof Element && e.target.closest('button, [role="button"]');
-      if (!b || b.disabled || b.getAttribute("aria-disabled") === "true") return;
-      const says = `${b.getAttribute("aria-label") || ""} ${b.dataset.testid || ""} ${b.id} ${b.className} ${b.type === "submit" ? "submit" : ""}`;
-      if (!SENDISH.test(says) || NOT_SEND.test(b.getAttribute("aria-label") || "")) return;
+      if (!b || off(b)) return;
+      const name = `${b.getAttribute("aria-label") || ""} ${b.dataset.testid || ""} ${b.id} ${b.className} ${b.type === "submit" ? "submit" : ""}`;
+      if (!SENDISH.test(name) || NOT_SEND.test(b.getAttribute("aria-label") || "")) return;
       // (the one of the chat box, not of a message you're changing)
       const box = site.composer();
-      for (let e = box, i = 0; e && i < 8; e = e.parentElement, i++) if (e.contains(b)) return along(false);
+      for (let e = box, i = 0; e && i < 8; e = e.parentElement, i++) if (e.contains(b)) return (going && going.out && (going = null)), along(false);
     }, true);
     return { asks, look: () => shown && look(), hide };
   },

@@ -42,7 +42,7 @@ const pageOf = (kind) => `<!doctype html><html data-mode="light"><head><meta cha
 <div data-margin-user>Why does a beam bend?</div><div data-is-streaming="false"><div class="font-claude-response"><p>The top fibres get shorter and the bottom ones get longer.</p><p>The neutral axis is where neither happens.</p><p>Stress grows with the distance from it.</p></div></div>
 </div></div><form class="frame"><div id="box"></div><button type="button" aria-label="Send message" id="send">↑</button></form></div>
 <script type="module">let read, clear, own = false; const box = document.getElementById("box"); window.sent = [];
-const send = () => { const t = read().trim(); if (!t || window.mode === "busy") return; window.sent.push(t); clear(); if (location.pathname === "/new") setTimeout(() => history.replaceState(null, "", "/chat/22222222-2222-4333-8444-555555555555"), 300); const u = document.createElement("div"); u.setAttribute("data-margin-user", ""); u.textContent = t; document.getElementById("col").append(u); };
+const send = () => { const t = read().trim(); if (!t || window.mode === "busy") return; window.sent.push(t); if (window.mode === "late") return void setTimeout(clear, 1500); clear(); if (location.pathname === "/new") setTimeout(() => history.replaceState(null, "", "/chat/22222222-2222-4333-8444-555555555555"), 300); const u = document.createElement("div"); u.setAttribute("data-margin-user", ""); u.textContent = t; document.getElementById("col").append(u); };
 ${BOX[kind]}
 if (!own) box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && window.mode !== "newline") e.preventDefault(), send(); });
 document.getElementById("send").onclick = send; window.ready = true;</script></body></html>`;
@@ -150,7 +150,7 @@ for (const k of process.env.BOXES ? process.env.BOXES.split(",") : ["plain", "te
   await page.keyboard.type("Too soon");
   await S(".tell").waitFor();
   await page.locator("#send").click();
-  await wait(3200);
+  await wait(5500);
   ok((await inBox()).trim() === "Too soon" && !(await sent()).length && !(await told("a")), `${k}: the site didn't take it: your words stay, the notes are out again`, [await inBox(), await told("a")]);
   await page.evaluate(() => (window.mode = ""));
   await page.keyboard.type(", now");
@@ -173,6 +173,68 @@ for (const k of process.env.BOXES ? process.env.BOXES.split(",") : ["plain", "te
   await page.keyboard.press("Enter");
   await until(async () => (await sent()).length);
   ok(/^Wais, it\n/.test((await sent())[0]) && (await sent())[0].includes(INTRO), `${k}: ...Enter again: taken, and your notes go along`, await sent());
+  // the AI is still answering: they don't go in at all, and the line says so by not being there
+  await open(k);
+  await mode("busy");
+  await page.evaluate(() => { const b = document.createElement("button"); b.type = "button"; b.ariaLabel = "Stop response"; b.id = "stop"; b.textContent = "■"; document.querySelector(".frame").append(b); }); // prettier-ignore
+  await page.keyboard.type("Soon");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  ok(trim(await inBox()) === "Soon" && !(await S(".tell").isVisible()), `${k}: the AI is still answering: your notes stay out of it`, await inBox());
+  await page.evaluate(() => document.getElementById("stop").remove());
+  await mode("");
+  const again = await S(".tell").waitFor({ timeout: 2000 }).then(() => true, () => false);
+  await page.keyboard.press("Enter");
+  await until(async () => (await sent()).length);
+  ok(again && /^Soon\n/.test((await sent())[0]) && (await sent())[0].includes(INTRO), `${k}: ...it's done: the line is there, and they go along`, await sent());
+  // a slow site: it has your message, and empties its box only later. You're typing already
+  await open(k);
+  await mode("late");
+  await page.keyboard.type("First");
+  await page.keyboard.press("Enter");
+  await wait(400);
+  await page.keyboard.type(" and", { delay: 40 });
+  await until(async () => !trim(await inBox()), 3000);
+  await wait(400);
+  ok((await sent()).length === 1 && (await told("a")) === 1, `${k}: a slow site: they went along, and don't go twice`, [await sent(), await told("a")]);
+  // it wasn't taken, and you put something before it: they still wait for your next message
+  await open(k);
+  await mode("busy");
+  await page.keyboard.type("now");
+  await page.keyboard.press("Enter");
+  await wait(200);
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
+  await page.keyboard.type("Right ", { delay: 40 });
+  await wait(800);
+  ok(trim(await inBox()) === "Right now" && !(await told("a")) && (await S(".tell").isVisible()), `${k}: not taken, and you type before it: your notes still wait`, [await inBox(), await told("a")]);
+  // ...or went on typing somewhere else
+  await open(k);
+  await mode("busy");
+  await page.evaluate(() => document.querySelector(".col").insertAdjacentHTML("beforebegin", '<input id="find">'));
+  await page.keyboard.type("Later");
+  await page.keyboard.press("Enter");
+  await page.locator("#find").click();
+  await page.keyboard.type("half a question here, slowly typed on and on", { delay: 130 });
+  ok(trim(await inBox()) === "Later" && (await page.locator("#find").inputValue()) === "half a question here, slowly typed on and on", `${k}: ...and you typed on somewhere else: every letter lands there`, [await inBox(), await page.locator("#find").inputValue()]);
+  // a picture or a name at the end of your message, and one behind a code block
+  if (k === "plain") {
+    for (const [what, end] of [["picture", '<img id="mine" width="20" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">'], ["name", '<span id="mine" contenteditable="false">@Ana</span>']]) {
+      await open(k);
+      await mode("busy");
+      await page.keyboard.type("See ");
+      await page.evaluate((end) => { const b = document.getElementById("box"); b.innerHTML = `See ${end}`; b.dispatchEvent(new Event("input", { bubbles: true })); getSelection().selectAllChildren(b); getSelection().collapseToEnd(); }, end); // prettier-ignore
+      await page.locator("#send").click();
+      const went = await until(async () => (await inBox()).includes(INTRO), 1000);
+      await until(async () => !(await inBox()).includes(INTRO), 6500);
+      const left = await page.evaluate(() => [!!document.getElementById("mine"), document.getElementById("box").innerText.trim()]);
+      ok(went && left[0] && left[1] === (what === "name" ? "See @Ana" : "See"), `${k}: a ${what} at the end of your message stays when it isn't taken`, [went, left]);
+    }
+    await open(k);
+    await page.keyboard.type("x");
+    await S(".tell").waitFor();
+    await page.evaluate(() => { const b = document.getElementById("box"); b.innerHTML = "<p>This?</p><pre><code>a = 1</code></pre>"; b.dispatchEvent(new Event("input", { bubbles: true })); }); // prettier-ignore
+    ok(!(await S(".tell").isVisible()), `${k}: your message ends in code: they wait, and don't end up in it`);
+  }
   // Enter makes a new line for you
   if (k !== "quill") {
     await open(k);

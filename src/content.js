@@ -2869,6 +2869,7 @@ ${followRule(note, turn.q)}`;
     if (note.busy) save(), resume(note, convKey); // (it looks at what's stored)
     else saveSoon();
     renderNote(note);
+    goOn(note); // (its answer came while it was gone: now your next question)
     schedule();
     barSoon();
   }

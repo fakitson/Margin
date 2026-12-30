@@ -448,6 +448,26 @@ if (timingOnly) {
         ok(/^\s*Simply: a square wave .* line up with it\.\s*$/.test(is.text || "") && !is.err, `...and answered (folded or not) ${JSON.stringify(is)}`);
       }
     }
+    // A next question waits, you delete the note, its answer comes, and only then you press Undo
+    {
+      const n = await S(".card:not(.composer)").count();
+      ask("SLOWLY then gone and back, why?", { wait: 30000 }).catch(() => {});
+      const note = await S(".card:not(.composer)").nth(n).getAttribute("data-id");
+      const card = S(`.card[data-id="${note}"]`);
+      await card.locator(".foot textarea").fill("And what waits?");
+      await card.locator(".foot textarea").press("Enter");
+      const waits = await card.locator(".queue > *").count();
+      await card.evaluate((c) => c.querySelector('[data-act="del"]').click());
+      const undo = page.locator("margin-notes").getByRole("button", { name: "Undo" });
+      await undo.hover(); // (it stays while your mouse is on it)
+      const sw = ctx.serviceWorkers().filter((w) => w.url().includes("background.js")).at(-1);
+      const came = () => sw.evaluate(async (id) => Object.values(await chrome.storage.local.get(null)).flatMap((v) => (v && v.trash) || []).some((n) => n.id === id && /line up with it/.test(n.turns[0].a) && !n.unfinished), note);
+      let there = false;
+      for (let i = 0; i < 100 && !(there = await came()); i++) await page.waitForTimeout(100);
+      await undo.click();
+      const next = await card.locator(".turns > .a", { hasText: /Simply|Because/ }).nth(1).waitFor({ timeout: 10000 }).then(() => true, () => false);
+      ok(waits === 1 && there && next, `...its answer came while it was deleted: after Undo your next question is asked ${JSON.stringify([waits, there, next])}`);
+    }
     // (Margin read the last answer of the chat you opened there, and put it in your note)
     for (const [what, url] of [["page", SITES.gemini.url], ["ChatGPT chat", SITES.chatgpt.url]]) {
       const { h, card } = await half(`HALFWAY then another ${what}, why?`);
