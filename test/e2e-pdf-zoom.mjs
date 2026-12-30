@@ -416,7 +416,9 @@ ok((await state()) !== "fullscreen" && (await barAt()) === 48, "...then it leads
   await page.click("#zoomLevel");
   await wait(600);
   await page.mouse.move(900, 400);
-  for (let i = 0; i < 4; i++) await page.evaluate(() => document.body.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, clientX: 900, clientY: 400, bubbles: true, cancelable: true })));
+  // (till the page is about as wide as the window, whatever its size: then it makes room for a note)
+  const wide = await page.evaluate(() => (innerWidth * 0.95) / document.querySelector('.page[data-page="2"]').getBoundingClientRect().width);
+  for (let left = Math.log(wide); left > 1e-6; left -= Math.min(left, 0.3)) await page.evaluate((d) => document.body.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 * d, ctrlKey: true, clientX: 900, clientY: 400, bubbles: true, cancelable: true })), Math.min(left, 0.3)); // prettier-ignore
   await wait(600);
   await goTo(2);
   await page.mouse.dblclick(...(await line(2)));
