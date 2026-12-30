@@ -86,6 +86,7 @@ window.MarginTell = {
       const box = site.composer();
       if (box && e.target instanceof Node && (box === e.target || box.contains(e.target))) look();
     }, true);
+    for (const what of ["paste", "drop"]) hear(window, what, (e) => inIt(e) && setTimeout(look), true); // (some editors put it in themselves, and nobody is told)
     hear(window, "resize", () => shown && look());
 
     // ---------- with your message ----------
@@ -173,28 +174,34 @@ window.MarginTell = {
     }
     // On its way with your message: it's in the box, and the site hasn't taken it yet. (out: you did
     // something there first, so it's out again; the site may still take what it saw. has: what the box says
-    // since you last touched it: if that changes, it was the site, and your message is sent)
+    // since you last touched it: if it's less by then, that was the site, and your message is sent)
     let going = null;
     let enterSends = true;
     const says = (box) => (box ? bare(words(box)) : "");
+    const emptied = (it, box) => says(box).length < it.has.length;
     function back() {
       const { text, place } = going;
       const box = site.composer();
       const here = root.getRootNode().activeElement || document.activeElement;
+      const sel = getSelection();
+      const picked = box && sel.rangeCount && (box.tagName === "TEXTAREA" ? !sel.isCollapsed : !box.contains(sel.anchorNode)) && [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset];
       going.out = true;
-      if (box && takeOut(box, text)) place();
-      if (box && here && here !== document.body && !box.contains(here)) here.focus({ preventScroll: true }); // (you're typing somewhere else by now)
+      if (box && takeOut(box, text) && !picked) place();
+      // (you're somewhere else by now: you selected something, or type there)
+      if (picked) box.blur(), sel.setBaseAndExtent(...picked);
+      if (box && here && here !== document.body && !box.contains(here)) here.focus({ preventScroll: true });
       going.has = says(box);
       return box;
     }
     function along(byEnter) {
-      const box = on() && shown && !going && site.composer();
-      if (!box || !words(box).trim() || words(box).includes(INTRO) || !fits(box) || sendOff(box)) return;
+      const box = on() && !going && site.composer();
+      const there = box && words(box).includes(INTRO); // (Ctrl+Z put them back)
+      if (!box || !(shown || there) || !words(box).trim() || !fits(box) || sendOff(box)) return;
       const list = due();
       if (!list.length) return;
       const text = textOf(list);
       const place = caret(box);
-      if (!add(box, list)) return;
+      if (there ? !bare(words(box)).endsWith(bare(text)) : !add(box, list)) return;
       const told = list.map((n) => [n, n.turns.length]);
       const long = words(box).length;
       hide();
@@ -209,7 +216,7 @@ window.MarginTell = {
         if (going !== it) return;
         const now = site.composer();
         const has = now ? words(now) : "";
-        if (it.out ? !it.touched && says(now) !== it.has : !has.includes(INTRO)) return it.sent();
+        if (it.out ? !it.touched && emptied(it, now) : !has.includes(INTRO)) return it.sent();
         if (!it.out && byEnter && has.length > long && bare(has).endsWith(bare(text))) {
           enterSends = false; // (a new line it is: yours, where you were)
           back().tagName === "TEXTAREA" ? newLine(now) : document.execCommand("insertParagraph");
@@ -237,7 +244,7 @@ window.MarginTell = {
       const box = it && e.isTrusted && inIt(e);
       if (!box) return;
       if (!it.out) back();
-      else if (!it.touched && says(box) !== it.has) return it.sent();
+      else if (!it.touched && emptied(it, box)) return it.sent();
       it.touched = true;
       setTimeout(() => ((it.touched = false), (it.has = says(site.composer()))));
     }

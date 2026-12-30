@@ -2,7 +2,7 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
-## Next release
+## v1.5.6
 
 - **Your message stays yours.** Margin's notes only go into it when it's really sent. AI still answering? They wait for your next one.
 - **No question gets forgotten.** Ask two while you're offline: both are answered once you're back. Delete a note by mistake: after Undo, your next question still goes out.

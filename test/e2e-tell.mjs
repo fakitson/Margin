@@ -67,6 +67,7 @@ await ctx.route("https://claude.ai/**", (route) => {
   if (p.startsWith("/api/")) return route.fulfill({ json: {} });
   return route.fulfill({ contentType: "text/html", body: pageOf(kind) });
 });
+await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 await wait(800);
 for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close();
@@ -216,6 +217,45 @@ for (const k of process.env.BOXES ? process.env.BOXES.split(",") : ["plain", "te
   await page.locator("#find").click();
   await page.keyboard.type("half a question here, slowly typed on and on", { delay: 130 });
   ok(trim(await inBox()) === "Later" && (await page.locator("#find").inputValue()) === "half a question here, slowly typed on and on", `${k}: ...and you typed on somewhere else: every letter lands there`, [await inBox(), await page.locator("#find").inputValue()]);
+  // ...or selected something to ask about: it stays selected
+  await open(k);
+  await mode("busy");
+  await page.keyboard.type("Later");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  const inThere = (await inBox()).includes(INTRO);
+  await page.evaluate(() => getSelection().selectAllChildren(document.querySelector(".font-claude-response p")));
+  await until(async () => !(await inBox()).includes(INTRO), 6500);
+  const chosen = await page.evaluate(() => String(getSelection()));
+  ok(inThere && trim(await inBox()) === "Later" && chosen.startsWith("The top fibres"), `${k}: ...what you selected in an answer stays selected`, [inThere, chosen, await inBox()]);
+  // Ctrl+Z puts them back in some editors: they go once all the same
+  await mode("");
+  await page.locator("#box textarea, #box[contenteditable=true], #box [contenteditable=true]").first().click();
+  await page.keyboard.press("Control+z");
+  await wait(200);
+  await page.keyboard.press("Enter");
+  await until(async () => (await sent()).length);
+  await until(() => told("a"), 1500);
+  ok((await sent()).length === 1 && (await sent())[0].split(INTRO).length === 2 && (await told("a")) === 1, `${k}: ...they go once, also after Ctrl+Z`, [await sent(), await told("a")]);
+  // a message you paste
+  await open(k);
+  await page.evaluate(() => navigator.clipboard.writeText("Pasted words"));
+  await page.keyboard.press("Control+v");
+  const line = await S(".tell").waitFor({ timeout: 1500 }).then(() => true, () => false);
+  await page.keyboard.press("Enter");
+  await until(async () => (await sent()).length);
+  ok(line && /^Pasted words\n/.test((await sent())[0]) && (await sent())[0].includes(INTRO), `${k}: a message you paste: the line is there, and they go along`, [line, await sent()]);
+  // it isn't taken, and the site puts something in your text (an emoji button): no message was sent
+  await open(k);
+  await mode("busy");
+  await page.keyboard.type("Hello");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  await page.keyboard.type(" you");
+  await wait(150);
+  await page.evaluate(() => { const t = document.querySelector("#box textarea"); if (t) return void (t.value += "☺"); const b = document.querySelector("#box[contenteditable=true], #box [contenteditable=true]"); (b.querySelector("p") || b).append("☺"); }); // prettier-ignore
+  await wait(800);
+  ok(/Hello you/.test(await inBox()) && !(await told("a")), `${k}: not taken, and the site changes your text: your notes still wait`, [await inBox(), await told("a")]);
   // a picture or a name at the end of your message, and one behind a code block
   if (k === "plain") {
     for (const [what, end] of [["picture", '<img id="mine" width="20" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">'], ["name", '<span id="mine" contenteditable="false">@Ana</span>']]) {

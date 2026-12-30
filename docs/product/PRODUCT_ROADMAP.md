@@ -21,6 +21,7 @@ _Last updated: 2026-12-26_
 | **v1.5.2: many notes, still quick** | Completed (released 2026-12-26) | A chat with 100+ notes scrolls and types like a new one ([report](reports/2026-12-25-many-notes.md)) |
 | **v1.5.4: nothing gets stuck** | Completed (released 2026-12-27) | Margin's button stays off Send, and notes on websites get their answer ([laptop](reports/2026-12-26-small-laptop.md), [websites](reports/2026-12-26-two-windows.md)) |
 | **v1.5.5: your chat knows your notes, PDFs know your course** | Completed (released 2026-12-29) | Double-click a line inside an answer. Your main chat knows what you asked in Margin. Never the wrong answer in a note ([#78](https://github.com/fakitson/margin/pull/78), [report](reports/2026-12-28-right-answer.md)). |
+| **v1.5.6: your message stays yours** | In progress: tested, on its way out | Margin's notes only go into your message when it's sent. No question gets forgotten, also offline or after Undo. |
 | **v1.5.3: smoother everywhere** | Completed (released 2026-12-26) | Sixty fixes to the basics: split screen, notes that hold still, nothing you type gets lost, more websites ([report](reports/2026-12-25-real-pages-and-papers.md#after-v150)) |
 | Chrome Web Store and Edge Add-ons | Planned, last | Once Margin is fully ready ([IDEAS](IDEAS.md#final-step) step 9). |
 | Maybe, parked and dropped ideas | — | In [IDEAS.md](IDEAS.md) sections B, C and Dropped. |
