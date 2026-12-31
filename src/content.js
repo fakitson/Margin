@@ -8,7 +8,7 @@ var __marginMain = () => {
   // Then the copy from before steps aside now.
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
-    calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
+    calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, onlyOne, seen, offline,
     stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
@@ -1681,13 +1681,13 @@ var __marginMain = () => {
     fill(input, "");
     typeIn(note);
     const on = within.take(note); // (a line of the note itself: it's about that)
-    const comes = stranded.has(note.id); // (you're offline: the question before it still goes out by itself, and this one after it)
+    const comes = stranded.has(note.id) && !!note.error; // (you're offline: the question before it still goes out by itself, and this one after it)
     if (!note.busy && !comes && (!note.queue || awaitingAnswer(note))) return answerOrAsk(note, q, on);
     queue.add(note, q, on);
     if (note.busy || comes) {
       if (on) renderNote(note);
       else showQueue(note);
-      return comes ? (saveSoon(), void (offline() || askAgain(note))) : undefined;
+      return comes ? (saveSoon(), void (offline() || askStranded(note))) : undefined;
     }
     const next = queue.take(note); // (the one before them got no answer: now the first that waits)
     answerOrAsk(note, next.q, next.on);
@@ -1914,6 +1914,14 @@ var __marginMain = () => {
     // (the chat fills in first; a page with a part of it may not have the line at all)
     for (const t0 = Date.now(); !findAnchor(note) && Date.now() - t0 < (site.assistantMessages().length && !chat.whole() ? 1500 : 8000); ) await sleep(200);
     if (!still()) return;
+    if (offline()) {
+      // (it waits here too. Not saved: the other tab would try it again, then this one, and so on)
+      const turn = lastTurn(note);
+      turn.a = turn.a || arrived.get(turn) || "";
+      stranded.add(note.id);
+      Object.assign(note, { busy: false, error: explain({ offline: true }) });
+      return renderNote(note);
+    }
     await askAgain(note);
   }
   async function answerTurn(note) {
@@ -2055,12 +2063,19 @@ ${followRule(note, turn.q)}`;
   }
 
   // No connection: a question waits, and goes out by itself once you're back
+  function askStranded(note) {
+    const waits = () => note.error && !note.busy && byId(note.id) === note;
+    onlyOne(note.id, () => waits() && askAgain(note), () => {
+      if (!waits()) return;
+      stranded.delete(note.id);
+      Object.assign(note, { busy: true, error: null, unfinished: note.unfinished || Date.now() });
+      resume(note, convKey);
+      renderNote(note);
+    }); // prettier-ignore
+  }
   hear(window, "online", () =>
     setTimeout(() => {
-      for (const id of [...stranded]) {
-        const note = byId(id);
-        if (note && note.error && !note.busy) askAgain(note);
-      }
+      for (const id of [...stranded]) if (byId(id)) askStranded(byId(id));
     }, 600)
   );
   const arrived = new WeakMap(); // turn → what had arrived of its answer before it was asked for again

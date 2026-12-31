@@ -4,7 +4,7 @@ A script used Margin like someone in a hurry: about 370 questions on Claude, Cha
 
 **Better**
 - Your message stays yours. Margin's notes only go into it when it's sent. AI still answering? They wait.
-- Offline, you ask twice: both are answered.
+- Offline, you ask twice: both are answered. Two windows on the same chat: asked once, and the note no longer blinks.
 - Delete, then Undo: your next question still goes out.
 
 **Fine already:** no answer ever landed in the wrong note. No question was doubled. Margin types letter for letter into the real editors (ProseMirror, Quill), long questions too.
