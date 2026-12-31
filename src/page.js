@@ -19,7 +19,7 @@
   // Then the copy from before steps aside now.
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
-    calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, seen, offline, stranded, sign,
+    calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, onlyOne, seen, offline, stranded, sign,
     isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
   } = globalThis.MarginNote.create();
   let retired = false;
@@ -1745,16 +1745,24 @@ ${globalThis.MarginMd.css}
     // (as it's stored: when it failed in the other tab, that's said here too, and not asked again)
     const { turns, unfinished, reqId } = now || note;
     if (!inTime({ unfinished })) return render(Object.assign(note, { turns, unfinished, reqId, error: cutOff(now || note) }));
-    await askAgain(note, had);
+    const here = () => !retired && notes.includes(note) && !note.busy;
+    onlyOne(note.id, () => here() && askAgain(note, had), () => here() && ((note.turns.at(-1).a = had), resume(note))); // (both windows were reloaded)
   }
   // No connection: a question waits, and goes out by itself once you're back (as in the chats)
   const blinked = new Map(); // id → when it was asked again without waiting for the browser's word
+  function askWaiting(note) {
+    const waits = () => note.error && !note.busy && notes.includes(note);
+    onlyOne(note.id, () => waits() && askAgain(note), () => {
+      if (!waits()) return;
+      stranded.delete(note.id);
+      note.error = null;
+      resume(note);
+      render(note);
+    }); // prettier-ignore
+  }
   const askStranded = () =>
     setTimeout(() => {
-      for (const id of [...stranded]) {
-        const note = notes.find((n) => n.id === id);
-        if (note && note.error && !note.busy) askAgain(note);
-      }
+      for (const note of notes.filter((n) => stranded.has(n.id))) askWaiting(note);
     }, 600);
   hear(window, "online", askStranded);
   // An answer that didn't come: why, and what you can do (not logged in: a way there)
@@ -1937,9 +1945,14 @@ ${globalThis.MarginMd.css}
       const first = !note.turns.length;
       if (!q && !first) return;
       if (first) keepSize(field()); // (what you had begun to type stays: your next question)
-      if (note.busy || note.queue) {
+      const comes = stranded.has(note.id) && !!note.error; // (you're offline: the question before it still goes out by itself, and this one after it)
+      if (note.busy || note.queue || comes) {
         queue.add(note, q, on);
-        if (note.busy) return on ? (render(note), void write()) : showQueue(note);
+        if (note.busy || comes) {
+          if (on) render(note), write();
+          else showQueue(note);
+          return void (comes && !offline() && askWaiting(note));
+        }
         ({ q, on } = queue.take(note)); // (the one before them got no answer: now the first that waits)
       }
       focusOn(note, true);
