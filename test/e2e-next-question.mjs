@@ -658,6 +658,33 @@ for (const [h, qs] of ["margin-notes", "margin-page"].flatMap((h) => [[h, ["Is t
   page = one;
   await two.close();
 }
+// ...and when both are loaded again while the answer is on its way (the browser restarts, Margin is updated).
+for (const h of ["margin-notes", "margin-page"]) {
+  const name = await open(h);
+  await askLine(0, "Why there?");
+  (await next()).done("Because the wall holds it.");
+  await until2((l) => !l.busy);
+  const [one, two] = [page, await tab()];
+  await two.goto(where[h].url);
+  await two.waitForTimeout(1500);
+  await one.bringToFront();
+  await S(".card:has(.turns) .foot :is(input, textarea)").first().click();
+  await page.keyboard.type("Is that sure?");
+  await page.keyboard.press("Enter");
+  const first = await next();
+  await wait(300);
+  const from = asked.length;
+  await Promise.all([one, two].map((p) => p.reload()));
+  let n = 0;
+  for (const end = Date.now() + 9000; Date.now() < end; ) {
+    const it = await next(300);
+    if (it) it.done(`Answer ${++n}.`);
+  }
+  if (!n) first.done("Quite sure."), await until(async () => !(await look(0, one)).busy && !(await look(0, two)).busy, 5000); // (the background still had the question)
+  const l = [await look(0, one), await look(0, two)];
+  ok(asked.length - from <= 1 && l.every((x) => x && !x.busy && !x.err && x.turns.length === 2 && x.turns[1][1]) && l[0].turns[1][1] === l[1].turns[1][1], `${name}: two tabs loaded again mid-answer: asked again once at most, both have the answer`, { again: asked.length - from, l }); // prettier-ignore
+  await two.close();
+}
 // You delete a note while you're writing in it, and Undo: it's back as it was, with what you had typed.
 for (const h of ["margin-notes", "margin-page"]) {
   const name = await open(h);

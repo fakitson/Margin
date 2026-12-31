@@ -1745,7 +1745,8 @@ ${globalThis.MarginMd.css}
     // (as it's stored: when it failed in the other tab, that's said here too, and not asked again)
     const { turns, unfinished, reqId } = now || note;
     if (!inTime({ unfinished })) return render(Object.assign(note, { turns, unfinished, reqId, error: cutOff(now || note) }));
-    await askAgain(note, had);
+    const here = () => !retired && notes.includes(note) && !note.busy;
+    onlyOne(note.id, () => here() && askAgain(note, had), () => here() && ((note.turns.at(-1).a = had), resume(note))); // (both windows were reloaded)
   }
   // No connection: a question waits, and goes out by itself once you're back (as in the chats)
   const blinked = new Map(); // id → when it was asked again without waiting for the browser's word

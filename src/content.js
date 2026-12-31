@@ -1922,7 +1922,7 @@ var __marginMain = () => {
       Object.assign(note, { busy: false, error: explain({ offline: true }) });
       return renderNote(note);
     }
-    await askAgain(note);
+    onlyOne(note.id, () => still() && askAgain(note), () => still() && resume(note, key)); // (both windows were reloaded)
   }
   async function answerTurn(note) {
     const turn = note.turns[note.turns.length - 1];
