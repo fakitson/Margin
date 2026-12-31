@@ -270,6 +270,9 @@ globalThis.MarginNote = {
       if (navigator.locks) navigator.locks.request(lockOf(id), () => held).catch(() => {}); // (not on http pages)
       return letGo;
     }
+    // Two tabs with the same note, and both want to ask: only one does (ask), the other waits for its answer (wait)
+    const onlyOne = (id, ask, wait) =>
+      navigator.locks ? navigator.locks.request(lockOf(id), { ifAvailable: true }, (mine) => void (mine ? ask() : wait())).catch(() => {}) : ask();
     // Once you're looking at this page: Margin never opens its tab for one in the background
     const seen = () => (document.hidden ? new Promise((done) => hear(document, "visibilitychange", done, { once: true })).then(seen) : null);
     // No connection: a question waits, and goes out by itself once you're back
@@ -317,7 +320,7 @@ globalThis.MarginNote = {
 
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
-      calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, seen, offline,
+      calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, onlyOne, seen, offline,
       stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
     };
   },
