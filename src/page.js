@@ -20,7 +20,7 @@
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, onlyOne, seen, offline, stranded, sign,
-    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
+    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, unpainted, UNPAINTED,
   } = globalThis.MarginNote.create();
   let retired = false;
   // In Margin's own PDF viewer (src/pdf.js): what the PDF is. Notes are kept under its address,
@@ -129,7 +129,9 @@
   firstTap(root); // (with a finger: never a button you can't see yet)
   // Constructed style sheets: allowed even on pages whose security policy blocks <style>.
   const sheet = new CSSStyleSheet();
+  sheet.replaceSync(UNPAINTED);
   shadow.adoptedStyleSheets = [sheet];
+  unpainted(shadow);
   // The text a note is about gets the chats' soft tint with a hairline at its foot, a little
   // stronger for the note you're on (the CSS Highlight API: the page itself isn't changed).
   const pageSheet = new CSSStyleSheet();
@@ -261,7 +263,7 @@
 
   themes(() => painted !== null && paint(), leaving.signal);
 
-  sheet.replaceSync(`
+  sheet.replaceSync(`${UNPAINTED}
 .root {
   --ink: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6; --quiet: #8a8a8f; --bg: #fff; --paper: #fffefb; --chip: #f2f1ee; --line: rgba(0,0,0,.08); --hair: rgba(0,0,0,.06);
   --focus: #c96442; --accent: #d97757; --shadow: 0 0 0 .5px rgba(0,0,0,.07), 0 2px 6px rgba(0,0,0,.05), 0 12px 28px rgba(0,0,0,.10);

@@ -2,6 +2,10 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## Next release
+
+- **Dark Reader on? Margin's notes stay clean.** It turned them muddy brown and squashed the field you type in.
+
 ## v1.5.6
 
 - **Your message stays yours.** Margin's notes only go into it when it's really sent. AI still answering? They wait for your next one.
