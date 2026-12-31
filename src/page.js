@@ -20,7 +20,7 @@
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, onlyOne, seen, offline, stranded, sign,
-    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, unpainted, UNPAINTED,
+    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, helperSays, unpainted, UNPAINTED,
   } = globalThis.MarginNote.create();
   let retired = false;
   // In Margin's own PDF viewer (src/pdf.js): what the PDF is. Notes are kept under its address,
@@ -1576,7 +1576,16 @@ ${globalThis.MarginMd.css}
   }
   const running = new Map(); // the notes whose answer is on its way (id → note), also those of a page you've gone on from
   const dropped = new WeakSet(); // (you deleted them)
+  let helperExplained = true; // (one of Margin's texts for chats and websites: you read it once)
+  chrome.storage.local.get("helperExplained").then((r) => (helperExplained = !!r.helperExplained)).catch(() => {});
+  function explainHelper() {
+    if (helperExplained || engineName !== "ChatGPT") return;
+    helperExplained = true;
+    chrome.storage.local.set({ helperExplained: true }).catch(() => {});
+    toast(helperSays(engineName), 8000);
+  }
   async function run(note, q, extra, best = "", letGo = hold(note.id)) {
+    explainHelper();
     running.set(note.id, note);
     const first = note.turns.length === 0;
     if (first && !note.session) joinSession(note);
@@ -1864,7 +1873,7 @@ ${globalThis.MarginMd.css}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">The picture couldn't be sent. This answer comes from the words in it and around it.</div>` : ""}
         ${note.outside && !note.busy && last.a ? `<div class="nopic">Answered without your project: Claude wouldn't open it.</div>` : ""}
       </div>`}
-      <div class="foot"><div class="queue">${queue.html(note)}</div>${within.html(note)}<div class="field"><textarea rows="1" dir="auto" data-wide="${asking || within.has(note) ? "Ask, or just press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking || within.has(note) ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div></div>
+      <div class="foot"><div class="queue">${queue.html(note)}</div>${within.html(note)}<div class="field"><textarea rows="1" dir="auto" data-wide="${asking || within.has(note) ? "Ask, or press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking || within.has(note) ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div></div>
       ${asking ? course.html() : ""}
       ${
         asking

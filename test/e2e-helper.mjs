@@ -168,9 +168,31 @@ async function open(name) {
 
 // ---------------- timings ----------------
 for (const name of ["chatgpt", "gemini"]) {
-  const { page, ask } = await open(name);
+  const { page, S, ask } = await open(name);
+  if (!timingOnly) {
+    // a laptop's window: the grey words in the question box fit
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await page.waitForTimeout(300);
+    const l = await page.locator(`${SITES[name].answer} p`, { hasText: "cosine coefficient" }).first().boundingBox();
+    await page.mouse.move(l.x + 100, l.y + l.height / 2, { steps: 3 });
+    await page.mouse.dblclick(l.x + 100, l.y + l.height / 2);
+    await S(".compose textarea").waitFor();
+    const w = await S(".compose textarea").evaluate((f) => {
+      const g = document.createElement("canvas").getContext("2d");
+      const cs = getComputedStyle(f);
+      g.font = cs.font;
+      return { words: f.placeholder, needs: Math.ceil(g.measureText(f.placeholder).width), has: Math.floor(f.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
+    });
+    ok(w.needs <= w.has && /Enter/.test(w.words), `${name}: on a laptop, the grey words in the question box fit (${JSON.stringify(w)})`);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+  }
   // first question: the helper tab doesn't exist yet; you take ~1.5 s to type
   const a = await ask("Why do only odd n survive?", { typeMs: 1500 });
+  // (ChatGPT: the browser shows a bar about "debugging" while Margin presses Enter for you)
+  const says = await S(".toast").innerText({ timeout: 1000 }).catch(() => "");
+  if (!timingOnly) ok(/background tab/.test(says) && /debugging/.test(says) === (name === "chatgpt"), `${name}: your first question says what the background tab is${name === "chatgpt" ? ", and the “debugging” bar" : ""} (${says})`);
+  if (!timingOnly) await page.setViewportSize({ width: 1680, height: 940 });
   // second question: a fresh chat loads while you type
   const b = await ask("Why do only odd n survive, again?", { typeMs: 1500 });
   console.log(`      ${name}: first question: text after ${a.first} ms, done after ${a.done} ms; next question: ${b.first} / ${b.done} ms`);
@@ -185,6 +207,7 @@ for (const name of ["chatgpt", "gemini"]) {
   const marked = await page.locator("margin-notes").locator(".hover-mark.on").count();
   const shown = ctx.pages().filter((p) => p !== page && SITES[name].helper(p.url())).length;
   ok(marked === 1 && !shown, `${name}: pointing at a line, without asking, opens no Margin tab (${shown})`);
+  if (!timingOnly) await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.remove(["helperExplained", "toastSeen"])); // (the next site is your first, too)
   await page.close();
 }
 // ---------------- Gemini reveals the end of an answer with an animation ----------------

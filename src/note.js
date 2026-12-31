@@ -134,6 +134,13 @@ globalThis.MarginNote = {
       signal.addEventListener("abort", () => (watch.disconnect(), clearTimeout(timer)));
     }
 
+    // The first time Margin's own tab opens: say so. ChatGPT only takes real key presses, and while Margin makes one
+    // the browser shows a bar, "Margin started debugging this browser": say what that is before anyone wonders.
+    const helperSays = (ai) =>
+      ai === "ChatGPT" && !/Firefox/.test(navigator.userAgent)
+        ? "Margin asks in a background tab. The “debugging” bar is only Margin pressing Enter there."
+        : `Margin asks ${ai} in a background tab. Leave it open; it closes by itself.`;
+
     // ---------- with Dark Reader ----------
     // It paints every page dark, and would paint the notes too: muddy, their field squashed. On a dark page
     // they're dark by themselves. So their styles carry the two marks it leaves alone (a <style>: the class
@@ -333,7 +340,7 @@ globalThis.MarginNote = {
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
       calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, onlyOne, seen, offline,
-      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, unpainted, UNPAINTED,
+      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, helperSays, unpainted, UNPAINTED,
     };
   },
 };
