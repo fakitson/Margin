@@ -56,6 +56,7 @@
   section { margin: 56px 0; }
   footer { color: var(--muted); font-size: 14px; padding: 32px 0 48px; border-top: 1px solid var(--line); display: flex; gap: 16px; flex-wrap: wrap; }
   .tall, .btn.send { display: none; }
+  .shot { display: block; width: 100%; max-width: 720px; height: auto; margin: 18px 0; border: 1px solid var(--line); border-radius: 12px; }
   .keep { color: var(--muted); font-size: 15px; }
   @media (max-width: 600px) {
     nav a.hide-sm { display: none; }
@@ -123,6 +124,7 @@
       <li>Open <code>chrome://extensions</code>, turn on <b>Developer mode</b>, click <b>Load unpacked</b>, pick the folder.</li>
       <li>Open a chat. Double-click a line.</li>
     </ol>
+    <img class="shot" src="install.png" width="860" height="124" alt="The extensions page: 1. the Developer mode switch, top right. 2. The Load unpacked button, top left." loading="lazy">
     <p class="keep">Keep the folder: your browser runs Margin from there.</p>
     <p class="small">Edge: <code>edge://extensions</code>. Firefox (experimental): <a href="https://github.com/fakitson/margin/releases/latest/download/margin-firefox.zip"><code>margin-firefox.zip</code></a>, loaded from <code>about:debugging</code>.</p>
   </section>

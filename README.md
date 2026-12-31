@@ -38,6 +38,8 @@ That's it. Your chat doesn't get a single line longer.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, pick the folder.
 3. Open a chat. Double-click a line.
 
+<img src="docs/install.png" width="620" alt="The extensions page: 1. the Developer mode switch, top right. 2. The Load unpacked button, top left.">
+
 Keep the folder: your browser runs Margin from there.
 
 No account, no API key. Margin uses your own Claude, ChatGPT or Gemini login.
