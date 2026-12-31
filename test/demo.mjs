@@ -4,6 +4,7 @@
 // line. Then the same on a stand-in Wikipedia. Everything is offline; nothing goes online.
 // Run: node test/demo.mjs   -> test/out/demo-frames + demo-marks.json (then: sh scripts/demo-video.sh)
 //                              and docs/social.png, the picture in link previews
+//      node test/demo.mjs --tall   the short one for phones (then: sh scripts/demo-video.sh tall)
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "node:fs";
@@ -16,7 +17,9 @@ const src = path.resolve(here, "..");
 const out = path.join(here, "out");
 fs.mkdirSync(out, { recursive: true });
 const CONV = "11111111-2222-4333-8444-555555555555";
-const W = 1280, H = 720, SHARP = 1.25; // recorded at 1600 x 900
+const TALL = process.argv.includes("--tall");
+const [W, H, SHARP] = TALL ? [576, 1024, 1.875] : [1280, 720, 1.25]; // recorded at 1080 x 1920, or 1600 x 900
+const tag = TALL ? "demo-tall" : "demo";
 
 // A copy of Margin with "any website" already allowed (a test can't click the browser's prompt).
 const ext = fs.mkdtempSync(path.join(os.tmpdir(), "margin-demo-ext-"));
@@ -80,7 +83,7 @@ for (const p of ctx.pages()) if (p.url().includes("popup.html")) await p.close()
 const page = ctx.pages()[0] || (await ctx.newPage());
 // The recording: every picture the browser draws, with its time (Playwright's own video is too
 // soft for small text).
-const frames = path.join(out, "demo-frames");
+const frames = path.join(out, `${tag}-frames`);
 fs.rmSync(frames, { recursive: true, force: true });
 fs.mkdirSync(frames);
 const drawn = []; // [file, when it was drawn]
@@ -98,7 +101,7 @@ const wait = (ms) => page.waitForTimeout(ms);
 
 // A soft cursor and a caption, drawn into the page so the video shows them.
 async function overlay(capLeft) {
-  await page.evaluate((capLeft) => {
+  await page.evaluate(([capLeft, tall]) => {
     const c = document.createElement("div");
     c.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 2l7 19 2.5-7.5L20 11z" fill="#1f1d1a" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
     Object.assign(c.style, { position: "fixed", left: "-40px", top: "0", zIndex: 2147483647, pointerEvents: "none", transform: "translate(-3px,-2px)", filter: "drop-shadow(0 1px 2px rgba(0,0,0,.25))" });
@@ -117,12 +120,14 @@ async function overlay(capLeft) {
       background: "rgba(29,29,31,.95)", color: "#fff", font: "650 23px/1.2 Inter, -apple-system, system-ui, sans-serif", letterSpacing: "-.015em",
       padding: "13px 24px", borderRadius: "999px", boxShadow: "0 10px 34px rgba(0,0,0,.2)", opacity: "0", transition: "opacity .25s ease, transform .25s cubic-bezier(.2,.8,.2,1)", whiteSpace: "nowrap",
     });
+    // (tall: big, over the chat, clear of what TikTok and Reels lay over a video)
+    if (tall) Object.assign(cap.style, { left: "50%", bottom: "auto", top: "104px", font: "750 34px/1.18 Inter, -apple-system, system-ui, sans-serif", borderRadius: "24px", padding: "16px 26px 18px", textAlign: "center" });
     document.documentElement.appendChild(cap);
     window.__cap = (t) => {
       if (!t) { cap.style.opacity = "0"; cap.style.transform = "translate(-50%, 10px) scale(.98)"; return; }
       cap.innerHTML = t; cap.style.opacity = "1"; cap.style.transform = "translate(-50%, 0) scale(1)";
     };
-  }, capLeft);
+  }, [capLeft, TALL]);
 }
 const hl = (t) => `<span style='color:#f6a37c'>${t}</span>`;
 const caption = (t) => page.evaluate((t) => window.__cap(t), t);
@@ -139,35 +144,41 @@ const type = (t, delay = 30) => page.keyboard.type(t, { delay });
 const chat = `https://claude.ai/chat/${CONV}`;
 const line = (t) => page.locator(".font-claude-response :is(p, li)").filter({ hasText: t }).first();
 const S = (sel) => page.locator("margin-notes").locator(sel);
+// (tall: the chat fills the screen, in letters you can read on a phone)
+const fit = () =>
+  TALL && page.addStyleTag({ content: ".side, .composer { display: none !important; } .col { width: 286px !important; margin-left: 20px !important; padding-top: 196px !important; } .col > :first-child { display: none; } .font-claude-response { font-size: 18.5px; } .font-claude-response ol { padding-left: 22px; } [data-margin-user] { font-size: 17px !important; }" });
 
 // ================= the problem: asking in the chat itself =================
 await page.goto(chat);
 await page.waitForSelector(".font-claude-response .katex");
+await fit();
 await page.addStyleTag({ content: "margin-notes { display: none !important; }" }); // (no Margin yet)
 await overlay("560px");
 await page.mouse.move(900, 200);
 await wait(700);
 cut("a-start");
-await caption("One line makes no sense. So you ask…");
+await caption(TALL ? "You ask about one line…" : "One line makes no sense. So you ask…");
 await go(line("Peak meets dip"), 0.5, 26);
-await wait(900);
-const box = page.locator(".ProseMirror");
-await go(box, 0.3, 22);
-await box.click();
+await wait(TALL ? 700 : 900);
 const asked = await page.evaluate(() => window.asked);
-await type(asked[0], 24);
-await wait(150);
-await page.evaluate(() => window.__cap("…and get 40 new lines at the bottom."));
+if (!TALL) {
+  const box = page.locator(".ProseMirror");
+  await go(box, 0.3, 22);
+  await box.click();
+  await type(asked[0], 24);
+  await wait(150);
+}
+await caption(TALL ? "…and get 40 more." : "…and get 40 new lines at the bottom.");
 await page.evaluate(([q]) => window.ask(q, 60), asked);
 await wait(500);
-await caption("A few questions later…");
-for (const q of asked.slice(1)) {
+if (!TALL) await caption("A few questions later…");
+for (const q of TALL ? [] : asked.slice(1)) {
   await page.evaluate((q) => (document.querySelector(".ProseMirror").textContent = q), q);
   await wait(260);
   await page.evaluate((q) => window.ask(q, 34), q);
   await wait(180);
 }
-await caption(`Now find that line again. ${hl("Endless scrolling.")}`);
+await caption(TALL ? `Now find that line again.<br>${hl("Endless scrolling.")}` : `Now find that line again. ${hl("Endless scrolling.")}`);
 await page.mouse.move(420, 380, { steps: 14 });
 // up through all of it, a flick of the wheel at a time, and down again: where was it?
 await page.evaluate(async () => {
@@ -195,11 +206,12 @@ cut("a-end");
 // ================= the fix: the same line, with Margin =================
 await page.goto(chat);
 await page.waitForSelector(".font-claude-response .katex");
+await fit();
 await overlay("560px");
 await page.mouse.move(900, 200);
 await wait(1500);
 cut("b-start");
-await caption(`With Margin: ${hl("double-click the line")}`);
+await caption(TALL ? `With Margin:<br>${hl("double-click the line")}` : `With Margin: ${hl("double-click the line")}`);
 let p = await go(line("Peak meets dip"), 0.5, 26);
 await wait(450);
 await page.mouse.dblclick(p.x, p.y);
@@ -209,7 +221,7 @@ await caption(`Press ${hl("Enter")}`);
 await wait(550);
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("still air is silence")').waitFor();
-await caption("A quick answer, right beside it");
+await caption(TALL ? "Your answer, right beside it" : "A quick answer, right beside it");
 await wait(2200);
 cut("note"); // the picture for link previews
 await wait(100);
@@ -223,47 +235,49 @@ await type("so can I still hear my name?", 34);
 await wait(150);
 await page.keyboard.press("Enter");
 await S('.card .a:has-text("still up to you")').waitFor();
-await caption(`Every answer stays by its line. ${hl("No scrolling.")}`);
-await page.mouse.move(700, 640, { steps: 14 });
+await caption(TALL ? `Answers stay by their line.<br>${hl("No scrolling.")}` : `Every answer stays by its line. ${hl("No scrolling.")}`);
+await page.mouse.move(TALL ? 250 : 700, TALL ? 960 : 640, { steps: 14 });
 await wait(2700);
 await caption("");
 await wait(250);
 cut("b-end");
 
 // ================= any website =================
-// (a claude.ai tab in the background answers website questions, as on a real computer)
-const bg = await ctx.newPage();
-await bg.goto("https://claude.ai/new");
-await page.bringToFront();
-await page.goto("https://encyclopedia.example/wiki/Tide_pool");
-await page.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 });
-await overlay("50%");
-const P = (sel) => page.locator("margin-page").locator(sel);
-await page.mouse.move(900, 120);
-await wait(900);
-cut("c-start");
-await caption(`On ${hl("any website")}, too`);
-const spot = await page.locator("#lead").evaluate((el) => {
-  const n = [...el.childNodes].find((x) => x.nodeType === 3 && x.data.includes("Because the water warms"));
-  const r = document.createRange();
-  const i = n.data.indexOf("cools");
-  r.setStart(n, i);
-  r.setEnd(n, i + 5);
-  const b = r.getBoundingClientRect();
-  return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-});
-await page.mouse.move(spot.x, spot.y, { steps: 26 });
-await wait(400);
-await page.mouse.dblclick(spot.x, spot.y);
-await P(".card .field textarea").waitFor();
-await wait(550);
-await page.keyboard.press("Enter");
-await P('.card .a:has-text("far too big")').waitFor({ timeout: 20000 });
-await wait(2600);
-await caption("");
-await wait(250);
-cut("c-end");
-await page.mouse.move(1190, 320, { steps: 20 }); // (keeps the recording going past the last mark)
+if (!TALL) {
+  // (a claude.ai tab in the background answers website questions, as on a real computer)
+  const bg = await ctx.newPage();
+  await bg.goto("https://claude.ai/new");
+  await page.bringToFront();
+  await page.goto("https://encyclopedia.example/wiki/Tide_pool");
+  await page.waitForFunction(() => !!document.querySelector("margin-page"), null, { timeout: 8000 });
+  await overlay("50%");
+  const P = (sel) => page.locator("margin-page").locator(sel);
+  await page.mouse.move(900, 120);
+  await wait(900);
+  cut("c-start");
+  await caption(`On ${hl("any website")}, too`);
+  const spot = await page.locator("#lead").evaluate((el) => {
+    const n = [...el.childNodes].find((x) => x.nodeType === 3 && x.data.includes("Because the water warms"));
+    const r = document.createRange();
+    const i = n.data.indexOf("cools");
+    r.setStart(n, i);
+    r.setEnd(n, i + 5);
+    const b = r.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  });
+  await page.mouse.move(spot.x, spot.y, { steps: 26 });
+  await wait(400);
+  await page.mouse.dblclick(spot.x, spot.y);
+  await P(".card .field textarea").waitFor();
+  await wait(550);
+  await page.keyboard.press("Enter");
+  await P('.card .a:has-text("far too big")').waitFor({ timeout: 20000 });
+  await wait(2600);
+  await caption("");
+  await wait(250);
+  cut("c-end");
+}
+await page.mouse.move(W - 90, 320, { steps: 20 }); // (keeps the recording going past the last mark)
 await wait(900);
 
 await cdp.send("Page.stopScreencast");
@@ -274,9 +288,9 @@ fs.writeFileSync(path.join(frames, "list.txt"), drawn.map(([f, t], i) => `file '
 for (const m of marks) m[1] = +(m[1] - t0).toFixed(3); // seconds into the video
 const when = Object.fromEntries(marks);
 // (each part is one or more stretches joined with a hard cut; parts are joined with crossfades)
-const parts = ["a", "b", "c"].map((k) => [[when[`${k}-start`], when[`${k}-end`]]]);
-fs.writeFileSync(path.join(out, "demo-marks.json"), JSON.stringify({ marks, parts }));
+const parts = (TALL ? ["a", "b"] : ["a", "b", "c"]).map((k) => [[when[`${k}-start`], when[`${k}-end`]]]);
+fs.writeFileSync(path.join(out, `${tag}-marks.json`), JSON.stringify({ marks, parts }));
 
 // title and end card, and docs/social.png
-await import("./demo-cards.mjs");
 console.log("recorded:", drawn.length, "pictures,", JSON.stringify(marks));
+await import("./demo-cards.mjs");

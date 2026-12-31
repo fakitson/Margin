@@ -55,7 +55,22 @@
   details p { color: var(--muted); margin: 8px 0 0; }
   section { margin: 56px 0; }
   footer { color: var(--muted); font-size: 14px; padding: 32px 0 48px; border-top: 1px solid var(--line); display: flex; gap: 16px; flex-wrap: wrap; }
-  @media (max-width: 600px) { nav a.hide-sm { display: none; } }
+  .tall, .btn.send { display: none; }
+  .keep { color: var(--muted); font-size: 15px; }
+  @media (max-width: 600px) {
+    nav a.hide-sm { display: none; }
+    .hero { padding-top: 24px; }
+  }
+  /* A phone: Margin needs a computer. So: watch it, and send yourself the link. */
+  @media (max-width: 600px), (pointer: coarse) and (max-width: 940px) {
+    .btn.get { display: none; }
+    .btn.send { display: inline-flex; }
+  }
+  @media (max-width: 600px) {
+    .wide { display: none; }
+    .tall { display: block; }
+    .demo.tall { max-width: 330px; }
+  }
 </style>
 </head>
 <body>
@@ -71,11 +86,13 @@
     <h1><span>Less prompting.</span> <span><em>More focus.</em></span></h1>
     <p class="sub">Double-click a line in Claude, ChatGPT or Gemini. Get a quick answer right beside it.</p>
     <div class="cta">
-      <a class="btn main" href="https://github.com/fakitson/margin/releases/latest/download/margin.zip">⬇ Download for Chrome / Edge</a>
+      <a class="btn main get" href="https://github.com/fakitson/margin/releases/latest/download/margin.zip">⬇ Download for Chrome / Edge</a>
+      <a class="btn main send" id="send" href="mailto:?subject=Margin%2C%20for%20my%20computer&amp;body=https%3A%2F%2Ffakitson.github.io%2FMargin%2F">↗ Send it to my computer</a>
       <a class="btn" href="https://github.com/fakitson/margin">★ Star on GitHub</a>
     </div>
-    <p class="small">Free · No account · No API key</p>
-    <div class="demo"><video src="demo.mp4" autoplay muted loop playsinline aria-label="Margin demo: asking about one line in the chat itself means endless scrolling; with Margin you double-click the line, press Enter, and a short answer appears right beside it. The same on another line, and on Wikipedia."></video></div>
+    <p class="small" id="note">Free · No account · No API key</p>
+    <div class="demo wide"><video data-src="demo.mp4" poster="demo-poster.jpg" width="1600" height="900" muted loop playsinline aria-label="Margin demo: asking about one line in the chat itself means endless scrolling; with Margin you double-click the line, press Enter, and a short answer appears right beside it. The same on another line, and on Wikipedia."></video></div>
+    <div class="demo tall"><video data-src="demo-tall.mp4" poster="demo-tall-poster.jpg" width="1080" height="1920" muted loop playsinline aria-label="Margin demo: you ask about one line and get 40 more, and scroll to find it again. With Margin you double-click the line, press Enter, and the answer is right beside it."></video></div>
   </div>
 
   <div class="problem">
@@ -106,6 +123,7 @@
       <li>Open <code>chrome://extensions</code>, turn on <b>Developer mode</b>, click <b>Load unpacked</b>, pick the folder.</li>
       <li>Open a chat. Double-click a line.</li>
     </ol>
+    <p class="keep">Keep the folder: your browser runs Margin from there.</p>
     <p class="small">Edge: <code>edge://extensions</code>. Firefox (experimental): <a href="https://github.com/fakitson/margin/releases/latest/download/margin-firefox.zip"><code>margin-firefox.zip</code></a>, loaded from <code>about:debugging</code>.</p>
   </section>
 
@@ -122,5 +140,26 @@
     <a href="https://github.com/fakitson/margin">Source on GitHub</a>
   </footer>
 </div>
+<script>
+  // Only the video that shows is loaded and played (none by itself if you asked for less motion)
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const play = () => {
+    for (const v of document.querySelectorAll(".demo video")) {
+      if (!v.offsetParent || v.src) continue;
+      v.src = v.dataset.src;
+      if (calm) v.controls = true;
+      else v.play().catch(() => (v.controls = true));
+    }
+  };
+  play();
+  addEventListener("resize", play);
+  // A phone: its own Share menu (AirDrop, a message to yourself …), else an email
+  document.getElementById("send").addEventListener("click", (e) => {
+    if (!navigator.share) return;
+    e.preventDefault();
+    navigator.share({ title: "Margin", text: "Margin, for my computer:", url: "https://fakitson.github.io/Margin/" }).catch(() => {});
+  });
+  if (getComputedStyle(document.getElementById("send")).display !== "none") document.getElementById("note").textContent = "Free · For Chrome and Edge on a computer";
+</script>
 </body>
 </html>
