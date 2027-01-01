@@ -179,6 +179,9 @@ function doSend(q) {
   // on answering with a smaller model (not a problem).
   const notice = (text) => { const n = document.createElement('div'); n.className = 'limit-notice'; n.innerHTML = `<div><span>${text}</span> <a href="#">Upgrade</a></div>`; const f = document.querySelector('form'); f.insertBefore(n, f.firstChild); };
   if (/LIMITME/.test(asked(q))) { notice("You've reached our limit of messages per hour. Please try again later."); return; }
+  // (a site in Spanish, with a button of its own in the notice)
+  if (/LIMITES/.test(asked(q))) { notice("Has alcanzado el límite de mensajes del plan Gratis. Vuelve a intentarlo a las 16:12."); document.querySelector('.limit-notice a').outerHTML = '<button type="button" aria-label="Mejorar plan">Mejorar plan</button>'; return; }
+  if (/SUAVE/.test(asked(q))) notice("Has alcanzado el límite de GPT-5. Otro modelo responderá hasta las 16:12.");
   if (/SOFTLIMIT/.test(asked(q))) notice("You've hit the Free plan limit for GPT-5. Responses will use another model until your limit resets after 4:12 PM.");
   if (/FAILME/.test(q)) { const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong while generating the response.'; document.body.appendChild(a); return; }
   // like ChatGPT: a second (hidden) copy of the composer shows up after the first message

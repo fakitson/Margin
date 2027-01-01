@@ -315,7 +315,7 @@
     const NOT_TRANSIENT = /limit|too many|unusual|upgrade|log ?in|sign ?in|quota|capacity|plan/i;
     const isHiccup = (says) => !!says && TRANSIENT.test(says) && !NOT_TRANSIENT.test(says);
     // A login wall: no chat box, but "Log in" / "Sign in" on screen.
-    const LOGIN = /^(log ?in|sign ?in|login|anmelden|se connecter|connexion|iniciar sesión|acceder|accedi|entrar|inloggen|zaloguj się|войти|ログイン|登录|登入|로그인)$/i;
+    const LOGIN = /^(log ?in|sign ?in|login|anmelden|se connecter|connexion|iniciar sesión|acceder|accedi|entrar|inloggen|zaloguj się|войти|увійти|ログイン|登录|登入|로그인|fazer login|giriş yap|oturum aç|masuk|đăng nhập|लॉग इन करें|लॉग इन|تسجيل الدخول|ورود|התחברות|logga in|log ind|logg inn|kirjaudu sisään|přihlásit se|prihlásiť sa|bejelentkezés|conectare|σύνδεση|เข้าสู่ระบบ)$/i;
     const loginWall = () =>
       /\/(auth|login|log-in|signin|sign-in)\b/i.test(location.pathname) ||
       (!composer() && [...document.querySelectorAll('a, button, [role="button"]')].some((b) => visible(b) && LOGIN.test(norm(b.innerText))));
@@ -339,28 +339,40 @@
     let limitSeen = "";
     let longSeen = false;
     const saysTooLong = () => (limitNotice(), longSeen);
-    const limitNotice = () => {
-      if (Date.now() - limitAt < 400) return limitSeen; // (looked a moment ago)
-      limitAt = Date.now();
-      limitSeen = "";
-      longSeen = false;
+    // The short texts on the page that `could` be one (never an answer, your question or the sidebar), until `take` takes one
+    // (old: what doesn't count, and isn't part of one)
+    const notices = (could, take, old = new WeakSet()) => {
       const skip = `${SITE.replies}, ${SITE.users}, ${EDITABLE}, nav, aside, margin-notes, script, style, noscript, template`;
       const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let t = tw.nextNode(); t; t = tw.nextNode()) {
-        if (!/limit|messages|requests|quota/i.test(t.textContent) && !(t.length < 300 && TOO_LONG.test(t.textContent))) continue;
+        if (!could(t.textContent)) continue;
         let el = t.parentElement;
-        if (!el || el.closest(skip)) continue;
+        if (!el || old.has(el) || el.closest(skip)) continue;
         if (t.length > 25 && asking.includes(norm(t.textContent))) continue; // a line of your own question
         // the whole notice: the largest wrapper around it (a few levels up) that is still short
         // and holds nothing else (no chat messages, no sidebar)
-        for (let i = 0, p = el.parentElement; i < 4 && p && p !== document.body && p.textContent.length <= 2000 && norm(p.innerText).length <= 300 && !p.querySelector(skip.replace(`${EDITABLE}, `, "")); i++, p = p.parentElement) el = p;
+        for (let i = 0, p = el.parentElement; i < 4 && p && p !== document.body && !old.has(p) && p.textContent.length <= 2000 && norm(p.innerText).length <= 300 && !p.querySelector(skip.replace(`${EDITABLE}, `, "")); i++, p = p.parentElement) el = p;
         const s = norm(el.innerText);
         if (!s || !visible(el) || asking.includes(s)) continue;
-        if (TOO_LONG.test(s)) longSeen = true;
-        else if (LIMIT.test(s) && !SOFT_LIMIT.test(s)) return (limitSeen = s.slice(0, 200));
+        const taken = take(s, el);
+        if (taken) return taken;
       }
       return "";
     };
+    const limitNotice = () => {
+      if (Date.now() - limitAt < 400) return limitSeen; // (looked a moment ago)
+      limitAt = Date.now();
+      longSeen = false;
+      return (limitSeen = notices(
+        (x) => /limit|messages|requests|quota/i.test(x) || (x.length < 300 && TOO_LONG.test(x)),
+        (s) => (TOO_LONG.test(s) ? void (longSeen = true) : LIMIT.test(s) && !SOFT_LIMIT.test(s) ? s.slice(0, 200) : "")
+      ));
+    };
+    // The same where the site speaks another language: only the word for it is known, not whether an answer still
+    // comes ("another model answers until 4 PM"). So it counts only if it's new since you asked, and where nothing comes.
+    const LIMIT_WORD = /l[ií]mi(?:t|et)|лимит|ліміт|上限|限制|한도|제한|sınır|\bbatas\b|giới hạn|सीमा|الحد الأقصى|حد الاستخدام|מגבל|όριο|gräns|grænse|grense|korlát|ขีดจำกัด/i;
+    let before = null; // what was on the page before your question went out
+    const limitWord = () => (before ? notices((x) => x.length < 300 && LIMIT_WORD.test(x), (s, el) => !SOFT_LIMIT.test(s) && { s: s.slice(0, 200), el }, before) : "");
     // What people read when it fails: one short line. (The button under it says "Try again".)
     const quote = (said) => (said.length > 110 ? `"${said.slice(0, 109).trimEnd()}…"` : `"${said}"`);
     const limitMsg = (said) => `${NAME} says you've hit a limit: ${quote(said)}`;
@@ -377,7 +389,7 @@
       if (saysTooLong()) return tooMuch(id);
       if (loginAsked()) return post({ id, error: LOGIN_MSG, step: "login" });
       const seen = pageProblem();
-      const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice();
+      const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice() || limitWord().s;
       if (limit) return post({ id, error: limitMsg(limit), step: "limit" });
       const transient = isHiccup(seen);
       post({ id, error: seen ? `${NAME} says: ${quote(seen)}` : says, step: "failed", transient });
@@ -891,6 +903,7 @@
     // image: a picture to put in with the question ({ data, type, name, swap: [line, line if it can't] }).
     async function ask(id, prompt, wantUrl, image) {
       asking = norm(prompt);
+      before = null;
       let box = await composerOrLogin(20000);
       if (box === "login") return post({ id, error: LOGIN_MSG, step: "login" });
       if (!box || box === "nobox") {
@@ -928,7 +941,7 @@
       if (chatNow()) homeIs(id, chatNow(), lastAsked()); // (a follow-up)
       else homes.delete(id);
       // everything on the page now is "before": the answer will be new
-      const old = new WeakSet(document.body.querySelectorAll("*"));
+      const old = (before = new WeakSet(document.body.querySelectorAll("*")));
       for (const m of messages(`${SITE.users}, ${SITE.replies}`)) had.add(idOf(m));
       for (const k of asked) had.add(k);
       // Sent: the site shows your question in the chat, starts an answer or puts up its Stop
@@ -1158,6 +1171,8 @@
           limitSince = limitSince || now;
           if (now - limitSince > 2500) return "limit";
         } else limitSince = 0;
+        const word = still() > 5000 && !stopBtn() && limitWord();
+        if (word && !byBox().some((b) => !atRest.has(label(b)) && !word.el.contains(b))) return "limit"; // (its own "Upgrade" isn't a Stop button)
         if ((!composer() && loginWall()) || loginAsked()) return "login";
         if (still() > (stopBtn() || newButton() ? HANG_MS : NO_START_MS)) return "nothing";
         return null;
@@ -1327,6 +1342,7 @@
     // read the answer there.
     async function waitOnly(id, wantUrl, prompt, home, seen, last) {
       asking = norm(prompt);
+      before = null;
       await clearBlockers();
       const old = new WeakSet();
       const went = () => userMsgs() > 0 || replies().length > 0 || stopBtn();

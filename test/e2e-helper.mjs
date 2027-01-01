@@ -623,6 +623,12 @@ if (timingOnly) {
   const soft = await ask("SOFTLIMIT why do only odd n survive?");
   ok(!soft.error && /for even/.test(soft.text), `ChatGPT's "will use another model" notice doesn't stop the answer ${soft.error}`);
 
+  // The same in another language: soon, in the site's words; and a notice that another model answers stops nothing
+  const limES = await ask("LIMITES why do only odd n survive?", { wait: 20000 });
+  ok(/hit a limit/.test(limES.error) && /Has alcanzado el límite de mensajes/.test(limES.error) && limES.done < 15000, `ChatGPT in Spanish: your limit is said too, in ${limES.done} ms: ${limES.error.split("\n")[0].slice(0, 140)}`);
+  const softES = await ask("SUAVE why do only odd n survive?");
+  ok(!softES.error && /for even/.test(softES.text), `...and “another model answers” doesn't stop the answer ${softES.error}`);
+
   // You close the helper tab while its page is still loading: said at once (this used to
   // wait 40 s, then say "took too long to open").
   helperPage = "slow";
