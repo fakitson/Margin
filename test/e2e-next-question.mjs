@@ -709,15 +709,23 @@ for (const h of ["margin-notes", "margin-page"]) {
     // (it copies the styles it finds, except those with its own marks; and adds a few of its own)
     const own = [...root.querySelectorAll("style:not(.stylus)")].length + [...root.adoptedStyleSheets].filter((s) => !(s.cssRules[0].selectorText || "").startsWith("#__darkreader")).length;
     const css = ["", own ? ".card { background: rgb(49, 40, 15) !important; }" : "", "textarea { height: 9px !important; }"];
+    // (on a site it paints over a whole sheet with one of its own, and that one it doesn't put in a <style>)
+    if (own && root.adoptedStyleSheets.length) {
+      const over = new CSSStyleSheet();
+      over.replaceSync(".card { background: rgb(49, 40, 15) !important; }");
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, over];
+    }
+    window.__unmarked = own;
     for (const text of css) root.insertBefore(Object.assign(document.createElement("style"), { className: "darkreader darkreader--inline", textContent: text }), root.firstChild);
   }, h);
   await wait(600);
   const dark = await looks();
   await page.evaluate(() => (document.querySelector("#dr").remove(), ["mode", "scheme"].forEach((k) => document.documentElement.removeAttribute(`data-darkreader-${k}`))));
   await wait(600);
+  const unmarked = await page.evaluate(() => window.__unmarked);
   const back = await looks();
   const lum = (l) => Math.max(...l.note.match(/\d+/g).slice(0, 3).map(Number)), grey = (l) => { const v = l.note.match(/\d+/g).slice(0, 3).map(Number); return Math.max(...v) - Math.min(...v) < 12; }; // prettier-ignore
-  ok(lum(light) > 200 && lum(dark) < 80 && grey(dark) && dark.field === light.field && back.note === light.note, `${name}: with Dark Reader on, a note is Margin's own dark, its field as it was; off again, light again`, { light, dark, back });
+  ok(!unmarked && lum(light) > 200 && lum(dark) < 80 && grey(dark) && dark.field === light.field && back.note === light.note, `${name}: with Dark Reader on, a note is Margin's own dark, its field as it was; off again, light again`, { light, dark, back, unmarked });
 }
 // You delete a note while you're writing in it, and Undo: it's back as it was, with what you had typed.
 for (const h of ["margin-notes", "margin-page"]) {

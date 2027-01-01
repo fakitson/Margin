@@ -202,6 +202,7 @@ const homePage = "file://" + path.join(here, "../docs/index.html");
 for (const [name, o, wants] of [
   ["a phone", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, ["demo-tall.mp4", "send"]],
   ["a computer", { viewport: { width: 1280, height: 800 } }, ["demo.mp4", "get"]],
+  ["a small window on a computer", { viewport: { width: 560, height: 800 } }, ["demo-tall.mp4", "get"]],
 ]) {
   const c = await other.newContext(o);
   const p = await c.newPage();

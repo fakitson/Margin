@@ -20,7 +20,7 @@
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, hold, onlyOne, seen, offline, stranded, sign,
-    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, helperSays, unpainted, UNPAINTED,
+    isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, explainHelper, unpainted, UNPAINTED,
   } = globalThis.MarginNote.create();
   let retired = false;
   // In Margin's own PDF viewer (src/pdf.js): what the PDF is. Notes are kept under its address,
@@ -1576,16 +1576,7 @@ ${globalThis.MarginMd.css}
   }
   const running = new Map(); // the notes whose answer is on its way (id → note), also those of a page you've gone on from
   const dropped = new WeakSet(); // (you deleted them)
-  let helperExplained = true; // (one of Margin's texts for chats and websites: you read it once)
-  chrome.storage.local.get("helperExplained").then((r) => (helperExplained = !!r.helperExplained)).catch(() => {});
-  function explainHelper() {
-    if (helperExplained || engineName !== "ChatGPT") return;
-    helperExplained = true;
-    chrome.storage.local.set({ helperExplained: true }).catch(() => {});
-    toast(helperSays(engineName), 8000);
-  }
   async function run(note, q, extra, best = "", letGo = hold(note.id)) {
-    explainHelper();
     running.set(note.id, note);
     const first = note.turns.length === 0;
     if (first && !note.session) joinSession(note);
@@ -1627,6 +1618,7 @@ ${globalThis.MarginMd.css}
           .join("\n\n")}\n\nNow: ${turn.ask || `${askedOf(turn)}\n\n${followRule(note, q)}`}`;
     try {
       if (offline()) throw new Error("You were offline.");
+      if (engineName !== "Claude") explainHelper(engineName, toast).catch(() => {});
       const res = await send(
         { reqId: note.reqId, key: note.id, prompt: first ? full : turn.ask || `${askedOf(turn)}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}), ...(inCourse ? { course: { ...inCourse, say: COURSE_SAY } } : {}) },
         (t) => {

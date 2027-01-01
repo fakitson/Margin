@@ -63,7 +63,7 @@
     .hero { padding-top: 24px; }
   }
   /* A phone: Margin needs a computer. So: watch it, and send yourself the link. */
-  @media (max-width: 600px), (pointer: coarse) and (max-width: 940px) {
+  @media (hover: none) and (pointer: coarse) {
     .btn.get { display: none; }
     .btn.send { display: inline-flex; }
   }
@@ -147,7 +147,14 @@
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const play = () => {
     for (const v of document.querySelectorAll(".demo video")) {
-      if (!v.offsetParent || v.src) continue;
+      if (!v.offsetParent) {
+        v.pause();
+        continue;
+      }
+      if (v.src) {
+        if (!calm) v.play().catch(() => {});
+        continue;
+      }
       v.src = v.dataset.src;
       if (calm) v.controls = true;
       else v.play().catch(() => (v.controls = true));
@@ -161,7 +168,7 @@
     e.preventDefault();
     navigator.share({ title: "Margin", text: "Margin, for my computer:", url: "https://fakitson.github.io/Margin/" }).catch(() => {});
   });
-  if (getComputedStyle(document.getElementById("send")).display !== "none") document.getElementById("note").textContent = "Free · For Chrome and Edge on a computer";
+  if (matchMedia("(hover: none) and (pointer: coarse)").matches) document.getElementById("note").textContent = "Free · For Chrome and Edge on a computer";
 </script>
 </body>
 </html>

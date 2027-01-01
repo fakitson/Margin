@@ -167,7 +167,7 @@ async function open(name) {
 }
 
 // ---------------- timings ----------------
-for (const name of ["chatgpt", "gemini"]) {
+for (const name of ["gemini", "chatgpt"]) { // (Gemini first: knowing the background tab from there, you still read what ChatGPT's bar is)
   const { page, S, ask } = await open(name);
   if (!timingOnly) {
     // a laptop's window: the grey words in the question box fit
@@ -207,7 +207,6 @@ for (const name of ["chatgpt", "gemini"]) {
   const marked = await page.locator("margin-notes").locator(".hover-mark.on").count();
   const shown = ctx.pages().filter((p) => p !== page && SITES[name].helper(p.url())).length;
   ok(marked === 1 && !shown, `${name}: pointing at a line, without asking, opens no Margin tab (${shown})`);
-  if (!timingOnly) await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.remove(["helperExplained", "toastSeen"])); // (the next site is your first, too)
   await page.close();
 }
 // ---------------- Gemini reveals the end of an answer with an animation ----------------

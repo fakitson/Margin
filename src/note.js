@@ -134,12 +134,16 @@ globalThis.MarginNote = {
       signal.addEventListener("abort", () => (watch.disconnect(), clearTimeout(timer)));
     }
 
-    // The first time Margin's own tab opens: say so. ChatGPT only takes real key presses, and while Margin makes one
-    // the browser shows a bar, "Margin started debugging this browser": say what that is before anyone wonders.
-    const helperSays = (ai) =>
-      ai === "ChatGPT" && !/Firefox/.test(navigator.userAgent)
-        ? "Margin asks in a background tab. The “debugging” bar is only Margin pressing Enter there."
-        : `Margin asks ${ai} in a background tab. Leave it open; it closes by itself.`;
+    // The first time Margin's own tab opens: say so, once. ChatGPT only takes real key presses, and while Margin makes
+    // one the browser shows a bar, "Margin started debugging this browser": said too, also if you know the tab already.
+    async function explainHelper(ai, toast) {
+      const bar = ai === "ChatGPT" && !/Firefox/.test(navigator.userAgent);
+      const key = bar ? "barExplained" : "helperExplained";
+      const seen = await chrome.storage.local.get(key); // (asked each time: another tab may have said it)
+      if (seen[key]) return;
+      await chrome.storage.local.set({ [key]: true, helperExplained: true });
+      toast(bar ? "Margin asks in a background tab. The “debugging” bar is only Margin pressing Enter there." : `Margin asks ${ai} in a background tab. Leave it open; it closes by itself.`, 8000);
+    }
 
     // ---------- with Dark Reader ----------
     // It paints every page dark, and would paint the notes too: muddy, their field squashed. On a dark page
@@ -340,7 +344,7 @@ globalThis.MarginNote = {
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
       calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, onlyOne, seen, offline,
-      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, helperSays, unpainted, UNPAINTED,
+      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, explainHelper, unpainted, UNPAINTED,
     };
   },
 };

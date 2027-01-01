@@ -957,6 +957,7 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
     await askOne(whole ? "labour market" : typed ? "the decision had been widely expected" : "one economist said", whole ? 1 : 3);
     await page.waitForTimeout(300);
     if (typed) ok(/background tab.*debugging/.test(await M(".toast").innerText({ timeout: 1000 }).catch(() => "")), "your first question to ChatGPT from a website says what the background tab and the “debugging” bar are");
+    if (whole) ok(!(await sw.evaluate(() => chrome.storage.local.get("barExplained"))).barExplained && !/background tab/.test(await M(".toast").innerText({ timeout: 300 }).catch(() => "")), "...not while you're offline: no tab opens then");
     if (whole) await ctx.setOffline(true);
     await page.waitForTimeout(wait);
     const last = () => M(".card:has(.turns)").evaluateAll((cs) => cs.map((c) => ({ says: (c.querySelector(".err-msg") || {}).innerText || "", busy: c.classList.contains("busy"), text: c.innerText })).filter((c) => /what is that/.test(c.text)));

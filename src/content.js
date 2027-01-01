@@ -9,7 +9,7 @@ var __marginMain = () => {
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, onlyOne, seen, offline,
-    stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, helperSays, unpainted,
+    stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, explainHelper, unpainted,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
@@ -1766,14 +1766,8 @@ var __marginMain = () => {
     if (site.name === "claude" && API && isChatId(convKey)) API.getOrgId().catch(() => {});
     chat.warm();
   }
-  function explainHelper() {
-    if (helperExplained || !site.usesHelper) return;
-    helperExplained = true;
-    chrome.storage.local.set({ helperExplained: true }).catch(() => {});
-    toast(helperSays(site.label), 8000, null, "helper-tab");
-  }
   async function askHelper(note, follow, onText, signal, st) {
-    explainHelper();
+    if (site.usesHelper) (helperExplained = true), explainHelper(site.label, toast).catch(() => {});
     const project = helperProject(st);
     const ctx = await contextOf(note);
     goesOn(signal);
