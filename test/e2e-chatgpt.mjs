@@ -12,7 +12,7 @@ import { markup, rewrite } from "./unknown-markup.mjs";
 
 const R = rewrite("chatgpt");
 const here = path.dirname(fileURLToPath(import.meta.url));
-const ext = path.resolve(here, "..");
+const ext = process.env.MARGIN_EXT || path.resolve(here, "..");
 const out = path.join(here, "out");
 fs.mkdirSync(out, { recursive: true });
 // Serve the stand-in page as https://chatgpt.com from a local server. (Playwright's
@@ -20,10 +20,14 @@ fs.mkdirSync(out, { recursive: true });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-gpt-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=chatgpt.com"], { stdio: "ignore" });
 const frames = [];
+let gitHub = 200; // what GitHub answers when Margin asks for the newest version
+let asked = 0;
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")), cert: fs.readFileSync(path.join(tmp, "c.pem")) }, (req, res) => {
   const p = new URL(req.url, "https://chatgpt.com").pathname;
   if (p === "/repos/fakitson/margin/releases/latest") {
     // stand-in for GitHub: pretend a newer version exists
+    asked++;
+    if (gitHub !== 200) return res.writeHead(gitHub, { "access-control-allow-origin": "*" }), res.end("{}");
     res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
     return res.end(JSON.stringify({ tag_name: "v9.9.9", html_url: "https://github.com/fakitson/margin/releases/tag/v9.9.9" }));
   }
@@ -126,6 +130,16 @@ const pop = await ctx.newPage();
 await pop.goto(`chrome-extension://${extId}/src/popup.html`);
 await pop.waitForTimeout(500);
 ok(/v9\.9\.9 is out/.test(await pop.locator("#upd").innerText()), "popup shows the update notice");
+// GitHub turns Margin away (it counts per address, and a whole campus can share one): asked once, not with every page
+gitHub = 403;
+asked = 0;
+await sw.evaluate(async () => {
+  const { upd } = await chrome.storage.local.get("upd");
+  await chrome.storage.local.set({ upd: { ...upd, checkedAt: Date.now() - 13 * 3600e3, triedAt: 0 } });
+});
+for (let i = 0; i < 4; i++) await pop.reload(), await pop.waitForTimeout(300);
+ok(asked === 1 && /v9\.9\.9 is out/.test(await pop.locator("#upd").innerText()), `GitHub turns Margin away: it asks once, and still knows the newest version (asked ${asked} times)`);
+gitHub = 200;
 await pop.locator("#more > summary").click(); // (More settings)
 await pop.locator("#chatgpt").click();
 await page.bringToFront();
