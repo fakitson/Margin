@@ -1,6 +1,7 @@
 // A PDF, asked about with your Project (offline): your course is a Project in Claude or ChatGPT, open in a tab.
-// The question box says "With <Project>", the question is asked in there, and the end of your open chat goes
-// along (Claude). ✕ leaves it out, for this PDF. No Project open: all as before.
+// The question box says "With <Project>", the question is asked in there, and the end of your latest chat goes
+// along (Claude). ✕ leaves it out, for this PDF. No Project ever open: all as before. None open now: Margin
+// remembers them, uses the one the folder's other PDFs are asked with, and else only offers.
 // Run: node test/e2e-pdf-course.mjs   (SHOT=<folder>: pictures of it)
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -49,6 +50,7 @@ const SAID = "The binomial variance is NOT on the formula sheet, so memorise it.
 const made = []; // the side chats made
 const asked = []; // { conv, prompt }
 const gpt = []; // the ChatGPT pages loaded
+let gone = false; // its Project was deleted
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "margin-course-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(tmp, "k.pem"), "-out", path.join(tmp, "c.pem"), "-days", "1", "-subj", "/CN=claude.ai"], { stdio: "ignore" });
 const sse = (text) =>
@@ -63,6 +65,7 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, "k.pem")
   req.on("end", () => {
     const body = Buffer.concat(parts).toString();
     if (p.startsWith("/__mock/")) return res.writeHead(200, { "content-type": p.endsWith(".css") ? "text/css" : "text/javascript" }), res.end(fs.readFileSync(path.join(src, "vendor/katex", path.basename(p))));
+    if (host === "chatgpt.com" && gone && p.startsWith("/g/")) return res.writeHead(302, { location: "/" }), res.end();
     if (host === "chatgpt.com") return /^\/(backend|api|favicon)/.test(p) ? json(404, {}) : (gpt.push(req.url), html("mock-chatgpt.html"));
     if (host !== "claude.ai") return res.writeHead(200, { "content-type": "application/pdf" }), res.end(PDF);
     if (p === "/api/organizations") return json(200, [{ uuid: "org-1", capabilities: ["chat"] }]);
@@ -165,7 +168,7 @@ ok(await waitFor(async () => (await says(p)) === "With Data Analytics", 4000), "
 
 // ---------- ✕ ----------
 await p.keyboard.type("Half a");
-await M(p, '.course [data-act="course"]').click();
+await M(p, '.course [data-act="course-off"]').click();
 ok((await waitFor(async () => (await says(p)) === "Use Data Analytics", 2000)) && (await M(p, ".asking textarea").inputValue()) === "Half a", "✕: without it, and your words stay", [await says(p), await M(p, ".asking textarea").inputValue()]);
 await M(p, ".asking textarea").focus();
 a = await ask(p, " question");
@@ -178,9 +181,12 @@ const again = await tab(`https://claude.ai/chat/${CHAT}`);
 p = await pdf("two");
 await dbl(p);
 ok(await waitFor(async () => (await says(p)) === "With Data Analytics", 4000), "two courses open: the one you used last", await says(p));
-await M(p, '[data-act="course-next"]').click();
-ok(await waitFor(async () => (await says(p)) === "With Chemistry", 2000), "...press it for the other", await says(p));
-await M(p, ".asking textarea").focus();
+await p.keyboard.type("Half a ");
+await M(p, '[data-act="course-list"]').click();
+ok((await M(p, ".course button").allInnerTexts()).join() === "Data Analytics,Chemistry", "...press it: your projects", await M(p, ".course button").allInnerTexts());
+if (process.env.SHOT) await wait(300), await p.screenshot({ path: path.join(process.env.SHOT, "pick.png") });
+await M(p, '.course button:has-text("Chemistry")').click();
+ok((await waitFor(async () => (await says(p)) === "With Chemistry", 2000)) && (await p.evaluate(() => { const f = document.querySelector("margin-page").shadowRoot.activeElement; return f && f.value; })) === "Half a ", "...pick one, and type on", await says(p));
 a = await ask(p, "Why?");
 ok(projectOf(a.conv) === CHEM, "...and that's where it's asked", { in: projectOf(a.conv) });
 await p.close();
@@ -199,6 +205,52 @@ await p.close();
 await shut.close();
 await loose.close();
 
+// ---------- nothing of Claude open: Margin remembers ----------
+const claudes = () => sw.evaluate(async () => (await chrome.tabs.query({ url: "https://claude.ai/*" })).length);
+const fresh = async () => { for (const t of ctx.pages()) if (/claude\.ai|chatgpt\.com/.test(t.url())) await t.close(); await wait(200); };
+await fresh();
+await sw.evaluate(() => chrome.storage.local.remove(["pdfCourse", "courses"]));
+const visit = await tab(`https://claude.ai/chat/${CHAT}`);
+ok(await waitFor(() => sw.evaluate(async () => ((await chrome.storage.local.get("courses")).courses || []).some((c) => c.name === "Data Analytics")), 8000), "you open a chat of your project: it's remembered");
+await visit.close();
+await fresh();
+p = await pdf("courses/12/files/week4");
+await dbl(p);
+ok((await waitFor(async () => (await says(p)) === "Use Data Analytics", 4000)) && !(await claudes()), "no Claude tab, a new PDF: your project is offered, not just used", [await says(p), await claudes()]);
+a = await ask(p, "Why?");
+ok(projectOf(a.conv) === "incognito" && !/my project/.test(a.prompt), "...you ask on: without it", { in: projectOf(a.conv) });
+await dbl(p, 2);
+await M(p, '.course [data-act="course-pick"]').click();
+ok(await waitFor(async () => (await says(p)) === "With Data Analytics", 2000), "...one press: with it", await says(p));
+a = await ask(p, "By heart?");
+ok(projectOf(a.conv) === STATS && a.prompt.includes(SAID), "...asked in there, with your latest chat, though you have neither open", { in: projectOf(a.conv) });
+await p.close();
+await fresh();
+p = await pdf("courses/12/files/week5");
+await dbl(p);
+ok((await waitFor(async () => (await says(p)) === "With Data Analytics", 4000)) && !(await claudes()), "the next PDF of that course: nothing to press", await says(p));
+await p.close();
+p = await pdf("courses/77/files/week1");
+await dbl(p);
+ok(await waitFor(async () => (await says(p)) === "Use Data Analytics", 4000), "a PDF of another course: only offered", await says(p));
+await p.close();
+
+// ---------- your course is open, but this folder's is another ----------
+const chem2 = await tab(`https://claude.ai/chat/${CHEM_CHAT}`);
+p = await pdf("courses/12/files/week6");
+await dbl(p);
+ok(await waitFor(async () => (await says(p)) === "With Data Analytics", 4000), "another project is open in a tab: the PDF's own course counts", await says(p));
+await p.close();
+await chem2.close();
+p = await pdf("courses/88/files/a");
+await dbl(p);
+ok(await waitFor(async () => (await says(p)) === "Use a project", 4000), "more than one, and nothing says which: you pick", await says(p));
+await M(p, ".course button").click();
+if (process.env.SHOT) await wait(300), await p.screenshot({ path: path.join(process.env.SHOT, "use.png") });
+await M(p, '.course button:has-text("Chemistry")').click();
+ok(await waitFor(async () => (await says(p)) === "With Chemistry", 2000), "...two presses", await says(p));
+await p.close();
+
 // ---------- ChatGPT ----------
 await set({ pageEngine: "chatgpt" });
 const G = "g-p-0123456789abcdef-data-analytics";
@@ -211,7 +263,54 @@ await p.keyboard.type("Do I need to know this by heart?");
 await p.keyboard.press("Enter");
 ok(await waitFor(() => p.evaluate(() => { const c = document.querySelector("margin-page").shadowRoot.querySelector(".card:not(.busy) .a"); return c && c.innerText.length > 10; }), 25000), "...you get your answer"); // prettier-ignore
 ok(gpt.length && gpt.every((u) => u.startsWith(`/g/${G}/project`)), "...asked in there", gpt);
+await p.close();
 await mine.close();
+
+// ---------- a hiccup ----------
+p = await pdf("hiccup");
+await dbl(p);
+await p.keyboard.type("FAILONCE why?");
+await p.keyboard.press("Enter");
+await waitFor(() => p.evaluate(() => { const c = document.querySelector("margin-page").shadowRoot.querySelector(".card:not(.busy):not(.asking)"); return !!c; }), 25000); // prettier-ignore
+ok(!(await M(p, ".err").count()) && /square wave/.test(await M(p, ".card").first().innerText()), "ChatGPT hiccups once: asked again by itself, as everywhere else", await M(p, ".card").first().innerText());
+await p.close();
+
+// ---------- your course is in ChatGPT, but you last used Claude ----------
+await fresh();
+await set({ pageEngine: "auto", lastChatSite: "chatgpt" });
+await sw.evaluate(() => chrome.storage.local.remove("pdfCourse"));
+p = await pdf("courses/5/files/a");
+await dbl(p);
+await waitFor(async () => says(p), 4000);
+if (await M(p, '[data-act="course-list"]').count()) await M(p, '[data-act="course-list"]').click();
+await M(p, '.course button:has-text("ChatGPT")').click();
+await p.keyboard.type("Why?");
+await p.keyboard.press("Enter");
+const answered = () => p.evaluate(() => { const c = document.querySelector("margin-page").shadowRoot.querySelector(".card:not(.busy):not(.asking) .a"); return c && c.innerText.length > 10; }); // prettier-ignore
+await waitFor(answered, 25000);
+await p.close();
+await set({ lastChatSite: "claude" });
+p = await pdf("courses/5/files/b");
+await dbl(p);
+ok(await waitFor(async () => (await says(p)) === "With Data analytics", 4000), "your course is in ChatGPT, you last used Claude: still that one", await says(p));
+gpt.length = 0;
+const n0 = asked.length;
+await p.keyboard.type("Why?");
+await p.keyboard.press("Enter");
+ok((await waitFor(answered, 25000)) && asked.length === n0 && gpt.every((u) => u.startsWith(`/g/${G}/project`)), "...and ChatGPT answers, in there", { claude: asked.length - n0, gpt });
+await p.close();
+
+// ---------- that project is deleted ----------
+await fresh();
+gone = true;
+p = await pdf("courses/5/files/c");
+await dbl(p);
+await waitFor(async () => (await says(p)) === "With Data analytics", 4000);
+await p.keyboard.type("Why?");
+await p.keyboard.press("Enter");
+await waitFor(answered, 25000);
+ok(/Answered without your project: ChatGPT/.test(await M(p, ".card").first().innerText()), "the project is gone: you get your answer, and the note says so", await M(p, ".card").first().innerText());
+ok(!(await sw.evaluate(async () => (await chrome.storage.local.get("courses")).courses.some((c) => c.engine === "chatgpt"))), "...and Margin doesn't offer it any more");
 ok(!errors.length, "no errors on any page", errors);
 await ctx.close();
 server.close();

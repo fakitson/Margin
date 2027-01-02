@@ -6,6 +6,8 @@ Newest first. Fixed bugs stay here as a record.
 
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
+| **PDFs with ChatGPT or Gemini: one small hiccup, and the note showed an error** (found Jan 2) | Fixed. Next release | The PDF viewer is Margin's own page, so it heard the background tab directly, before Margin could ask again. | It only listens to the part that asks again. Check in `e2e-pdf-course`. |
+| **Your course is in ChatGPT, you looked at Claude: PDF questions lost their project, silently** (found Jan 2) | Fixed. Next release | Only the AI you used last counted. | Your course decides who answers. Check in `e2e-pdf-course`. |
 | **Your limit, on a ChatGPT or Gemini that isn't in English: 31 seconds, then "ChatGPT stopped answering"** (found Jan 1, with a Spanish copy of the site) | Fixed in v1.5.7 | Margin only knew the English sentence. | The word "limit" in 25 languages, and only if it's new and no answer is coming. 6 seconds, in the site's words. Check in `e2e-helper`. |
 | **"Ask, or just press Enter" was cut off on laptops, in chats** (found Dec 31) | Fixed in v1.5.7 | 153 px of words, 126 px of room. | *Ask, or hit Enter*: fits in any font. Check in `e2e-helper`. |
 | **Chrome's "started debugging this browser" bar looked scary** (found Dec 31, first minute on ChatGPT) | Fixed in v1.5.7 | Nothing said that it's Margin pressing Enter. | Your first question says so, once. Checks in `e2e-helper`, `e2e-web`. |

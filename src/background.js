@@ -421,6 +421,16 @@ function runJob(d, pickedUp) {
           }
           shown = m.text;
         }
+        if (m.done && d.site === "chatgpt" && /\/g\/g-p-/.test(d.url)) {
+          // (the Project is gone: ChatGPT went to a chat outside it)
+          const last = m;
+          chrome.tabs.get(d.workerTabId).then((t) => t.url, () => "").then((url) => {
+            const out = url.startsWith("https://chatgpt.com/") && !url.includes(courseKey({ id: d.url.match(/g-p-[^/]+/)[0] }).split(":")[1]);
+            relay(d.origin.id, out ? { ...last, outside: true } : last);
+            finish();
+          });
+          return;
+        }
         relay(d.origin.id, m.done && isTemporary(d.url) ? { ...m, chatUrl: null } : m);
         if (m.done) finish();
       },
@@ -1550,27 +1560,76 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 // ---------- a PDF, asked about with your Project ----------
-// Your course is a Project in Claude or ChatGPT: its files, what you told it. A PDF you read beside
-// it is asked about in there. Which Project: the one you have open in a tab, the last used first.
-// (Only the assistant that answers; Gemini has none.) → [{ engine, id, name, conv }]
+// Your course is a Project in Claude or ChatGPT: its files, what you told it. A PDF is asked about in
+// there. Margin remembers the Projects you've had open ("courses": the last used first), so none of
+// them has to be open while you read. (Gemini has none. Nothing is remembered from a private window.)
 const projectFor = (engine, course) => (engine === "chatgpt" && course && course.engine === engine ? cleanProject(engine, course.id) : null); // (typed into a tab)
-async function openCourses() {
+const MOST_COURSES = 8; // per site
+const courseKey = (c) => `${c.engine}:${(c.id.match(/^g-p-[0-9a-z]+/i) || [c.id])[0]}`; // (ChatGPT adds its name to it, or not)
+const knownCourses = () => chrome.storage.local.get("courses").then((r) => (Array.isArray(r.courses) ? r.courses : []), () => []);
+// (the last used of each)
+const uniqueCourses = (list) => list.filter((c, i) => list.findIndex((x) => courseKey(x) === courseKey(c)) === i);
+let noting = Promise.resolve(); // (one change at a time)
+const changeCourses = (fn) =>
+  (noting = noting
+    .then(async () => {
+      const was = await knownCourses();
+      const now = uniqueCourses(fn(was)).filter((c, i, all) => all.slice(0, i).filter((x) => x.engine === c.engine).length < MOST_COURSES);
+      if (JSON.stringify(now) !== JSON.stringify(was)) await chrome.storage.local.set({ courses: now });
+    })
+    .catch(() => {}));
+const remember = (found) => found.length && changeCourses((was) => [...found, ...was].map((c) => ({ ...(was.find((w) => courseKey(w) === courseKey(c)) || {}), ...Object.fromEntries(Object.entries(c).filter(([, v]) => v != null)) })));
+const forget = (c) => c && changeCourses((was) => was.filter((x) => courseKey(x) !== courseKey(c)));
+// The Project a tab shows → { engine, id, name, conv }, or null
+async function courseIn(t, ms = 6000) {
+  const url = t.url || "";
+  const engine = url.startsWith("https://claude.ai/") ? "claude" : url.startsWith("https://chatgpt.com/") ? "chatgpt" : null;
+  let c = null;
+  if (engine === "claude" && /^https:\/\/claude\.ai\/(project|chat)\/[0-9a-f-]{36}/i.test(url)) c = ((await Promise.race([toClaudeTab(t.id, { type: "proxy-course" }), new Promise((r) => setTimeout(r, ms))])) || {}).course;
+  if (engine === "chatgpt") {
+    const [, id, slug] = url.match(/^https:\/\/chatgpt\.com\/g\/(g-p-[0-9a-z]+(?:-([^/?#]+))?)(?:[/?#]|$)/i) || [];
+    c = id && { id, name: slug ? slug.replace(/-+/g, " ").replace(/^./, (x) => x.toUpperCase()) : null, conv: null };
+  }
+  return c && cleanProject(engine, c.id) ? { engine, id: c.id, name: c.name || null, conv: c.conv || null } : null;
+}
+const ownTabs = () => new Set(Object.values(state).map((st) => st.workerTabId));
+// You opened a chat or a Project: if it's one of a Project, that's remembered. (Each address once.)
+const lookedAt = new Map(); // tab -> address
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  const url = tab.url || "";
+  if (tab.incognito || !(info.url || info.status === "complete") || !/^https:\/\/(claude\.ai\/(project|chat)\/|chatgpt\.com\/g\/g-p-)/.test(url) || lookedAt.get(tabId) === url) return;
+  lookedAt.set(tabId, url);
+  setTimeout(async () => {
+    await loadState;
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t || t.url !== url || ownTabs().has(tabId)) return;
+    const c = await courseIn(t).catch(() => null);
+    if (c) await remember([c]);
+  }, 2500); // (the page comes first)
+});
+chrome.tabs.onRemoved.addListener((id) => lookedAt.delete(id));
+// → { engine: the assistant that answers, engines: the ones that may, list: your Projects (open: in a tab now) }
+async function openCourses(priv) {
   const engine = await pageEngine();
-  if (engine === "gemini") return { engine, list: [] };
+  const { pageEngine: pick } = await chrome.storage.local.get("pageEngine").catch(() => ({}));
+  const engines = ["claude", "chatgpt"].filter((e) => (pick && pick !== "auto" ? e === pick : true)); // (you chose one in Settings: only that one)
+  if (!engines.length) return { engine, engines, list: [] };
   await loadState;
-  const own = new Set(Object.values(state).map((st) => st.workerTabId));
-  const tabs = (await chrome.tabs.query({ url: `${new URL(URLS[engine]).origin}/*` }).catch(() => []))
-    .filter((t) => !own.has(t.id) && !t.discarded)
+  const own = ownTabs();
+  const tabs = (await chrome.tabs.query({ url: engines.map((e) => `${new URL(URLS[e]).origin}/*`) }).catch(() => []))
+    .filter((t) => !own.has(t.id) && !t.discarded && !!t.incognito === !!priv)
     .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))
     .slice(0, 6);
-  const of = async (t) => {
-    if (engine === "claude") return ((await Promise.race([toClaudeTab(t.id, { type: "proxy-course" }), new Promise((r) => setTimeout(r, 6000))])) || {}).course;
-    const [, id, slug] = (t.url || "").match(/^https:\/\/chatgpt\.com\/g\/(g-p-[0-9a-z]+(?:-([^/?#]+))?)(?:[/?#]|$)/i) || [];
-    return id && { id, name: slug ? slug.replace(/-+/g, " ").replace(/^./, (c) => c.toUpperCase()) : null, conv: null };
-  };
-  const seen = new Set();
-  const list = (await Promise.all(tabs.map((t) => of(t).catch(() => null)))).filter((c) => c && cleanProject(engine, c.id) && !seen.has(c.id) && seen.add(c.id));
-  return { engine, list: list.map((c) => ({ ...c, engine })) };
+  const open = uniqueCourses((await Promise.all(tabs.map((t) => courseIn(t, 2000).catch(() => null)))).filter(Boolean));
+  if (!priv) await remember(open);
+  const known = priv ? [] : (await knownCourses()).filter((c) => engines.includes(c.engine));
+  const full = (c) => ({ ...c, name: c.name || (known.find((k) => courseKey(k) === courseKey(c)) || {}).name || null });
+  return { engine, engines, list: uniqueCourses([...open.map((c) => ({ ...full(c), open: true })), ...known]) };
+}
+// Who answers about a PDF: the one its Project is in, unless you chose another in Settings.
+async function engineFor(course) {
+  const { pageEngine: pick } = await chrome.storage.local.get("pageEngine").catch(() => ({}));
+  return course && /^(claude|chatgpt)$/.test(course.engine) && cleanProject(course.engine, course.id) && (!pick || pick === "auto" || pick === course.engine) ? course.engine : pageEngine();
 }
 
 let pageApiBrokenUntil = 0;
@@ -1578,7 +1637,7 @@ let pageApiBrokenUntil = 0;
 // get what the answer needs ready meanwhile, so it doesn't start loading only when you press
 // Enter. A double-click alone may just be a word you're selecting: it never opens a tab.
 async function pageWarm(sure, originTab, course) {
-  const engine = await pageEngine();
+  const engine = await engineFor(course);
   await loadState;
   if (engine !== "claude" || Date.now() < pageApiBrokenUntil) return warm({ soft: !sure, project: projectFor(engine, course) }, originTab, engine);
   const there = (await tabAlive((state.claude || {}).workerTabId)) || (await chrome.tabs.query({ url: "https://claude.ai/*" }).catch(() => [])).some((t) => !t.discarded && t.status === "complete");
@@ -1598,7 +1657,7 @@ async function backOnline(engine) {
 }
 // pick: the assistant to ask (else the one for websites); ms: how long Claude's tab may stay silent
 async function pageAsk(msg, originTab, pick, ms) {
-  const engine = URLS[pick] ? pick : await pageEngine();
+  const engine = URLS[pick] ? pick : await engineFor(msg.course);
   if (msg.course && (msg.course.engine !== engine || !cleanProject(engine, msg.course.id))) msg = { ...msg, course: null, fullPrompt: msg.fullPrompt.split(msg.course.say).join("") };
   chrome.alarms.create("helper-idle", { delayInMinutes: IDLE_MINUTES });
   if (engine === "claude" && Date.now() >= pageApiBrokenUntil) {
@@ -1750,8 +1809,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     });
   }
   if (msg.type === "page-warm") return void pageWarm(!!msg.sure, sender.tab, msg.course).catch(() => {}); // (if it can't, the question itself will say why)
+  if (msg.type === "course-gone") return void forget(msg.course); // (deleted, or of another login. Open it again and it's back)
   if (msg.type === "page-courses") {
-    openCourses().then(reply, () => reply({ list: [] }));
+    openCourses(!!sender.tab.incognito).then(reply, () => reply({ engines: [], list: [] }));
     return true;
   }
   if (msg.type === "page-engine") {

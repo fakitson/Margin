@@ -2,6 +2,12 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## Next release
+
+- **PDFs know your course, with only the PDF open.** Margin remembers your Claude and ChatGPT projects, so you don't have to open them. Pick one once: the other PDFs in that folder use it too.
+- **Not sure which course? It asks, it doesn't guess.** *Use a project*, tap yours.
+- **PDFs with ChatGPT or Gemini:** a small hiccup no longer ends in an error. Margin just asks again.
+
 ## v1.5.7
 
 - **Dark Reader on? Margin's notes stay clean.** It turned them muddy brown and squashed the field you type in.

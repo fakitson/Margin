@@ -4,6 +4,7 @@ Significant product and technical choices, newest first.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2027-01-02 | **PDFs: Margin remembers your projects; none has to be open.** It uses one by itself only when it's sure: this PDF's, its folder's (not Downloads), or the one open now. Else it offers: *Use a project*. Your course decides who answers, Claude or ChatGPT. | The Product Owner: with only the PDF open, and "users might forget" to open the other. A wrong course is worse than none, so a guess is never just used. |
 | 2026-12-29 | **A PDF is called what its file is called.** The title inside it only counts when the file has no name. | The Product Owner: week 3's slides said "week 1". "Name the thing, whatever the actual name of the PDF is." |
 | 2026-12-29 | **Margin is public on GitHub.** | The Product Owner. Tests and releases run for free, and everyone can download it. |
 | 2026-12-29 | **A question about a PDF is asked inside your open Claude or ChatGPT project.** The question box says *With Data Analytics*; ✕ leaves it out, for that PDF. More than one open: the one used last, press for the next. PDFs only, not websites. | The Product Owner: "use information in open chats inside a project". A project holds the course: what's on the formula sheet, what to memorise. In a project the side chat can't be a private one: it stands there as "✎ Margin notes", as for notes in its chats. |

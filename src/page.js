@@ -460,6 +460,9 @@ ${globalThis.MarginMd.css}
 .course button + button { flex: none; display: grid; place-items: center; width: 20px; height: 20px; opacity: .6; }
 .course button[tabindex] { cursor: default; }
 .course button:not([tabindex]):hover { opacity: 1; color: var(--ink); }
+.course.pick { flex-wrap: wrap; gap: 6px; }
+.course.pick button { max-width: 100%; flex: none; display: block; width: auto; height: auto; opacity: 1; padding: 3px 10px; border-radius: 999px; background: var(--chip); color: var(--muted); font-weight: 500; }
+.course.pick button[aria-pressed] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--chip)); }
 .course button:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 .nopic { margin-top: 8px; padding: 7px 10px; border-radius: 9px; background: var(--chip); color: var(--muted); font-size: 12px; line-height: 1.45; }
 /* for a moment, a soft ring around the picture you're asking about */
@@ -1267,7 +1270,7 @@ ${globalThis.MarginMd.css}
     const text = PDF.read({ page: note.page, ...mark });
     return [
       `I'm ${PDF.slides ? "studying the slides of a lecture (a PDF)" : "reading a PDF (lecture notes, a paper or a book)"} and have a question about ${about}. Help me understand it, like a knowledgeable friend who knows this ${PDF.slides ? "lecture" : "text"} well: clear, honest and to the point. (Today is ${today()}.)`,
-      `${course.on() ? "Its text" : "Everything you need"} is below. Don't comment on whether you can open the PDF. If something in it looks wrong or misleading, say so in a sentence.`,
+      `${courseOf(note) ? "Its text" : "Everything you need"} is below. Don't comment on whether you can open the PDF. If something in it looks wrong or misleading, say so in a sentence.`,
       `The PDF: "${note.pageTitle}"${/^https?:/.test(note.url || "") ? ` (${note.url})` : ", a file on my computer"}, ${PDF.pages} ${it}${PDF.pages === 1 ? "" : "s"}.`,
       `<the_pdf>\n${text}\n</the_pdf>`,
       `That's its text, ${it} by ${it}: [p. 4: …] is where ${it} 4 starts, with its title. (Formulas and tables may come out jumbled.) ${mine}`,
@@ -1275,7 +1278,7 @@ ${globalThis.MarginMd.css}
     ];
   }
   const COURSE_SAY = "I'm asking this inside my project for this course. Its files, its instructions and what we said there count too: look there for what the PDF doesn't say (what's on the formula sheet, what I must know by heart, how I like my answers), and say in a few words where you found it.\n\n";
-  const pdfFit = () => `${course.on() ? COURSE_SAY : ""}Make the answer fit this ${PDF.slides ? "lecture" : "text"}, not the subject in general: use its notation, its definitions, its examples and its level, and build on what it has covered up to there. If another ${sheetIs()} explains this or builds on it, send me there like this: [p. 7] (exactly that form; two at most, never the ${sheetIs()} I'm on).`;
+  const pdfFit = (note) => `${courseOf(note) ? COURSE_SAY : ""}Make the answer fit this ${PDF.slides ? "lecture" : "text"}, not the subject in general: use its notation, its definitions, its examples and its level, and build on what it has covered up to there. If another ${sheetIs()} explains this or builds on it, send me there like this: [p. 7] (exactly that form; two at most, never the ${sheetIs()} I'm on).`;
   function askedBefore(note) {
     const done = notes.filter((n) => n !== note && ownPage(n) && n.turns[0] && n.turns[0].a && !n.busy).slice(-6);
     if (!done.length) return [];
@@ -1307,7 +1310,7 @@ ${globalThis.MarginMd.css}
       picLines(note)[note.noPicture ? 1 : 0],
       ...askedBefore(note),
       `My question about the ${is}: ${typedOf(note.turns[0])}`,
-      `${pdfFit()} ${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+      `${pdfFit(note)} ${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
     ].join("\n\n");
   }
   function picturePrompt(note) {
@@ -1363,7 +1366,7 @@ ${globalThis.MarginMd.css}
         `<the_part_i_mean>\n${note.quote}\n</the_part_i_mean>`,
         ...askedBefore(note),
         `My question about that part: ${typedOf(note.turns[0])}`,
-        `${pdfFit()} ${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
+        `${pdfFit(note)} ${inLanguage(note.turns[0].q)} ${rules()} ${TITLE_ASK} ${subjectAsk(false)}`,
       ].join("\n\n");
     return [
       `I'm reading a web page and have a question about one part of it. Help me understand it, like a knowledgeable friend: clear, honest and to the point. (Today is ${today()}.)`,
@@ -1386,7 +1389,7 @@ ${globalThis.MarginMd.css}
 
   // ---------- asking (through Margin's background part) ----------
   const waiting = new Map(); // reqId -> { onText, resolve, reject, heard }
-  chrome.runtime.onMessage.addListener((m, _s, reply) => {
+  chrome.runtime.onMessage.addListener((m, from, reply) => {
     if (!m) return;
     if (m.type === "margin-jump") {
       if (!webOn || m.key !== `margin-web:${shownFor}` || !(m.id ? cards.has(m.id) : globalThis.MarginPlace.at(m.url) === shownAt)) return;
@@ -1400,6 +1403,9 @@ ${globalThis.MarginMd.css}
     if (m.type === "page-summary") return summarise();
     if (m.type === "page-picture-open") return pictureFromMenu(m.src);
     if (m.type !== "gpt-progress") return;
+    // (The PDF viewer is a page of Margin's own, so it also hears the ChatGPT or Gemini tab speak to the background
+    // part. Only what that passes on counts: it asks again after a hiccup, and knows more.)
+    if (from && from.tab) return;
     const w = waiting.get(m.reqId);
     if (!w) return;
     w.heard = Date.now();
@@ -1474,60 +1480,122 @@ ${globalThis.MarginMd.css}
   };
 
   // ---------- a PDF, with your Project ----------
-  // You keep a course in a Project in Claude or ChatGPT, and it's open in a tab: questions about a PDF are
-  // asked in there, so the answer knows its files. The question box says so; its ✕ leaves it out, for this PDF.
+  // You keep a course in a Project in Claude or ChatGPT: questions about its PDFs are asked in there, so the
+  // answer knows its files. Margin remembers your Projects (background.js): no tab of them has to be open.
+  // Which one? This PDF's, its folder's, the one you have open. Then the question box says "With …"; ✕ leaves
+  // it out, for this PDF. Else it's a guess, and a guess is only offered ("Use …"), never just used.
   const course = (() => {
     const KEPT = "pdfCourse"; // { [the PDF]: { engine, id, name, off } }
-    let list = [];
-    let off = false;
+    let known = []; // your Projects, likeliest first
+    let now = null; // this PDF's
+    let using = false;
+    let listed = false; // you're picking one
+    let yours = false; // you picked, or asked with it: it stays
     let at = 0;
     let job = null;
-    const on = () => (PDF && !off && list[0]) || null;
+    let ready = false;
+    const hash = (c) => `${c.engine}:${(c.id.match(/^g-p-[0-9a-z]+/i) || [c.id])[0]}`; // (ChatGPT adds the name to it, or not)
+    const same = (a, b) => !!a && !!b && hash(a) === hash(b);
+    const on = () => (PDF && using && now) || null;
     const kept = () => (PRIVATE ? Promise.resolve({}) : chrome.storage.local.get(KEPT).then((r) => r[KEPT] || {}, () => ({})));
     const paint = () => notes.filter((n) => !n.turns.length && cards.has(n.id)).forEach((n) => render(n));
+    // Where a course's PDFs are together: a folder on your computer, a course on your school's site. (Downloads
+    // and the like hold everything.)
+    const MIXED = /^(downloads?|desktop|documents?|te?mp|bureau(blad)?|t[ée]l[ée]chargements|descargas|escritorio|documentos|schreibtisch|dokumente|scaricati|scrivania|documenti|transferências|pobrane|pulpit|home|users?)$/i;
+    function folderOf(address) {
+      let u;
+      try {
+        u = new URL(address);
+      } catch {
+        return null;
+      }
+      if (/^https?:$/.test(u.protocol)) {
+        const site = u.pathname.match(/^.*?\/courses?\/[^/]+\//i);
+        if (site) return u.origin + site[0];
+      } else if (u.protocol !== "file:") return null;
+      const way = u.pathname.split("/").slice(1, -1);
+      let last = way.at(-1) || "";
+      try {
+        last = decodeURIComponent(last);
+      } catch {
+        /* as it is */
+      }
+      return way.length < 2 || MIXED.test(last.trim()) ? null : `${u.origin === "null" ? "file:" : u.origin}/${way.join("/")}/`;
+    }
+    // (only if all of them agree)
+    function ofFolder(all) {
+      const here = folderOf(shownFor);
+      const mates = here ? Object.entries(all).filter(([pdf]) => pdf !== shownFor && folderOf(pdf) === here).map(([, c]) => c) : [];
+      return mates.length && mates.every((c) => !c.off && same(c, mates[0])) ? mates.at(-1) : null;
+    }
     function find() {
       if (!PDF) return Promise.resolve(null);
       if (job && Date.now() - at < 15000) return job;
       at = Date.now();
       return (job = Promise.all([chrome.runtime.sendMessage({ type: "page-courses" }).catch(() => null), kept()]).then(([r, all]) => {
         if (!r) return on();
-        const was = JSON.stringify([list[0], off]);
-        const mine = list[0] || all[shownFor]; // (what this PDF was asked with before; its tab may be closed by now)
-        const open = r.list || [];
-        const same = mine && mine.engine === r.engine && (open.find((c) => c.id === mine.id) || { ...mine, conv: null });
-        if (!list.length) off = !!(same && mine.off);
-        list = same ? [same, ...open.filter((c) => c !== same)] : open;
-        if (JSON.stringify([list[0], off]) !== was) paint();
+        ready = true;
+        const was = JSON.stringify([now, using, known.length]);
+        const list = r.list || [];
+        const one = (c) => c && (r.engines || []).includes(c.engine) && { ...c, ...(list.find((k) => same(k, c)) || {}) };
+        if (yours) now = one(now) || now;
+        else {
+          const mine = one(all[shownFor]);
+          const sure = mine || one(ofFolder(all)) || list.find((c) => c.open && c.engine === r.engine);
+          now = sure || list[0] || null;
+          using = !!sure && !(mine && mine.off);
+          yours = !!mine;
+        }
+        known = now ? [now, ...list.filter((c) => !same(c, now))] : [];
+        if (JSON.stringify([now, using, known.length]) !== was) paint();
         return on();
       }));
     }
     async function keep() {
-      const c = list[0];
-      if (!c || PRIVATE) return;
+      yours = true;
+      if (!now || PRIVATE) return;
       const { [shownFor]: _, ...rest } = await kept();
-      chrome.storage.local.set({ [KEPT]: Object.fromEntries([...Object.entries(rest).slice(-99), [shownFor, { engine: c.engine, id: c.id, name: c.name, off }]]) }).catch(() => {});
+      chrome.storage.local.set({ [KEPT]: Object.fromEntries([...Object.entries(rest).slice(-199), [shownFor, { engine: now.engine, id: now.id, name: now.name, off: !using }]]) }).catch(() => {});
     }
+    const ON = { claude: "Claude", chatgpt: "ChatGPT" };
+    const nameOf = (c) => esc(c.name ? trimTo(c.name, 40) : "your project");
     const html = () => {
-      const c = PDF && list[0];
-      if (!c) return "";
-      const name = c.name ? `<b>${esc(trimTo(c.name, 40))}</b>` : "your project";
-      return off
-        ? `<div class="course"><button data-act="course" title="Answers can use this project's files">Use ${name}</button></div>`
-        : `<div class="course in"><button data-act="course-next" title="The answer can use this project's files${c.conv ? " and your open chat there" : ""}${list.length > 1 ? ". Press for another project" : ""}"${list.length > 1 ? "" : ' tabindex="-1"'}>With ${name}</button><button data-act="course" title="Ask without this project" aria-label="Ask without this project">${ICON.small || "✕"}</button></div>`;
+      if (!PDF || !now) return "";
+      const many = known.length > 1;
+      if (listed && many) {
+        const both = new Set(known.map((c) => c.engine)).size > 1;
+        return `<div class="course pick" role="group" aria-label="Your projects">${known.map((c, i) => `<button data-act="course-pick" data-i="${i}"${using && !i ? ' aria-pressed="true"' : ""}>${c.name ? nameOf(c) : "Project"}${both ? ` · ${ON[c.engine]}` : ""}</button>`).join("")}</div>`;
+      }
+      const title = "The answer can use this project's files";
+      if (!using) return `<div class="course"><button data-act="${many ? "course-list" : "course-pick"}" data-i="0" title="${title}">${many ? "Use a project" : `Use <b>${nameOf(now)}</b>`}</button></div>`;
+      return `<div class="course in"><button data-act="course-list" title="${title}${many ? ". Press for another" : ""}"${many ? "" : ' tabindex="-1"'}>With <b>${nameOf(now)}</b></button><button data-act="course-off" title="Ask without this project" aria-label="Ask without this project">${ICON.small || "✕"}</button></div>`;
     };
-    function press(act) {
-      if (act === "course") off = !off;
-      else if (list.length > 1) list.push(list.shift());
-      else return;
+    // → true: you're done with it, on with your question
+    function press(act, i) {
+      if (act === "course-list") {
+        if (known.length < 2) return true;
+        listed = true;
+        return void paint();
+      }
+      listed = false;
+      if (act === "course-pick" && known[i]) {
+        now = known[i];
+        known = [now, ...known.filter((c) => c !== now)];
+      }
+      using = act === "course-pick";
       keep();
       paint();
+      return true;
     }
-    return { on, find, keep, html, press };
+    return { on, find, keep, html, press, close: () => (listed = false), ready: () => ready };
   })();
+  // (the one a note was asked with; its follow-ups go there too)
+  const courseOf = (note) => (note.kind === "summary" ? null : note.course === undefined ? course.on() : note.course);
 
   // ---------- notes ----------
   let notes = [];
   const cards = new Map(); // id -> { card, range }
+  const NAME = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
   let engineName = "Claude";
   const whichEngine = () => chrome.runtime.sendMessage({ type: "page-engine" }).then((r) => r && r.name && (engineName = r.name)).catch(() => {});
   whichEngine();
@@ -1606,9 +1674,15 @@ ${globalThis.MarginMd.css}
       if (got && got.data) image = { data: got.data, type: got.type, name: got.name, swap: picLines(note) };
       else if (first || !note.lastUuid) note.noPicture = true;
     }
-    if (PDF && first) await Promise.race([course.find(), new Promise((r) => setTimeout(r, 2500))]); // (usually known by now)
-    const inCourse = note.kind !== "summary" && course.on();
-    if (inCourse && first) course.keep();
+    if (PDF && first && note.kind !== "summary") {
+      if (!course.ready()) await Promise.race([course.find(), new Promise((r) => setTimeout(r, 2500))]); // (usually known by now: what the box said counts)
+      const c = course.on();
+      note.course = c && { engine: c.engine, id: c.id, name: c.name, conv: c.conv };
+      if (c) course.keep();
+      course.close();
+    }
+    const inCourse = PDF && courseOf(note);
+    const by = (inCourse && NAME[inCourse.engine]) || engineName;
     const asked = image ? { ...note, noPicture: false } : note; // (it goes along this time)
     const full = first
       ? firstPrompt(asked)
@@ -1618,7 +1692,7 @@ ${globalThis.MarginMd.css}
           .join("\n\n")}\n\nNow: ${turn.ask || `${askedOf(turn)}\n\n${followRule(note, q)}`}`;
     try {
       if (offline()) throw new Error("You were offline.");
-      if (engineName !== "Claude") explainHelper(engineName, toast).catch(() => {});
+      if (by !== "Claude") explainHelper(by, toast).catch(() => {});
       const res = await send(
         { reqId: note.reqId, key: note.id, prompt: first ? full : turn.ask || `${askedOf(turn)}\n\n${followRule(note, q)}`, fullPrompt: full, convId: first ? null : note.convId, parentUuid: first ? null : note.lastUuid, ...(image ? { image } : {}), ...(inCourse ? { course: { ...inCourse, say: COURSE_SAY } } : {}) },
         (t) => {
@@ -1637,8 +1711,10 @@ ${globalThis.MarginMd.css}
       turn.a = body;
       if (title && note.kind !== "summary" && !turn.kind && !turn.ask) note.title = title; // a summary keeps its own title
       if (subject && !note.subject) note.subject = subject;
-      if (first && res.outside) note.outside = true;
-      else if (first) delete note.outside;
+      if (first && res.outside) {
+        note.outside = true;
+        if (inCourse) chrome.runtime.sendMessage({ type: "course-gone", course: note.course }).catch(() => {});
+      } else if (first) delete note.outside;
       if (res.noPicture && image) {
         if (note.kind === "picture") note.noPicture = true;
         else noLinePics = Date.now(); // (not the same wait with every line)
@@ -1648,7 +1724,7 @@ ${globalThis.MarginMd.css}
         note.lastUuid = res.uuid;
       } else note.lastUuid = null; // typed in a tab: the next question goes with everything
       note.model = res.model || null;
-      note.engine = ({ claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" })[res.engine] || res.engine || engineName;
+      note.engine = NAME[res.engine] || res.engine || by;
     } catch (e) {
       note.error = String(e.message || e).replace(/^That's too long for .*/, "That's too much text to ask about at once. Highlight a shorter part."); // (there's no main chat here)
       if (best.length > turn.a.length) turn.a = best; // no luck: the most that had arrived is better than nothing
@@ -1842,7 +1918,7 @@ ${globalThis.MarginMd.css}
     const look = asking && rec.look; // (a formula in a PDF: as it looks on the page)
     const quote = pic || note.kind === "summary" ? "" : `<div class="quote"${dir(note.quote)}>${look ? `<img src="${look.src}" width="${Math.round(look.width)}" alt="${esc(note.quote)}">` : quoteHtml(note.quote)}</div>`;
     const word = asking && rec.word ? rec.word.quote : "";
-    const who = note.engine || engineName; // which AI you're asking (on a website you can't tell from the page)
+    const who = note.engine || NAME[(courseOf(note) || {}).engine] || engineName; // which AI you're asking (on a website you can't tell from the page)
     const html = `
       <div class="head" title="${headTip(note)}">
         ${asking && quote ? quote : `<div class="title" data-act="fold"${dir(title)}>${note.busy ? swirl() : ""}${esc(title)}</div>`}
@@ -1863,7 +1939,7 @@ ${globalThis.MarginMd.css}
           .join("")}</div>
         ${note.error ? errorHtml(note) : ""}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">The picture couldn't be sent. This answer comes from the words in it and around it.</div>` : ""}
-        ${note.outside && !note.busy && last.a ? `<div class="nopic">Answered without your project: Claude wouldn't open it.</div>` : ""}
+        ${note.outside && !note.busy && last.a ? `<div class="nopic">Answered without your project: ${esc(note.engine || "Claude")} wouldn't open it.</div>` : ""}
       </div>`}
       <div class="foot"><div class="queue">${queue.html(note)}</div>${within.html(note)}<div class="field"><textarea rows="1" dir="auto" data-wide="${asking || within.has(note) ? "Ask, or hit Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking || within.has(note) ? "Ask, or hit Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div></div>
       ${asking ? course.html() : ""}
@@ -1985,7 +2061,7 @@ ${globalThis.MarginMd.css}
       }
       const act = b.dataset.act;
       if (act === "send") return askTyped();
-      if (/^course/.test(act || "")) return course.press(act);
+      if (/^course/.test(act || "")) return void (course.press(act, Number(b.dataset.i)) && field() && field().focus());
       if (act === "unqueue") {
         // one that waits, back in the field, before what's there
         keepSize(field());

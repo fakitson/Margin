@@ -101,14 +101,15 @@
     }
   }
 
-  // ---------- the Project you have open here, for a PDF you're reading ----------
+  // ---------- the Project you have open here, for the PDFs you read ----------
   // → { id, name, conv: the chat you have open in it }, or null
   async function courseHere() {
     const uuid = "([0-9a-f]{8}-[0-9a-f-]{27})";
     const page = location.pathname.match(new RegExp(`^/project/${uuid}`, "i"));
     if (page) return { id: page[1], name: document.title.replace(/\s*[-–|\\/]\s*Claude\s*$/i, "").trim() || null, conv: null };
     const chat = location.pathname.match(new RegExp(`^/chat/${uuid}`, "i"));
-    const p = chat && (await API.projectOf(chat[1]));
+    const mine = chat && Object.values((await chrome.storage.local.get(SHARED).catch(() => ({})))[SHARED] || {}).includes(chat[1]); // (Margin's own)
+    const p = chat && !mine && (await API.projectOf(chat[1]));
     return p ? { id: p.uuid, name: p.name, conv: chat[1] } : null;
   }
   // What was said in that chat, the end of it: "not on the formula sheet" often stands only there.
@@ -127,7 +128,7 @@
       left -= line.length;
       out.unshift(line);
     }
-    return out.length ? `<my_open_chat>\nThe chat I have open in this project (its end). Use it only where it helps with my question:\n${out.join("\n\n")}\n</my_open_chat>\n\n` : "";
+    return out.length ? `<my_open_chat>\nMy latest chat in this project (its end). Use it only where it helps with my question:\n${out.join("\n\n")}\n</my_open_chat>\n\n` : "";
   }
 
   const going = new Set(); // the questions being answered here (sent again, one of them isn't asked twice)
