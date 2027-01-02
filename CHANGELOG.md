@@ -7,6 +7,7 @@ The big things only. Every detail up to 1.3.1: [the long version](https://github
 - **Dark Reader on? Margin's notes stay clean.** It turned them muddy brown and squashed the field you type in.
 - **ChatGPT: that “debugging” bar?** Only Margin pressing Enter for you. The first time, it now says so.
 - **ChatGPT or Gemini not in English?** At your limit, the note says so in seconds. Before: half a minute, then a riddle.
+- **PDFs: scroll right after closing a note** and you stay where you went. Zoomed in, the page could pull you back.
 
 ## v1.5.6
 
