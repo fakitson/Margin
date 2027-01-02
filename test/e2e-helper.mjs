@@ -397,7 +397,7 @@ if (timingOnly) {
   // itself. What had arrived stays in the note until the new answer is past it. Lost again: a clear
   // error, quickly, and you keep what had arrived.
   for (const [what, times] of [["reloading", 1], ["reloading again and again", 9], ["crashing", 1]]) {
-    const Q = "SLOWLY why do only odd n survive?";
+    const Q = `SLOWLY (${what}) why do only odd n survive?`; // (its own words: a tab left from the scene before isn't taken for this one's)
     const was = await S(".card:not(.composer)").count();
     const long = []; // how much of an answer the note shows, all along
     let lost = 0;
@@ -418,9 +418,10 @@ if (timingOnly) {
       },
     });
     const shrank = long.some((n, i) => i && n < long[i - 1] - 3);
-    const seen = JSON.stringify({ lost, ms: Date.now() - lostAt, error: r2.error.split("\n")[0].slice(0, 80), long: [long[0], long.at(-1)] });
+    const asks = await page.evaluate((q) => (localStorage.getItem("went") || "").split("\n").filter((x) => x.includes(q)).length, `(${what})`);
+    const seen = JSON.stringify({ lost, asks, ms: Date.now() - lostAt, error: r2.error.split("\n")[0].slice(0, 80), long: [long[0], long.at(-1)] });
     if (times === 1) ok(lost === 1 && Date.now() - lostAt < 28000 && !r2.error && /for odd|giving|only the odd/i.test(r2.text) && !shrank, `Margin's tab ${what} mid-answer: asked again by itself, the whole answer arrives, nothing you see goes away ${seen}`);
-    else ok(lost === 2 && /stopped answering/.test(r2.error) && Date.now() - lostAt < 9000 && r2.text.trim().length >= 15 && !shrank, `...${what}: one short line, and you keep what had arrived ${seen}`);
+    else ok(lost === 2 && asks === 2 && /stopped answering/.test(r2.error) && Date.now() - lostAt < 9000 && r2.text.trim().length >= 15 && !shrank, `...${what}: one short line, and you keep what had arrived ${seen}`);
   }
 
   // ChatGPT breaks off half-way ("Network error"): the same
