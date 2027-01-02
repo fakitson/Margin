@@ -1280,7 +1280,7 @@ for (const h of ["margin-notes", "margin-page"]) {
   const sun = "The sun makes the water saltier, since $E = mc^2$ holds.";
   let b = await dbl("water");
   ok(b.line.startsWith("The sun makes the water saltier") && b.line.endsWith("holds.") && b.here && !b.chips && b.cards === 1 && !b.sel, `${name}: double-click a line in a note: it's above that note's own field, with the cursor there`, b);
-  ok(/^Ask, or (just )?press Enter$/.test(b.says) && b.lit.length === 1 && b.lit[0].startsWith("The sun") && b.lit[0].endsWith("holds."), `${name}: ...lit up in the answer, and Enter is enough`, b);
+  ok(/^Ask, or hit Enter$/.test(b.says) && b.lit.length === 1 && b.lit[0].startsWith("The sun") && b.lit[0].endsWith("holds."), `${name}: ...lit up in the answer, and Enter is enough`, b);
   await page.keyboard.press("Escape");
   await wait(350);
   b = await box();

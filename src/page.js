@@ -1865,7 +1865,7 @@ ${globalThis.MarginMd.css}
         ${pic && note.noPicture && !asking && !note.busy && last.a ? `<div class="nopic">The picture couldn't be sent. This answer comes from the words in it and around it.</div>` : ""}
         ${note.outside && !note.busy && last.a ? `<div class="nopic">Answered without your project: Claude wouldn't open it.</div>` : ""}
       </div>`}
-      <div class="foot"><div class="queue">${queue.html(note)}</div>${within.html(note)}<div class="field"><textarea rows="1" dir="auto" data-wide="${asking || within.has(note) ? "Ask, or press Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking || within.has(note) ? "Ask, or press Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div></div>
+      <div class="foot"><div class="queue">${queue.html(note)}</div>${within.html(note)}<div class="field"><textarea rows="1" dir="auto" data-wide="${asking || within.has(note) ? "Ask, or hit Enter" : `Follow up with ${esc(who)}…`}" data-slim="${asking || within.has(note) ? "Ask, or hit Enter" : "Follow up…"}" aria-label="Your question" ${asking || note.busy ? "" : `title="Answered by ${esc(who)}${note.model ? ` · ${esc(modelName(note.model))}` : ""}"`}></textarea><button class="go" data-act="send" aria-label="Ask">${ICON.up}</button></div></div>
       ${asking ? course.html() : ""}
       ${
         asking

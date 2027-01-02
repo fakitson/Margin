@@ -7,7 +7,7 @@ Newest first. Fixed bugs stay here as a record.
 | Bug | Status | What was wrong | Fix |
 | --- | --- | --- | --- |
 | **Your limit, on a ChatGPT or Gemini that isn't in English: 31 seconds, then "ChatGPT stopped answering"** (found Jan 1, with a Spanish copy of the site) | Fixed in v1.5.7 | Margin only knew the English sentence. | The word "limit" in 25 languages, and only if it's new and no answer is coming. 6 seconds, in the site's words. Check in `e2e-helper`. |
-| **"Ask, or just press Enter" was cut off on laptops, in chats** (found Dec 31) | Fixed in v1.5.7 | 153 px of words, 126 px of room. | *Ask, or press Enter*. Check in `e2e-helper`. |
+| **"Ask, or just press Enter" was cut off on laptops, in chats** (found Dec 31) | Fixed in v1.5.7 | 153 px of words, 126 px of room. | *Ask, or hit Enter*: fits in any font. Check in `e2e-helper`. |
 | **Chrome's "started debugging this browser" bar looked scary** (found Dec 31, first minute on ChatGPT) | Fixed in v1.5.7 | Nothing said that it's Margin pressing Enter. | Your first question says so, once. Checks in `e2e-helper`, `e2e-web`. |
 | **Many people behind one address (a campus): Margin asked GitHub for updates with every page** (found Jan 1) | Fixed in v1.5.7 | GitHub turns an address away after 60 questions an hour. Margin asked again at once. | It waits an hour. Check in `e2e-chatgpt`. |
 | **With Dark Reader on, notes were muddy brown and their field squashed** (found Dec 31, with its real code) | Fixed in v1.5.7 | Dark Reader repaints everything on a page, Margin's notes too. On Claude the page still says it's light, so Margin didn't turn dark itself. | It leaves the notes alone, and they turn dark by themselves. Check in `e2e-next-question`. |

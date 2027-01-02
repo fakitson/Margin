@@ -1039,7 +1039,7 @@ var __marginMain = () => {
       <div class="quote"${dir(quote)}>${quoteHtml(quote)}</div>
       <button class="x" data-act="cancel" title="Close (or just click anywhere else)" aria-label="Close">${ICON.close}</button>
       <div class="compose">
-        <div class="field"><textarea rows="1" dir="auto" placeholder="Ask, or press Enter" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><textarea rows="1" dir="auto" placeholder="Ask, or hit Enter" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
         <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
         ${extras ? `<div class="row">${extras}</div>` : ""}
       </div>`;
@@ -2576,7 +2576,7 @@ ${followRule(note, turn.q)}`;
       <div class="foot">
         <div class="queue">${queue.html(note)}</div>
         ${within.html(note)}
-        <div class="field"><textarea rows="1" dir="auto" placeholder="${within.has(note) ? "Ask, or press Enter" : !answers ? "Follow up…" : !note.busy && mcOf(last.a) ? "Tap an answer, or type your own…" : "Your answer…"}" aria-label="${answers ? "Your answer" : "Follow-up question"}"></textarea><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><textarea rows="1" dir="auto" placeholder="${within.has(note) ? "Ask, or hit Enter" : !answers ? "Follow up…" : !note.busy && mcOf(last.a) ? "Tap an answer, or type your own…" : "Your answer…"}" aria-label="${answers ? "Your answer" : "Follow-up question"}"></textarea><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
       </div>
       ${more}
       <div class="grip" title="Drag to resize"></div>`);

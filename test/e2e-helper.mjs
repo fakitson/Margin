@@ -180,8 +180,9 @@ for (const name of ["gemini", "chatgpt"]) { // (Gemini first: knowing the backgr
     const w = await S(".compose textarea").evaluate((f) => {
       const g = document.createElement("canvas").getContext("2d");
       const cs = getComputedStyle(f);
-      g.font = cs.font;
-      return { words: f.placeholder, needs: Math.ceil(g.measureText(f.placeholder).width), has: Math.floor(f.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
+      // (in its own letters, and in wide ones: not every computer has the same)
+      const wide = [cs.font, `${cs.fontSize} "DejaVu Sans", Verdana`].map((font) => ((g.font = font), g.measureText(f.placeholder).width));
+      return { words: f.placeholder, needs: Math.ceil(Math.max(...wide)), has: Math.floor(f.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
     });
     ok(w.needs <= w.has && /Enter/.test(w.words), `${name}: on a laptop, the grey words in the question box fit (${JSON.stringify(w)})`);
     await page.keyboard.press("Escape");
