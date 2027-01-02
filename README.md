@@ -12,7 +12,7 @@ For Claude, ChatGPT, Gemini and any website.
 
 <a href="https://github.com/fakitson/margin/releases/latest/download/margin.zip"><b>⬇ Download (free)</b></a> · <a href="#install">Install in 30 s</a> · <a href="https://fakitson.github.io/Margin/">Website</a>
 
-<img src="docs/demo.gif" alt="Margin demo: asking about one line in the chat itself means endless scrolling; with Margin you double-click the line, press Enter, and a short answer appears right beside it. The same on another line, and on Wikipedia." width="900">
+<picture><source media="(max-width: 600px)" srcset="docs/demo-tall.gif"><img src="docs/demo.gif" alt="Margin demo: asking about one line in the chat itself means endless scrolling; with Margin you double-click the line, press Enter, and a short answer appears right beside it. The same on another line, and on Wikipedia." width="900"></picture>
 
 <a href="https://github.com/fakitson/margin/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/fakitson/margin?color=c8461b&label=version"></a>
 <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6b665b"></a>
@@ -37,6 +37,10 @@ That's it. Your chat doesn't get a single line longer.
 1. [**Download margin.zip**](https://github.com/fakitson/margin/releases/latest/download/margin.zip) and unzip it.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, pick the folder.
 3. Open a chat. Double-click a line.
+
+<img src="docs/install.png" width="620" alt="The extensions page: 1. the Developer mode switch, top right. 2. The Load unpacked button, top left.">
+
+Keep the folder: your browser runs Margin from there.
 
 No account, no API key. Margin uses your own Claude, ChatGPT or Gemini login.
 

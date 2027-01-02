@@ -1137,7 +1137,11 @@ const newer = (a, b) => {
 async function status(force) {
   const version = chrome.runtime.getManifest().version;
   let { upd } = await chrome.storage.local.get("upd").catch(() => ({}));
-  if (force || !upd || Date.now() - upd.checkedAt > 12 * 3600 * 1000) {
+  const ago = (t) => Math.abs(Date.now() - (t || 0)) / 3600e3; // (hours; a clock that was ahead once doesn't stop it)
+  if (force || !upd || (ago(upd.checkedAt) > 12 && ago(upd.triedAt) > 1)) {
+    // (GitHub counts per address, and a whole campus can share one: turned away, Margin waits an hour)
+    upd = { ...upd, triedAt: Date.now() };
+    await chrome.storage.local.set({ upd });
     try {
       const r = await fetch(RELEASES, { headers: { accept: "application/vnd.github+json" } });
       if (r.ok) {
@@ -1146,7 +1150,7 @@ async function status(force) {
         chrome.storage.local.set({ upd });
       }
     } catch {
-      /* offline or rate-limited: try again later */
+      /* offline: try again later */
     }
   }
   const latest = upd && upd.latest;

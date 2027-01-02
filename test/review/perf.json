@@ -1,58 +1,58 @@
 {
   "idle, long chat, no notes": {
-    "scriptMsPerSec": 0.6,
+    "scriptMsPerSec": 34.8,
     "layoutMsPerSec": 0,
-    "styleMsPerSec": 0
+    "styleMsPerSec": 0.2
   },
   "main chat streaming, long chat, no notes": {
-    "scriptMsPerSec": 8.7,
-    "layoutMsPerSec": 1.9,
-    "styleMsPerSec": 0
+    "scriptMsPerSec": 30.7,
+    "layoutMsPerSec": 5.8,
+    "styleMsPerSec": 0.1
   },
   "idle, long chat, 3 notes on visible lines": {
-    "scriptMsPerSec": 0.3,
+    "scriptMsPerSec": 42.2,
     "layoutMsPerSec": 0,
-    "styleMsPerSec": 0
+    "styleMsPerSec": 0.2
   },
   "main chat streaming, long chat, 3 notes on visible lines": {
-    "scriptMsPerSec": 12.6,
-    "layoutMsPerSec": 4,
+    "scriptMsPerSec": 72.2,
+    "layoutMsPerSec": 6.4,
     "styleMsPerSec": 0.1
   },
   "idle, long chat, 3 orphaned notes (line gone)": {
-    "scriptMsPerSec": 0.3,
-    "layoutMsPerSec": 0,
-    "styleMsPerSec": 0
+    "scriptMsPerSec": 29.4,
+    "layoutMsPerSec": 1,
+    "styleMsPerSec": 0.5
   },
   "main chat streaming, long chat, 3 orphaned notes (line gone)": {
-    "scriptMsPerSec": 12.6,
-    "layoutMsPerSec": 2.5,
-    "styleMsPerSec": 0
+    "scriptMsPerSec": 34.5,
+    "layoutMsPerSec": 5.2,
+    "styleMsPerSec": 0.1
   },
   "note answer streaming (long, math-heavy)": {
-    "scriptMsPerSec": 7.4,
-    "layoutMsPerSec": 9,
-    "styleMsPerSec": 3.5
+    "scriptMsPerSec": 151.2,
+    "layoutMsPerSec": 18.7,
+    "styleMsPerSec": 42.1
   },
   "follow-up streaming (2nd long turn in same note)": {
-    "scriptMsPerSec": 9.7,
-    "layoutMsPerSec": 12.6,
-    "styleMsPerSec": 6.9
+    "scriptMsPerSec": 137,
+    "layoutMsPerSec": 16.8,
+    "styleMsPerSec": 37.5
   },
   "Enter -> question sent, small chat (1 answer)": {
-    "ms": 62,
-    "requestBytes": 2082
+    "ms": 15,
+    "requestBytes": 4546
   },
   "Enter -> follow-up sent, small chat (1 answer)": {
-    "ms": 5,
-    "requestBytes": 231
+    "ms": 8,
+    "requestBytes": 425
   },
   "Enter -> question sent, long chat (120 answers x 30 lines)": {
-    "ms": 242,
-    "requestBytes": 126350
+    "ms": 996,
+    "requestBytes": 124886
   },
   "Enter -> follow-up sent, long chat (120 answers x 30 lines)": {
-    "ms": 53,
-    "requestBytes": 231
+    "ms": 11,
+    "requestBytes": 425
   }
 }

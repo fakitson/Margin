@@ -1,3 +1,4 @@
+// (node test/demo-cards.mjs --tall: only the end card of the short one for phones)
 // The words around the demo: its title and end card, and docs/social.png (what people see when they
 // share the link), made from the last recording in test/out. demo.mjs runs this at its end. To change
 // only the words, no new recording is needed: node test/demo-cards.mjs && sh scripts/demo-video.sh
@@ -11,17 +12,24 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.resolve(here, "..");
 const out = path.join(here, "out");
 const frames = path.join(out, "demo-frames");
-const [W, H, SHARP] = [1280, 720, 1.25]; // (as demo.mjs records)
+const TALL = process.argv.includes("--tall");
+const [W, H, SHARP] = TALL ? [576, 1024, 1.875] : [1280, 720, 1.25]; // (as demo.mjs records)
 
 const logo = "data:image/png;base64," + fs.readFileSync(path.join(src, "icons/128.png")).toString("base64");
 const card = (size, title, sub, foot) => `<html><body style="margin:0;width:${W}px;height:${H}px;background:#f8f6f0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Inter,-apple-system,system-ui,sans-serif">
 <img src="${logo}" style="width:${size}px;height:${size}px;image-rendering:pixelated">
-<div style="font:700 68px/1.08 Georgia,'Times New Roman',serif;color:#1d1d1f;letter-spacing:-.02em;margin-top:32px;text-align:center">${title}</div>
+<div style="font:700 ${TALL ? 62 : 68}px/1.08 Georgia,'Times New Roman',serif;color:#1d1d1f;letter-spacing:-.02em;margin-top:32px;text-align:center">${title}</div>
 <div style="font-size:27px;color:#6b665b;margin-top:18px;text-align:center">${sub}</div>
 ${foot ? `<div style="font-size:20px;color:#9a9488;margin-top:40px">${foot}</div>` : ""}</body></html>`;
 const accent = (t) => `<i style="color:#C8461B">${t}</i>`;
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: SHARP });
+if (TALL) {
+  await p.setContent(card(112, `Less prompting.<br>${accent("More focus.")}`, "Free, for Claude, ChatGPT and Gemini.", "github.com/fakitson/margin"));
+  await p.screenshot({ path: path.join(out, "demo-tall-outro.png") });
+  await b.close();
+  process.exit();
+}
 await p.setContent(card(128, "Margin", `Less prompting. ${accent("More focus.")}`));
 await p.screenshot({ path: path.join(out, "demo-intro.png") });
 await p.setContent(card(112, `Less prompting.<br>${accent("More focus.")}`, "Claude, ChatGPT, Gemini and any website, with your own login.", "Free &amp; open source · github.com/fakitson/margin"));

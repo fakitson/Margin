@@ -165,18 +165,18 @@
       field.parentElement.insertAdjacentHTML("beforebegin", within.html(card.told));
       const picked = within.has(card.told);
       card.querySelector(".more")?.toggleAttribute("hidden", picked);
-      field.placeholder = picked ? "Ask, or just press Enter" : "Follow up…";
+      field.placeholder = picked ? "Ask, or hit Enter" : "Follow up…";
     });
     if (focus) field.focus({ preventScroll: true });
   }
-  // The question box: ask, or just press Enter
+  // The question box: ask, or hit Enter
   function ask(ln) {
     for (const [other, card] of notes) if (card.classList.contains("composer")) close(other);
     lines.forEach((l) => l.classList.remove("invite"));
     const card = show(ln, "composer inline", `
       <button class="x" title="Close (Esc)" aria-label="Close">${CLOSE}</button>
       <div class="compose">
-        <div class="field"><textarea rows="1" placeholder="Ask, or just press Enter" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${UP}</button></div>
+        <div class="field"><textarea rows="1" placeholder="Ask, or hit Enter" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${UP}</button></div>
         <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${q}</button>`).join("")}</div>
       </div>`);
     const ta = card.querySelector("textarea");

@@ -830,8 +830,10 @@ function hold(at) {
   const s = slots.find((x) => x.div.getBoundingClientRect().bottom + 4 >= at.y) || slots[slots.length - 1];
   const r = s.div.getBoundingClientRect();
   const { f, tx, ty } = view;
-  Object.assign(view, { at, s, fx: (at.x - r.left) / r.width, fy: (at.y - r.top) / r.height, px: (at.x + scrollX - tx) / f, py: (at.y + scrollY - ty) / f });
+  Object.assign(view, { at, s, sx: scrollX, sy: scrollY, fx: (at.x - r.left) / r.width, fy: (at.y - r.top) / r.height, px: (at.x + scrollX - tx) / f, py: (at.y + scrollY - ty) / f });
 }
+// You scrolled meanwhile (the bar at the side, a flick on a screen)? Then the spot is the one you see now
+const stayWithYou = () => Math.hypot(scrollX - view.sx, scrollY - view.sy) > 1 && hold(view.at);
 // glides: in a few frames instead of one. carries: the point has moved with its spot (two fingers on a screen)
 function zoomTo(k, at, { glides = true, carries = false, wait = 60 } = {}) {
   if (!doc || !slots.length) return;
@@ -861,6 +863,7 @@ function frame(now) {
   if (!view.raf) (view.last = 0), (settling = setTimeout(settle, view.wait));
 }
 function stretch() {
+  stayWithYou();
   const { k, s, fx, fy, at, px, py } = view;
   const { clientWidth: vw, clientHeight: vh } = document.documentElement;
   const all = paper();
@@ -876,6 +879,7 @@ function stretch() {
 }
 function settle() {
   if (!view) return;
+  stayWithYou();
   const { to, s, fx, fy, at, raf } = view;
   view = null;
   lean = leanTo;

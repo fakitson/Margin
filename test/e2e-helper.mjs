@@ -167,10 +167,33 @@ async function open(name) {
 }
 
 // ---------------- timings ----------------
-for (const name of ["chatgpt", "gemini"]) {
-  const { page, ask } = await open(name);
+for (const name of ["gemini", "chatgpt"]) { // (Gemini first: knowing the background tab from there, you still read what ChatGPT's bar is)
+  const { page, S, ask } = await open(name);
+  if (!timingOnly) {
+    // a laptop's window: the grey words in the question box fit
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await page.waitForTimeout(300);
+    const l = await page.locator(`${SITES[name].answer} p`, { hasText: "cosine coefficient" }).first().boundingBox();
+    await page.mouse.move(l.x + 100, l.y + l.height / 2, { steps: 3 });
+    await page.mouse.dblclick(l.x + 100, l.y + l.height / 2);
+    await S(".compose textarea").waitFor();
+    const w = await S(".compose textarea").evaluate((f) => {
+      const g = document.createElement("canvas").getContext("2d");
+      const cs = getComputedStyle(f);
+      // (in its own letters, and in wide ones: not every computer has the same)
+      const wide = [cs.font, `${cs.fontSize} "DejaVu Sans", Verdana`].map((font) => ((g.font = font), g.measureText(f.placeholder).width));
+      return { words: f.placeholder, needs: Math.ceil(Math.max(...wide)), has: Math.floor(f.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) };
+    });
+    ok(w.needs <= w.has && /Enter/.test(w.words), `${name}: on a laptop, the grey words in the question box fit (${JSON.stringify(w)})`);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+  }
   // first question: the helper tab doesn't exist yet; you take ~1.5 s to type
   const a = await ask("Why do only odd n survive?", { typeMs: 1500 });
+  // (ChatGPT: the browser shows a bar about "debugging" while Margin presses Enter for you)
+  const says = await S(".toast").innerText({ timeout: 1000 }).catch(() => "");
+  if (!timingOnly) ok(/background tab/.test(says) && /debugging/.test(says) === (name === "chatgpt"), `${name}: your first question says what the background tab is${name === "chatgpt" ? ", and the “debugging” bar" : ""} (${says})`);
+  if (!timingOnly) await page.setViewportSize({ width: 1680, height: 940 });
   // second question: a fresh chat loads while you type
   const b = await ask("Why do only odd n survive, again?", { typeMs: 1500 });
   console.log(`      ${name}: first question: text after ${a.first} ms, done after ${a.done} ms; next question: ${b.first} / ${b.done} ms`);
@@ -374,7 +397,7 @@ if (timingOnly) {
   // itself. What had arrived stays in the note until the new answer is past it. Lost again: a clear
   // error, quickly, and you keep what had arrived.
   for (const [what, times] of [["reloading", 1], ["reloading again and again", 9], ["crashing", 1]]) {
-    const Q = "SLOWLY why do only odd n survive?";
+    const Q = `SLOWLY (${what}) why do only odd n survive?`; // (its own words: a tab left from the scene before isn't taken for this one's)
     const was = await S(".card:not(.composer)").count();
     const long = []; // how much of an answer the note shows, all along
     let lost = 0;
@@ -395,9 +418,10 @@ if (timingOnly) {
       },
     });
     const shrank = long.some((n, i) => i && n < long[i - 1] - 3);
-    const seen = JSON.stringify({ lost, ms: Date.now() - lostAt, error: r2.error.split("\n")[0].slice(0, 80), long: [long[0], long.at(-1)] });
+    const asks = await page.evaluate((q) => (localStorage.getItem("went") || "").split("\n").filter((x) => x.includes(q)).length, `(${what})`);
+    const seen = JSON.stringify({ lost, asks, ms: Date.now() - lostAt, error: r2.error.split("\n")[0].slice(0, 80), long: [long[0], long.at(-1)] });
     if (times === 1) ok(lost === 1 && Date.now() - lostAt < 28000 && !r2.error && /for odd|giving|only the odd/i.test(r2.text) && !shrank, `Margin's tab ${what} mid-answer: asked again by itself, the whole answer arrives, nothing you see goes away ${seen}`);
-    else ok(lost === 2 && /stopped answering/.test(r2.error) && Date.now() - lostAt < 9000 && r2.text.trim().length >= 15 && !shrank, `...${what}: one short line, and you keep what had arrived ${seen}`);
+    else ok(lost === 2 && asks === 2 && /stopped answering/.test(r2.error) && Date.now() - lostAt < 9000 && r2.text.trim().length >= 15 && !shrank, `...${what}: one short line, and you keep what had arrived ${seen}`);
   }
 
   // ChatGPT breaks off half-way ("Network error"): the same
@@ -600,6 +624,18 @@ if (timingOnly) {
   // ChatGPT's "responses will use another model" notice is not a problem: it still answers
   const soft = await ask("SOFTLIMIT why do only odd n survive?");
   ok(!soft.error && /for even/.test(soft.text), `ChatGPT's "will use another model" notice doesn't stop the answer ${soft.error}`);
+
+  // The same in another language: soon, in the site's words; and a notice that another model answers stops nothing
+  const limES = await ask("LIMITES why do only odd n survive?", { wait: 20000 });
+  ok(/hit a limit/.test(limES.error) && /Has alcanzado el límite de mensajes/.test(limES.error) && limES.done < 15000, `ChatGPT in Spanish: your limit is said too, in ${limES.done} ms: ${limES.error.split("\n")[0].slice(0, 140)}`);
+  const softES = await ask("SUAVE why do only odd n survive?");
+  ok(!softES.error && /for even/.test(softES.text), `...and “another model answers” doesn't stop the answer ${softES.error}`);
+  const slow = await ask("NUEVO why do only odd n survive?", { wait: 30000 });
+  ok(!slow.error && /for even/.test(slow.text), `...not even when it thinks for 9 s and the site has made its chat box anew ${slow.error}`);
+  await closeHelpers();
+  const title = await ask("TITLEONCE why do only odd n survive?", { wait: 30000 });
+  ok(!title.error && /for even/.test(title.text), `a hiccup in a chat about limits is still only a hiccup: asked again by itself ${title.error}`);
+  await closeHelpers();
 
   // You close the helper tab while its page is still loading: said at once (this used to
   // wait 40 s, then say "took too long to open").

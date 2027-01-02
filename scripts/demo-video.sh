@@ -8,6 +8,31 @@ cd "$(dirname "$0")/.."
 o=test/out
 speed=1.12
 intro=1.6; outro=3.0; fade=0.35
+# The short one for phones (after `node test/demo.mjs --tall`): no title card, straight to the point.
+# Writes docs/demo-tall.mp4 and .gif, and the picture shown before it plays.
+if [ "$1" = tall ]; then
+  graph=$(node -e "
+const { parts } = require('./$o/demo-tall-marks.json');
+const speed = $speed, fade = $fade;
+const f = [];
+let len = 0;
+parts.forEach(([[a, b]], i) => {
+  f.push('[0]trim=start=' + a + ':end=' + b + ',crop=1080:1920:0:0,setpts=(PTS-STARTPTS)/' + speed + ',fps=30,format=gbrp,setsar=1,settb=1/30[s' + i + ']');
+  if (i) f.push('[j' + (i - 1) + '][s' + i + ']xfade=transition=fade:duration=' + fade + ':offset=' + (len - fade).toFixed(3) + '[j' + i + ']');
+  else f.push('[s0]null[j0]');
+  len += (b - a) / speed - (i ? fade : 0);
+});
+f.push('[1]format=gbrp,setsar=1,fps=30,settb=1/30[end]', '[j' + (parts.length - 1) + '][end]xfade=transition=fade:duration=' + fade + ':offset=' + (len - fade).toFixed(3) + ',scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[mp4]');
+console.log(f.join(';'));
+")
+  ffmpeg -v error -y -f concat -i $o/demo-tall-frames/list.txt -loop 1 -t 2.4 -framerate 30 -i $o/demo-tall-outro.png -filter_complex "$graph" \
+    -map "[mp4]" -c:v libx264 -preset slow -crf 21 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -movflags +faststart docs/demo-tall.mp4
+  # for the README on a phone, and the pictures shown until a video plays
+  ffmpeg -v error -y -i docs/demo-tall.mp4 -vf "fps=10,scale=400:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" docs/demo-tall.gif
+  ffmpeg -v error -y -ss 9.6 -i docs/demo-tall.mp4 -frames:v 1 -vf scale=720:-1 -q:v 4 docs/demo-tall-poster.jpg
+  ls -lh docs/demo-tall.*
+  exit
+fi
 # The ffmpeg inputs and filter graph, worked out from the marks.
 graph=$(node -e "
 const { parts } = require('./$o/demo-marks.json');
@@ -43,4 +68,5 @@ ffmpeg -v error -y \
   -filter_complex "$graph" \
   -map "[mp4]" -c:v libx264 -preset slow -crf 21 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -movflags +faststart docs/demo.mp4 \
   -map "[gif]" docs/demo.gif
+ffmpeg -v error -y -ss 16.5 -i docs/demo.mp4 -frames:v 1 -q:v 4 docs/demo-poster.jpg
 ls -lh docs/demo.mp4 docs/demo.gif

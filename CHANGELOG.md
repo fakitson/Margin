@@ -2,6 +2,13 @@
 
 The big things only. Every detail up to 1.3.1: [the long version](https://github.com/fakitson/Margin/blob/v1.3.1/CHANGELOG.md).
 
+## v1.5.7
+
+- **Dark Reader on? Margin's notes stay clean.** It turned them muddy brown and squashed the field you type in.
+- **ChatGPT: that “debugging” bar?** Only Margin pressing Enter for you. The first time, it now says so.
+- **ChatGPT or Gemini not in English?** At your limit, the note says so in seconds. Before: half a minute, then a riddle.
+- **PDFs: scroll right after closing a note** and you stay where you went. Zoomed in, the page could pull you back.
+
 ## v1.5.6
 
 - **Your message stays yours.** Margin's notes only go into it when it's really sent. AI still answering? They wait for your next one.

@@ -196,6 +196,31 @@ ok((await at(new URL(long.text || "https://x/#").hash)).n === 1 && (await text("
 await lp.locator(".tick").click();
 ok(await lp.locator("#link").isDisabled(), "nothing left in: no link to copy");
 
+// 6) The website itself. A phone can't run Margin: it gets the tall video and a button that sends the link to your
+// computer, a computer the download. Only the video that shows is loaded.
+const homePage = "file://" + path.join(here, "../docs/index.html");
+for (const [name, o, wants] of [
+  ["a phone", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, ["demo-tall.mp4", "send"]],
+  ["a computer", { viewport: { width: 1280, height: 800 } }, ["demo.mp4", "get"]],
+  ["a small window on a computer", { viewport: { width: 560, height: 800 } }, ["demo-tall.mp4", "get"]],
+]) {
+  const c = await other.newContext(o);
+  const p = await c.newPage();
+  const wrong = [];
+  p.on("pageerror", (e) => wrong.push(e.message));
+  await p.goto(homePage);
+  await p.waitForTimeout(600);
+  const s = await p.evaluate(() => ({
+    videos: [...document.querySelectorAll("video[src]")].map((v) => v.getAttribute("src")).join(),
+    button: [...document.querySelectorAll(".btn.main")].filter((b) => b.offsetParent).map((b) => b.classList[2]).join(),
+    fits: document.documentElement.scrollWidth <= innerWidth,
+    dead: [...document.querySelectorAll("a[href^='#']")].filter((a) => !document.querySelector(a.getAttribute("href"))).length,
+    files: [...document.querySelectorAll("img, video")].flatMap((e) => [e.getAttribute("src"), e.getAttribute("poster"), e.dataset.src]).filter(Boolean),
+  }));
+  const gone = s.files.filter((f) => !fs.existsSync(path.join(here, "../docs", f)));
+  ok(s.videos === wants[0] && s.button === wants[1] && s.fits && !s.dead && !gone.length && !wrong.length, `the website on ${name}: ${wants.join(" and ")}, nothing missing`, { ...s, gone, wrong });
+  await c.close();
+}
 await other.close();
 await ctx.close();
 server.close();

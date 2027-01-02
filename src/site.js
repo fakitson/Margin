@@ -422,6 +422,8 @@ window.MarginSite = {
       },
       isDark() {
         const h = document.documentElement;
+        // Dark Reader made the page dark, whatever the site says
+        if (h.dataset.darkreaderScheme === "dark" && h.dataset.darkreaderMode !== "filter") return true;
         const mode = (h.dataset.mode || h.dataset.theme || "").toLowerCase();
         if (mode) return mode.includes("dark");
         if (h.classList.contains("dark") || h.classList.contains("dark-theme")) return true;

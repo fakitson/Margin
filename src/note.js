@@ -134,6 +134,29 @@ globalThis.MarginNote = {
       signal.addEventListener("abort", () => (watch.disconnect(), clearTimeout(timer)));
     }
 
+    // The first time Margin's own tab opens: say so, once. ChatGPT only takes real key presses, and while Margin makes
+    // one the browser shows a bar, "Margin started debugging this browser": said too, also if you know the tab already.
+    async function explainHelper(ai, toast) {
+      const bar = ai === "ChatGPT" && !/Firefox/.test(navigator.userAgent);
+      const key = bar ? "barExplained" : "helperExplained";
+      const seen = await chrome.storage.local.get(key); // (asked each time: another tab may have said it)
+      if (seen[key]) return;
+      await chrome.storage.local.set({ [key]: true, helperExplained: true });
+      toast(bar ? "Margin asks in a background tab. The “debugging” bar is only Margin pressing Enter there." : `Margin asks ${ai} in a background tab. Leave it open; it closes by itself.`, 8000);
+    }
+
+    // ---------- with Dark Reader ----------
+    // It paints every page dark, and would paint the notes too: muddy, their field squashed. On a dark page
+    // they're dark by themselves. So their styles carry the two marks it leaves alone (a <style>: the class
+    // "stylus", a sheet: UNPAINTED as its first rule), and what it adds to their root is switched off.
+    const UNPAINTED = "#__darkreader__margin {}";
+    function unpainted(shadow) {
+      const off = () => shadow.querySelectorAll("style.darkreader").forEach((s) => s.media !== "not all" && (s.media = "not all"));
+      for (const s of shadow.querySelectorAll("style")) s.classList.add("stylus");
+      new MutationObserver(off).observe(shadow, { childList: true });
+      off();
+    }
+
     // ---------- a half-typed follow-up ----------
     // The browser puts a tab you left to sleep, and loads the page again when you're back. What you
     // were typing in a note is there again. (Gone once it's sent or its note is deleted; after a week
@@ -321,7 +344,7 @@ globalThis.MarginNote = {
     return {
       NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
       calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, onlyOne, seen, offline,
-      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
+      stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, explainHelper, unpainted, UNPAINTED,
     };
   },
 };

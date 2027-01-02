@@ -192,7 +192,7 @@ if (welcomeTab) {
   await T(".card .a p").first().dblclick({ position: { x: 40, y: 8 } });
   await w.waitForTimeout(350);
   const lineIn = await T(".asks-on .about").innerText().catch(() => "");
-  ok(lineIn.length > 10 && !(await T(".more button").first().isVisible().catch(() => false)) && (await T(".foot textarea").evaluate((e) => e.getRootNode().activeElement === e && e.placeholder)) === "Ask, or just press Enter", "...try it: that line sits above the note's own field", lineIn);
+  ok(lineIn.length > 10 && !(await T(".more button").first().isVisible().catch(() => false)) && (await T(".foot textarea").evaluate((e) => e.getRootNode().activeElement === e && e.placeholder)) === "Ask, or hit Enter", "...try it: that line sits above the note's own field", lineIn);
   if (process.env.SHOT) await w.screenshot({ path: `${process.env.SHOT}/welcome-1.png` });
   await w.keyboard.press("Escape");
   await w.waitForTimeout(350);

@@ -9,7 +9,7 @@ var __marginMain = () => {
   const {
     NEW_COPY, leaving, hear, alive, norm, trimTo, R, setS, modelName, TITLE, PEEK, HEAD_Y, SHORT,
     calm, stillness, CUT_OFF, STILL_WANTED, UP_TO_YOU, lockOf, answering, hold, onlyOne, seen, offline,
-    stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes,
+    stranded, sign, isOwn, wrote, putBack, firstTap, typing, unasked, boxKey, bringBox, linger, themes, explainHelper, unpainted,
   } = globalThis.MarginNote.create();
   // (Copies up to v1.3.0 don't know that word. They notice by themselves within a second or so, and
   // then ask you to reload the tab. No need any more: that message goes as soon as it comes.)
@@ -226,10 +226,12 @@ var __marginMain = () => {
   const style = document.createElement("style");
   style.textContent = window.MarginCSS + (window.MarginBar ? window.MarginBar.css || "" : "");
   shadow.appendChild(style);
+  unpainted(shadow);
   fetch(chrome.runtime.getURL("vendor/katex/katex.min.css"))
     .then((r) => r.text())
     .then((css) => {
       const s = document.createElement("style");
+      s.className = "stylus"; // (unpainted)
       s.textContent = css.replace(/@font-face\{[^}]*\}/g, "");
       shadow.insertBefore(s, style);
       remeasure();
@@ -1037,7 +1039,7 @@ var __marginMain = () => {
       <div class="quote"${dir(quote)}>${quoteHtml(quote)}</div>
       <button class="x" data-act="cancel" title="Close (or just click anywhere else)" aria-label="Close">${ICON.close}</button>
       <div class="compose">
-        <div class="field"><textarea rows="1" dir="auto" placeholder="Ask, or just press Enter" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><textarea rows="1" dir="auto" placeholder="Ask, or hit Enter" aria-label="Your question"></textarea><button class="go send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
         <div class="chips" aria-label="Quick questions">${QUICK.map((q) => `<button>${esc(q)}</button>`).join("")}</div>
         ${extras ? `<div class="row">${extras}</div>` : ""}
       </div>`;
@@ -1764,14 +1766,8 @@ var __marginMain = () => {
     if (site.name === "claude" && API && isChatId(convKey)) API.getOrgId().catch(() => {});
     chat.warm();
   }
-  function explainHelper() {
-    if (helperExplained || !site.usesHelper) return;
-    helperExplained = true;
-    chrome.storage.local.set({ helperExplained: true }).catch(() => {});
-    toast(`Margin asks ${site.label} in a background tab. Leave it open; it closes by itself.`, 6000, null, "helper-tab");
-  }
   async function askHelper(note, follow, onText, signal, st) {
-    explainHelper();
+    if (site.usesHelper) (helperExplained = true), explainHelper(site.label, toast).catch(() => {});
     const project = helperProject(st);
     const ctx = await contextOf(note);
     goesOn(signal);
@@ -2580,7 +2576,7 @@ ${followRule(note, turn.q)}`;
       <div class="foot">
         <div class="queue">${queue.html(note)}</div>
         ${within.html(note)}
-        <div class="field"><textarea rows="1" dir="auto" placeholder="${within.has(note) ? "Ask, or just press Enter" : !answers ? "Follow up…" : !note.busy && mcOf(last.a) ? "Tap an answer, or type your own…" : "Your answer…"}" aria-label="${answers ? "Your answer" : "Follow-up question"}"></textarea><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
+        <div class="field"><textarea rows="1" dir="auto" placeholder="${within.has(note) ? "Ask, or hit Enter" : !answers ? "Follow up…" : !note.busy && mcOf(last.a) ? "Tap an answer, or type your own…" : "Your answer…"}" aria-label="${answers ? "Your answer" : "Follow-up question"}"></textarea><button class="go" data-act="send" title="Ask (Enter)" aria-label="Ask">${ICON.up}</button></div>
       </div>
       ${more}
       <div class="grip" title="Drag to resize"></div>`);
