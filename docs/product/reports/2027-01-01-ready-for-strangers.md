@@ -18,6 +18,7 @@ Night of Dec 31. The ask: get Margin ready to go viral, basics first, and keep w
 - Dark Reader: notes stay clean.
 - ChatGPT or Gemini in another language: your limit is said in 6 seconds, not 31.
 - A whole campus behind one address: Margin no longer floods GitHub with update checks.
+- PDFs: scroll right after closing a note, and you stay there (from the PDF session).
 - Window sizes from 1920 down to 820 wide: a note never covers your line.
 
 **Speed:** nothing to fix. Your question leaves 20 to 50 ms after Enter, also with 120 long answers in the chat.
