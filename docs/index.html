@@ -148,11 +148,11 @@
   const play = () => {
     for (const v of document.querySelectorAll(".demo video")) {
       if (!v.offsetParent) {
-        v.pause();
+        if (!v.paused) v.pause(), (v.dataset.held = 1);
         continue;
       }
       if (v.src) {
-        if (!calm) v.play().catch(() => {});
+        if (v.dataset.held) delete v.dataset.held, v.play().catch(() => {}); // (not one you paused)
         continue;
       }
       v.src = v.dataset.src;

@@ -181,6 +181,22 @@ function doSend(q) {
   if (/LIMITME/.test(asked(q))) { notice("You've reached our limit of messages per hour. Please try again later."); return; }
   // (a site in Spanish, with a button of its own in the notice)
   if (/LIMITES/.test(asked(q))) { notice("Has alcanzado el límite de mensajes del plan Gratis. Vuelve a intentarlo a las 16:12."); document.querySelector('.limit-notice a').outerHTML = '<button type="button" aria-label="Mejorar plan">Mejorar plan</button>'; return; }
+  // TITLEONCE: a hiccup, the first time only, and the chat just got a title with the word "limit" in it
+  if (/TITLEONCE/.test(asked(q)) && !localStorage.getItem('titleOnce')) {
+    localStorage.setItem('titleOnce', '1');
+    document.body.prepend(Object.assign(document.createElement('header'), { textContent: 'Limit of a Fourier series' }));
+    document.body.appendChild(Object.assign(document.createElement('div'), { role: 'alert', textContent: 'Something went wrong. Please try again.' }));
+    return;
+  }
+  // NUEVO: another model answers, after a while; its Stop button says something Margin doesn't know, in a chat box made anew
+  if (/NUEVO/.test(asked(q))) {
+    notice("Has alcanzado el límite de GPT-5. Otro modelo responderá hasta las 16:12.");
+    const f = document.querySelector('form'), g = f.cloneNode(false), st = document.createElement('button');
+    st.type = 'button'; st.setAttribute('aria-label', 'Zatrzymaj'); st.textContent = 'x';
+    g.append(...f.childNodes, st); f.replaceWith(g);
+    setTimeout(() => { const { turn, body } = addTurn(); body.innerHTML = '<p>Simply: for even n it is zero.</p>'; st.remove(); turn.setAttribute('data-final-response', ''); }, 9000);
+    return;
+  }
   if (/SUAVE/.test(asked(q))) notice("Has alcanzado el límite de GPT-5. Otro modelo responderá hasta las 16:12.");
   if (/SOFTLIMIT/.test(asked(q))) notice("You've hit the Free plan limit for GPT-5. Responses will use another model until your limit resets after 4:12 PM.");
   if (/FAILME/.test(q)) { const a = document.createElement('div'); a.setAttribute('role', 'alert'); a.textContent = 'Something went wrong while generating the response.'; document.body.appendChild(a); return; }

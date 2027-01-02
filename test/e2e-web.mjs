@@ -947,6 +947,17 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
   await page.waitForTimeout(600);
   ok(bodies.length === n + 1 && (await M(".card .err").count()) === 2, `...back online: asked and answered without a click (${bodies.length - n} asked, ${await M(".card .err").count()} notes without an answer)`);
   // the connection drops right after you asked: never typed into a background tab, answered once it's back
+  // (ChatGPT, offline from the start: no tab opens, so nothing is said about one)
+  await sw.evaluate(() => chrome.storage.local.set({ pageEngine: "chatgpt" }));
+  await ctx.setOffline(true);
+  await askOne("labour market", 1);
+  await page.waitForTimeout(800);
+  const quiet = [await M(".toast").innerText({ timeout: 300 }).catch(() => ""), (await sw.evaluate(() => chrome.storage.local.get("barExplained"))).barExplained, await M(".card:has(.turns)").last().innerText()];
+  ok(!/background tab/.test(quiet[0]) && !quiet[1] && /You're offline/.test(quiet[2]), "offline, a question to ChatGPT says nothing about a background tab: none opens", quiet);
+  await M(".card:has(.turns)").last().evaluate((c) => c.querySelector('[data-act="del"]').click());
+  await ctx.setOffline(false);
+  await sw.evaluate(() => chrome.storage.local.remove("pageEngine"));
+  await page.waitForTimeout(500);
   for (const [how, wait] of [["your computer says it's offline", 3000], ["Wi-Fi without internet, for a moment", 2500], ["your question goes to ChatGPT", 4500]]) {
     const had = bodies.length;
     const tabs = await sw.evaluate(async () => (await chrome.tabs.query({})).length);
@@ -957,7 +968,6 @@ await sw.evaluate(() => (pageApiBrokenUntil = 0)); // (the check above switched 
     await askOne(whole ? "labour market" : typed ? "the decision had been widely expected" : "one economist said", whole ? 1 : 3);
     await page.waitForTimeout(300);
     if (typed) ok(/background tab.*debugging/.test(await M(".toast").innerText({ timeout: 1000 }).catch(() => "")), "your first question to ChatGPT from a website says what the background tab and the “debugging” bar are");
-    if (whole) ok(!(await sw.evaluate(() => chrome.storage.local.get("barExplained"))).barExplained && !/background tab/.test(await M(".toast").innerText({ timeout: 300 }).catch(() => "")), "...not while you're offline: no tab opens then");
     if (whole) await ctx.setOffline(true);
     await page.waitForTimeout(wait);
     const last = () => M(".card:has(.turns)").evaluateAll((cs) => cs.map((c) => ({ says: (c.querySelector(".err-msg") || {}).innerText || "", busy: c.classList.contains("busy"), text: c.innerText })).filter((c) => /what is that/.test(c.text)));

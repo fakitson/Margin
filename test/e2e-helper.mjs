@@ -628,6 +628,12 @@ if (timingOnly) {
   ok(/hit a limit/.test(limES.error) && /Has alcanzado el límite de mensajes/.test(limES.error) && limES.done < 15000, `ChatGPT in Spanish: your limit is said too, in ${limES.done} ms: ${limES.error.split("\n")[0].slice(0, 140)}`);
   const softES = await ask("SUAVE why do only odd n survive?");
   ok(!softES.error && /for even/.test(softES.text), `...and “another model answers” doesn't stop the answer ${softES.error}`);
+  const slow = await ask("NUEVO why do only odd n survive?", { wait: 30000 });
+  ok(!slow.error && /for even/.test(slow.text), `...not even when it thinks for 9 s and the site has made its chat box anew ${slow.error}`);
+  await closeHelpers();
+  const title = await ask("TITLEONCE why do only odd n survive?", { wait: 30000 });
+  ok(!title.error && /for even/.test(title.text), `a hiccup in a chat about limits is still only a hiccup: asked again by itself ${title.error}`);
+  await closeHelpers();
 
   // You close the helper tab while its page is still loading: said at once (this used to
   // wait 40 s, then say "took too long to open").

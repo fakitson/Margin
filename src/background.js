@@ -1137,7 +1137,7 @@ const newer = (a, b) => {
 async function status(force) {
   const version = chrome.runtime.getManifest().version;
   let { upd } = await chrome.storage.local.get("upd").catch(() => ({}));
-  const ago = (t) => (Date.now() - (t || 0)) / 3600e3; // (hours)
+  const ago = (t) => Math.abs(Date.now() - (t || 0)) / 3600e3; // (hours; a clock that was ahead once doesn't stop it)
   if (force || !upd || (ago(upd.checkedAt) > 12 && ago(upd.triedAt) > 1)) {
     // (GitHub counts per address, and a whole campus can share one: turned away, Margin waits an hour)
     upd = { ...upd, triedAt: Date.now() };

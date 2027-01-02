@@ -139,6 +139,15 @@ await sw.evaluate(async () => {
 });
 for (let i = 0; i < 4; i++) await pop.reload(), await pop.waitForTimeout(300);
 ok(asked === 1 && /v9\.9\.9 is out/.test(await pop.locator("#upd").innerText()), `GitHub turns Margin away: it asks once, and still knows the newest version (asked ${asked} times)`);
+// (the clock was a year ahead for a moment: Margin doesn't wait a year)
+asked = 0;
+await sw.evaluate(async () => {
+  const { upd } = await chrome.storage.local.get("upd");
+  await chrome.storage.local.set({ upd: { ...upd, triedAt: Date.now() + 365 * 24 * 3600e3 } });
+});
+await pop.reload();
+await pop.waitForTimeout(400);
+ok(asked === 1, `a clock that was ahead once doesn't stop the update check (asked ${asked} times)`);
 gitHub = 200;
 await pop.locator("#more > summary").click(); // (More settings)
 await pop.locator("#chatgpt").click();

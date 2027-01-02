@@ -384,12 +384,13 @@
     const SILENT = `${NAME} stopped answering. Try again.`;
     // says: when neither the site nor the page shows what's wrong. details: for whoever looks into
     // it (in the console of Margin's tab)
-    const fail = (id, says = SILENT, details = "") => {
+    // word: the notice with the word "limit" in it, if that's what ended the wait
+    const fail = (id, says = SILENT, details = "", word = "") => {
       if (details) console.info(`Margin: ${details}`);
       if (saysTooLong()) return tooMuch(id);
       if (loginAsked()) return post({ id, error: LOGIN_MSG, step: "login" });
       const seen = pageProblem();
-      const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice() || limitWord().s;
+      const limit = (seen && LIMIT.test(seen) && !SOFT_LIMIT.test(seen) && seen) || limitNotice() || word;
       if (limit) return post({ id, error: limitMsg(limit), step: "limit" });
       const transient = isHiccup(seen);
       post({ id, error: seen ? `${NAME} says: ${quote(seen)}` : says, step: "failed", transient });
@@ -1172,14 +1173,14 @@
           if (now - limitSince > 2500) return "limit";
         } else limitSince = 0;
         const word = still() > 5000 && !stopBtn() && limitWord();
-        if (word && !byBox().some((b) => !atRest.has(label(b)) && !word.el.contains(b))) return "limit"; // (its own "Upgrade" isn't a Stop button)
+        if (word && !byBox().some((b) => !atRest.has(label(b)) && (word.el.contains(composer()) || !word.el.contains(b)))) return "limit"; // (the notice's own "Upgrade" isn't a Stop button)
         if ((!composer() && loginWall()) || loginAsked()) return "login";
         if (still() > (stopBtn() || newButton() ? HANG_MS : NO_START_MS)) return "nothing";
         return null;
       }, READ_MS);
       if (started === "login") return post({ id, error: LOGIN_MSG, step: "login" });
       if (started === "elsewhere") return post({ id, elsewhere: true });
-      if (started !== "ok") return fail(id);
+      if (started !== "ok") return fail(id, SILENT, "", (started === "limit" && limitWord().s) || "");
       up.back();
 
       // 2) read it as it's written; it's done when the site says so and nothing moves
